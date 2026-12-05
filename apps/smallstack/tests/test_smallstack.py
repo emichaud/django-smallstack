@@ -29,6 +29,12 @@ def user(db):
 
 
 @pytest.fixture
+def superuser(db):
+    """A superuser: the Backups pages are theirs alone (evaluation 48, T1-8)."""
+    return User.objects.create_superuser(username="rootuser", email="root@example.com", password="testpass123")
+
+
+@pytest.fixture
 def staff_user(db):
     """Create a staff test user."""
     return User.objects.create_user(
@@ -249,8 +255,8 @@ class TestBackupViewPermissions:
         response = client.get(reverse("smallstack:backups"))
         assert response.status_code == 403
 
-    def test_backup_page_accessible_by_staff(self, client, staff_user):
-        client.force_login(staff_user)
+    def test_backup_page_accessible_by_superuser(self, client, superuser):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backups"))
         assert response.status_code == 200
 
@@ -263,28 +269,28 @@ class TestBackupViewPermissions:
         response = client.get(reverse("smallstack:backup_detail", kwargs={"pk": success_record.pk}))
         assert response.status_code == 403
 
-    def test_backup_detail_accessible_by_staff(self, client, staff_user, success_record):
-        client.force_login(staff_user)
+    def test_backup_detail_accessible_by_superuser(self, client, superuser, success_record):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backup_detail", kwargs={"pk": success_record.pk}))
         assert response.status_code == 200
 
-    def test_backup_list_has_breadcrumbs(self, client, staff_user):
-        client.force_login(staff_user)
+    def test_backup_list_has_breadcrumbs(self, client, superuser):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backups"))
         content = response.content.decode()
         assert "Home" in content
         assert "Backups" in content
 
-    def test_backup_detail_has_breadcrumbs(self, client, staff_user, success_record):
-        client.force_login(staff_user)
+    def test_backup_detail_has_breadcrumbs(self, client, superuser, success_record):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backup_detail", kwargs={"pk": success_record.pk}))
         content = response.content.decode()
         assert "Home" in content
         assert "Backups" in content
         assert f"#{success_record.pk}" in content
 
-    def test_backup_detail_404_for_missing_record(self, client, staff_user):
-        client.force_login(staff_user)
+    def test_backup_detail_404_for_missing_record(self, client, superuser):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backup_detail", kwargs={"pk": 99999}))
         assert response.status_code == 404
 
@@ -293,13 +299,13 @@ class TestBackupViewPermissions:
         response = client.get(reverse("smallstack:backup_stat_detail", kwargs={"stat": "success"}))
         assert response.status_code == 403
 
-    def test_stat_detail_invalid_stat_404(self, client, staff_user):
-        client.force_login(staff_user)
+    def test_stat_detail_invalid_stat_404(self, client, superuser):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backup_stat_detail", kwargs={"stat": "bogus"}))
         assert response.status_code == 404
 
-    def test_file_download_missing_file_404(self, client, staff_user):
-        client.force_login(staff_user)
+    def test_file_download_missing_file_404(self, client, superuser):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backup_file_download", kwargs={"filename": "nonexistent.sqlite3"}))
         assert response.status_code == 404
 
@@ -310,8 +316,8 @@ class TestBackupViewPermissions:
 class TestBackupPageContext:
     """Tests for BackupPageView context data."""
 
-    def test_context_has_stats(self, client, staff_user, success_record, failed_record, pruned_record):
-        client.force_login(staff_user)
+    def test_context_has_stats(self, client, superuser, success_record, failed_record, pruned_record):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backups"))
         ctx = response.context
 
@@ -320,8 +326,8 @@ class TestBackupPageContext:
         assert ctx["pruned_count"] == 1
         assert ctx["total_backups"] == 3
 
-    def test_context_total_size_excludes_pruned(self, client, staff_user, success_record, pruned_record):
-        client.force_login(staff_user)
+    def test_context_total_size_excludes_pruned(self, client, superuser, success_record, pruned_record):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backups"))
         ctx = response.context
 
@@ -332,8 +338,8 @@ class TestBackupPageContext:
 class TestBackupDetailContext:
     """Tests for BackupDetailView context data."""
 
-    def test_success_record_has_created_event(self, client, staff_user, success_record):
-        client.force_login(staff_user)
+    def test_success_record_has_created_event(self, client, superuser, success_record):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backup_detail", kwargs={"pk": success_record.pk}))
         events = response.context["events"]
 
@@ -341,8 +347,8 @@ class TestBackupDetailContext:
         assert events[0]["label"] == "Backup created"
         assert events[0]["status"] == "success"
 
-    def test_failed_record_has_error_event(self, client, staff_user, failed_record):
-        client.force_login(staff_user)
+    def test_failed_record_has_error_event(self, client, superuser, failed_record):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backup_detail", kwargs={"pk": failed_record.pk}))
         events = response.context["events"]
 
@@ -350,16 +356,16 @@ class TestBackupDetailContext:
         assert events[1]["label"] == "Backup failed"
         assert events[1]["detail"] == "disk full"
 
-    def test_pruned_record_has_pruned_event(self, client, staff_user, pruned_record):
-        client.force_login(staff_user)
+    def test_pruned_record_has_pruned_event(self, client, superuser, pruned_record):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backup_detail", kwargs={"pk": pruned_record.pk}))
         events = response.context["events"]
 
         assert any(e["label"] == "File pruned" for e in events)
 
-    def test_missing_file_has_warning_event(self, client, staff_user, success_record):
+    def test_missing_file_has_warning_event(self, client, superuser, success_record):
         """A success record whose file is gone should show a warning."""
-        client.force_login(staff_user)
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backup_detail", kwargs={"pk": success_record.pk}))
         events = response.context["events"]
 
@@ -668,8 +674,8 @@ class TestCRUDFormAccessibility:
 class TestBackupStatDetailView:
     """Tests for stat detail filtering."""
 
-    def test_success_filter_excludes_pruned(self, client, staff_user, success_record, pruned_record):
-        client.force_login(staff_user)
+    def test_success_filter_excludes_pruned(self, client, superuser, success_record, pruned_record):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backup_stat_detail", kwargs={"stat": "success"}))
         records = response.context["records"]
 
@@ -677,8 +683,8 @@ class TestBackupStatDetailView:
         assert success_record.filename in filenames
         assert pruned_record.filename not in filenames
 
-    def test_pruned_filter_includes_pruned(self, client, staff_user, success_record, pruned_record):
-        client.force_login(staff_user)
+    def test_pruned_filter_includes_pruned(self, client, superuser, success_record, pruned_record):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backup_stat_detail", kwargs={"stat": "pruned"}))
         records = response.context["records"]
 
@@ -686,8 +692,8 @@ class TestBackupStatDetailView:
         assert pruned_record.filename in filenames
         assert success_record.filename not in filenames
 
-    def test_failed_filter(self, client, staff_user, failed_record, success_record):
-        client.force_login(staff_user)
+    def test_failed_filter(self, client, superuser, failed_record, success_record):
+        client.force_login(superuser)
         response = client.get(reverse("smallstack:backup_stat_detail", kwargs={"stat": "failed"}))
         records = response.context["records"]
 

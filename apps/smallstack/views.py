@@ -13,7 +13,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from .dashboard import DashboardWidgetsMixin, get_dashboard_page
-from .mixins import StaffRequiredMixin
+from .mixins import StaffRequiredMixin, SuperuserRequiredMixin
 from .models import BackupRecord
 from .pagination import paginate_queryset
 
@@ -104,6 +104,40 @@ def _prune_backups(triggered_by: str = "manual", keep: int | None = None) -> lis
     return pruned
 
 
+#: Rows a backup leaves out, as ``(table, SQL that clears them)``. A backup is
+#: for restoring the site's data, and these are live credentials: a session
+#: row is a signed-in browser (replaying its key acts as that account), and an
+#: unredeemed OAuth code holds a bearer token in plaintext until it is
+#: exchanged. Restoring a backup signs everyone out, which is the point.
+BACKUP_SCRUB = [
+    ("django_session", 'DELETE FROM "django_session"'),
+    ("mcp_oauthauthorizationcode", """UPDATE "mcp_oauthauthorizationcode" SET "raw_key" = '' WHERE "raw_key" <> ''"""),
+]
+
+
+def scrub_backup(path: Any) -> None:
+    """Clear live credentials from a backup file (:data:`BACKUP_SCRUB`, and the
+    rows of any database cache table), then ``VACUUM`` so the cleared rows are
+    not left on free pages of the file."""
+    import sqlite3
+
+    statements = list(BACKUP_SCRUB)
+    for cache in getattr(settings, "CACHES", {}).values():
+        if cache.get("BACKEND", "").endswith("DatabaseCache") and cache.get("LOCATION"):
+            table = str(cache["LOCATION"]).replace('"', "")
+            statements.append((table, f'DELETE FROM "{table}"'))  # noqa: S608
+    con = sqlite3.connect(str(path))
+    try:
+        tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        with con:
+            for table, sql in statements:
+                if table in tables:
+                    con.execute(sql)
+        con.execute("VACUUM")
+    finally:
+        con.close()
+
+
 def _do_backup(triggered_by: str = "manual") -> BackupRecord:
     """Perform a SQLite backup and return the BackupRecord."""
     import sqlite3
@@ -127,6 +161,7 @@ def _do_backup(triggered_by: str = "manual") -> BackupRecord:
             source.backup(dest)
         source.close()
         dest.close()
+        scrub_backup(dest_path)
         duration_ms = int((time.monotonic() - start) * 1000)
         file_size = os.path.getsize(dest_path)
 
@@ -152,8 +187,9 @@ def _do_backup(triggered_by: str = "manual") -> BackupRecord:
         return record
 
 
-class BackupPageView(StaffRequiredMixin, TemplateView):
-    """Staff-only backup status page."""
+class BackupPageView(SuperuserRequiredMixin, TemplateView):
+    """Backup status page. Superusers only: a backup is a copy of the whole
+    database, password hashes included, which no permission narrows."""
 
     template_name = "smallstack/backups.html"
 
@@ -243,7 +279,7 @@ class BackupPageView(StaffRequiredMixin, TemplateView):
         return TemplateResponse(request, self.template_name, context)
 
 
-class BackupDetailView(StaffRequiredMixin, TemplateView):
+class BackupDetailView(SuperuserRequiredMixin, TemplateView):
     """Detail page for a single backup record."""
 
     template_name = "smallstack/backup_detail.html"
@@ -301,7 +337,7 @@ class BackupDetailView(StaffRequiredMixin, TemplateView):
         return context
 
 
-class BackupStatDetailView(StaffRequiredMixin, View):
+class BackupStatDetailView(SuperuserRequiredMixin, View):
     """Return a partial table of backup records filtered by stat type."""
 
     def get(self, request, stat):
@@ -330,7 +366,7 @@ class BackupStatDetailView(StaffRequiredMixin, View):
         )
 
 
-class BackupNowView(StaffRequiredMixin, View):
+class BackupNowView(SuperuserRequiredMixin, View):
     """Create a backup on persistent storage without downloading."""
 
     def post(self, request):
@@ -347,7 +383,7 @@ class BackupNowView(StaffRequiredMixin, View):
         return redirect("smallstack:backups")
 
 
-class BackupDownloadView(StaffRequiredMixin, View):
+class BackupDownloadView(SuperuserRequiredMixin, View):
     """Create a backup and download it immediately."""
 
     def post(self, request):
@@ -381,7 +417,7 @@ class BackupDownloadView(StaffRequiredMixin, View):
         return response
 
 
-class BackupFileDownloadView(StaffRequiredMixin, View):
+class BackupFileDownloadView(SuperuserRequiredMixin, View):
     """Download an existing backup file by filename."""
 
     def get(self, request, filename):

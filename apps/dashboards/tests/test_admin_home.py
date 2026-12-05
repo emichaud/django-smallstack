@@ -76,10 +76,11 @@ def test_the_page_is_a_dashboard_of_every_published_widget(client, staff):
     assert set(board.offered_widgets) == set(_widget_keys(board))
     # Staff without accounts.view_user don't get the account cards (Access,
     # Users): the shared board leaves out what a viewer can't read (eval 45 T5-9).
+    # Nor the Backups card, which is superuser-only (eval 48 T1-8).
     from apps.dashboards.components import widget_refused
 
     refused = [(c.get("options") or {}).get("widget", "") for c in board.layout if widget_refused(c, staff)]
-    assert refused and all("Access" in k or "Users" in k for k in refused), refused
+    assert refused and all("Access" in k or "Users" in k or "Backups" in k for k in refused), refused
     assert html.count('class="grid-stack-item"') == len(board.layout) - len(refused) > 0
     assert 'id="dash-edit"' in html and "Edit layout" in html
     assert "<h1>Dashboard</h1>" in html

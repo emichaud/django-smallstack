@@ -272,7 +272,7 @@ If you're running SQLite in production — which works great for many projects �
 make backup
 ```
 
-That creates a timestamped copy of your database in the `backups/` directory and logs it in the backup history. Visit `/backups/` as a staff user to see the dashboard — you can create backups, view history, and download files right from the browser.
+That creates a timestamped copy of your database in the `backups/` directory and logs it in the backup history. Visit `/backups/` as a superuser to see the dashboard — you can create backups, view history, and download files right from the browser.
 
 **For production**, enable scheduled backups so they happen automatically:
 

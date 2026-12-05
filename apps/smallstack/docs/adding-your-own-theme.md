@@ -564,7 +564,7 @@ Put a single link in your footer that takes staff to the activity dashboard (whi
 |-----|----------|------|--------|
 | Activity | `activity:dashboard` | `/activity/` | Staff |
 | Status | `heartbeat:dashboard` | `/status/` | Staff |
-| Backups | `smallstack:backups` | `/backups/` | Staff |
+| Backups | `smallstack:backups` | `/backups/` | Superuser |
 | User Manager | `manage/users-list` | `/manage/users/` | Staff |
 | Help & Docs | `help:index` | `/smallstack/help/` | All users |
 | Profile | `profile` | `/profile/` | Authenticated |

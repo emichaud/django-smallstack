@@ -11,7 +11,7 @@ from django.core.mail import mail_admins
 from django.core.management.base import BaseCommand
 
 from apps.smallstack.models import BackupRecord
-from apps.smallstack.views import _prune_backups
+from apps.smallstack.views import _prune_backups, scrub_backup
 
 
 class Command(BaseCommand):
@@ -89,6 +89,8 @@ class Command(BaseCommand):
                 source.backup(dest)
             source.close()
             dest.close()
+            # No live sessions or bearer keys in the file (views.BACKUP_SCRUB).
+            scrub_backup(dest_path)
             duration_ms = int((time.monotonic() - start) * 1000)
             file_size = os.path.getsize(dest_path)
 

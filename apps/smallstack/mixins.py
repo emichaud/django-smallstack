@@ -32,6 +32,18 @@ class StaffRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
         return super().handle_no_permission()
 
 
+class SuperuserRequiredMixin(StaffRequiredMixin):
+    """Restricts a view to active superusers: 403 for anyone else signed in,
+    the login page for an anonymous visitor.
+
+    For pages whose content no permission can safely narrow, such as the
+    database backups (a copy of the database holds every password hash)."""
+
+    def test_func(self) -> bool:
+        user = self.request.user
+        return bool(user.is_active and user.is_superuser)
+
+
 def staff_required(view_func: ViewFunc) -> ViewFunc:
     """Function-view counterpart to :class:`StaffRequiredMixin`.
 
