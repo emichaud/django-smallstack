@@ -1,6 +1,6 @@
 ---
 name: directory-sso
-description: "Read before writing any SSO backend, middleware or claims hook — groups whose membership comes from the identity provider: register_group(..., directory_role=) / map_directory_role, apps.access.directory.sign_in (subject-keyed DirectoryIdentity, sync_roles sets exactly the roles sent, None claim changes nothing, never superuser), the per-provider claim shapes (Entra app roles + Easy Auth, Okta, Keycloak, Google, Cloudflare Access), access directory-manifest --provider entra, the migration off hand-set groups"
+description: "Read before writing any SSO backend, middleware or claims hook — put the app behind any identity provider or auth proxy and take group membership from it at sign-in, provider-neutral: the contract (a subject and a list of roles), register_group(..., directory_role=) / map_directory_role, three ways in — TrustedProxyMiddleware + a principal reader (presets: apps.access.providers.headers for oauth2-proxy/Pomerium style headers, apps.access.providers.easyauth), apps.access.directory.sign_in_or_refuse from your own OIDC/SAML library, link_identity for accounts you already have — email linking off by default, what sign-in does (sync_roles sets exactly the roles sent, None changes nothing, never superuser), worked examples (Entra + Easy Auth, oauth2-proxy + Okta, a hand-written OIDC callback, Google), access directory-manifest, the migration off hand-set groups"
 license: MIT
 metadata:
   source: "docs/skills/directory-sso.md"
@@ -458,7 +458,7 @@ roles, with `SMALLSTACK_DIRECTORY_ROLE_MAP = {"service-admins@example.com":
   (`SMALLSTACK_DIRECTORY_LOCAL_OVERRIDE` lifts it).
 - A user's page: each provider that has seen them, when, and the roles it
   sent; the *directory* badge on their directory-managed groups; `added by
-  directory:entra` on the membership row.
+  directory:<provider>` (e.g. `directory:okta`) on the membership row.
 - Findings: `directory_local_changes`, `directory_superuser`,
   `directory_reachable_superuser`, `directory_staff_orphaned`, `directory_unknown_roles`, `directory_undeclared_groups`,
   `directory_unseen_with_tokens`.

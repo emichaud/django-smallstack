@@ -94,10 +94,32 @@ def max_minutes() -> int:
         return MINUTES
 
 
+#: Both must be in ``MIDDLEWARE`` for a view to happen and stay read-only.
+REQUIRED_MIDDLEWARE = (
+    "apps.access.view_as.ViewAsMiddleware",
+    "apps.access.view_as.ViewAsReadOnlyMiddleware",
+)
+
+
+def missing_middleware() -> list[str]:
+    """The View as middleware this project's ``MIDDLEWARE`` leaves out (a list
+    that predates View as, say). Without them a start would record a view that
+    never happens, or one that isn't read-only (eval 48 G3-2)."""
+    installed = set(getattr(settings, "MIDDLEWARE", []) or [])
+    return [name for name in REQUIRED_MIDDLEWARE if name not in installed]
+
+
 def refusal(actor: Any, target: Any) -> str:
     """Why *actor* may not view the site as *target*, or "" when they may."""
     if not enabled():
         return "View as is turned off on this site (SMALLSTACK_VIEW_AS_ENABLED)."
+    missing = missing_middleware()
+    if missing:
+        return (
+            "View as isn't installed on this site: MIDDLEWARE is missing "
+            + ", ".join(name.rsplit(".", 1)[-1] for name in missing)
+            + " (see manage.py check)."
+        )
     if not (actor is not None and actor.is_authenticated and actor.is_active and actor.is_superuser):
         return "Viewing the site as another account needs an active superuser."
     if target.pk == actor.pk:

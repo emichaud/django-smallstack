@@ -45,7 +45,9 @@ def _backup(filename: str, status: str, created_at: datetime) -> BackupRecord:
 
 @pytest.fixture
 def staff(client):
-    user = User.objects.create_user(username="cal-staff", password="pw-123456", is_staff=True)
+    # A superuser: these tests use the backups calendar as a sample, and it is
+    # superuser-only (eval 48 G2-4). `plain` still covers the refusals.
+    user = User.objects.create_user(username="cal-staff", password="pw-123456", is_staff=True, is_superuser=True)
     client.force_login(user)
     return user
 

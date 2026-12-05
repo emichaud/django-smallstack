@@ -3,9 +3,12 @@ typo in a declaration fails CI rather than only logging (T2-8)."""
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from django.core.checks import CheckMessage, Error, Info, Tags, Warning, register
+
+logger = logging.getLogger(__name__)
 
 
 @register(Tags.compatibility)
@@ -47,13 +50,27 @@ def check_view_as_middleware(app_configs: Any = None, **kwargs: Any) -> list[War
 
     mw = list(getattr(settings, "MIDDLEWARE", []))
     if _VIEW_AS not in mw and _VIEW_AS_READ_ONLY not in mw:
-        return []  # the project left View as out
+        if not getattr(settings, "SMALLSTACK_VIEW_AS_ENABLED", True):
+            return []  # the project left View as out, and turned it off
+        # On (the default) with neither middleware: a MIDDLEWARE list that
+        # predates View as. Starts are refused until it's fixed (G3-2).
+        return [
+            Warning(
+                "SMALLSTACK_VIEW_AS_ENABLED is on but neither ViewAsMiddleware nor ViewAsReadOnlyMiddleware is "
+                "installed: View as is refused and its button hidden.",
+                hint=f"Add {_VIEW_AS} after AuthenticationMiddleware (and TrustedProxyMiddleware) and before "
+                f"ActorMiddleware, and {_VIEW_AS_READ_ONLY} after ActivityMiddleware; "
+                "or set SMALLSTACK_VIEW_AS_ENABLED=False.",
+                id="access.W103",
+            )
+        ]
     out: list[Warning] = []
     order = "AuthenticationMiddleware, TrustedProxyMiddleware (if used), ViewAsMiddleware, ActorMiddleware"
     if _VIEW_AS not in mw:
         out.append(
             Warning(
-                "ViewAsReadOnlyMiddleware is installed without ViewAsMiddleware: View as can't swap the account.",
+                "ViewAsReadOnlyMiddleware is installed without ViewAsMiddleware: View as can't swap the account, "
+                "so a start is refused.",
                 hint=f"Add {_VIEW_AS} to MIDDLEWARE in this order: {order}.",
                 id="access.W101",
             )
@@ -79,7 +96,8 @@ def check_view_as_middleware(app_configs: Any = None, **kwargs: Any) -> list[War
     if _VIEW_AS_READ_ONLY not in mw:
         out.append(
             Warning(
-                "ViewAsMiddleware is installed without ViewAsReadOnlyMiddleware: a view is not read-only.",
+                "ViewAsMiddleware is installed without ViewAsReadOnlyMiddleware: a view would not be read-only, "
+                "so a start is refused.",
                 hint=f"Add {_VIEW_AS_READ_ONLY} after ActivityMiddleware.",
                 id="access.W102",
             )
@@ -101,9 +119,20 @@ def check_directory_role_collisions(app_configs: Any = None, **kwargs: Any) -> l
     """A directory role value that means two groups declared in code (one's
     ``directory_role``, another's ``accepts=`` alias or overlay), checked once
     everything is registered, whatever the import order (T2-1). The sign-in
-    refuses such a value until it's fixed."""
+    refuses such a value until it's fixed.
+
+    Roles set on the Access pages (database rows) are folded in too, so a page
+    role that a later code alias or role claims is reported (G2-3). Checks run
+    before ``migrate``, so when the table can't be read yet those are skipped
+    (logged at debug) and the code's own collisions are still reported."""
+    from . import directory
     from .registry import role_collisions
 
+    try:
+        page_claims = directory.page_role_claims()
+    except Exception as exc:  # noqa: BLE001 — no table yet (pre-migrate), no database in this process
+        logger.debug("access.E001: skipped the roles set on the Access page (%s)", exc)
+        page_claims = []
     return [
         Error(
             f"directory role {value!r} means more than one group: "
@@ -112,7 +141,7 @@ def check_directory_role_collisions(app_configs: Any = None, **kwargs: Any) -> l
             hint="Give each group its own directory_role, and drop the value from the other's accepts=.",
             id="access.E001",
         )
-        for value, owners in sorted(role_collisions().items())
+        for value, owners in sorted(role_collisions(page_claims).items())
     ]
 
 

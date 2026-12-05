@@ -11,7 +11,7 @@ from django.core.mail import mail_admins
 from django.core.management.base import BaseCommand
 
 from apps.smallstack.models import BackupRecord
-from apps.smallstack.views import _prune_backups, scrub_backup
+from apps.smallstack.views import _prune_backups, discard_backup_file, scrub_backup
 
 
 class Command(BaseCommand):
@@ -105,6 +105,7 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(f"Backup created: {dest_path} ({file_size:,} bytes, {duration_ms}ms)"))
 
         except Exception as e:
+            discard_backup_file(dest_path)
             duration_ms = int((time.monotonic() - start) * 1000)
             BackupRecord.objects.create(
                 filename="",

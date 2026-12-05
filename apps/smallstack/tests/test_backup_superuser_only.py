@@ -17,6 +17,7 @@ from django.core.management import call_command
 from django.test import RequestFactory
 from django.urls import reverse
 
+from apps.mcp.models import OAuthAuthorizationCode
 from apps.smallstack.models import BackupRecord
 
 pytestmark = pytest.mark.django_db
@@ -24,6 +25,7 @@ pytestmark = pytest.mark.django_db
 User = get_user_model()
 
 SESSION_KEY = "s3cr3tsessionkey0123456789abcdef"
+OAUTH_TABLE = OAuthAuthorizationCode._meta.db_table
 
 
 @pytest.fixture
@@ -52,6 +54,8 @@ def live_db(tmp_path, settings):
     con.execute("INSERT INTO django_session VALUES (?, 'data', '2999-01-01')", (SESSION_KEY,))
     con.execute("CREATE TABLE app_thing (id integer PRIMARY KEY, name text)")
     con.execute("INSERT INTO app_thing VALUES (1, 'kept')")
+    # Every scrub target must be present (a missing one refuses the backup).
+    con.execute(f'CREATE TABLE "{OAUTH_TABLE}" (id integer PRIMARY KEY, raw_key varchar(128))')
     con.commit()
     con.close()
     settings.BACKUP_DIR = str(tmp_path / "backups")
@@ -128,14 +132,15 @@ def test_unredeemed_oauth_keys_are_scrubbed(tmp_path):
 
     path = tmp_path / "b.sqlite3"
     con = sqlite3.connect(path)
-    con.execute("CREATE TABLE mcp_oauthauthorizationcode (id integer PRIMARY KEY, raw_key varchar(128))")
-    con.execute("INSERT INTO mcp_oauthauthorizationcode VALUES (1, 'rawbearerkeyXYZ')")
+    con.execute("CREATE TABLE django_session (session_key varchar(40) PRIMARY KEY)")
+    con.execute(f'CREATE TABLE "{OAUTH_TABLE}" (id integer PRIMARY KEY, raw_key varchar(128))')
+    con.execute(f"INSERT INTO \"{OAUTH_TABLE}\" VALUES (1, 'rawbearerkeyXYZ')")
     con.commit()
     con.close()
 
     scrub_backup(path)
 
-    assert _rows(path, "mcp_oauthauthorizationcode") == [(1, "")]
+    assert _rows(path, f'"{OAUTH_TABLE}"') == [(1, "")]
     assert b"rawbearerkeyXYZ" not in path.read_bytes()
 
 

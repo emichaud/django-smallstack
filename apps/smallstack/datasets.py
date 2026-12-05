@@ -39,12 +39,19 @@ def api_tokens() -> QuerySet[APIToken]:
     return APIToken.objects.select_related("user")
 
 
+def _superuser(request) -> bool:
+    """The backups gate: a backup is the whole database, so only superusers
+    see even its list, as on the Backups pages (Test Lab eval 48 G2-4)."""
+    return bool(getattr(request.user, "is_superuser", False))
+
+
 @framework_dataset(
     "smallstack_backups",
     label="Backups",
     description="Database backup runs: file, size, duration, outcome and what triggered them.",
     columns=["created_at", "filename", "file_size", "duration_ms", "status", "triggered_by", "pruned_at"],
     filterable=["status", "triggered_by", "created_at", "pruned_at"],
+    required_permission=_superuser,
 )
 def backups() -> QuerySet[BackupRecord]:
     return BackupRecord.objects.all()
