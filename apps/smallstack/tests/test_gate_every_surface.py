@@ -370,3 +370,14 @@ def test_a_parent_declared_tab_follows_the_parent_page(client, monkeypatch):
 
     monkeypatch.setattr(TokenCRUDView, "related_tabs_follow_parent", [])
     assert _token_tab(client, own).status_code == 404  # the child's staff mixin now holds
+
+
+def test_sc_user_reads_apply_the_staff_mixin(nonstaff_member, staff, receiver):
+    """G2-6: REST refuses a non-staff user a staff-only view; so does ``sc --user``."""
+    receipt = receiver.receipts.first()
+    for argv in (["ls", "webhooks.webhookreceipt"], ["get", "webhooks.webhookreceipt", str(receipt.pk)]):
+        with pytest.raises(CommandError, match="Staff access required"):
+            call_command("sc", *argv, "--user", nonstaff_member.username, stdout=StringIO())
+    out = StringIO()
+    call_command("sc", "ls", "webhooks.webhookreceipt", "--user", staff.username, stdout=out)
+    assert str(receipt.pk) in out.getvalue()  # control

@@ -136,6 +136,11 @@ class Command(BaseCommand):
                 raise CommandError(f"{actor.get_username()} lacks {missing}")
             if check_view and not view.has_model_permission(request, "view"):
                 raise CommandError(f"{actor.get_username()} lacks the view permission on {view.model.__name__}")
+            # The rest of the view's gate, as REST applies it: its login / staff
+            # mixins (eval 48 G2-6). `--user` answers "what does this user see".
+            refusal = view.gate_refusal(request, "view") if check_view else None
+            if refusal:
+                raise CommandError(f"{actor.get_username()} may not read {view.model.__name__}: {refusal}")
             qs = view.get_list_queryset(qs, request)
         return qs
 
