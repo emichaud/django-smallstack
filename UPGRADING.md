@@ -8,7 +8,7 @@ listed, no downstream migration is required.
 
 ---
 
-## Unreleased — directory sign-in, View as, one gate per model, superuser-only backups
+## v0.34.0 — directory sign-in, View as, one gate per model, superuser-only backups
 
 **Who is affected:** every project (four migrations); projects with directory sign-in; projects whose
 staff use Backups or Explorer; projects with access checks in `view_mixins` or mixins that override
@@ -78,7 +78,25 @@ staff use Backups or Explorer; projects with access checks in `view_mixins` or m
     `SMALLSTACK_DIRECTORY_LINK_BY_EMAIL=False`; a test relying on email linking sets it to `True`
     and uses an account without a usable password, or calls `link_identity`.
 11. Template libraries renamed: `access_tags` → `smallstack_access`, `access_approval_tags` →
-    `smallstack_access_approvals` (change the `{% load %}` line in any copied template).
+    `smallstack_access_approvals` (change the `{% load %}` line in any copied template). A project
+    tag library with the same name as one of SmallStack's now fails `manage.py check`
+    (`smallstack.E001`); rename yours.
+12. **A CRUDView whose mixin narrows access past staff** is refused on REST, MCP, search and
+    `sc --user` until it declares `required_permission = "<app>.<codename>"` (or overrides
+    `has_model_permission`). `manage.py check` lists each one as `smallstack.W003`.
+13. **Datasets over a gated model:** `manage.py check` may list `datasets.W001`. Add
+    `required_permission=` to the `@dataset` (usually the CRUDView's value), or
+    `wider_than_view=True` if it's meant to be readable more widely. Nothing is refused until you do.
+14. **Templates you override:** a project with its own `403.html`, `404.html` or
+    `smallstack/base.html` adds, inside `<body>`:
+    ```django
+    {% if request.view_as %}{% include "access/includes/view_as_bar.html" %}{% endif %}
+    ```
+15. **`pyproject.toml`** gains a `[dependency-groups]` table with the same list as the `dev`
+    extra, so a plain `uv sync` keeps ruff and mypy. Take it when you merge, add any dev tool of
+    your own to both lists, then `uv lock`.
+16. **`SMALLSTACK_API_SESSION_CSRF`** (the 0.33.0 escape hatch) is still honoured in this release
+    and goes in 0.35.0. If you set it to `False`, fix the callers the log names now.
 
 ---
 
@@ -110,7 +128,7 @@ SmallStack ships a sixth group, *Access attester*.
    own CSRF check, such as the dashboard picture upload, still refuses), and
    `manage.py check` warns `smallstack.W002`. Grep the log for "allowed because
    SMALLSTACK_API_SESSION_CSRF=False", fix those callers, then remove the setting. The switch is
-   removed in 0.34.0.
+   removed in 0.35.0 (it was due in 0.34.0 and was kept one more release).
 5. Tests that build a session write with `RequestFactory` and call an API view directly set
    `request._dont_enforce_csrf_checks = True`, as Django's test `Client` does.
 6. Staff without `accounts.view_user` no longer see the *Users* card on `/smallstack/` (it shows
