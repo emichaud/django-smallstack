@@ -49,7 +49,8 @@ SmallStack is an upstream package. Downstream projects clone and extend it. When
 ### Running Tests
 
 ```bash
-make test                           # All tests with coverage summary
+make test                           # All tests, on every core (pytest-xdist)
+PYTEST_WORKERS=0 make test          # All tests in one process
 uv run pytest -k "test_name"       # Single test by name
 uv run pytest apps/activity/       # Single app
 uv run pytest -x                   # Stop on first failure
@@ -57,7 +58,7 @@ uv run pytest -x                   # Stop on first failure
 
 ### Coverage
 
-Coverage runs automatically with every `pytest` invocation (configured in `pyproject.toml`).
+Coverage is off for plain `pytest` and `make test`; `make coverage` turns it on (configured in `pyproject.toml` and the `coverage` target).
 
 ```bash
 make coverage                       # Tests + HTML coverage report

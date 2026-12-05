@@ -7,20 +7,22 @@ and the gotchas that have bitten this codebase.
 
 ## The stack
 
-- **pytest + pytest-django** (`make test`, or `uv run pytest`).
+- **pytest + pytest-django + pytest-xdist** (`make test` runs on every core; `uv run pytest` runs in one process).
 - Settings: **`config.settings.test`** (`--ds=config.settings.test`, set in `pyproject.toml [tool.pytest.ini_options]`). It `from .base import *`, then for speed/determinism sets:
   - `EMAIL_BACKEND = locmem` → sent mail lands in `django.core.mail.outbox` (reset per test).
   - `AXES_ENABLED = False` → `client.login()` works without a request; no lockout flakiness.
   - Fast `PASSWORD_HASHERS`.
   - `AUTHENTICATION_BACKENDS` inherits base, so the `EmailOrUsernameBackend` is active in tests.
 - `testpaths = ["apps"]`; test files match `test_*.py`, `*_test.py`, `tests.py`. Put tests in `apps/<app>/tests.py` or `apps/<app>/test_<area>.py`.
-- Coverage is on by default (`--cov`). Add **`--no-cov`** for a fast inner loop.
+- Coverage is off by default; **`make coverage`** runs the suite with it (about 40% slower).
+- `make test` runs `pytest -n auto`, so every test must hold up in a worker of its own: no reliance on test order, on another test's rows, or on a fixed port or file path. `PYTEST_WORKERS=0 make test` runs in one process when you need to tell an isolation bug from a real one.
 
 ```bash
-make test                                   # full suite + coverage
-uv run pytest apps/accounts -q --no-cov     # one app, fast
-uv run pytest -k invite --no-cov            # by name
-uv run pytest apps/accounts/test_invite_passwordless.py::TestInvite -q --no-cov
+make test                                   # full suite, every core (~1.5 min)
+make coverage                               # full suite + coverage report
+uv run pytest apps/accounts -q              # one app
+uv run pytest -k invite                     # by name
+uv run pytest apps/accounts/test_invite_passwordless.py::TestInvite -q
 ```
 
 ## Conventions (match these)

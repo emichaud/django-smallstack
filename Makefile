@@ -15,8 +15,8 @@ help:
 	@echo "  make migrations   - Create new migrations"
 	@echo "  make superuser    - Create development superuser"
 	@echo "  make shell        - Open Django shell_plus"
-	@echo "  make test         - Run pytest with coverage summary"
-	@echo "  make coverage     - Run tests and open HTML coverage report"
+	@echo "  make test         - Run pytest on every core (PYTEST_WORKERS=0 for one process)"
+	@echo "  make coverage     - Run tests with coverage: summary + htmlcov/ report"
 	@echo "  make collectstatic - Collect static files"
 	@echo "  make docker-up    - Start Docker containers"
 	@echo "  make docker-down  - Stop Docker containers"
@@ -57,13 +57,17 @@ superuser:
 shell:
 	uv run python manage.py shell_plus
 
+# Tests run on every core (pytest-xdist). PYTEST_WORKERS=0 runs them in one
+# process, for a project whose own tests aren't safe to run in parallel.
+PYTEST_WORKERS ?= auto
+
 test:
 	uv sync --extra dev --quiet
-	uv run pytest
+	uv run pytest -n $(PYTEST_WORKERS)
 
 coverage:
 	uv sync --extra dev --quiet
-	uv run pytest --cov-report=html
+	uv run pytest -n $(PYTEST_WORKERS) --cov=apps --cov-report=term-missing:skip-covered --cov-report=html
 	@echo ""
 	@echo "HTML report: open htmlcov/index.html"
 

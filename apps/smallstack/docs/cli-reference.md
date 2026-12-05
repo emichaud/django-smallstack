@@ -10,7 +10,7 @@ Every command-line tool SmallStack provides — `manage.py` commands, Make targe
 |---|---|---|
 | Setup | `make setup` | Install deps + migrate + create dev superuser |
 | Dev | `make run` | Start dev server on port 8005 |
-| Test | `make test` | Run pytest with coverage |
+| Test | `make test` | Run pytest on every core |
 | Lint | `make lint` / `make lint-fix` | Ruff + mypy / ruff autofix |
 | Diagnose | `make mcp-doctor` / `manage.py api_doctor` | In-process health checks |
 | Smoke | `make mcp-test` / `make api-test` | HTTP smoke tests against a running server |
@@ -494,8 +494,8 @@ Every target in the `Makefile`, grouped by purpose. Run `make help` (or just `ma
 
 | Target | What it does |
 |---|---|
-| `make test` | Run pytest with coverage |
-| `make coverage` | Run tests + open `htmlcov/index.html` |
+| `make test` | Run pytest on every core (`PYTEST_WORKERS=0` for one process) |
+| `make coverage` | Run tests with coverage: summary + `htmlcov/index.html` |
 | `make lint` | Run ruff, then mypy, then the skill-index check (the full static gate) |
 | `make skills-index` | Regenerate `docs/skills/index.json` from the README skill tables |
 | `make lint-fix` | Run ruff with `--fix` (mypy has no autofix) |

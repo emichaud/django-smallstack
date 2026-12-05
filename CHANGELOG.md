@@ -9,6 +9,19 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Upgrading from 0.34.0
+- `uv sync` after you merge: `uv.lock` moves to Django 6.1.4 and four major versions (django-axes 9, croniter 7, gunicorn 27, python-dateutil 4). None needs a code change in SmallStack.
+- **A stored cron expression whose field starts at its maximum followed by `/` now means that one value** (croniter 7): `59/15 * * * *` fires at :59 only, not every 15 minutes, and `* * * * 6/1` only on Saturdays. Nothing fails; the schedule just fires differently. Look for one in your `@scheduled` cron strings and the scheduler's saved schedules, and write it as `*/15` (or `*`).
+- **`make test` runs tests in parallel** (`pytest -n auto`). Take `pytest-xdist` into both dev lists in `pyproject.toml` when you merge. If your own tests share state between them (rows another test made, a fixed port or file), they can fail in parallel: run `PYTEST_WORKERS=0 make test` until they're fixed. Coverage now comes from `make coverage`; a plain `pytest` no longer collects it.
+- gunicorn 27 answers a request whose `Transfer-Encoding` doesn't end in `chunked` (`identity`, `gzip` alone) with 400. A client sending one has to stop.
+
+### Security
+- **Django 6.1.4** (floor raised from 6.1.2). 6.1.3 and 6.1.4 fix thirteen CVEs; those that reach a site without GIS include SQL injection in the `range` and `in` lookups (CVE-2026-132092), XSS in `truncatechars_html` (CVE-2026-115868), cache poisoning via dot segments in paths (CVE-2026-125673), and changelist and password-hash leaks to view-only admin users (CVE-2026-119642, -127929, -113733).
+
+### Changed
+- **`make test` runs on every core** (pytest-xdist, a new dev tool): the suite takes about 1.5 minutes instead of 7. Coverage is no longer on for every `pytest` run, since it cost about 40% of the time: `make coverage` runs the suite with it. `PYTEST_WORKERS=0 make test` runs in one process, for a project whose own tests aren't safe to run in parallel.
+- Dependencies refreshed in `uv.lock`: django-axes 8.3 → 9.1, croniter 6.2 → 7.0, gunicorn 26.2 → 27.0, python-dateutil 3 → 4, plus patch releases (markdown, pyyaml, psycopg, pydantic, ruff, django-stubs and others).
+
 ## [0.34.0] - 2026-12-05
 
 ### Upgrading from 0.33
