@@ -270,7 +270,8 @@ Entra steps.
 **Someone new signs in and the directory says they hold `Blog.Editors`. Are
 they in the group?** Yes, during that sign-in: the account is created if it's
 their first, they're added to *Blog editors*, and they have its permissions
-straight away. The change is recorded as made by `directory:entra`.
+straight away. The change is recorded as made by `directory:<provider>`
+(`directory:entra`, `directory:okta`, …: the provider the sign-in named).
 
 **The directory removes them later. When do they lose access?** At their
 **next sign-in**. Until then they keep the group for as long as their session

@@ -446,7 +446,7 @@ roles, with `SMALLSTACK_DIRECTORY_ROLE_MAP = {"service-admins@example.com":
   (`SMALLSTACK_DIRECTORY_LOCAL_OVERRIDE` lifts it).
 - A user's page: each provider that has seen them, when, and the roles it
   sent; the *directory* badge on their directory-managed groups; `added by
-  directory:entra` on the membership row.
+  directory:<provider>` (e.g. `directory:okta`) on the membership row.
 - Findings: `directory_local_changes`, `directory_superuser`,
   `directory_reachable_superuser`, `directory_staff_orphaned`, `directory_unknown_roles`, `directory_undeclared_groups`,
   `directory_unseen_with_tokens`.
