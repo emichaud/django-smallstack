@@ -46,6 +46,7 @@ from django.views.generic import (
 
 from . import transforms as _transforms
 from .audit import ADDITION, CHANGE, DELETION, log_action
+from .exceptions import Refusal
 from .model_permissions import PermissionGate, has_model_permission, passes_gate
 
 logger = logging.getLogger(__name__)
@@ -764,9 +765,9 @@ class _CRUDContextMixin:
         cfg = self.crud_config
         missing = cfg.missing_permission(request)
         if missing:
-            raise PermissionDenied(f"You don't have {missing}.")
+            raise Refusal(f"You don't have {missing}.")
         if not cfg.has_model_permission(request, self._model_permission):
-            raise PermissionDenied(f"You need the {self._model_permission} permission for this.")
+            raise Refusal(f"You need the {self._model_permission} permission for this.")
         return super().dispatch(request, *args, **kwargs)  # type: ignore[misc]
 
     # Reserved context variable names that Django's auth/template system uses.
@@ -1576,7 +1577,7 @@ def _make_bulk_update_form_view(crud_config):
             from django.utils.html import escape
 
             if not config.has_model_permission(request, "change"):
-                raise PermissionDenied("You need the change permission for this.")
+                raise Refusal("You need the change permission for this.")
 
             allowed_fields = config.can_bulk_update_fields()
             form_class = config.form_class or config._make_form_class()
@@ -2625,7 +2626,7 @@ class CRUDView:
 
         needed = summarize_deletion(obj, user=getattr(request, "user", None), names=False).perms_needed
         if needed:
-            raise PermissionDenied(
+            raise Refusal(
                 f"Deleting this also deletes {', '.join(needed)}, which you don't have permission to delete."
             )
 
@@ -2822,7 +2823,6 @@ class CRUDView:
         """Raise 403 on a write surface the ``can_update`` / ``can_delete``
         hooks refuse. The default body of :meth:`check_object_permission`;
         split out so an override can keep it with one call."""
-        from django.core.exceptions import PermissionDenied
 
         method = (getattr(request, "method", "GET") or "GET").upper()
         tail = (getattr(request, "path", "") or "").rstrip("/").rsplit("/", 1)[-1]
@@ -2830,10 +2830,10 @@ class CRUDView:
             return  # the bulk views check the hooks per object themselves
         if tail == "delete" or method == "DELETE":
             if not cls.can_delete(obj, request):
-                raise PermissionDenied("You may not delete this record.")
+                raise Refusal("You may not delete this record.")
         elif tail == "edit" or method in ("POST", "PUT", "PATCH"):
             if not cls.can_update(obj, request):
-                raise PermissionDenied("You may not change this record.")
+                raise Refusal("You may not change this record.")
 
     @classmethod
     def on_form_valid(cls, request, form, obj, is_create=False):

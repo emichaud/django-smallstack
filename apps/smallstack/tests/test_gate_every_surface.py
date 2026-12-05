@@ -381,3 +381,27 @@ def test_sc_user_reads_apply_the_staff_mixin(nonstaff_member, staff, receiver):
     out = StringIO()
     call_command("sc", "ls", "webhooks.webhookreceipt", "--user", staff.username, stdout=out)
     assert str(receipt.pk) in out.getvalue()  # control
+
+
+def test_html_403_page_shows_the_refusal(client, staff, monkeypatch):
+    """G3-1: the browser 403 shows SmallStack's refusal, naming the permission."""
+    monkeypatch.setattr(WebhookReceiverCRUDView, "required_permission", PERM)
+    client.force_login(staff)
+    response = client.get(reverse("webhooks/receivers-list"))
+    assert response.status_code == 403
+    assert f"WebhookReceiverCRUDView requires ({PERM})" in response.content.decode()
+
+
+def test_html_403_page_shows_only_deliberate_refusals_escaped(rf):
+    from django.contrib.auth.models import AnonymousUser
+
+    from apps.smallstack.error_views import permission_denied
+    from apps.smallstack.exceptions import Refusal
+
+    request = rf.get("/")
+    request.user = AnonymousUser()
+    internal = permission_denied(request, PermissionDenied("db row 42 owned by tenant 7")).content.decode()
+    assert "tenant 7" not in internal
+    assert "You don't have permission to access this page" in internal  # the generic text
+    shown = permission_denied(request, Refusal("<b>You may not</b>")).content.decode()
+    assert "&lt;b&gt;You may not&lt;/b&gt;" in shown and "<b>You may not" not in shown

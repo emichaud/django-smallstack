@@ -20,7 +20,6 @@ import json
 from typing import Any
 from urllib.parse import urlencode
 
-from django.core.exceptions import PermissionDenied
 from django.core.paginator import Page
 from django.db.models import QuerySet
 from django.http import Http404, HttpRequest, HttpResponse
@@ -28,6 +27,7 @@ from django.shortcuts import redirect
 from django.urls import NoReverseMatch, reverse
 from django.views.generic import TemplateView
 
+from apps.smallstack.exceptions import Refusal
 from apps.smallstack.mixins import StaffRequiredMixin
 from apps.smallstack.pagination import PAGE_SIZE_CHOICES, paginate_queryset
 from apps.smallstack.sorting import build_sort_headers
@@ -131,7 +131,7 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
     def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         dfn = get_def(kwargs["key"])
         if dfn is not None and not user_may_view_model(dfn, request.user):
-            raise PermissionDenied("You need the view permission on this dataset's model.")
+            raise Refusal("You need the view permission on this dataset's model.")
         # "Start from a metric" without JavaScript sends ?metric=<key> alone:
         # load it, as the picked option's address does.
         if set(request.GET) == {"metric"}:

@@ -152,11 +152,15 @@ if getattr(settings, "SMALLSTACK_MCP_ENABLED", True):
 
 # Preview error pages in development
 if settings.DEBUG:
-    from django.views.defaults import bad_request, page_not_found, permission_denied, server_error
+    from django.views.defaults import bad_request, page_not_found, server_error
+
+    from apps.smallstack.error_views import permission_denied
+    from apps.smallstack.exceptions import Refusal
 
     urlpatterns += [
         path("_error/400/", bad_request, {"exception": Exception("preview")}),
         path("_error/403/", permission_denied, {"exception": Exception("preview")}),
+        path("_error/403-refusal/", permission_denied, {"exception": Refusal("You lack the preview permission.")}),
         path("_error/404/", page_not_found, {"exception": Exception("preview")}),
         path("_error/500/", server_error),
     ]
@@ -177,3 +181,7 @@ if settings.MEDIA_URL.startswith("/"):
             public_media_serve,
         ),
     ]
+
+# The browser 403 shows SmallStack's own refusal message (a Refusal), never other
+# exception text. See apps/smallstack/error_views.py.
+handler403 = "apps.smallstack.error_views.permission_denied"
