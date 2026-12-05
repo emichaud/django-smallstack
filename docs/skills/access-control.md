@@ -133,6 +133,9 @@ The superuser flag and permissions granted directly on the account don't
 count (group membership is the named list, and the one the access review
 attests); an inactive account holds nothing; the groups are read once per
 user object. A superuser who should see it joins the group like anyone else.
+A superuser using **View as** on a member sees what the member sees, this
+content included; the view is recorded (see *View as* below, and
+`SMALLSTACK_VIEW_AS_ENABLED`).
 Use it only for this: everywhere else `has_perm` is the check.
 
 ## Declare a group
@@ -334,31 +337,79 @@ ModelAdmin's per-object `has_change_permission(request, obj)` and
 A superuser can browse the site as another account sees it
 (`apps/access/view_as.py`): **View as** on the Access user page and the User
 Manager page posts to `access:view_as`, which stores the view in the admin's
-session, records `view_as_started`, and lands on `LOGIN_REDIRECT_URL`. Two
-middlewares carry it:
+session, records `view_as_started`, and lands on `LOGIN_REDIRECT_URL`.
 
-- `ViewAsMiddleware`, right after `AuthenticationMiddleware`: puts the viewed
-  account on `request.user`, the admin on `request.real_user`, and the view on
-  `request.view_as`. It re-checks on **every** request (`view_as.refusal`: the
-  admin is an active superuser, the account is active, isn't a superuser and
-  isn't the admin; the 30 minutes haven't run out) and ends the view when any
-  of these fails.
-- `ViewAsReadOnlyMiddleware`, right after `ActivityMiddleware`: refuses any
-  method but GET/HEAD/OPTIONS (a message and back to the referring page; a bare
-  403 to htmx, JSON to an API call) and runs everything else inside a
-  transaction that always rolls back, so a page that writes as it renders
-  writes nothing. Signing out ends the view first; `access:view_as_exit` ends it
-  and returns to the page it started from.
+Settings: `SMALLSTACK_VIEW_AS_ENABLED` (default `True`; off hides the button,
+refuses a start and ends a view in progress at its next request) and
+`SMALLSTACK_VIEW_AS_MAX_MINUTES` (default `30`). Two middlewares carry it, and
+their order matters:
+
+```python
+MIDDLEWARE = [
+    ...,
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.access.providers.easyauth.EasyAuthMiddleware",  # if used: BEFORE ViewAsMiddleware
+    "apps.access.view_as.ViewAsMiddleware",
+    "apps.access.context.ActorMiddleware",
+    ...,
+    "apps.activity.middleware.ActivityMiddleware",
+    "apps.access.view_as.ViewAsReadOnlyMiddleware",
+    ...,
+]
+```
+
+- `ViewAsMiddleware`, after `AuthenticationMiddleware` **and after every other
+  middleware that sets `request.user`** (`EasyAuthMiddleware`, or your own
+  proxy-header sign-in): one placed after it overwrites the viewed account with
+  the admin while the bar still says "viewing as". It puts the viewed account
+  on `request.user`, the admin on `request.real_user`, and the view on
+  `request.view_as`. It re-checks on **every** request (`view_as.refusal`:
+  View as is on, the admin is an active superuser, the account is active,
+  isn't a superuser and isn't the admin; the time box hasn't run out) and ends
+  the view when any of these fails.
+- `ViewAsReadOnlyMiddleware`, after `ActivityMiddleware`: refuses any method
+  but GET/HEAD/OPTIONS (a message and back to the referring page; a bare 403
+  to htmx, JSON to an API call) and runs everything else inside a transaction
+  that always rolls back, so a page that writes as it renders writes nothing.
+  It also adds the bar to every `text/html` response that lacks it.
+
+`manage.py check` warns when the order is wrong: `access.W101`
+(`ViewAsMiddleware` before `AuthenticationMiddleware` or `EasyAuthMiddleware`,
+after `ActorMiddleware`, or missing) and `access.W102`
+(`ViewAsReadOnlyMiddleware` missing, or before `ActivityMiddleware`).
+
+**How a view ends.** `access:view_as_exit` (POST) ends it and returns to the
+page it started from. Only a real sign-out ends it otherwise: the POST to
+`logout`, or any code that calls `django.contrib.auth.logout` (the
+`user_logged_out` receiver). A GET to a logout URL is an ordinary read and
+ends nothing. A view is otherwise ended when a request notices it has expired
+or is no longer allowed. An expired view's `view_as_ended` is dated at its
+expiry, with the duration capped at the time box; a view whose session died
+first (expired, cleared, the browser gone) is closed when the admin next
+signs in or starts another view.
 
 Attribution stays with the admin: `current_actor()` reads `request.real_user`
-first, the request log records it, and `view_as_ended` carries the reason
-(`exited`, `expired`, `signed out`, `no longer allowed`, `account deleted`) and
-the duration. Both events are the *Viewed as* family under **Changes**.
-`{% if request.view_as %}` is true for the whole view; the bar
-(`access/includes/view_as_bar.html`) is in `smallstack/base.html`, `403.html`
-and `404.html`. A page with its own `<body>` that should show it includes the
-same partial. Tokens never see a view: REST and MCP authenticate in the view
-and act as the token's owner.
+first, the request log records it on `RequestLog.user` and the viewed account
+on `RequestLog.viewed_as`, and `view_as_ended` carries the reason (`exited`,
+`expired`, `signed out`, `no longer allowed`, `account deleted`), the
+duration, and the `view` id its `view_as_started` carries. Both events are the
+*Viewed as* family under **Changes**. `{% if request.view_as %}` is true for
+the whole view; the bar (`access/includes/view_as_bar.html`) is in
+`smallstack/base.html`, `403.html` and `404.html`, and the read-only middleware
+adds it to any other HTML page (Django admin, Swagger, the blog, the status
+page, error pages).
+
+**Tokens never see a view.** A request with `Authorization: Bearer` is never in
+the view, even when the browser also sends the admin's session cookie (Swagger's
+Authorize, a same-origin script): it acts as the token's owner, with the
+owner's rights, and isn't read-only.
+
+**It shows group-only content.** The view is the account's view, so a page
+gated on `group_has_perm` (named people only, superusers excluded) opens for
+the admin while viewing as a member. That is by design, and it is recorded:
+`view_as_started` names the admin and the account. A project where no one may
+ever see such content but its named members sets
+`SMALLSTACK_VIEW_AS_ENABLED=False`.
 
 A page that **must** write on GET to work (rare, and worth avoiding anyway)
 renders as if it had, then the write is undone. Code that needs the
