@@ -48,6 +48,10 @@ class AccessEvent(models.Model):
         USER_DELETED = "user_deleted", "Account deleted"
         REVIEW_SIGNED = "review_signed", "Access review signed"
         DIRECTORY_ROLE_SET = "directory_role_set", "Directory role set"
+        VIEW_AS_STARTED = "view_as_started", "Viewing as started"
+        VIEW_AS_ENDED = "view_as_ended", "Viewing as ended"
+        IDENTITY_LINKED = "identity_linked", "Directory identity linked"
+        IDENTITY_UNLINKED = "identity_unlinked", "Directory identity unlinked"
 
     #: Kinds that widen access. They log at WARNING and head the review list.
     GRANTS = frozenset(
@@ -58,6 +62,8 @@ class AccessEvent(models.Model):
             Kind.STAFF_ON,
             Kind.SUPERUSER_ON,
             Kind.ACTIVATED,
+            # Whoever holds that subject in the directory now signs in as the account.
+            Kind.IDENTITY_LINKED,
         }
     )
 
@@ -184,8 +190,20 @@ class ManagedGroup(models.Model):
             "description": self.description,
             "declared_permissions": list(self.declared_permissions or []),
             "directory_role": self.directory_role or "",
+            "directory_accepts": self.accepts,
             "grants_staff": self.grants_staff,
         }
+
+    @property
+    def accepts(self) -> list[str]:
+        """The other values its declaration accepts for the role (none for a
+        group marked on the pages)."""
+        if self.source != self.Source.CODE or not self.directory_role:
+            return []
+        from .registry import declared_groups
+
+        spec = next((s for s in declared_groups() if s.name == self.group.name), None)
+        return list(spec.accepts) if spec is not None and spec.directory_role == self.directory_role else []
 
 
 class DirectoryIdentity(models.Model):

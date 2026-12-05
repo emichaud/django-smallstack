@@ -29,6 +29,7 @@
             {% elif target.is_superuser %}<p class="access-note">A superuser passes every permission check; groups don't narrow it.</p>{% endif %}
             <div class="access-actions">
                 <a href="{% url 'manage/users-update' target.pk %}" class="btn-outline btn-sm">Edit in User Manager</a>
+                {% if can_view_as %}{% include "access/includes/view_as_button.html" %}{% endif %}
                 {% if can_revoke and tokens %}
                 <form method="post" action="{% url 'access:user_revoke' target.pk %}" class="inline-form">{% csrf_token %}
                     <button type="submit" class="btn-danger btn-sm" data-confirm="Revoke every live token and end every session of {{ target.get_username }}?">Revoke tokens &amp; sign out</button>

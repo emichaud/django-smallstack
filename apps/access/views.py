@@ -43,7 +43,7 @@ from apps.smallstack.pagination import paginate_queryset
 from apps.smallstack.redaction import redact_path
 from apps.smallstack.stat_lists import render_stat_list, stat_list_row
 
-from . import reviews, services
+from . import reviews, services, view_as
 from .models import AccessEvent, EvidenceBundle, ManagedGroup
 from .registry import Finding, declared_groups, run_checks
 from .services import CHANGE_MEMBERSHIP, READ_ACCESS_REFUSAL, can_read_access
@@ -609,6 +609,7 @@ class UserDetailView(AccessPageView):
                 "check": services.explain(user, perm) if perm else None,
                 "perm": perm,
                 "can_revoke": not services.revoke_all_refusal(self.request.user, user),
+                "can_view_as": not view_as.refusal(self.request.user, user),
                 "can_remove_direct": not services.direct_permission_refusal(self.request.user, user),
             }
         )
@@ -686,6 +687,34 @@ def user_revoke(request: HttpRequest, pk: int) -> HttpResponse:
     return redirect("access:user_detail", pk=pk)
 
 
+@require_POST
+def view_as_start(request: HttpRequest, pk: int) -> HttpResponse:
+    """Begin viewing the site as this account, read-only (:mod:`.view_as`).
+    Superusers only; ``view_as.refusal`` decides, as it does for the button."""
+    target = get_object_or_404(User, pk=pk)
+    if getattr(request, "view_as", None) is not None:
+        raise PermissionDenied("Exit the current view first.")
+    why = view_as.refusal(request.user, target)
+    if why:
+        raise PermissionDenied(why)
+    back = request.headers.get("Referer", "")
+    if not url_has_allowed_host_and_scheme(back, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        back = reverse("access:user_detail", kwargs={"pk": pk})
+    view_as.start(request, target, back=back)
+    return redirect(settings.LOGIN_REDIRECT_URL)
+
+
+@require_POST
+def view_as_exit(request: HttpRequest) -> HttpResponse:
+    """End the view and go back to the page it started from."""
+    back = view_as.end(request, "exited")
+    if back and url_has_allowed_host_and_scheme(
+        back, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return redirect(back)
+    return redirect(settings.LOGIN_REDIRECT_URL)
+
+
 # --- Events -------------------------------------------------------------------
 
 
@@ -705,10 +734,12 @@ EVENT_FAMILIES: dict[str, tuple[str, frozenset[str]]] = {
                 _K.STAFF_OFF,
                 _K.SUPERUSER_OFF,
                 _K.DEACTIVATED,
+                _K.IDENTITY_UNLINKED,
             }
         ),
     ),
     "accounts": ("Accounts", frozenset({_K.USER_CREATED, _K.USER_DELETED, _K.ACTIVATED, _K.DEACTIVATED})),
+    "directory": ("Directory links", frozenset({_K.IDENTITY_LINKED, _K.IDENTITY_UNLINKED})),
     "groups": (
         "Groups",
         frozenset(
@@ -723,6 +754,7 @@ EVENT_FAMILIES: dict[str, tuple[str, frozenset[str]]] = {
     ),
     "credentials": ("Tokens & sessions", frozenset({_K.TOKEN_REVOKED, _K.SESSIONS_ENDED})),
     "reviews": ("Reviews", frozenset({_K.REVIEW_SIGNED})),
+    "viewing": ("Viewed as", frozenset({_K.VIEW_AS_STARTED, _K.VIEW_AS_ENDED})),
 }
 #: The change log's columns: key → (label, order-by fields). Default ``-at``.
 EVENT_COLUMNS: dict[str, tuple[str, tuple[str, ...]]] = {

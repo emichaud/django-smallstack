@@ -1,4 +1,4 @@
-{% load access_approval_tags %}{% comment %}The decision card for an access.membership request: what approving will actually do,
+{% load smallstack_access_approvals %}{% comment %}The decision card for an access.membership request: what approving will actually do,
 read from the database (the request's target account and the live group), never from the
 free-form context. Receives req, kind, context, target, request.{% endcomment %}
 {% access_membership_proposal req as plan %}

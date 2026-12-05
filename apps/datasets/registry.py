@@ -15,7 +15,10 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Callable, Iterator, Optional
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Optional
+
+if TYPE_CHECKING:
+    from apps.smallstack.model_permissions import PermissionGate
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +72,17 @@ class DatasetDef:
     # builder offers unit-appropriate formats. Undeclared columns fall back to
     # a name heuristic (``*_seconds`` → seconds, ``*_minutes`` → minutes).
     units: Optional[dict] = None
+    # A gate beyond ``access`` on every dataset surface (browse, REST, MCP,
+    # metrics, dashboards, reports, calendars): a permission, a list of them
+    # (all needed) or ``callable(request) -> bool``. A dataset doesn't go
+    # through its model's CRUDView, so a view's ``required_permission`` or
+    # narrowing mixin doesn't reach it; repeat the gate here
+    # (``datasets.W001`` flags one that doesn't).
+    required_permission: PermissionGate | None = None
+    # The deliberate opposite: this dataset is meant to be readable by people
+    # its model's CRUDView refuses (a staff-wide total over restricted rows).
+    # Silences ``datasets.W001``; says so in the code instead of by omission.
+    wider_than_view: bool = False
 
     def __post_init__(self) -> None:
         if not self.label:
@@ -115,6 +129,8 @@ def dataset(
     link: Any = None,
     access: str = "staff",
     units: Optional[dict] = None,
+    required_permission: PermissionGate | None = None,
+    wider_than_view: bool = False,
 ) -> Callable[[Callable], Callable]:
     """Decorator: register a function returning a QuerySet as a named dataset.
 
@@ -146,9 +162,17 @@ def dataset(
 
     ``units=`` names a column's semantic unit (``"seconds"``, ``"minutes"``,
     ``"currency"``, ``"percent"``, …), shown as the schema column's ``unit``.
+
+    ``required_permission=`` gates every dataset surface on a permission, a
+    list of them, or ``callable(request) -> bool`` (the request may carry only
+    ``.user``). Declare it when the model's CRUDView declares one: a dataset
+    doesn't go through the view. ``wider_than_view=True`` says instead that
+    the dataset is meant to be readable by people the view refuses.
     """
     if access not in ACCESS_LEVELS:
         raise ValueError(f"@dataset({key!r}): access must be one of {sorted(ACCESS_LEVELS)}, got {access!r}")
+    if required_permission is not None and wider_than_view:
+        raise ValueError(f"@dataset({key!r}): required_permission and wider_than_view=True contradict each other")
     if filters is not None:
         import warnings
 
@@ -177,6 +201,8 @@ def dataset(
                 link=link,
                 access=access,
                 units=units,
+                required_permission=required_permission,
+                wider_than_view=wider_than_view,
             )
         )
         return fn
@@ -209,12 +235,18 @@ def user_may_view_model(dfn: "DatasetDef", user: Any) -> bool:
     API tokens and the other access models always do; otherwise when the
     model's CRUDView sets ``model_permissions``) needs that model's ``view``
     permission on every dataset surface, staff included, so a dataset can't
-    show what the model's own pages refuse. ``user=None`` is a trusted
-    internal call. A dataset whose model can't be resolved is refused.
+    show what the model's own pages refuse. The dataset's own
+    ``required_permission``, when declared, must pass too. ``user=None`` is a
+    trusted internal call. A dataset whose model can't be resolved is refused.
     """
     if user is None:
         return True
-    from apps.smallstack.model_permissions import has_model_permission, model_checks_permissions
+    from types import SimpleNamespace
+
+    from apps.smallstack.model_permissions import has_model_permission, model_checks_permissions, passes_gate
+
+    if not passes_gate(dfn.required_permission, SimpleNamespace(user=user), owner=f"dataset {dfn.key!r}"):
+        return False
 
     from .core import get_dataset
 

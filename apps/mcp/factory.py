@@ -66,7 +66,14 @@ def _has_staff_mixin(view_cls) -> bool:
 
 def _permission_refusal(view_cls, request, action: str) -> dict[str, Any] | None:
     """A ``not_permitted`` error when the view checks Django model permissions
-    (``model_permissions``) and the caller lacks ``action`` on its model."""
+    (``model_permissions``) and the caller lacks ``action`` on its model, or
+    the view is gated by something it doesn't hold (``required_permission``)
+    or by a mixin MCP can't evaluate."""
+    refusal = view_cls.off_page_refusal()
+    if refusal:
+        return _tool_error("not_permitted", refusal)
+    if not view_cls.passes_required_permission(request):
+        return _tool_error("not_permitted", f"you don't have the permission {view_cls.__name__} requires")
     if view_cls.has_model_permission(request, action):
         return None
     return _tool_error("not_permitted", f"you need the {action} permission on {view_cls.model.__name__}")

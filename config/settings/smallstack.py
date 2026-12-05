@@ -311,6 +311,17 @@ SMALLSTACK_DIRECTORY_LINK_BY_EMAIL = config("SMALLSTACK_DIRECTORY_LINK_BY_EMAIL"
 # The name the manifest suggests for each directory group: prefix + group
 # name. Empty → "APP - <BRAND_NAME> - ".
 SMALLSTACK_DIRECTORY_GROUP_PREFIX = config("SMALLSTACK_DIRECTORY_GROUP_PREFIX", default="")
+# Azure App Service / Container Apps "Easy Auth" (apps/access/providers/easyauth.py).
+# Trust the X-MS-CLIENT-PRINCIPAL* headers it adds. Only where every request
+# reaches the app through Easy Auth, which strips any copy a client sends:
+# anywhere else (local dev, a port reachable directly) anyone can send them
+# and sign in as anyone. Off: the reader and its middleware ignore them.
+SMALLSTACK_EASYAUTH_TRUSTED = config("SMALLSTACK_EASYAUTH_TRUSTED", default=False, cast=bool)
+# Paths EasyAuthMiddleware lets through without a recognised role.
+SMALLSTACK_EASYAUTH_PUBLIC_PATHS: tuple[str, ...] = ("/health/", "/static/", "/status/")
+# How long the middleware trusts its last sync of an unchanged claim before
+# syncing again (a changed claim always syncs at once). 0 syncs every request.
+SMALLSTACK_EASYAUTH_RESYNC_SECONDS = config("SMALLSTACK_EASYAUTH_RESYNC_SECONDS", default=300, cast=int)
 
 # ---------------------------------------------------------------------------
 # Explorer

@@ -109,6 +109,9 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # A superuser viewing the site as another account: swaps request.user for
+    # that account, keeping the admin on request.real_user (apps.access.view_as).
+    "apps.access.view_as.ViewAsMiddleware",
     # Names the signed-in user as the actor of any access change made in the
     # request (apps.access records them from model signals, which carry no request).
     "apps.access.context.ActorMiddleware",
@@ -118,6 +121,9 @@ MIDDLEWARE = [
     "django_htmx.middleware.HtmxMiddleware",
     "apps.smallstack.middleware.HtmxLoginRedirectMiddleware",
     "apps.activity.middleware.ActivityMiddleware",
+    # ...and keeps that view read-only: refuses changing requests, rolls back
+    # the rest. After ActivityMiddleware, so the request log entry is kept.
+    "apps.access.view_as.ViewAsReadOnlyMiddleware",
     # Retires a notification only once its target actually opened (2xx), so a
     # click that 403s doesn't consume the unread badge.
     "apps.notifications.middleware.NotificationReadOnArrivalMiddleware",

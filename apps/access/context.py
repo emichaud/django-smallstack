@@ -31,7 +31,9 @@ def current_actor() -> Any:
     with that token belongs to its owner."""
     actor = _actor.get()
     if isinstance(actor, HttpRequest):
-        actor = getattr(actor, "user", None)
+        # While a superuser views the site as someone (apps.access.view_as),
+        # anything that still changes is theirs, not the viewed account's.
+        actor = getattr(actor, "real_user", None) or getattr(actor, "user", None)
     return actor if actor is not None and getattr(actor, "is_authenticated", False) else None
 
 

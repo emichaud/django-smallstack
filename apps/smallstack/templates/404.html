@@ -16,5 +16,6 @@
         <p class="error-message">The page you're looking for doesn't exist or has been moved.</p>
         <a href="/" class="error-home">Go Home</a>
     </div>
+    {% if request.view_as %}{% include "access/includes/view_as_bar.html" %}{% endif %}
 </body>
 </html>

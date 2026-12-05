@@ -141,6 +141,22 @@ def _message(event: AccessEvent) -> str:
             return f"{who} made group {group!r} local again (was directory role {event.detail.get('from', '')!r})"
         staff = " (members made staff)" if event.detail.get("staff") else ""
         return f"{who} made group {group!r} directory-managed with role {to!r}{staff}"
+    if kind in (AccessEvent.Kind.IDENTITY_LINKED, AccessEvent.Kind.IDENTITY_UNLINKED):
+        d = event.detail
+        identity = f"directory:{d.get('provider', '')} subject {d.get('subject', '')!r}"
+        if kind == AccessEvent.Kind.IDENTITY_UNLINKED:
+            return f"{who} unlinked {subject} from {identity}"
+        how = {"email": " (matched by email)", "project": " (linked by the project)"}.get(str(d.get("how", "")), "")
+        return f"{who} linked {subject} to {identity}{how}"
+    if kind == AccessEvent.Kind.VIEW_AS_STARTED:
+        minutes = event.detail.get("minutes", "?")
+        return f"{who} started viewing the site as {subject}, read-only, for up to {minutes} minutes"
+    if kind == AccessEvent.Kind.VIEW_AS_ENDED:
+        seconds = int(event.detail.get("seconds") or 0)
+        why = str(event.detail.get("reason", "ended"))
+        if seconds:
+            why += f", after {seconds // 60}m {seconds % 60}s"
+        return f"{who} stopped viewing the site as {subject} ({why})"
     if kind == AccessEvent.Kind.REVIEW_SIGNED:
         d = event.detail
         return (

@@ -244,14 +244,17 @@ def view_count() -> int:
 
 def _view_permits(view: IndexedView, user: Any) -> bool:
     """The CRUDView's own ``view`` check, for a view with ``model_permissions``
-    on (Explorer's views read their setting). A view that doesn't check model
-    permissions permits everyone; one whose check raises permits no one."""
+    on (Explorer's views read their setting) or a ``required_permission``. A
+    view that checks neither permits everyone; one whose check raises, or
+    whose mixins narrow access in a way search can't evaluate, permits no one."""
     from types import SimpleNamespace
 
     view_cls: Any = view.view_cls
     try:
+        if view_cls.off_page_refusal():
+            return False
         if not view_cls.uses_model_permissions():
-            return True
+            return bool(view_cls.passes_required_permission(SimpleNamespace(user=user)))
         return bool(view_cls.has_model_permission(SimpleNamespace(user=user), "view"))
     except AttributeError:
         return True  # not a CRUDView (a bare registration): nothing to ask

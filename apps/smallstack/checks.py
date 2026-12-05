@@ -1,6 +1,7 @@
-"""System checks for SmallStack's own release metadata.
+"""System checks for SmallStack: release metadata, and CRUDView gates the
+off-page surfaces can't see.
 
-Currently one: the version SmallStack advertises is derived from the *installed
+The first: the version SmallStack advertises is derived from the *installed
 distribution*, not from `pyproject.toml`. That is a build artifact, so it can
 silently lag the source of truth — and every surface that reports a version
 (`SMALLSTACK_VERSION`, `MCP_SERVER_VERSION`, OpenAPI `info.version`) reads from
@@ -11,6 +12,15 @@ The failure is silent by construction: nothing errors, the app serves a
 plausible number, and a downstream consumer making a compatibility decision from
 `info.version` gets a confident wrong answer. Same shape as the three checks in
 `apps/tasks/checks.py` — convert a silent drift into a loud one.
+
+The last (``smallstack.W003``): a CRUDView whose mixin narrows access past
+staff gates its pages, but REST, MCP and search don't run mixins. They refuse
+such a view rather than serve what the page refuses; the check says why, before
+someone finds out from a 403.
+
+``smallstack.E001``: a project template tag library with the same name as one
+of SmallStack's. Django keeps one per name and only warns, so a page breaks on
+``{% load %}`` far from the cause.
 """
 
 from __future__ import annotations
@@ -101,3 +111,110 @@ def check_api_session_csrf_switch(app_configs: Any, **kwargs: Any) -> list[Check
             id="smallstack.W002",
         )
     ]
+
+
+def _crud_views() -> list[Any]:
+    """Every concrete CRUDView subclass, once the URLconf (which imports the
+    views modules) has loaded."""
+    from django.urls import get_resolver
+
+    from apps.smallstack.crud import CRUDView
+
+    get_resolver().url_patterns  # noqa: B018 — imports every views module
+    seen: list[Any] = []
+    stack = list(CRUDView.__subclasses__())
+    while stack:
+        cls = stack.pop()
+        if cls not in seen:
+            seen.append(cls)
+            stack.extend(cls.__subclasses__())
+    return [c for c in seen if getattr(c, "model", None) is not None]
+
+
+@register()
+def check_off_page_surfaces_see_the_gate(app_configs: Any, **kwargs: Any) -> list[CheckWarning]:
+    """A CRUDView on REST, MCP or search whose mixin narrows access in a way
+    those surfaces can't evaluate. They refuse it (fail closed), so its API is
+    403 for everyone until the view says what it requires."""
+    out: list[CheckWarning] = []
+    for view in sorted(_crud_views(), key=lambda c: f"{c.__module__}.{c.__qualname__}"):
+        if not (view.enable_api or view.enable_mcp or view.enable_search):
+            continue
+        unseen = view.unevaluated_mixins()
+        if not unseen:
+            continue
+        names = ", ".join(m.__name__ for m in unseen)
+        out.append(
+            CheckWarning(
+                f"{view.__module__}.{view.__qualname__} is narrowed by {names}, which REST, MCP and search "
+                "don't run, so they refuse every request to it.",
+                hint=(
+                    "Declare required_permission on the CRUDView (a permission, a list of them, or a "
+                    "callable(request) -> bool), so the page and every other surface check the same thing. "
+                    "Overriding has_model_permission also works."
+                ),
+                obj=view,
+                id="smallstack.W003",
+            )
+        )
+    return out
+
+
+def _tag_library_sources() -> dict[str, list[str]]:
+    """Every template tag library name → the modules that define it: each
+    installed app's ``templatetags`` package, and ``libraries`` in each
+    Django ``TEMPLATES`` entry (the same sources ``templates.W003`` reads)."""
+    from django.template.backends.django import get_template_tag_modules
+
+    sources: dict[str, list[str]] = {}
+    for conf in getattr(settings, "TEMPLATES", []):
+        if conf.get("BACKEND") != "django.template.backends.django.DjangoTemplates":
+            continue
+        for name, module in (conf.get("OPTIONS") or {}).get("libraries", {}).items():
+            sources.setdefault(name, []).append(str(module))
+    for name, module in get_template_tag_modules():
+        sources.setdefault(name, []).append(module)
+    return sources
+
+
+def _is_framework_module(module: str) -> bool:
+    from apps.smallstack.template_hygiene import FRAMEWORK_APPS
+
+    parts = module.split(".")
+    return len(parts) > 2 and parts[0] == "apps" and parts[1] in FRAMEWORK_APPS and parts[2] == "templatetags"
+
+
+@register()
+def check_framework_tag_libraries_not_shadowed(app_configs: Any, **kwargs: Any) -> list[Any]:
+    """A project tag library with the same name as one of SmallStack's.
+
+    Django keeps one library per name, the last app in INSTALLED_APPS (or a
+    ``TEMPLATES`` ``libraries`` entry) winning, and only warns
+    (``templates.W003``). So either the project's pages or SmallStack's break
+    on ``{% load %}``, depending on app order, with an error that names a
+    missing tag rather than the collision. This is an error: rename the
+    project's library.
+    """
+    from django.core.checks import Error
+
+    out: list[Any] = []
+    for name, modules in sorted(_tag_library_sources().items()):
+        ours = [m for m in modules if _is_framework_module(m)]
+        theirs = [m for m in modules if not _is_framework_module(m)]
+        if not ours or not theirs:
+            continue
+        out.append(
+            Error(
+                f"The template tag library {name!r} is defined by SmallStack ({', '.join(ours)}) and by "
+                f"{', '.join(theirs)}. Django keeps only one, so {{% load {name} %}} breaks either SmallStack's "
+                "pages or yours.",
+                hint=(
+                    f"Rename your library (the module {theirs[0].rsplit('.', 1)[-1]}.py, or its TEMPLATES "
+                    "'libraries' key) and its {% load %} lines; a project prefix such as "
+                    f"'<project>_{name}' can't collide. SmallStack's libraries are smallstack_* or named for "
+                    "their app."
+                ),
+                id="smallstack.E001",
+            )
+        )
+    return out

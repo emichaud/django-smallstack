@@ -137,7 +137,9 @@ Before writing any templates, CRUDView's generic templates handle:
 Who may use the pages is up to `mixins` (logged in by default, `[StaffRequiredMixin]` for staff) and
 the per-row hooks (`can_update`, `can_delete`, `check_object_permission`). Set `model_permissions = True`
 and every surface also checks Django's model permissions (`view`, `add`, `change`, `delete`), the ones
-you grant with groups for Django admin.
+you grant with groups for Django admin. A view that needs one permission of its own sets
+`required_permission = "app.codename"`; put the rule there rather than only in a mixin, because the
+REST, MCP and search surfaces don't run mixins (a view whose mixin they can't evaluate is refused there).
 
 This is enough for many internal tools. You only need custom templates when you want the title bar pattern, stat cards, search, or other enhancements.
 

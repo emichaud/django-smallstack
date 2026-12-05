@@ -1,0 +1,4 @@
+{% comment %}The "View as" button for an account's page. Needs target; shows only where the POST succeeds (view_as.refusal).{% endcomment %}
+<form method="post" action="{% url 'access:view_as' target.pk %}" class="inline-form">{% csrf_token %}
+    <button type="submit" class="btn-outline btn-sm" title="Browse the site as {{ target.get_username }} sees it. Read-only; ends after 30 minutes.">View as {{ target.get_username }}</button>
+</form>

@@ -29,6 +29,7 @@ class DatasetsConfig(AppConfig):
         from django.db import connections
         from django.db.backends.signals import connection_created
 
+        from . import checks  # noqa: F401 — registers datasets.W001
         from .core import install_sqlite_median
 
         # The median aggregate on SQLite: every new connection, and any opened

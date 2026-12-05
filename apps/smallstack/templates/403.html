@@ -16,5 +16,6 @@
         <p class="error-message">You don't have permission to access this page. If you think this is a mistake, contact the site administrator.</p>
         <a href="/" class="error-home">Go Home</a>
     </div>
+    {% if request.view_as %}{% include "access/includes/view_as_bar.html" %}{% endif %}
 </body>
 </html>

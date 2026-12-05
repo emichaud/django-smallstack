@@ -743,7 +743,7 @@ def set_directory_role(group: Group, role: str, *, staff: bool = False, actor: A
         taken = directory_groups().get(role)
         if taken is not None and taken.group_id != group.pk:
             raise GroupRefused(f"Role {role!r} already belongs to group {taken.group.name!r}.", 400)
-        if any(spec.directory_role == role for spec in declared_groups()):
+        if any(role in spec.directory_roles for spec in declared_groups()):
             raise GroupRefused(f"Role {role!r} is declared in code for another group.", 400)
     managed = managed_for(group)
     before = (managed.directory_role or "", managed.grants_staff) if managed else ("", False)

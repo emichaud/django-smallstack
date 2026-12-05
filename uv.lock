@@ -357,6 +357,17 @@ postgres = [
     { name = "psycopg", extra = ["binary"] },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "django-stubs" },
+    { name = "mypy" },
+    { name = "openapi-spec-validator" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "pytest-django" },
+    { name = "ruff" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "croniter", specifier = ">=6.2.4" },
@@ -386,6 +397,17 @@ requires-dist = [
     { name = "whitenoise", specifier = ">=6.6" },
 ]
 provides-extras = ["dev", "postgres"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "django-stubs", specifier = ">=5.1" },
+    { name = "mypy", specifier = ">=1.11" },
+    { name = "openapi-spec-validator", specifier = ">=0.7" },
+    { name = "pytest", specifier = ">=7.0" },
+    { name = "pytest-cov", specifier = ">=4.0" },
+    { name = "pytest-django", specifier = ">=4.5" },
+    { name = "ruff", specifier = ">=0.1" },
+]
 
 [[package]]
 name = "django-stubs"

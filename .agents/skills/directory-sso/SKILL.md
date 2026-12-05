@@ -44,8 +44,10 @@ stable subject) and *a list of role strings*:
 
 Everything from "list of strings" downward is identical, and lives in
 `apps/access/directory.py`. The only provider-specific code is reading the
-claim: ten to thirty lines, kept in the project that signs in that way, never
-upstream.
+claim: ten to thirty lines, kept in the project that signs in that way. The
+exception is Easy Auth, whose header shape the platform fixes: its reader and
+middleware ship in `apps/access/providers/easyauth.py` (see *Entra, step by
+step*).
 
 ## The two calls
 
@@ -73,6 +75,28 @@ gets no stamp; prefer `sign_in`. Call it on every authenticated request if your 
 re-sends claims, or once per session on the sign-in callback; it's idempotent
 and cheap (one query per directory-managed group plus the user's groups).
 
+**When the project already knows the account.** `resolve_identity` matches by
+subject, then (by default) by email, then creates an account. A project that
+already maps people to accounts its own way (its own table keyed on the Entra
+`oid`, say) shouldn't let it guess: link the pair once, and every later
+`sign_in` / `sign_in_or_refuse` finds that account by subject.
+
+```python
+from apps.access.directory import IdentityConflict, link_identity
+
+link_identity(account, "entra", oid, email=email, name=name)  # idempotent
+```
+
+It never moves an identity: a subject already linked to another account, or an
+account already linked to a different subject of the same provider, raises
+`IdentityConflict` (either would sign one person in as someone else). Unlink in
+the admin first if that's really what you mean.
+
+Every link to an account that already existed (this call, or sign-in matching
+by email) is recorded as an `identity_linked` access event, a grant; deleting an
+identity records `identity_unlinked`. Both are under *Directory links* on the
+Changes page.
+
 What `sync_roles` guarantees:
 
 - Directory-managed groups (declared with `directory_role`) are set to
@@ -81,13 +105,21 @@ What `sync_roles` guarantees:
 - **`roles=None` changes nothing.** A missing claim is a misconfiguration (the
   app registration was edited, the token version changed), not "this person
   holds nothing"; stripping everyone who signs in that morning is the wrong
-  answer. It logs a warning and stamps `last_seen_at`. **`[]` strips**: the
+  answer. It logs a warning (once per account until the process restarts,
+  since a proxy sends the claim on every request) and stamps `last_seen_at`. **`[]` strips**: the
   directory said they hold no roles.
 - `is_staff` is set when any resulting group was declared `staff=True`. It is
-  never unset by the sync (a local administrator may have set it); use a
-  finding, not the sync, to review staff.
+  never unset by the sync (a local administrator may have set it). The
+  `directory_staff_orphaned` finding lists accounts a directory group made
+  staff that are in no staff group now; take the flag off there.
 - `is_superuser` is never touched. The `directory_superuser` finding goes red
-  if a backend does it anyway.
+  if a backend does it anyway, and `directory_reachable_superuser` goes red
+  for a superuser account that has a directory identity (the directory never
+  granted it, but whoever holds that subject is a superuser here).
+- `resolve_identity` **never links a superuser by email**: the person gets a
+  separate, unprivileged account and a warning is logged. Linking a
+  superuser is only ever deliberate, through `link_identity`, and the finding
+  above still flags it.
 - Every change is recorded from `directory:<provider>` through the same
   signals as any other access change.
 
@@ -131,6 +163,26 @@ map_directory_role("Log reader", "Logs.Reader")
 Okta group name, the key in your Cloudflare policy. Keep to
 `[A-Za-z0-9._-]` and treat it as permanent (renaming is a migration in both
 places; display names can change freely).
+
+**Other values for the same group: `accepts=`.** When the directory sends a
+different value for a group you've declared (an app role renamed in Entra
+while the old one is still assigned, a value you can't change), list it on
+the declaration:
+
+```python
+register_group("Event planner", permissions=[...], directory_role="Events.Planner",
+               accepts=["Events.Organiser"])
+map_directory_role("Log reader", "Logs.Reader", accepts=["Ops.Logs"])
+```
+
+The sync reads an accepted value as the `directory_role`: the group is set,
+the identity's roles show `Events.Planner`, and it's never an *unknown role*.
+The manifest lists only `directory_role`, the group page shows the aliases,
+and no value may mean two groups (a `ValueError` at import). Prefer it to
+`SMALLSTACK_DIRECTORY_ROLE_MAP`: the setting rewrites a value for every
+declaration, SmallStack's own tests included, while an alias belongs to its
+declaration and goes where it goes. Keep the setting for a provider whose
+values can't be keys at all (Google group emails).
 
 ### Failing closed without creating accounts
 
@@ -195,31 +247,51 @@ shared secret header): anyone who can reach the app directly could send them.
    Group-to-role assignment needs Entra ID P1. Only *direct* members of the
    assigned group get the role: nested groups aren't honoured, so use flat or
    dynamic groups.
-4. **Read the claim.** Behind Easy Auth:
+4. **Sign people in.** Behind Easy Auth (App Service or Container Apps
+   authentication), use the shipped middleware, right after
+   `AuthenticationMiddleware`:
 
    ```python
-   import base64, json
-
-   def principal(request):
-       raw = request.headers.get("X-MS-CLIENT-PRINCIPAL")
-       if not raw:
-           return None
-       data = json.loads(base64.b64decode(raw))
-       claims = {}
-       for c in data.get("claims", []):
-           claims.setdefault(c["typ"], []).append(c["val"])
-       roles = claims.get("roles") or claims.get("http://schemas.microsoft.com/ws/2008/06/identity/claims/role")
-       return {
-           "subject": request.headers["X-MS-CLIENT-PRINCIPAL-ID"],
-           "roles": roles,            # None when neither claim is present
-           "email": (claims.get("preferred_username") or [""])[0],
-           "name": (claims.get("name") or [""])[0],
-       }
+   MIDDLEWARE = [
+       ...,
+       "django.contrib.auth.middleware.AuthenticationMiddleware",
+       "apps.access.providers.easyauth.EasyAuthMiddleware",
+       ...,
+   ]
    ```
 
-   Then `sign_in("entra", p["subject"], p["roles"], email=…, name=…)` in a
-   middleware that sits after `AuthenticationMiddleware`, and fail closed:
-   no recognised role → 403, unless the page is public.
+   and set `SMALLSTACK_EASYAUTH_TRUSTED=True` **only in the deployment Easy
+   Auth fronts**. Easy Auth strips the `X-MS-CLIENT-PRINCIPAL*` headers a client
+   sends; anywhere else (local development, a container port reachable
+   without it) anyone can send them and sign in as anyone, so with the setting
+   off both the reader and the middleware ignore them. The middleware:
+
+   - reads the principal with `apps.access.providers.easyauth.principal(request)`:
+     the `oid` from `X-MS-CLIENT-PRINCIPAL-ID` (cross-checked against the
+     principal's own object-id claim), roles from the claim type the principal
+     names in `role_typ`, `roles` (v2) and the `…/claims/role` URI (v1), `None`
+     when there is no role claim at all; email and name. Only the `aad`
+     identity provider signs in; Easy Auth's others carry no roles;
+   - calls `sign_in_or_refuse("entra", …)`; a refusal (no recognised role, no
+     roles claim, a deactivated account) is the themed 403, except under
+     `SMALLSTACK_EASYAUTH_PUBLIC_PATHS` (`/health/`, `/static/`, `/status/`);
+   - sets `request.user` to the account, whoever the session said: a
+     principal wins, and a break-glass local sign-in works where Easy Auth
+     lets a request through without one;
+   - remembers its last sync in the session and skips it for an unchanged
+     claim for `SMALLSTACK_EASYAUTH_RESYNC_SECONDS` (300; 0 syncs every
+     request). A changed claim, another person or a deactivated account is
+     looked at again at once.
+
+   Entra leaves the roles claim out when someone holds no role, so removing a
+   person from every role refuses them on their next request but leaves their
+   directory groups as they were (a missing claim changes nothing); deactivate
+   the account to cut API tokens too. Signing out is Easy Auth's
+   (`/.auth/logout`): Django's own sign-out doesn't end the Easy Auth session.
+
+   Behind an OIDC library instead of Easy Auth, read the same claims from the
+   ID token and call `sign_in_or_refuse` yourself, as in the proxy middleware
+   above.
 5. **Switch the token off the groups claim** once the roles path is live
    (`groupMembershipClaims: None`): the groups claim lists every group the user
    is in, and above 200 Entra drops it entirely (the "overage"), which reads as
@@ -249,7 +321,9 @@ roles, with `SMALLSTACK_DIRECTORY_ROLE_MAP = {"service-admins@example.com":
 2. Dual-read: keep the old mapping (GUIDs, a settings list) as a fallback
    while the new roles are rolled out, so nobody is locked out between the
    directory change and the deploy. Replace `user.groups.set(...)` with
-   `sign_in(...)`.
+   `sign_in(...)`. If you already match people to accounts by `oid`,
+   `link_identity` each one first (a data migration or a one-off script), so
+   `sign_in` reuses those accounts instead of matching by email.
 3. Stop granting `is_superuser` from the directory. Administrators get a group
    with explicit permissions; one local break-glass superuser (password in
    the vault) stays outside the directory. Replace `is_superuser` checks with
@@ -268,7 +342,7 @@ roles, with `SMALLSTACK_DIRECTORY_ROLE_MAP = {"service-admins@example.com":
   sent; the *directory* badge on their directory-managed groups; `added by
   directory:entra` on the membership row.
 - Findings: `directory_local_changes`, `directory_superuser`,
-  `directory_unknown_roles`, `directory_undeclared_groups`,
+  `directory_reachable_superuser`, `directory_staff_orphaned`, `directory_unknown_roles`, `directory_undeclared_groups`,
   `directory_unseen_with_tokens`.
 
 ## Questions
@@ -300,5 +374,8 @@ own). Keep the three in step when the behaviour changes.
 - Don't treat a missing roles claim as "no roles". `sync_roles` won't; don't
   convert `None` to `[]` before passing it.
 - Don't grant `is_superuser` from a claim, ever.
+- Don't set `SMALLSTACK_EASYAUTH_TRUSTED` anywhere Easy Auth doesn't front
+  every request (a dev box, a staging slot without authentication, a port
+  reachable directly): the headers are then anyone's to send.
 - Don't give the deployed app directory write permissions to create its own
   roles and groups. That's one script run by a directory administrator.

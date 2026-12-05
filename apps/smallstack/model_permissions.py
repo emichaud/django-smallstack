@@ -12,10 +12,18 @@ edit a model can always see it.
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
 from typing import Any
 
 from django.contrib.auth import get_permission_codename
 from django.db.models import Model
+
+logger = logging.getLogger(__name__)
+
+#: A ``required_permission`` declaration, on a CRUDView or a ``@dataset``: a
+#: permission, a list of them (all needed), or ``callable(request) -> bool``.
+PermissionGate = str | list[str] | tuple[str, ...] | Callable[[Any], bool]
 
 #: The four permission actions, in Django's own vocabulary.
 PERMISSION_ACTIONS = ("view", "add", "change", "delete")
@@ -87,3 +95,25 @@ def model_checks_permissions(model: type[Model]) -> bool:
         return bool(view is not None and view.uses_model_permissions())
     except Exception:  # noqa: BLE001 — a broken view must not open its rows
         return True
+
+
+def passes_gate(gate: PermissionGate | None, request: Any, *, owner: str) -> bool:
+    """Whether ``request.user`` passes a ``required_permission`` declaration.
+
+    ``None`` passes. A permission string, or every permission in a list, must
+    be held by an active user (a superuser holds all, as with ``has_perm``). A
+    callable gets ``request`` and decides; one that raises refuses, logged
+    under ``owner`` (the CRUDView or dataset that declared it). ``request`` may
+    carry only ``.user``: search, ``sc`` and datasets pass one like that.
+    """
+    if gate is None:
+        return True
+    if callable(gate):
+        try:
+            return bool(gate(request))
+        except Exception:  # noqa: BLE001 — a broken gate opens nothing
+            logger.exception("%s: required_permission raised; refusing", owner)
+            return False
+    user = getattr(request, "user", None)
+    perms = (gate,) if isinstance(gate, str) else tuple(gate)
+    return bool(user is not None and getattr(user, "is_active", False) and user.has_perms(perms))

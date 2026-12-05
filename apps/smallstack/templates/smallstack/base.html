@@ -40,6 +40,7 @@
       {% if sidebar_state_forced %}data-sidebar-forced{% endif %}
       hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
     <a class="skip-link" href="#main-content">Skip to content</a>
+    {% if request.view_as %}{% include "access/includes/view_as_bar.html" %}{% endif %}
     <div class="wrapper">
         <!-- Top Navigation Bar -->
         {% block topbar %}{% include "smallstack/includes/topbar.html" %}{% endblock %}

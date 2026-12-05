@@ -100,14 +100,20 @@ deployed app holds no permission to change your tenant.
   On first sign-in SmallStack links to an existing account with the same email
   (so people who had accounts before single sign-on keep their history), then
   remembers the `oid`. `SMALLSTACK_DIRECTORY_LINK_BY_EMAIL=False` turns that
-  off.
+  off. A project that already knows which account each `oid` belongs to
+  links them itself with `link_identity` and skips the email match entirely.
 - v1 tokens carry roles under the long claim name
   `http://schemas.microsoft.com/ws/2008/06/identity/claims/role` instead of
   `roles`; the sign-in code reads both.
-- **Behind App Service Authentication ("Easy Auth")** the claims arrive in the
-  `X-MS-CLIENT-PRINCIPAL` header (base64 JSON) and the `oid` in
-  `X-MS-CLIENT-PRINCIPAL-ID`. `docs/skills/directory-sso.md` has the ten lines
-  that read them.
+- **Behind App Service or Container Apps Authentication ("Easy Auth")**
+  the claims arrive in the `X-MS-CLIENT-PRINCIPAL` header and the `oid` in
+  `X-MS-CLIENT-PRINCIPAL-ID`. SmallStack reads them: add
+  `apps.access.providers.easyauth.EasyAuthMiddleware` right after
+  `AuthenticationMiddleware`, and set `SMALLSTACK_EASYAUTH_TRUSTED=True` in
+  that deployment only. Anywhere Easy Auth doesn't stand in front of every
+  request, those headers can be sent by anyone, which is why it's off by
+  default. Someone without a role gets a 403; signing out is Easy Auth's
+  `/.auth/logout`.
 - Removing a role takes effect at the person's next sign-in, and a session can
   outlive the change. To cut access at once, disable the user in Entra *and*
   deactivate the account here.
@@ -127,7 +133,7 @@ role keys. Only where the list comes from differs.
 
 | Provider | Who | Roles come from | Notes |
 |---|---|---|---|
-| **Okta** | `sub` | the `groups` claim | Add a groups claim to the app's authorization server, **filtered to the app's own groups** so the list stays short. The role key is the Okta group name; if you can't rename groups to match, map them with `SMALLSTACK_DIRECTORY_ROLE_MAP`. |
+| **Okta** | `sub` | the `groups` claim | Add a groups claim to the app's authorization server, **filtered to the app's own groups** so the list stays short. The role key is the Okta group name; if you can't rename groups to match, list the Okta name on the declaration with `accepts=[…]`, or map it with `SMALLSTACK_DIRECTORY_ROLE_MAP`. |
 | **Keycloak** | `sub` | `realm_access.roles` or `resource_access.<client>.roles` | Client roles keep the app's roles apart from the realm's. |
 | **Auth0** | `sub` | a namespaced custom claim, added by an Action | Auth0 only puts custom claims in tokens under a namespace you choose. |
 | **Google Workspace** | `sub` | **no groups claim** | Google's sign-in token carries no group membership. The app must look groups up with the Admin SDK Directory API (a service account with domain-wide delegation and read-only group scope) and pass the group **emails**; map each to a role key with `SMALLSTACK_DIRECTORY_ROLE_MAP = {"blog-editors@example.com": "Blog.Editors"}`. This is the most work of the providers. |
@@ -150,8 +156,14 @@ use them rarely.
 - Give everyday administrators a directory-managed group with the permissions
   they need (for example *User manager*, marked staff), so their rights leave
   with them. Keep superuser for break-glass.
-- The *superusers* finding lists everyone holding it; the *directory
-  superuser* finding flags a directory account that is also a superuser; the
+- Sign-in **never links a superuser by email**: if someone in the directory
+  has the break-glass account's address, they get a separate, ordinary
+  account. Still, give break-glass accounts an address that isn't anyone's
+  mailbox in the directory.
+- The *superusers* finding lists everyone holding it; *superuser granted by a
+  directory* flags superuser set from a directory source; *superusers a
+  directory sign-in reaches* flags a superuser account with a directory
+  identity (one linked on purpose, or before this rule); the
   Authentication evidence sheet flags a directory user who also has a usable
   password, which would let them bypass single sign-on.
 

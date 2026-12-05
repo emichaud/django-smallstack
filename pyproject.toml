@@ -162,6 +162,24 @@ skip_covered = true
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
+[dependency-groups]
+# uv installs the `dev` group on every plain `uv sync` (and `uv run`), so a
+# bare sync no longer prunes ruff, mypy and pytest and `make lint` keeps
+# working. The same list stays the `dev` extra above so `uv sync --extra dev`
+# and `--all-extras` keep working; keep the two identical (a test checks).
+# Not "<this project>[dev]": a renamed project would resolve that name from
+# the package index. The Docker build exports with --no-dev, so neither list
+# reaches the image.
+dev = [
+    "pytest>=7.0",
+    "pytest-django>=4.5",
+    "pytest-cov>=4.0",
+    "ruff>=0.1",
+    "openapi-spec-validator>=0.7",
+    "mypy>=1.11",
+    "django-stubs>=5.1",
+]
+
 [tool.setuptools.packages.find]
 include = ["apps*", "config*"]
 

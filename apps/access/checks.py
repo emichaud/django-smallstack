@@ -320,6 +320,73 @@ def directory_superuser() -> Finding:
 
 
 @register_check
+def directory_reachable_superuser() -> Finding:
+    """A superuser account a directory sign-in reaches: an active superuser
+    with a directory identity. Whoever holds that subject in the directory is
+    a superuser here, though the directory never granted it (the sync doesn't),
+    so ``directory_superuser`` can't see it. Typically a break-glass account
+    linked before sign-in stopped matching superusers by email, or linked on
+    purpose with ``link_identity``."""
+    identities = list(
+        DirectoryIdentity.objects.filter(user__is_superuser=True, user__is_active=True)
+        .select_related("user")
+        .order_by("user__username", "provider")
+    )
+    n = len({i.user_id for i in identities})
+    rows = [
+        _user_row(i.user, f"superuser · signs in through {i.provider} ({i.email or i.subject})") for i in identities
+    ]
+    return Finding(
+        "directory_reachable_superuser",
+        "Superusers a directory sign-in reaches",
+        "danger" if n else "ok",
+        n,
+        f"{n} superuser account{'s' if n != 1 else ''} can be signed into through a directory identity."
+        if n
+        else "No superuser account is reachable through a directory sign-in.",
+        rows,
+        advice="Keep superuser on a local break-glass account with no directory identity: delete the identity "
+        "(the person's next sign-in creates them an account of their own), or take superuser off and grant "
+        "the permissions they need through a group.",
+    )
+
+
+@register_check
+def directory_staff_orphaned() -> Finding:
+    """Staff only because a directory group once said so: the sync made the
+    account staff (a group declared ``staff=True``) and never unsets it, and
+    the account is in no such group now. The directory took the role away;
+    the staff flag stayed."""
+    staff_groups = ManagedGroup.objects.filter(grants_staff=True, directory_role__isnull=False).values("group_id")
+    candidates = (
+        User.objects.filter(is_staff=True, is_active=True, is_superuser=False)
+        .exclude(groups__in=staff_groups)
+        .order_by("username")
+    )
+    flags = (AccessEvent.Kind.STAFF_ON, AccessEvent.Kind.STAFF_OFF)
+    rows = []
+    for user in candidates:
+        last = AccessEvent.objects.filter(subject=user, kind__in=flags).order_by("-at", "-pk").first()
+        if last is None or last.kind != AccessEvent.Kind.STAFF_ON or not last.source.startswith("directory:"):
+            continue  # made staff here, or never through a directory: a local decision
+        rows.append(_user_row(user, f"made staff by {last.source} {last.at:%b %d, %Y} · in no staff group now"))
+    n = len(rows)
+    return Finding(
+        "directory_staff_orphaned",
+        "Staff the directory no longer backs",
+        "warning" if n else "ok",
+        n,
+        f"{n} account{'s' if n != 1 else ''} made staff by a directory group {'are' if n != 1 else 'is'} in no "
+        "staff group now and still staff."
+        if n
+        else "Every account a directory made staff is still in a staff group.",
+        rows,
+        advice="The sync never takes staff away. Remove it if they no longer need the management pages, "
+        "or have the directory assign them a staff role again.",
+    )
+
+
+@register_check
 def directory_unknown_roles() -> Finding:
     """A role value the directory sends that no declared group carries: code
     deployed without the directory step, or the other way round."""

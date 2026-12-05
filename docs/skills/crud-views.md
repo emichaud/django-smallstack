@@ -74,6 +74,7 @@ This generates:
 | `page_sizes` | tuple[int] | `()` | Opt-in "Rows per page" choice on the HTML list: `page_sizes = PAGE_SIZE_CHOICES` (`apps.smallstack.pagination`, 15/25/50/100). `?per_page=` picks one (anything else → the first, which becomes the default); the framework pager shows the control. A custom display paginates with `crud_config.page_size_for(request)` |
 | `mixins` | list | `[]` | View mixins applied to all views (e.g. `[StaffRequiredMixin]`) |
 | `model_permissions` | bool | `False` | Also require the user's Django model permission (view / add / change / delete) on every surface: pages, bulk actions, REST, MCP, `sc --user`. Adds to `mixins`; see **Model permissions** |
+| `required_permission` | str / list / callable | `None` | A gate every surface checks: pages, REST, MCP, search, `sc --user`. A permission, a list (all needed) or `callable(request) -> bool`. **Declare it whenever a mixin narrows access past staff or login**; see **Required permission** |
 | `enable_history` | bool | `False` | A **History** page per row (`<pk>/history/`, linked from the detail page) listing its `LogEntry` audit trail. Opt-in: it names who edited a row to everyone who can open it |
 | `view_mixins` | dict | `{}` | Extra mixins for one action's view, e.g. `{Action.DELETE: [MyDeleteMixin]}` (see **Overriding View Behavior**) |
 | `displays` | list | `[]` | List displays to switch between. Empty: the built-in table |
@@ -384,6 +385,50 @@ per-row hooks (`can_update`, `can_delete`, `check_object_permission`), which
 still decide row by row. Off by default, because a member-facing view's users
 usually hold no model permissions. `has_model_permission(request, action)` is
 the hook to override for a rule of your own.
+
+## Required permission
+
+`mixins` gate the HTML pages. REST, MCP, search and `sc` don't run mixins: they
+understand `LoginRequiredMixin`, `StaffRequiredMixin` and a plain
+`PermissionRequiredMixin` (its `permission_required` is checked), and nothing
+else. A mixin that narrows access some other way is something only the page
+sees:
+
+```python
+class ClientFinancialsMixin(StaffRequiredMixin):
+    def test_func(self):
+        return super().test_func() and self.request.user.has_perm("calls.view_client_financials")
+```
+
+Say what it requires on the CRUDView, so every surface checks the same thing:
+
+```python
+class ClientFinancialsCRUDView(CRUDView):
+    mixins = [StaffRequiredMixin]                          # the page's mixin becomes optional
+    required_permission = "calls.view_client_financials"   # or a list, or a callable(request) -> bool
+    enable_api = True
+```
+
+It's checked inside `has_model_permission`, before `model_permissions`, so the
+pages, the buttons, REST, MCP tools, search hits and `sc --user` agree. A list
+needs every permission. A callable gets the request, but search and `sc` pass
+one that carries only `.user`, so it must not need anything else. One that
+raises refuses. A superuser passes a permission string, as with any `has_perm`.
+
+**A view that doesn't say fails closed.** If a mixin has its own `test_func`
+(any `UserPassesTestMixin`, a `StaffRequiredMixin` subclass that overrides it)
+or its own `has_permission`, and the view declares no `required_permission`
+and doesn't override `has_model_permission`, REST and MCP answer 403, search
+shows none of its rows and `sc --user` refuses, for everyone, naming the mixin.
+`manage.py check` warns about it (`smallstack.W003`). Earlier versions' off-page
+surfaces treated such a mixin as plain staff, so a page that refused someone
+served the same rows to any staff token. A `dispatch` override is not
+inspected: put an access rule in `test_func` or `required_permission`.
+
+A `@dataset` over the same model doesn't go through the view: declare the gate
+there too (`@dataset(..., required_permission=...)`), or `wider_than_view=True`
+when the dataset is meant to be readable more widely. `datasets.W001` flags one
+that does neither (see `datasets.md`).
 
 ## Audit trail
 

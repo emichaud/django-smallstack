@@ -23,6 +23,13 @@ rest of the session. Datasets link rows through that registry, so every later
 backups row lost its link and the calendar's point-events test failed on file
 order alone.
 
+And starts each of SmallStack's own tests from SmallStack's defaults
+(``_isolate_framework_tests``): a project's test database holds its own
+groups and directory roles, and a framework test creating a "Readers" group
+or declaring "Service.Admin" hit a unique constraint once the project had
+one. See ``apps/smallstack/isolation.py``; a project's own tests are left
+alone.
+
 Any FK on these models MUST be db_constraint=False: flush for
 transaction=True tests doesn't truncate unmanaged tables, and Postgres
 refuses to TRUNCATE a table (accounts_user) that a real FK references —
@@ -82,3 +89,22 @@ def _restore_crud_registry(_crud_views_loaded):
     if CRUDView._registry != before:
         CRUDView._registry.clear()
         CRUDView._registry.update(before)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_framework_tests(request, settings):
+    """Before each SmallStack test (not the project's own): the directory
+    settings as shipped, the project's groups renamed out of the way, no
+    directory roles. Rolled back with the test."""
+    from apps.smallstack.isolation import is_framework_test, isolate_from_downstream
+
+    if not is_framework_test(request.node.path, request.config.rootpath):
+        yield
+        return
+    uses_db = bool(request.node.get_closest_marker("django_db")) or bool(
+        {"db", "transactional_db"} & set(request.fixturenames)
+    )
+    if uses_db:
+        request.getfixturevalue("db")
+    isolate_from_downstream(settings, db=uses_db)
+    yield

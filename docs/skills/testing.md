@@ -143,13 +143,14 @@ def test_edit_renders_tabbed_form(client, staff_user):
 Every test here ships to every clone. A test that asserts *configuration* or a
 *policy layer* rather than the behaviour it names turns a legitimate downstream
 customisation into a red suite — which trains people to ignore a red suite.
-This has bitten twice:
+This has bitten four times:
 
 | Test asserted | Downstream that broke | Fix |
 |---|---|---|
 | the literal string `"SmallStack Status"` | any project setting `BRAND_NAME` | assert `settings.BRAND_NAME` |
 | one theme's `✓`/`—` boolean glyphs | any project overriding `detail_grid.html` | assert False renders *differently* from True |
 | memo self-heal, driven through the help-search **dispatcher** | a project routing Postgres to the fallback scan | drive the FTS query path directly; pin routing in its own named test |
+| a group named `"Readers"`, the directory role `"Service.Admin"` | any project whose migrations made a group or role of that name (unique constraints), or set `SMALLSTACK_DIRECTORY_*` in `.env` | `isolate_from_downstream` (below) |
 
 **The rule:** test the invariant *at the layer where it lives*. The self-heal
 fix lives in the query functions, so the test calls those — not the dispatcher
@@ -157,6 +158,19 @@ that decides which engine reaches them. Where a routing/policy contract is
 genuinely upstream's (and it often is), give it **its own test with a name that
 says so**, so a diverging downstream sees one honest failure ("you overrode the
 dispatcher") instead of three misleading ones about something else.
+
+**The project's data is in the test database too.** Framework tests run
+against the project's migrated database: its declared groups, their directory
+roles, whatever its post-migrate hooks made. The root `conftest.py` runs
+`apps.smallstack.isolation.isolate_from_downstream` before every framework test
+(a test under `apps/<framework app>/`, never the project's own): it renames
+every group SmallStack didn't declare to `downstream group #<pk>`, clears
+directory roles and restores the `SMALLSTACK_DIRECTORY_*` settings, all rolled
+back with the test. A framework test that needs another unique value a
+project may also hold (a slug, a username) should either pick one no project
+would (`test-…`) or extend that function. To check, seed the collision
+yourself: a `-p` plugin with an autouse fixture that creates the project's rows
+before each test, then run the suite.
 
 Corollary: when a downstream reports "your new tests fail on our fork," check
 whether the tests over-reach before assuming the fork is wrong — and read their

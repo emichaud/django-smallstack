@@ -434,9 +434,16 @@ def iter_calendars() -> Iterator[CalendarDataset]:
 
 def can_view(user: Any, cal: CalendarDataset) -> bool:
     """Access rule: staff see everything; signed-in users see
-    ``access="authenticated"`` calendars; anonymous users see nothing."""
+    ``access="authenticated"`` calendars; anonymous users see nothing. A
+    calendar over a dataset also needs what the dataset needs (its model's
+    view permission where that's checked, its ``required_permission``)."""
     if user is None or not getattr(user, "is_authenticated", False):
         return False
+    if cal.dataset is not None:
+        from apps.datasets.registry import user_may_view_model
+
+        if not user_may_view_model(cal.dataset.dfn, user):
+            return False
     if getattr(user, "is_staff", False):
         return True
     return cal.spec.access == ACCESS_AUTHENTICATED

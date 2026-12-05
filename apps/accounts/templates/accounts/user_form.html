@@ -1,6 +1,6 @@
 {% extends "smallstack/base.html" %}
 {% load static %}
-{% load theme_tags crud_tags %}
+{% load theme_tags crud_tags smallstack_access %}
 
 {% block title %}{% if object %}Edit {{ object }}{% else %}Create User{% endif %}{% endblock %}
 
@@ -346,6 +346,7 @@
             <p style="text-align: center; margin-top: 1rem; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
                 <a href="{% url 'access:user_detail' object.pk %}" class="btn-primary btn-sm">Everything this account can do, and why</a>
                 <a href="{% url 'access:user_detail' object.pk %}#perm" class="btn-outline btn-sm">Check a permission</a>
+                {% can_view_as object as allowed_view_as %}{% if allowed_view_as %}{% with target=object %}{% include "access/includes/view_as_button.html" %}{% endwith %}{% endif %}
             </p>
         </div>
 

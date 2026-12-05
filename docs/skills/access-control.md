@@ -41,8 +41,11 @@ different things: support may reassign tickets but not issue refunds, or an
 editor publishes posts but doesn't manage users. Then:
 
 1. Check the permission in code (`has_perm("tickets.refund_ticket")`, or
-   `model_permissions = True` on the CRUDView), so the gate is in the code and
-   not in a template `if`.
+   `model_permissions = True` / `required_permission = "app.codename"` on the
+   CRUDView), so the gate is in the code and not in a template `if`. On a
+   CRUDView, put it in `required_permission`, not only in a mixin's
+   `test_func`: REST, MCP and search don't run mixins (see *Required
+   permission* in `crud-views.md`).
 2. Declare **one group per job**, named for the job ("Support agent",
    "Blog editor"), in the app's `groups.py`, holding only what that job needs.
    Set `staff=True` when its members work in the staff area.
@@ -79,6 +82,10 @@ access away from people who got used to it isn't.
 class TicketCRUDView(CRUDView):
     model_permissions = True
 
+# A CRUDView gated on one permission of your own, on every surface
+class RefundCRUDView(CRUDView):
+    required_permission = "tickets.refund_ticket"
+
 # A plain view
 from django.contrib.auth.decorators import permission_required
 @permission_required("tickets.change_ticket", raise_exception=True)
@@ -99,6 +106,34 @@ Prefer a named permission for an action (`approvals.decide`) over a flag
 check (`is_staff`): a flag says who someone is, a permission says what they
 may do, and only the second can be reviewed, granted to a group and mapped
 from a directory.
+
+### A permission for named people only (superusers excluded)
+
+`has_perm` is always true for a superuser (and Django's own
+`get_group_permissions()` returns every permission for one), so a permission
+meant for a named list (who sees the org chart, a private page, a salary
+column) can't leave the administrators out. `group_has_perm` asks only the
+account's groups:
+
+```python
+from apps.access.permissions import group_has_perm
+
+class OrgChartCRUDView(CRUDView):
+    required_permission = staticmethod(lambda request: group_has_perm(request.user, "hr.view_org_chart"))
+
+if group_has_perm(request.user, "hr.view_org_chart"): ...
+```
+
+```django
+{% load smallstack_access %}
+{% if request.user|group_has_perm:"hr.view_org_chart" %}…{% endif %}
+```
+
+The superuser flag and permissions granted directly on the account don't
+count (group membership is the named list, and the one the access review
+attests); an inactive account holds nothing; the groups are read once per
+user object. A superuser who should see it joins the group like anyone else.
+Use it only for this: everywhere else `has_perm` is the check.
 
 ## Declare a group
 
@@ -198,7 +233,7 @@ with acting_as(None, "directory:entra"):
 | **Users** | Each account's role, groups, direct permissions, live tokens, last sign-in, joined. Filter pills with counts (Active / Staff / Deactivated / All), search, every column sortable (`?ordering=`, `-` reverses; never-signed-in last), rows per page — all links and GET, the state in the address, the card swapping over htmx |
 | **User** | Everything the account can do and **why** (`via group:X`, `via direct`, `via superuser`); a **Check a permission** box that answers as `has_perm` does, with the reason; groups with when and by whom; tokens; the account's events |
 | **Groups** / **Group** | Create a group (*New group* opens a dialog; a refusal shows in it, success lands on the group's page); members (with who added them) and permissions by app, each added and removed several at a time with a filterable picker (the cards swap in place over htmx); *Membership*: local or directory-managed (role key, *Make local*); rename, delete, drift from the declaration, the group's events. Nothing here needs Django admin |
-| **Changes** | Every event: search by account, group or permission; a pill per family (grants, removals, accounts, groups, tokens & sessions, reviews — `?kind=`, a single kind still works), every column sortable (`?ordering=`), rows per page, CSV export of what's filtered. The same `kind`/`ordering` values work on `GET /smallstack/api/access/events/` |
+| **Changes** | Every event: search by account, group or permission; a pill per family (grants, removals, accounts, groups, tokens & sessions, reviews, viewed as — `?kind=`, a single kind still works), every column sortable (`?ordering=`), rows per page, CSV export of what's filtered. The same `kind`/`ordering` values work on `GET /smallstack/api/access/events/` |
 | **Reviews** / **Review** | Periodic access reviews: open one, decide each account, sign; CSV / JSON / print view (see *Access reviews* below) |
 | **Evidence** | The one-touch audit pack for a period: nine sheets previewed one at a time, CSV / ZIP / JSON / print (see *The evidence pack* below) |
 
@@ -293,6 +328,42 @@ superuser. A wider non-superuser account's staff and active flags stay
 editable with `change_user`, as on the User Manager. Explorer asks a
 ModelAdmin's per-object `has_change_permission(request, obj)` and
 `has_delete_permission(request, obj)` when it declares them.
+
+### View as (read-only)
+
+A superuser can browse the site as another account sees it
+(`apps/access/view_as.py`): **View as** on the Access user page and the User
+Manager page posts to `access:view_as`, which stores the view in the admin's
+session, records `view_as_started`, and lands on `LOGIN_REDIRECT_URL`. Two
+middlewares carry it:
+
+- `ViewAsMiddleware`, right after `AuthenticationMiddleware`: puts the viewed
+  account on `request.user`, the admin on `request.real_user`, and the view on
+  `request.view_as`. It re-checks on **every** request (`view_as.refusal`: the
+  admin is an active superuser, the account is active, isn't a superuser and
+  isn't the admin; the 30 minutes haven't run out) and ends the view when any
+  of these fails.
+- `ViewAsReadOnlyMiddleware`, right after `ActivityMiddleware`: refuses any
+  method but GET/HEAD/OPTIONS (a message and back to the referring page; a bare
+  403 to htmx, JSON to an API call) and runs everything else inside a
+  transaction that always rolls back, so a page that writes as it renders
+  writes nothing. Signing out ends the view first; `access:view_as_exit` ends it
+  and returns to the page it started from.
+
+Attribution stays with the admin: `current_actor()` reads `request.real_user`
+first, the request log records it, and `view_as_ended` carries the reason
+(`exited`, `expired`, `signed out`, `no longer allowed`, `account deleted`) and
+the duration. Both events are the *Viewed as* family under **Changes**.
+`{% if request.view_as %}` is true for the whole view; the bar
+(`access/includes/view_as_bar.html`) is in `smallstack/base.html`, `403.html`
+and `404.html`. A page with its own `<body>` that should show it includes the
+same partial. Tokens never see a view: REST and MCP authenticate in the view
+and act as the token's owner.
+
+A page that **must** write on GET to work (rare, and worth avoiding anyway)
+renders as if it had, then the write is undone. Code that needs the
+person in front of the screen rather than the account being viewed reads
+`getattr(request, "real_user", request.user)`.
 
 ### Findings (least privilege)
 
@@ -683,8 +754,12 @@ key that fits every provider), unique across groups, stored on
   delete it). A change made by code in a shell is recorded and shown as a
   finding. `SMALLSTACK_DIRECTORY_LOCAL_OVERRIDE = True` lifts it; the
   next sign-in sets membership back regardless.
+- **`accepts=["Old.Value"]`** on `register_group` / `map_directory_role`:
+  other values the directory may send for that group (a renamed app role),
+  read as its `directory_role`; the manifest lists only the role itself.
 - **`SMALLSTACK_DIRECTORY_ROLE_MAP = {"sent-value": "Declared.Role"}`**
   translates a provider whose values can't be the key (a Google group email).
+  It applies to every declaration; for one group's alias use `accepts=`.
 - **Findings**: a directory-managed group changed locally (warning); superuser
   granted from a directory source (danger); role values no group carries
   (warning); declared groups still local while the directory is in use (info);

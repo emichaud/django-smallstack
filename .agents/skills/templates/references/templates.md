@@ -224,6 +224,17 @@ Load with `{% load theme_tags %}`:
 <a href="{% url 'help:index' %}" class="nav-link {% nav_active 'help:index' 'help:detail' %}">Help</a>
 ```
 
+### Naming your own tag library
+
+Django keeps **one library per name** across every installed app: the last
+app in `INSTALLED_APPS` wins, and Django only warns (`templates.W003`). A
+project library named like one of SmallStack's (`theme_tags`, `crud_tags`,
+`help_tags`, `dashboard_tags`, `calendar_tags`, `approvals_tags`,
+`runbook_tags`, `smallstack_access`, `smallstack_access_approvals`) breaks
+either your pages or SmallStack's on `{% load %}`, so `manage.py check` makes
+it an error (`smallstack.E001`). Name yours for your project or app
+(`calls_tags`, `<project>_nav`), never a bare noun like `access_tags`.
+
 ## Include Templates
 
 ### Topbar (`includes/topbar.html`)

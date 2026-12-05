@@ -1,0 +1,9 @@
+{% load static %}
+{% comment %}Pinned to every page while a superuser views the site as someone (request.view_as, apps.access.view_as).{% endcomment %}
+<link rel="stylesheet" href="{% static 'access/css/view_as.css' %}">
+<div class="view-as-bar" role="status" aria-live="polite">
+    <span class="view-as-text">You're viewing the site as <strong>{{ request.view_as.user.get_username }}</strong>. Read-only; ends in {{ request.view_as.until|timeuntil }}.</span>
+    <form method="post" action="{% url 'access:view_as_exit' %}">{% csrf_token %}
+        <button type="submit" class="view-as-exit">Exit view</button>
+    </form>
+</div>

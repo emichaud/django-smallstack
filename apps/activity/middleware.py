@@ -48,7 +48,9 @@ class ActivityMiddleware:
     def _record(self, request: HttpRequest, response: HttpResponse, elapsed_ms: int) -> None:
         from .models import RequestLog
 
-        user = getattr(request, "user", None)
+        # A superuser viewing the site as someone (apps.access.view_as) made
+        # the request: their activity, not the viewed account's.
+        user = getattr(request, "real_user", None) or getattr(request, "user", None)
         if user and not user.is_authenticated:
             user = None
 

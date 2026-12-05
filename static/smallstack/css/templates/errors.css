@@ -13,6 +13,9 @@
     --accent: #a855f7;      /* default purple — system default */
     --card-bg: #161b22;
     --border: #2a2f3a;
+    /* For the View-as bar (apps/access), which also shows on these pages. */
+    --body-fg: var(--text);
+    --warning-fg: #e6c84d;
 }
 html[data-palette="django"]        { --accent: #10b981; }  /* emerald */
 html[data-palette="dark-blue"]     { --accent: #3b82f6; }  /* blue */
@@ -24,6 +27,7 @@ html[data-palette="high-contrast"] { --accent: #ffffff; }  /* white */
     --quiet: #6b7280;
     --card-bg: #ffffff;
     --border: #e5e7eb;
+    --warning-fg: #8a6d3b;
 }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; align-items: center; justify-content: center; }

@@ -476,6 +476,14 @@ def _check_api_permissions(request, crud_config, method="GET"):
             if not request.user.is_staff:
                 return _error("Staff access required", 403)
 
+    # A mixin that narrows access past staff gates the page, but this layer
+    # can't run it: refuse rather than serve what the page refuses.
+    refusal = crud_config.off_page_refusal()
+    if refusal:
+        return _error(refusal, 403)
+    if not crud_config.passes_required_permission(request):
+        return _error(f"You don't have the permission {crud_config.__name__} requires", 403)
+
     # Django model permissions, when the view opts in: the method names the
     # action (GET view, POST add, PUT/PATCH change, DELETE delete).
     needed = METHOD_PERMISSION.get((method or "GET").upper(), "view")

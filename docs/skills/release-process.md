@@ -27,9 +27,9 @@ SmallStack uses **Semantic Versioning** (semver): `MAJOR.MINOR.PATCH`
 | `CHANGELOG.md` | a new `## [X.Y.Z] - YYYY-MM-DD` section, plus the `[Unreleased]` and `[X.Y.Z]` link refs at the bottom | — |
 | `uv.lock` | the project's own `version` — refreshed by the `uv sync` below, not by hand | — |
 
-Then **`uv sync --extra dev`**. The bump leaves the installed distribution's metadata on the
+Then **`uv sync`**. The bump leaves the installed distribution's metadata on the
 old version, and `smallstack.W001` fires on `manage.py check --deploy` until the package is
-reinstalled — a bare `uv sync` installs it but prunes the dev extras, so pass `--extra dev`.
+reinstalled. A bare `uv sync` keeps the dev tools (they're the default `dev` dependency group).
 
 ## Pre-Release Checklist
 

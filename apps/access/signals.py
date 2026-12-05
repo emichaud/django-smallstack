@@ -19,7 +19,7 @@ from django.db.models.signals import m2m_changed, post_delete, post_save, pre_de
 from django.dispatch import receiver
 from django.utils import timezone
 
-from .models import AccessEvent
+from .models import AccessEvent, DirectoryIdentity
 from .record import record
 
 User = get_user_model()
@@ -131,6 +131,18 @@ def _record_flags(sender: Any, instance: Any, created: bool, raw: bool = False, 
 def _user_deleted(sender: Any, instance: Any, **kwargs: Any) -> None:
     name = instance.get_username()
     record(Kind.USER_DELETED, subject=None, subject_label=name, detail={"username": name, "pk": instance.pk})
+
+
+@receiver(post_delete, sender=DirectoryIdentity, dispatch_uid="access_identity_unlinked")
+def _identity_unlinked(sender: Any, instance: DirectoryIdentity, origin: Any = None, **kwargs: Any) -> None:
+    # Deleting the account takes its identities with it; "Account deleted" says so.
+    if isinstance(origin, User) or getattr(origin, "model", None) is User:
+        return
+    record(
+        Kind.IDENTITY_UNLINKED,
+        subject=instance.user,
+        detail={"provider": instance.provider, "subject": instance.subject},
+    )
 
 
 @receiver(pre_save, sender=Group, dispatch_uid="access_group_name_before")

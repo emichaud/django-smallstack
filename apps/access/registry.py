@@ -39,11 +39,20 @@ class GroupSpec:
     directory_role: str = ""
     #: Members of this group are staff (the sync sets ``is_staff``).
     staff: bool = False
+    #: Other values the directory may send for this group (a role renamed in
+    #: the directory, a v1 name), read as ``directory_role``. The manifest
+    #: lists only ``directory_role``.
+    accepts: tuple[str, ...] = ()
+
+    @property
+    def directory_roles(self) -> tuple[str, ...]:
+        """``directory_role`` then ``accepts``: every value that means this group."""
+        return (self.directory_role, *self.accepts) if self.directory_role else ()
 
 
 _groups: dict[str, GroupSpec] = {}
-#: ``map_directory_role`` overlays, by group name: (role, staff or None to keep).
-_role_overlays: dict[str, tuple[str, bool | None]] = {}
+#: ``map_directory_role`` overlays, by group name: (role, staff or None to keep, accepts).
+_role_overlays: dict[str, tuple[str, bool | None, tuple[str, ...]]] = {}
 
 
 def validate_directory_role(value: str) -> str:
@@ -57,12 +66,21 @@ def validate_directory_role(value: str) -> str:
     return value
 
 
-def _check_role_unique(name: str, role: str) -> None:
-    if not role:
-        return
-    for spec in declared_groups():
-        if spec.directory_role == role and spec.name != name:
-            raise ValueError(f"directory_role {role!r} is already declared by group {spec.name!r}.")
+def _validate_accepts(role: str, accepts: Iterable[str]) -> tuple[str, ...]:
+    values = tuple(dict.fromkeys(validate_directory_role(a) for a in accepts if (a or "").strip()))
+    if values and not role:
+        raise ValueError("accepts= names other values for a directory_role; declare the directory_role too.")
+    return tuple(a for a in values if a != role)
+
+
+def _check_role_unique(name: str, roles: Iterable[str]) -> None:
+    """No value may mean two groups, whether it's one's ``directory_role`` or
+    an ``accepts`` alias: the sync couldn't tell which the directory meant."""
+    for role in roles:
+        for spec in declared_groups():
+            if spec.name != name and role in spec.directory_roles:
+                how = "declared" if role == spec.directory_role else "accepted (accepts=)"
+                raise ValueError(f"directory_role {role!r} is already {how} by group {spec.name!r}.")
 
 
 def register_group(
@@ -73,6 +91,7 @@ def register_group(
     app_label: str = "",
     directory_role: str = "",
     staff: bool = False,
+    accepts: Iterable[str] = (),
 ) -> GroupSpec:
     """Declare a group. ``permissions`` are ``app_label.codename`` strings.
     Re-registering the same name replaces the declaration (the last import wins).
@@ -80,9 +99,15 @@ def register_group(
     ``directory_role`` makes the group directory-managed: its membership is
     set at sign-in from the roles the identity provider sends (see
     :mod:`apps.access.directory`) and can't be changed here. ``staff=True``
-    says members are staff; the sync sets the flag when it adds one."""
+    says members are staff; the sync sets the flag when it adds one.
+
+    ``accepts`` lists other values the directory may send for the same group
+    (the old name of a renamed app role), read as ``directory_role`` by this
+    declaration only. The manifest lists just ``directory_role``. Prefer it to
+    ``SMALLSTACK_DIRECTORY_ROLE_MAP``, which rewrites a value for everything."""
     role = validate_directory_role(directory_role)
-    _check_role_unique(name, role)
+    aliases = _validate_accepts(role, accepts)
+    _check_role_unique(name, (role, *aliases) if role else ())
     spec = GroupSpec(
         name=name,
         permissions=tuple(dict.fromkeys(permissions)),
@@ -90,12 +115,15 @@ def register_group(
         app_label=app_label,
         directory_role=role,
         staff=staff,
+        accepts=aliases,
     )
     _groups[name] = spec
     return spec
 
 
-def map_directory_role(group_name: str, directory_role: str, *, staff: bool | None = None) -> None:
+def map_directory_role(
+    group_name: str, directory_role: str, *, staff: bool | None = None, accepts: Iterable[str] = ()
+) -> None:
     """Give a group declared elsewhere (one SmallStack ships, say) a directory
     role without re-declaring its permissions, so the declaration stays
     upstream's and the mapping doesn't depend on import order::
@@ -103,10 +131,11 @@ def map_directory_role(group_name: str, directory_role: str, *, staff: bool | No
         map_directory_role("Access reviewer", "Access.Reviewer")
 
     Applied when the groups are read; a name no declaration matches is
-    reported by ``sync_groups``."""
+    reported by ``sync_groups``. ``accepts`` is as for :func:`register_group`."""
     role = validate_directory_role(directory_role)
-    _role_overlays[group_name] = (role, staff)
-    _check_role_unique(group_name, role)
+    aliases = _validate_accepts(role, accepts)
+    _check_role_unique(group_name, (role, *aliases) if role else ())
+    _role_overlays[group_name] = (role, staff, aliases)
 
 
 def declared_groups() -> list[GroupSpec]:
@@ -115,10 +144,15 @@ def declared_groups() -> list[GroupSpec]:
     for spec in _groups.values():
         overlay = _role_overlays.get(spec.name)
         if overlay is not None:
-            role, staff = overlay
-            spec = replace(spec, directory_role=role, staff=spec.staff if staff is None else staff)
+            role, staff, accepts = overlay
+            spec = replace(spec, directory_role=role, staff=spec.staff if staff is None else staff, accepts=accepts)
         specs.append(spec)
     return sorted(specs, key=lambda g: g.name.lower())
+
+
+def accepted_roles() -> dict[str, str]:
+    """Every declared ``accepts`` alias → the ``directory_role`` it stands for."""
+    return {alias: spec.directory_role for spec in declared_groups() for alias in spec.accepts}
 
 
 def unmatched_overlays() -> list[str]:
