@@ -59,12 +59,10 @@ a.dash-tag.is-current:link, a.dash-tag.is-current:visited { color: var(--primary
 .my-board-tags { margin: 0.3rem 0 0; }
 .ix-archived-note a { color: var(--link-color); }
 .dash-archive-form { display: inline; margin: 0; }
-/* a <button> doesn't inherit the page font; match the links beside it */
-/* A <button> drawn as .btn-outline .btn-sm, sized as the <a> ones beside it (Share was smaller than Archive and Cards) */
-.dash-archive-form .btn-outline,
-.dash-header-actions button.btn-outline,
-.dash-header-actions button.btn-primary { font-family: inherit; font-size: 0.85rem; line-height: 1.5; padding: 7px 14px; }
-.dash-header-actions button.btn-primary { border: 1px solid transparent; } /* the outline buttons beside it have a 1px border */
+/* Buttons and links of one class size alike now (components.css: .btn-sm and
+   button.btn-*); the primary button only needs the 1px border the outline
+   ones beside it carry. */
+.dash-header-actions button.btn-primary { border: 1px solid transparent; }
 .page-header-with-actions .dash-archived { align-self: center; }
 
 /* ── grid + cells ────────────────────────────────────────────────────── */

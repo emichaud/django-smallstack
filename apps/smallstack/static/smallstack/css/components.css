@@ -1767,9 +1767,24 @@ a.btn-secondary:visited {
     text-decoration: none;
 }
 
-.btn-sm {
+/* The link selectors match the variants' own (a.btn-outline:link …), so a
+   small link shrinks like a small <button>; .btn-sm alone lost to them. */
+.btn-sm,
+a.btn-sm:link,
+a.btn-sm:visited {
     padding: 0.3rem 0.6rem;
     font-size: 0.8rem;
+}
+
+/* A <button> takes neither the page's font nor its line height, so it came
+   out shorter than an <a> of the same class beside it. */
+button.btn-primary,
+button.btn-secondary,
+button.btn-outline,
+button.btn-tint,
+button.btn-danger {
+    font-family: inherit;
+    line-height: inherit;
 }
 
 
