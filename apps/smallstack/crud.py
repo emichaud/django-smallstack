@@ -46,6 +46,7 @@ from django.views.generic import (
 
 from . import transforms as _transforms
 from .audit import ADDITION, CHANGE, DELETION, log_action
+from .exceptions import Refusal
 from .model_permissions import PermissionGate, has_model_permission, passes_gate
 
 logger = logging.getLogger(__name__)
@@ -764,9 +765,9 @@ class _CRUDContextMixin:
         cfg = self.crud_config
         missing = cfg.missing_permission(request)
         if missing:
-            raise PermissionDenied(f"You don't have {missing}.")
+            raise Refusal(f"You don't have {missing}.")
         if not cfg.has_model_permission(request, self._model_permission):
-            raise PermissionDenied(f"You need the {self._model_permission} permission for this.")
+            raise Refusal(f"You need the {self._model_permission} permission for this.")
         return super().dispatch(request, *args, **kwargs)  # type: ignore[misc]
 
     # Reserved context variable names that Django's auth/template system uses.
@@ -1018,7 +1019,7 @@ class _CRUDDetailBase(_CRUDObjectPermissionMixin, _CRUDContextMixin, DetailView)
                     # Display
                     "verbose_name": tab["verbose_name"],
                     "verbose_name_singular": str(tab["related_model"]._meta.verbose_name).capitalize(),
-                    "count": getattr(self.object, accessor).count(),
+                    "count": cfg._related_tab_rows(self.object, tab, self.request).count(),
                     # Related model info (for custom templates)
                     "related_model_name": tab["related_model"]._meta.model_name,
                     "related_app_label": tab["related_model"]._meta.app_label,
@@ -1576,7 +1577,7 @@ def _make_bulk_update_form_view(crud_config):
             from django.utils.html import escape
 
             if not config.has_model_permission(request, "change"):
-                raise PermissionDenied("You need the change permission for this.")
+                raise Refusal("You need the change permission for this.")
 
             allowed_fields = config.can_bulk_update_fields()
             form_class = config.form_class or config._make_form_class()
@@ -1756,8 +1757,8 @@ class _CRUDRelatedTabBase(_CRUDObjectPermissionMixin, _CRUDContextMixin, DetailV
         if tab is None:
             raise Http404
 
-        # Get related queryset
-        related_qs = getattr(self.object, accessor).all()
+        # The related rows, scoped as the related view scopes them for this user
+        related_qs = cfg._related_tab_rows(self.object, tab, request)
 
         # Related model's CRUDView for field/link config
         related_crud = tab["related_crud"]
@@ -2134,6 +2135,12 @@ class CRUDView:
     related_tabs: Any = None  # None=auto-discover, list=explicit accessor names, False=disabled
     related_tabs_exclude: list[str] = []  # Accessor names to exclude from auto-discovery
     related_tabs_paginate_by = 10
+    # Accessor names whose rows belong to the parent row, so the parent's page
+    # decides who reads them: the related view's login / staff mixins are not
+    # applied to these tabs (its permission gate and row scoping still are).
+    # tokenmgr's own-token page declares ["request_logs"]. See
+    # _visible_related_tabs and docs/skills/crud-views.md "Where the gate holds".
+    related_tabs_follow_parent: list[str] = []
 
     # Legacy/direct config
     form_class: type[Any] | None = None
@@ -2619,7 +2626,7 @@ class CRUDView:
 
         needed = summarize_deletion(obj, user=getattr(request, "user", None), names=False).perms_needed
         if needed:
-            raise PermissionDenied(
+            raise Refusal(
                 f"Deleting this also deletes {', '.join(needed)}, which you don't have permission to delete."
             )
 
@@ -2648,21 +2655,42 @@ class CRUDView:
         """Related tabs, less any whose rows the user may not view.
 
         A tab lists another model's rows, so it asks that model's CRUDView the
-        same gate its own pages and REST ask (:meth:`gate_refusal` for
-        ``view``: its ``required_permission``, a translated
-        ``PermissionRequiredMixin``, its ``model_permissions`` or
+        same full gate its own pages and REST ask (:meth:`gate_refusal` for
+        ``view``: its login / staff mixins, its ``required_permission``, a
+        translated ``PermissionRequiredMixin``, its ``model_permissions`` or
         ``has_model_permission`` override, and fail-closed for a mixin no
-        other surface can evaluate). Not its login / staff mixins: the parent
-        page decided who opens it and scopes the parent row. With ``model_permissions`` on here too, it also needs view
-        permission on that model, whatever its own CRUDView says.
+        other surface can evaluate). A staff-only child stays staff-only
+        through any parent.
+
+        The one exception is stated by the parent, per tab:
+        ``related_tabs_follow_parent`` names tabs whose rows belong to the
+        parent row (a token's request log), so the parent's page, which
+        already decided who opens this row, stands in for the child's login /
+        staff mixins. The child's permission gate still applies.
+
+        With ``model_permissions`` on here too, it also needs view permission
+        on that model, whatever its own CRUDView says.
         """
+        follow = set(cls.related_tabs_follow_parent or [])
         tabs = [
-            t for t in cls._get_related_tabs() if t["related_crud"].gate_refusal(request, "view", mixins=False) is None
+            t
+            for t in cls._get_related_tabs()
+            if t["related_crud"].gate_refusal(request, "view", mixins=t["accessor"] not in follow) is None
         ]
         if not cls.uses_model_permissions():
             return tabs
         user = getattr(request, "user", None)
         return [t for t in tabs if has_model_permission(user, t["related_model"], "view")]
+
+    @staticmethod
+    def _related_tab_rows(obj, tab: dict[str, Any], request) -> Any:
+        """The rows a related tab lists (and counts): the parent's children,
+        scoped by the related view's own :meth:`get_detail_queryset` for this
+        user, the hook that scopes a single row of that model on its own
+        pages. A tab never lists a row whose own detail page would 404, and an
+        unscoped child lists every child, as before."""
+        qs = getattr(obj, tab["accessor"]).all()
+        return tab["related_crud"].get_detail_queryset(qs, request)
 
     @classmethod
     def can_update(cls, obj, request) -> bool:
@@ -2795,7 +2823,6 @@ class CRUDView:
         """Raise 403 on a write surface the ``can_update`` / ``can_delete``
         hooks refuse. The default body of :meth:`check_object_permission`;
         split out so an override can keep it with one call."""
-        from django.core.exceptions import PermissionDenied
 
         method = (getattr(request, "method", "GET") or "GET").upper()
         tail = (getattr(request, "path", "") or "").rstrip("/").rsplit("/", 1)[-1]
@@ -2803,10 +2830,10 @@ class CRUDView:
             return  # the bulk views check the hooks per object themselves
         if tail == "delete" or method == "DELETE":
             if not cls.can_delete(obj, request):
-                raise PermissionDenied("You may not delete this record.")
+                raise Refusal("You may not delete this record.")
         elif tail == "edit" or method in ("POST", "PUT", "PATCH"):
             if not cls.can_update(obj, request):
-                raise PermissionDenied("You may not change this record.")
+                raise Refusal("You may not change this record.")
 
     @classmethod
     def on_form_valid(cls, request, form, obj, is_create=False):

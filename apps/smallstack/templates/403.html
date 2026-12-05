@@ -13,7 +13,12 @@
         <div class="error-code">403</div>
         <h1 class="error-title">Forbidden</h1>
         <div class="error-divider"></div>
+        {% if refusal %}
+        <p class="error-message">{{ refusal }}</p>
+        <p class="error-message">If you think this is a mistake, contact the site administrator.</p>
+        {% else %}
         <p class="error-message">You don't have permission to access this page. If you think this is a mistake, contact the site administrator.</p>
+        {% endif %}
         <a href="/" class="error-home">Go Home</a>
     </div>
     {% if request.view_as %}{% include "access/includes/view_as_bar.html" %}{% endif %}

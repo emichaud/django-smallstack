@@ -99,6 +99,7 @@ This generates:
 | `related_tabs` | `list\|None\|False` | `None` | Related object tabs on detail page. `None`=auto-discover, list=explicit, `False`=disabled |
 | `related_tabs_exclude` | list | `[]` | Accessor names to exclude from auto-discovery |
 | `related_tabs_paginate_by` | int | `10` | Rows per tab in related object tabs |
+| `related_tabs_follow_parent` | list | `[]` | Tabs whose rows belong to the parent row; the child view's login / staff mixins are not applied to them. See **Where the gate holds** |
 
 ## Display Protocol
 
@@ -426,11 +427,36 @@ InvoiceCRUDView requires (billing.view_financials)"):
 | Surface | What it asks |
 |---|---|
 | the view's pages, buttons, row actions, bulk actions, history | `has_model_permission(request, action)` |
-| REST, `list_*` / `get_*` / write MCP tools, `sc --user` | the same, per method / verb |
+| REST, `list_*` / `get_*` / write MCP tools, `sc --user` | the same, per method / verb, with the login / staff mixins (`sc ls/get --user` asks `gate_refusal(request, "view")`) |
 | search hits (page, API, omnibar, `search_*` tools) | the same, for `view` |
-| **another view's related tab** listing this model's rows | `gate_refusal(request, "view", mixins=False)`: the tab is hidden and its URL 404s. Not this view's login / staff mixins: the parent page decides who opens it |
+| **another view's related tab** listing this model's rows | `gate_refusal(request, "view")`, this view's login / staff mixins included: the tab is hidden and its URL 404s. Its rows and count go through this view's `get_detail_queryset` for the user. A parent opts a tab out of the login / staff step only with `related_tabs_follow_parent` (below) |
 | **Explorer** over the same model | the same gate, per action (`explorer_wider_than_view = True` on the ModelAdmin opts out; see `explorer.md`) |
 | a `@dataset` over the same model | its own declaration; `datasets.W001` flags one that has none |
+
+**The browser 403 says why.** CRUDView raises its page refusals as
+`apps.smallstack.exceptions.Refusal` (a `PermissionDenied`), and the project's
+`handler403 = "apps.smallstack.error_views.permission_denied"` (in
+`config/urls.py`) renders a `Refusal`'s message on the 403 page, autoescaped.
+Any other `PermissionDenied` gets the generic sentence, so no library's or
+internal check's text reaches the page. Raise `Refusal("…")` in your own views
+when the message helps the user act. A project with its own root URLconf adds
+the `handler403` line to get this.
+
+**A tab whose rows belong to the parent row.** A staff-only child stays
+staff-only through any parent. When a parent's page lists rows that are part of
+that parent row (a token's request log on its owner's token page, while
+RequestLog's own view is staff-only), the parent says so per tab:
+
+```python
+class TokenCRUDView(CRUDView):
+    related_tabs_follow_parent = ["request_logs"]  # whoever may open this token reads its log
+```
+
+For a named tab the parent's page, which already decided who opens this row
+(its mixins, `get_detail_queryset`, `check_object_permission`), stands in for the
+child view's login / staff mixins. The child's permission gate
+(`required_permission`, `model_permissions`, W003) and row scoping still apply.
+Name a tab only when every row under a parent the user may open is theirs to read.
 
 **A view that doesn't say fails closed.** If a mixin has its own `test_func`
 or `get_test_func` (any `UserPassesTestMixin`, a `StaffRequiredMixin`
@@ -559,14 +585,16 @@ Detail pages can show tabbed sections for reverse FK relations. Each tab display
 | `related_tabs` | `list\|None\|False` | `None` | `None`=auto-discover, `["accessor_name", ...]`=explicit list+order, `False`=disabled |
 | `related_tabs_exclude` | `list` | `[]` | Accessor names to hide from auto-discovery |
 | `related_tabs_paginate_by` | `int` | `10` | Rows per tab page |
+| `related_tabs_follow_parent` | `list` | `[]` | Accessor names whose rows belong to the parent row: the child view's login / staff mixins are not applied to these tabs (its permission gate and row scoping are). See **Where the gate holds** |
 
 ### How It Works
 
 1. CRUDView maintains a `_registry` mapping Model→CRUDView, populated at URL-config time
 2. On the detail page, `_get_related_tabs()` iterates `model._meta.get_fields()` for `ManyToOneRel` (reverse FK) relations
-3. Only relations whose related model is in `_registry` are shown
-4. Tab counts are eager (indexed FK lookups); tab content loads lazily via HTMX
-5. The FK field pointing back to the parent is automatically hidden from tab columns (redundant)
+3. Only relations whose related model is in `_registry` are shown, and only to a user the related CRUDView's gate admits (see **Where the gate holds**)
+4. A tab lists the parent's children through the related CRUDView's `get_detail_queryset(qs, request)`, so a per-user or per-tenant scope on the child holds in the tab and its count; an unscoped child lists them all
+5. Tab counts are eager (indexed FK lookups); tab content loads lazily via HTMX
+6. The FK field pointing back to the parent is automatically hidden from tab columns (redundant)
 
 ### Example
 

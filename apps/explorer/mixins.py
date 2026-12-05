@@ -39,9 +39,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.views.generic.base import ContextMixin
+
+from apps.smallstack.exceptions import Refusal
 
 if TYPE_CHECKING:
     from .registry import ExplorerSite
@@ -165,6 +166,6 @@ class ExplorerModelMixin(_ExplorerSiteMixin):
             raise Http404(f"Model '{app_label}.{model_name}' not found in Explorer registry.")
         # The same check as the model's own Explorer list page.
         if not site.user_may_view(ctx.info, self._viewer()):
-            raise PermissionDenied("You need the view permission for this.")
+            raise Refusal("You need the view permission for this.")
         context.update(ctx.as_context())
         return context
