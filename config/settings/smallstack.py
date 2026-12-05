@@ -813,3 +813,14 @@ SMALLSTACK_SNAPSHOT_DEFAULT_CADENCES = ["weekly"]
 # Days to keep captures, per cadence. One not listed is kept for good. An hourly list
 # adds about 8,760 captures a year.
 SMALLSTACK_SNAPSHOT_KEEP_DAYS = {"hourly": 90, "daily": 730}
+
+# ---------------------------------------------------------------------------
+# View as (apps.access.view_as) — a superuser browses the site as another
+# account sees it, read-only, from that account's page in Access.
+# ---------------------------------------------------------------------------
+# Off: no "View as" button, starting a view is refused, and a view in progress
+# ends at its next request. Projects that must never show one account's data to
+# another person, administrators included, turn it off.
+SMALLSTACK_VIEW_AS_ENABLED = config("SMALLSTACK_VIEW_AS_ENABLED", default=True, cast=bool)
+# How long one view lasts before it ends by itself, in minutes.
+SMALLSTACK_VIEW_AS_MAX_MINUTES = config("SMALLSTACK_VIEW_AS_MAX_MINUTES", default=30, cast=int)
