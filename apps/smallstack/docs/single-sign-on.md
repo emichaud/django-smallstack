@@ -109,7 +109,7 @@ deployed app holds no permission to change your tenant.
   the claims arrive in the `X-MS-CLIENT-PRINCIPAL` header and the `oid` in
   `X-MS-CLIENT-PRINCIPAL-ID`. SmallStack reads them: add
   `apps.access.providers.easyauth.EasyAuthMiddleware` right after
-  `AuthenticationMiddleware`, and set `SMALLSTACK_EASYAUTH_TRUSTED=True` in
+  `AuthenticationMiddleware` (and before `ViewAsMiddleware`), and set `SMALLSTACK_EASYAUTH_TRUSTED=True` in
   that deployment only. Anywhere Easy Auth doesn't stand in front of every
   request, those headers can be sent by anyone, which is why it's off by
   default. Someone without a role gets a 403; signing out is Easy Auth's

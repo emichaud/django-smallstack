@@ -48,7 +48,8 @@ def test_health_middleware_is_scoped_to_health_path():
 
 
 def _staff(username="bkstaff"):
-    return User.objects.create_user(username=username, password="p", is_staff=True)
+    # The Backups pages are superuser-only (evaluation 48, T1-8).
+    return User.objects.create_superuser(username=username, password="p")
 
 
 def test_backups_page_warns_on_non_sqlite():

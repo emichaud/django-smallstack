@@ -53,6 +53,7 @@ class ActivityMiddleware:
         user = getattr(request, "real_user", None) or getattr(request, "user", None)
         if user and not user.is_authenticated:
             user = None
+        view = getattr(request, "view_as", None)
 
         route = self._route(request)
         RequestLog.objects.create(
@@ -64,6 +65,7 @@ class ActivityMiddleware:
             method=request.method or "",
             status_code=response.status_code,
             user=user,
+            viewed_as=view.user if view is not None else None,
             api_token=getattr(request, "_api_token", None),
             request_id=getattr(request, "id", ""),
             response_time_ms=elapsed_ms,

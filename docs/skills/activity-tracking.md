@@ -40,6 +40,7 @@ Every `RequestLog` entry includes a `request_id` field populated by the `Request
 | `method` | CharField(10) | HTTP method (GET, POST, etc.) |
 | `status_code` | PositiveSmallIntegerField | Response status code |
 | `user` | ForeignKey(User, null) | Authenticated user or null |
+| `viewed_as` | ForeignKey(User, null) | The account a superuser was viewing the site as (View as, `apps/access/view_as.py`); `user` is then the admin. Null otherwise |
 | `request_id` | CharField(255) | Unique request ID (from `X-Request-ID` header) |
 | `route` | CharField(255) | The matched URL pattern (`/smallstack/approvals/requests/<int:pk>/`), stamped from `request.resolver_match`; empty when nothing matched. The activity pages group by it (the **resource**). |
 | `timestamp` | DateTimeField(auto_now_add) | When the request occurred |

@@ -185,7 +185,8 @@ question alone, without a write.)
 ```python
 # apps/<app>/middleware.py — behind an auth proxy (Cloudflare Access,
 # oauth2-proxy, Pomerium) that sets these headers and strips them from
-# client requests. Add after AuthenticationMiddleware.
+# client requests. Add after AuthenticationMiddleware and before
+# apps.access.view_as.ViewAsMiddleware (it sets request.user).
 from django.http import HttpResponseForbidden
 
 from apps.access.directory import sign_in_or_refuse
@@ -237,13 +238,16 @@ shared secret header): anyone who can reach the app directly could send them.
    dynamic groups.
 4. **Sign people in.** Behind Easy Auth (App Service or Container Apps
    authentication), use the shipped middleware, right after
-   `AuthenticationMiddleware`:
+   `AuthenticationMiddleware` and **before** `ViewAsMiddleware` (after it, it
+   puts the admin back on a View as request; `manage.py check` warns,
+   `access.W101`):
 
    ```python
    MIDDLEWARE = [
        ...,
        "django.contrib.auth.middleware.AuthenticationMiddleware",
        "apps.access.providers.easyauth.EasyAuthMiddleware",
+       "apps.access.view_as.ViewAsMiddleware",
        ...,
    ]
    ```

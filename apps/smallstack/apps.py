@@ -59,5 +59,7 @@ class SmallStackConfig(AppConfig):
             url_name="smallstack:backups",
             icon_svg='<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>',  # noqa: E501
             staff_required=True,
+            # Superusers only, as the pages are (a backup holds password hashes).
+            visible=lambda request: bool(getattr(request.user, "is_superuser", False)),
             order=30,
         )

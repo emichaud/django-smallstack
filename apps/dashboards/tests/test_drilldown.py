@@ -179,7 +179,8 @@ def test_the_info_card_number_comes_from_value_or_the_headline():
 def test_info_cards_take_rules_and_text_styling(staff):
     from apps.dashboards.components import available_widgets
 
-    key, widget, _info = next((k, w, i) for k, w, i in available_widgets() if i is None)
+    # An info card this staff account may read (Backups is superuser-only).
+    key, widget, _info = next((k, w, i) for k, w, i in available_widgets() if i is None and w.visible_to(staff))
     number = widget_number(widget.get_data())
     rules = [{"op": ">=", "value": -1e12, "state": "danger"}]
     layout, problems = normalize_layout(

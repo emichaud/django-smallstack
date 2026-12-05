@@ -16,6 +16,10 @@ class BackupsDashboardWidget(DashboardWidget):
     order = 40
     url_name = "smallstack:backups"
 
+    def visible_to(self, user: Any) -> bool:
+        # The Backups pages are superuser-only; so is the card that links there.
+        return bool(getattr(user, "is_superuser", False))
+
     def get_data(self, model_class: type | None = None) -> dict[str, Any]:
         from apps.smallstack.models import BackupRecord
 
