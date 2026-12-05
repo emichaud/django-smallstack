@@ -18,7 +18,7 @@ staff use Backups or Explorer; projects with access checks in `view_mixins` or m
 
 1. `make migrate`. `accounts.0004` adds a case-insensitive unique constraint on `User.email`. If two
    accounts share an address that differs only in case, the migration stops **before changing
-   anything** and lists them (`#<id> <username> <email>`). Decide which keeps the address, clear or
+   any account** (other apps' additive migrations earlier in the same run may already have applied) and lists them (`#<id> <username> <email>`). Decide which keeps the address, clear or
    change the others (`User.objects.filter(pk=<id>).update(email=None)` or the User Manager), and run
    `migrate` again. The other three add access event kinds and a nullable `RequestLog.viewed_as`.
 2. **Middleware.** Add View as, and the trusted proxy if you sign in behind one, in this order:
@@ -34,8 +34,11 @@ staff use Backups or Explorer; projects with access checks in `view_mixins` or m
        ...,
    ]
    ```
-   Run `manage.py check` and fix any `access.W101` / `W102` (View as order) or `W010` / `W011`
-   (proxy). To turn View as off: `SMALLSTACK_VIEW_AS_ENABLED=False`.
+   Run `manage.py check` and fix any `access.W101` / `W102` / `W103` (View as order, or missing:
+   until both are installed, View as is refused) or `W010` / `W011` (proxy). To turn View as off:
+   `SMALLSTACK_VIEW_AS_ENABLED=False`. With your own root URLconf, also add
+   `handler403 = "apps.smallstack.error_views.permission_denied"` so the 403 page shows the refusal
+   (a project's own `403.html` gets `refusal`, blank unless SmallStack refused on purpose).
 3. **Email linking is off.** If directory sign-in relied on finding pre-SSO accounts by email, link
    them on purpose (recommended):
    ```python
@@ -54,9 +57,14 @@ staff use Backups or Explorer; projects with access checks in `view_mixins` or m
    malformed principal is a 403; Easy Auth principals from non-Entra providers are refused.
 5. **Role collisions.** `access.E001` names a directory role value two groups claim; until it's
    fixed, a sign-in sending it is refused.
-6. **Backups:** staff who aren't superusers lose the Backups pages and downloads. Give the job to a
-   superuser, or run `manage.py backup_db` on the server. Restoring a backup signs everyone out.
-7. **Explorer and related tabs** follow a model's CRUDView gate. Staff who don't pass a model's
+6. **Backups:** staff who aren't superusers lose the Backups pages, downloads, and the backups
+   dataset and calendar. Give the job to a superuser, or run `manage.py backup_db` on the server.
+   Restoring a backup signs everyone out. With a `DatabaseCache`, run `createcachetable` first:
+   a scrub target missing from the file now fails the backup.
+7. **Explorer and related tabs** follow a model's CRUDView gate. A related tab also applies the
+   child view's login/staff mixins and its `get_detail_queryset` row scoping: a tab over a staff-only
+   child disappears for members (its URL 404s); if those rows belong to the parent row, add the
+   accessor to the parent's `related_tabs_follow_parent`. Staff who don't pass a model's
    `required_permission` / `model_permissions` / `PermissionRequiredMixin` lose it in Explorer and
    in related tabs. To keep Explorer wider on purpose: `explorer_wider_than_view = True` on its
    ModelAdmin.

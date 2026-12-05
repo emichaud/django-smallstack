@@ -244,3 +244,17 @@ def test_check_the_middleware_without_trust_and_the_right_setup(settings):
     assert _ids(settings, [AUTH, PROXY, VIEW_AS], False) == ["access.I010"]
     assert _ids(settings, [AUTH, PROXY, VIEW_AS], True) == []
     assert _ids(settings, [AUTH, VIEW_AS], False, reader="") == []
+
+
+def test_the_proxy_refusals_say_why_on_the_403_page(proxy_on, ops_group):
+    """Eval 48 G3-1: a directory user can tell "no role" from "couldn't be read"
+    (the refusals are ``Refusal``s, which the 403 page shows)."""
+    from apps.smallstack.error_views import permission_denied
+    from apps.smallstack.exceptions import Refusal
+
+    norole = Principal(provider="okta", subject="sub-nobody", roles=["Not.A.Role"], name="No Body")
+    for found, says in ((norole, "no role in this application"), (InvalidPrincipal("bad"), "couldn't be read")):
+        req = request(found=found)
+        with pytest.raises(Refusal) as refused:
+            run(req)
+        assert says in permission_denied(req, refused.value).content.decode().replace("&#x27;", "'")

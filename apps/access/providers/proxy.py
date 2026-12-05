@@ -65,9 +65,11 @@ from typing import Any
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.exceptions import ImproperlyConfigured, PermissionDenied
+from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, HttpResponseBase
 from django.utils.module_loading import import_string
+
+from apps.smallstack.exceptions import Refusal
 
 logger = logging.getLogger(__name__)
 _logged: set[str] = set()
@@ -165,7 +167,7 @@ class TrustedProxyMiddleware:
             if public:
                 request.user = AnonymousUser()
                 return self.get_response(request)
-            raise PermissionDenied("The sign-in principal couldn't be read.") from None
+            raise Refusal("The sign-in principal couldn't be read.") from None
         if found is None:
             return self.get_response(request)
         user = self._user_for(request, found)
@@ -173,7 +175,7 @@ class TrustedProxyMiddleware:
             if public:
                 request.user = AnonymousUser()
                 return self.get_response(request)
-            raise PermissionDenied("Your account has no role in this application.")
+            raise Refusal("Your account has no role in this application.")
         request.user = user
         return self.get_response(request)
 
