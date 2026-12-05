@@ -191,10 +191,29 @@ def discard_backup_file(path: Any) -> None:
         logger.exception("couldn't remove the failed backup %s", path)
 
 
+def new_backup_path(backup_dir: Any) -> Any:
+    """Claim a fresh ``db-<timestamp>[-n].sqlite3`` in ``backup_dir``.
+
+    The file is created here (empty, which SQLite takes as an empty database),
+    so two backups in the same second get two files instead of one
+    overwriting the other (eval 48 G4-2)."""
+    from datetime import datetime
+    from pathlib import Path
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    for n in range(1, 1000):
+        path = Path(backup_dir) / (f"db-{stamp}.sqlite3" if n == 1 else f"db-{stamp}-{n}.sqlite3")
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        except FileExistsError:
+            continue
+        return path
+    raise FileExistsError(f"no free backup name for {stamp} in {backup_dir}")
+
+
 def _do_backup(triggered_by: str = "manual") -> BackupRecord:
     """Perform a SQLite backup and return the BackupRecord."""
     import sqlite3
-    from datetime import datetime
     from pathlib import Path
 
     db = settings.DATABASES["default"]
@@ -202,9 +221,8 @@ def _do_backup(triggered_by: str = "manual") -> BackupRecord:
     backup_dir = Path(getattr(settings, "BACKUP_DIR", settings.BASE_DIR / "backups"))
     backup_dir.mkdir(parents=True, exist_ok=True)
 
-    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    filename = f"db-{timestamp}.sqlite3"
-    dest_path = backup_dir / filename
+    dest_path = new_backup_path(backup_dir)
+    filename = dest_path.name
 
     start = time.monotonic()
     try:
