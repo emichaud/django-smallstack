@@ -303,11 +303,17 @@ SMALLSTACK_DIRECTORY_ROLE_MAP: dict[str, str] = {}
 # Access pages, REST, CLI and approvals refuse. The next sign-in would undo
 # such a change regardless.
 SMALLSTACK_DIRECTORY_LOCAL_OVERRIDE = config("SMALLSTACK_DIRECTORY_LOCAL_OVERRIDE", default=False, cast=bool)
-# On first sight of a directory subject, link it to the one existing account
-# with the same email (so accounts made before single sign-on keep their
-# history) rather than creating a second account. The subject is pinned from
-# then on. Off: every unknown subject gets a new account.
-SMALLSTACK_DIRECTORY_LINK_BY_EMAIL = config("SMALLSTACK_DIRECTORY_LINK_BY_EMAIL", default=True, cast=bool)
+# On first sight of a directory subject, link it to an existing account with
+# the same email rather than creating a second account. Off (the default):
+# every unknown subject gets a new account; attach an existing one on purpose
+# with apps.access.directory.link_identity (recommended). An account's email is
+# set by whoever holds it (the profile page) and nothing verifies it, so
+# matching on it would hand the next directory subject with that address to
+# whoever typed it. On: links only to the one account with that email
+# (case-insensitive) that is pre-provisioned: active, not staff, not
+# superuser, no usable password (invited, never set one), no directory
+# identity yet. The Easy Auth reader never links by email.
+SMALLSTACK_DIRECTORY_LINK_BY_EMAIL = config("SMALLSTACK_DIRECTORY_LINK_BY_EMAIL", default=False, cast=bool)
 # The name the manifest suggests for each directory group: prefix + group
 # name. Empty → "APP - <BRAND_NAME> - ".
 SMALLSTACK_DIRECTORY_GROUP_PREFIX = config("SMALLSTACK_DIRECTORY_GROUP_PREFIX", default="")

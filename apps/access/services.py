@@ -729,7 +729,7 @@ def set_directory_role(group: Group, role: str, *, staff: bool = False, actor: A
     recorded as ``directory_role_set``. Returns whether anything changed."""
     from .directory import directory_groups
     from .record import record
-    from .registry import declared_groups, validate_directory_role
+    from .registry import role_claims, validate_directory_role
 
     refusal = directory_role_refusal(actor, group)
     if refusal:
@@ -743,8 +743,13 @@ def set_directory_role(group: Group, role: str, *, staff: bool = False, actor: A
         taken = directory_groups().get(role)
         if taken is not None and taken.group_id != group.pk:
             raise GroupRefused(f"Role {role!r} already belongs to group {taken.group.name!r}.", 400)
-        if any(role in spec.directory_roles for spec in declared_groups()):
-            raise GroupRefused(f"Role {role!r} is declared in code for another group.", 400)
+        for value, owner, how in role_claims():
+            if value == role and owner != group.name:
+                # One value, one group (T2-1): an accepts= alias counts as much as a directory_role.
+                raise GroupRefused(
+                    f"Role {role!r} is already {how} in code by group {owner!r}; one role value means one group.",
+                    400,
+                )
     managed = managed_for(group)
     before = (managed.directory_role or "", managed.grants_staff) if managed else ("", False)
     if before == (role, staff):

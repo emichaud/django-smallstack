@@ -28,6 +28,20 @@ middleware refuses. Entra leaves the claim out when the person holds no role,
 so removing someone from every role refuses them at once but leaves their
 directory groups as they were (the *directory hasn't seen* findings follow
 up); ``[]`` only comes from a provider that sends an empty list.
+
+**Email.** The principal's email (``preferred_username``, then ``email``)
+is never used to link the subject to an existing account: Entra's ``email``
+claim is editable and unverified (the "nOAuth" pattern), so matching on it
+would hand a local account to whoever set it (G1-2). The subject (``oid``) is
+the only key; :func:`~apps.access.directory.link_identity` attaches an
+existing account. The email only fills in a new account's address and the
+identity's display, and an account carrying a directory identity is never a
+link-by-email target afterwards.
+
+**Fail closed.** A principal header that is present but can't be signed in
+(not base64 JSON, another identity provider, no object id, an id header that
+disagrees with the claim) is a 403, never "anonymous": it must not fall back
+to whatever local session the browser also carries (T2-5).
 """
 
 from __future__ import annotations
@@ -124,23 +138,40 @@ def _first(claims: dict[str, list[str]], types: tuple[str, ...]) -> str:
     return ""
 
 
-def principal(request: HttpRequest) -> Principal | None:
+class InvalidPrincipal(ValueError):
+    """A principal header is present but can't be signed in. The middleware
+    answers 403 (T2-5)."""
+
+
+def principal(request: HttpRequest, *, strict: bool = False) -> Principal | None:
     """The Entra principal Easy Auth forwarded, or ``None``: not trusted, no
     principal (an anonymous request, where Easy Auth allows them), another
-    identity provider, or headers that don't add up (logged once each)."""
+    identity provider, or headers that don't add up (logged once each).
+
+    ``strict=True`` (the middleware) raises :class:`InvalidPrincipal` for the
+    last two instead of returning ``None``, so a broken principal can't pass
+    for an anonymous request."""
+
+    def invalid(key: str, msg: str, *args: Any) -> None:
+        _log_once(key, msg, *args)
+        if strict:
+            raise InvalidPrincipal(msg % args)
+
     if not trusted():
         return None
     raw = request.headers.get(PRINCIPAL_HEADER)
     if not raw:
+        if request.headers.get(PRINCIPAL_ID_HEADER):
+            invalid("no-principal", "easyauth: %s without %s; refusing", PRINCIPAL_ID_HEADER, PRINCIPAL_HEADER)
         return None
     data = _decode(raw)
     if data is None:
-        _log_once("decode", "easyauth: %s isn't base64 JSON; treating the request as anonymous", PRINCIPAL_HEADER)
+        invalid("decode", "easyauth: %s isn't base64 JSON; refusing", PRINCIPAL_HEADER)
         return None
     idp = (request.headers.get(PRINCIPAL_IDP_HEADER) or str(data.get("auth_typ") or "")).strip().lower()
     provider = PROVIDERS.get(idp)
     if provider is None:
-        _log_once(f"idp:{idp}", "easyauth: identity provider %r isn't one this reader signs in; anonymous", idp)
+        invalid(f"idp:{idp}", "easyauth: identity provider %r isn't one this reader signs in; refusing", idp)
         return None
 
     claims: dict[str, list[str]] = {}
@@ -151,11 +182,11 @@ def principal(request: HttpRequest) -> Principal | None:
     header_subject = (request.headers.get(PRINCIPAL_ID_HEADER) or "").strip()
     claim_subject = _first(claims, OBJECT_ID_CLAIM_TYPES)
     if header_subject and claim_subject and header_subject.lower() != claim_subject.lower():
-        _log_once("subject", "easyauth: %s and the principal's oid claim disagree; refusing", PRINCIPAL_ID_HEADER)
+        invalid("subject", "easyauth: %s and the principal's oid claim disagree; refusing", PRINCIPAL_ID_HEADER)
         return None
     subject = header_subject or claim_subject
     if not subject:
-        _log_once("no-subject", "easyauth: a principal with no object id; treating the request as anonymous")
+        invalid("no-subject", "easyauth: a principal with no object id; refusing")
         return None
 
     role_types = [str(data["role_typ"])] if data.get("role_typ") else []
@@ -182,29 +213,47 @@ class EasyAuthMiddleware:
     Add right after ``AuthenticationMiddleware`` and set
     ``SMALLSTACK_EASYAUTH_TRUSTED`` in the deployment behind Easy Auth. Then:
 
+    Place it directly after ``AuthenticationMiddleware`` and before
+    ``ViewAsMiddleware`` (``manage.py check`` warns when it's missing while
+    trusted, ``access.W010``, or out of place, ``access.W011``).
+
     - no principal (or not trusted): the request goes on as Django sees it,
       so a break-glass local sign-in still works when Easy Auth lets it through;
+    - a principal that can't be read (:class:`InvalidPrincipal`): 403;
     - a principal: :func:`~apps.access.directory.sign_in_or_refuse`; refused
       (no recognised role, a missing roles claim, a deactivated account) is a
-      403, except under ``SMALLSTACK_EASYAUTH_PUBLIC_PATHS``; otherwise
-      ``request.user`` is that account, whoever the session said.
+      403; otherwise ``request.user`` is that account, whoever the session said.
+
+    Under ``SMALLSTACK_EASYAUTH_PUBLIC_PATHS`` a refused or unreadable
+    principal is served as anonymous, never as the session's user.
 
     An unchanged claim is synced at most every
     ``SMALLSTACK_EASYAUTH_RESYNC_SECONDS`` (the session remembers the last
-    one); a changed claim, a different person, or a deactivated account is
-    looked at again at once.
+    one) while the identity still links that subject to that active account
+    and a recognised role remains; a changed claim, a different person, an
+    unlinked identity or a deactivated account is looked at again at once.
     """
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponseBase]) -> None:
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponseBase:
-        found = principal(request)
+        from django.contrib.auth.models import AnonymousUser
+
+        public = request.path.startswith(tuple(getattr(settings, "SMALLSTACK_EASYAUTH_PUBLIC_PATHS", ())))
+        try:
+            found = principal(request, strict=True)
+        except InvalidPrincipal:
+            if public:
+                request.user = AnonymousUser()
+                return self.get_response(request)
+            raise PermissionDenied("The sign-in principal couldn't be read.") from None
         if found is None:
             return self.get_response(request)
         user = self._user_for(request, found)
         if user is None:
-            if request.path.startswith(tuple(getattr(settings, "SMALLSTACK_EASYAUTH_PUBLIC_PATHS", ()))):
+            if public:
+                request.user = AnonymousUser()
                 return self.get_response(request)
             raise PermissionDenied("Your account has no role in this application.")
         request.user = user
@@ -212,7 +261,8 @@ class EasyAuthMiddleware:
 
     @staticmethod
     def _user_for(request: HttpRequest, found: Principal) -> Any:
-        from apps.access.directory import sign_in_or_refuse
+        from apps.access.directory import recognised_roles, sign_in_or_refuse
+        from apps.access.models import DirectoryIdentity
 
         session = getattr(request, "session", None)
         fingerprint = found.fingerprint()
@@ -222,10 +272,19 @@ class EasyAuthMiddleware:
             remembered = last.get("user")
             fresh = time.time() - float(last.get("at", 0)) < every
             if remembered is not None and last.get("fingerprint") == fingerprint and fresh:
+                # The identity must still link this subject to this account (an
+                # unlink takes effect at once, T2-2) and a role must still be
+                # recognised (a group's role removed on the page).
+                still_linked = DirectoryIdentity.objects.filter(
+                    provider=found.provider, subject=found.subject.strip(), user_id=remembered
+                ).exists()
                 user = get_user_model().objects.filter(pk=remembered, is_active=True).first()
-                if user is not None:
+                if user is not None and still_linked and recognised_roles(found.roles):
                     return user
-        identity = sign_in_or_refuse(found.provider, found.subject, found.roles, email=found.email, name=found.name)
+        # link_by_email=False: the email claim is mutable and unverified (G1-2).
+        identity = sign_in_or_refuse(
+            found.provider, found.subject, found.roles, email=found.email, name=found.name, link_by_email=False
+        )
         if identity is None:
             if session is not None:
                 session.pop(SESSION_KEY, None)

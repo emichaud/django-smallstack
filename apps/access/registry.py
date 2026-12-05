@@ -73,14 +73,48 @@ def _validate_accepts(role: str, accepts: Iterable[str]) -> tuple[str, ...]:
     return tuple(a for a in values if a != role)
 
 
+def role_claims() -> list[tuple[str, str, str]]:
+    """``(value, group name, how)`` for every value the code says means a
+    group: each declaration's ``directory_role`` and ``accepts`` (overlays
+    applied), and the ``map_directory_role`` overlays whose group isn't
+    declared (yet), so the answer doesn't depend on import order."""
+    out: list[tuple[str, str, str]] = []
+
+    def add(name: str, role: str, accepts: Iterable[str]) -> None:
+        if role:
+            out.append((role, name, "declared"))
+            out.extend((alias, name, "accepted (accepts=)") for alias in accepts)
+
+    for spec in declared_groups():
+        add(spec.name, spec.directory_role, spec.accepts)
+    for name, (role, _staff, accepts) in _role_overlays.items():
+        if name not in _groups:
+            add(name, role, accepts)
+    return out
+
+
+def role_collisions(extra: Iterable[tuple[str, str, str]] = ()) -> dict[str, list[tuple[str, str]]]:
+    """Values that mean more than one group: value → ``[(group, how), ...]``.
+    ``extra`` adds claims from elsewhere (the roles set on the Access pages,
+    :func:`apps.access.directory.page_role_claims`). The sign-in refuses a
+    value listed here (it can't tell which group the directory meant), and
+    ``manage.py check`` reports the code's own (``access.E001``)."""
+    owners: dict[str, dict[str, str]] = {}
+    for value, group, how in [*role_claims(), *extra]:
+        owners.setdefault(value, {}).setdefault(group, how)
+    return {value: sorted(groups.items()) for value, groups in owners.items() if len(groups) > 1}
+
+
 def _check_role_unique(name: str, roles: Iterable[str]) -> None:
     """No value may mean two groups, whether it's one's ``directory_role`` or
-    an ``accepts`` alias: the sync couldn't tell which the directory meant."""
-    for role in roles:
-        for spec in declared_groups():
-            if spec.name != name and role in spec.directory_roles:
-                how = "declared" if role == spec.directory_role else "accepted (accepts=)"
-                raise ValueError(f"directory_role {role!r} is already {how} by group {spec.name!r}.")
+    an ``accepts`` alias: the sync couldn't tell which the directory meant.
+    Checked against every claim made so far (declarations and overlays,
+    declared or not); the system check ``access.E001`` and the sign-in look
+    again once everything is registered."""
+    wanted = set(roles)
+    for value, group, how in role_claims():
+        if group != name and value in wanted:
+            raise ValueError(f"directory_role {value!r} is already {how} by group {group!r}.")
 
 
 def register_group(

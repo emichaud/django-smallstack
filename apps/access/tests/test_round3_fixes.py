@@ -348,6 +348,7 @@ def test_an_unmatched_role_mapping_is_a_system_check_warning(monkeypatch):
 def test_a_directory_account_with_a_local_password_is_a_finding(dir_groups):
     """T2-10."""
     bob = User.objects.create_user("bob", email="bob@x.test", password="old-local")
+    directory.link_identity(bob, "proxy", "sub-bob")  # linking by email never picks an account with a password
     directory.sign_in("proxy", "sub-bob", ["Ops.Team"], email="bob@x.test")
     f = next(f for f in run_checks() if f.key == "directory_password_beside_identity")
     assert f.severity == "warning" and [r["label"] for r in f.rows] == ["bob"]
