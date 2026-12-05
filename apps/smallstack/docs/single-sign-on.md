@@ -1,6 +1,6 @@
 ---
 title: Single Sign-On
-description: Groups whose members come from Entra, Okta, Google or an auth proxy — setting one up on the Access pages, Entra step by step, the other providers, break-glass accounts and the limits
+description: Groups whose members come from any identity provider or auth proxy — the subject-and-roles contract, the three ways in (trusted proxy, your own OIDC library, linking existing accounts), Entra step by step, the other providers, break-glass accounts and the limits
 ---
 
 # Single Sign-On and Directory-Managed Groups
@@ -32,6 +32,56 @@ directory for write access.
 
 Who is in a group therefore changes **when people sign in**, not the moment
 the directory changes. See [Limits](#limits).
+
+## The contract, and three ways in
+
+Whatever the provider, a sign-in gives SmallStack two things: **who this is**
+(a stable subject: Entra's `oid`, an OIDC `sub`, never an email) and **a list
+of role keys**. Everything else (accounts, groups, staff, the record) follows
+from those. There are three ways to hand them over:
+
+1. **A trusted proxy in front of the app** (Azure App Service / Container Apps
+   authentication, "Easy Auth"; oauth2-proxy; Pomerium; Authelia; Cloudflare
+   Access) signs people in and forwards who they are in request headers. Add
+   `apps.access.providers.proxy.TrustedProxyMiddleware` **directly after**
+   `AuthenticationMiddleware` (and before `ViewAsMiddleware`), name a
+   *principal reader* in `SMALLSTACK_DIRECTORY_PRINCIPAL_READER` (presets:
+   `apps.access.providers.easyauth.read_principal` for Easy Auth,
+   `apps.access.providers.headers.read_principal` for plain headers, named by
+   the `SMALLSTACK_DIRECTORY_HEADER_*` settings), and set
+   `SMALLSTACK_DIRECTORY_PROXY_TRUSTED=True` in that deployment only.
+2. **An OIDC or SAML library in the app** (`mozilla-django-oidc`,
+   `django-allauth`) runs the sign-in and, in its claims hook, calls
+   SmallStack's `sign_in_or_refuse(provider, subject, roles, …)`.
+3. **Accounts you already have** (made before single sign-on, or in your own
+   table keyed on the provider's id) are linked once with
+   `link_identity(user, provider, subject)`; ways 1 and 2 then find them.
+
+**Header forgery.** A proxy strips its sign-in headers from what a client
+sends, so behind it they can't be forged. Anywhere a request can reach the app
+without passing through the proxy (local development, a staging slot without
+authentication, a port reachable directly), anyone can send those headers and
+**be anyone**. That is why the middleware ignores them unless
+`SMALLSTACK_DIRECTORY_PROXY_TRUSTED` is on. `manage.py check` warns when the
+setting and the middleware don't go together or the middleware is out of
+place. A principal header that can't be read is refused with a 403, never
+treated as anonymous, so it can't fall back to someone's local session.
+
+**Email is not identity.** The email on an account here is whatever its
+holder typed on their profile page, and nobody verifies it; a provider's email
+claim is often editable too. So a new directory subject always gets a **new
+account**, never someone else's matched by email; the proxy middleware never
+links by email at all. To keep someone's pre-single-sign-on account and
+history, link it with `link_identity` (recommended).
+`SMALLSTACK_DIRECTORY_LINK_BY_EMAIL=True` (off by default) lets sign-in link by
+email for callers that vouch for the address, but only to an account plainly
+waiting for it: exactly one account has the address (in any case), and it is
+active, not staff, not a superuser, has **no usable password** (invited and
+never set one, or made for single sign-on) and no directory identity yet. Each
+link is recorded as an *identity linked* event naming the matched address.
+
+The skill `docs/skills/directory-sso.md` has worked examples: Entra behind
+Easy Auth, oauth2-proxy in front of Okta, and a hand-written OIDC callback.
 
 ## Walkthrough: a *Blog editors* group
 
@@ -97,40 +147,17 @@ deployed app holds no permission to change your tenant.
   groups.
 - The person is identified by the **`oid`** claim (their object id, stable
   within your tenant), never by email: a mailbox can be renamed or reissued,
-  Entra's `email` claim can be edited, and the email on an account here is
-  whatever its holder typed on their profile page, which nobody verifies.
-  On first sign-in a new `oid` gets **a new account**. To keep someone's
-  pre-single-sign-on account and history, link it on purpose with
-  `apps.access.directory.link_identity(user, "entra", oid)` (an admin
-  command, a one-off script, your own table of who is who): that is the
-  recommended way.
-- `SMALLSTACK_DIRECTORY_LINK_BY_EMAIL=True` (off by default) makes the first
-  sign-in link by email instead, but only to an account that is plainly
-  waiting for it: exactly one account has that address (in any case), and it
-  is active, not staff, not a superuser, has **no usable password** (invited
-  and never set one, or made by an administrator for single sign-on) and no
-  directory identity yet. An account with a password is never matched: its
-  holder set its email, so matching would hand the next directory user with
-  that address to whoever typed it. The link is recorded as an *identity
-  linked* event naming the matched address. The Easy Auth reader never links
-  by email, whatever the setting.
+  and Entra's `email` claim can be edited. See *Email is not identity* above.
 - v1 tokens carry roles under the long claim name
   `http://schemas.microsoft.com/ws/2008/06/identity/claims/role` instead of
   `roles`; the sign-in code reads both.
 - **Behind App Service or Container Apps Authentication ("Easy Auth")**
   the claims arrive in the `X-MS-CLIENT-PRINCIPAL` header and the `oid` in
-  `X-MS-CLIENT-PRINCIPAL-ID`. SmallStack reads them: add
-  `apps.access.providers.easyauth.EasyAuthMiddleware` **directly after**
-  `AuthenticationMiddleware` (so before `ViewAsMiddleware`), and set
-  `SMALLSTACK_EASYAUTH_TRUSTED=True` in that deployment only. Anywhere Easy
-  Auth doesn't stand in front of every request, those headers can be sent by
-  anyone, which is why it's off by default. `manage.py check` warns when the
-  setting is on without the middleware (`access.W010`) or the middleware is
-  out of place (`access.W011`). Someone without a role gets a 403, and so
-  does a principal header that can't be read (not base64 JSON, another
-  identity provider, no `oid`, an id header that disagrees with the claim):
-  it is never treated as anonymous, so it can't fall back to a local session.
-  Signing out is Easy Auth's `/.auth/logout`.
+  `X-MS-CLIENT-PRINCIPAL-ID`. Use the trusted-proxy middleware (way 1 above)
+  with `SMALLSTACK_DIRECTORY_PRINCIPAL_READER =
+  "apps.access.providers.easyauth.read_principal"`. Only Entra (`aad`)
+  principals sign in. Someone without a role gets a 403; signing out is Easy
+  Auth's `/.auth/logout`.
 - Removing a role takes effect at the person's next sign-in, and a session can
   outlive the change. To cut access at once, disable the user in Entra *and*
   deactivate the account here.
@@ -154,7 +181,7 @@ role keys. Only where the list comes from differs.
 | **Keycloak** | `sub` | `realm_access.roles` or `resource_access.<client>.roles` | Client roles keep the app's roles apart from the realm's. |
 | **Auth0** | `sub` | a namespaced custom claim, added by an Action | Auth0 only puts custom claims in tokens under a namespace you choose. |
 | **Google Workspace** | `sub` | **no groups claim** | Google's sign-in token carries no group membership. The app must look groups up with the Admin SDK Directory API (a service account with domain-wide delegation and read-only group scope) and pass the group **emails**; map each to a role key with `SMALLSTACK_DIRECTORY_ROLE_MAP = {"blog-editors@example.com": "Blog.Editors"}`. This is the most work of the providers. |
-| **Cloudflare Access, oauth2-proxy, Pomerium** | a header | a header | The proxy signs people in and forwards who they are and their groups; your middleware reads the headers and calls the same sign-in function. |
+| **oauth2-proxy, Pomerium, Authelia, Cloudflare Access** | a header | a header | The proxy signs people in and forwards who they are and their groups. Use the trusted-proxy middleware with the `headers` reader (set the header names with `SMALLSTACK_DIRECTORY_HEADER_*`), or a reader of your own for a signed token such as Cloudflare's. |
 
 For Okta, Keycloak and Auth0, use an OIDC library (`mozilla-django-oidc` or
 `django-allauth`) rather than writing the sign-in flow yourself, and call
