@@ -274,3 +274,99 @@ def test_a_callable_gate_is_named_by_its_view(staff, monkeypatch):
     assert "WebhookReceiverCRUDView" in WebhookReceiverCRUDView.missing_permission(request)
     monkeypatch.setattr(WebhookReceiverCRUDView, "required_permission", lambda request: True)
     assert WebhookReceiverCRUDView.missing_permission(request) is None
+
+
+# --- Eval 48 loop 3 (Coder D) --------------------------------------------------------
+#
+# G2-2: a related tab dropped the child view's login / staff mixins, so a non-staff
+# member read a staff-only child's rows through a parent. B-N1: the tab's rows and
+# count ignored the child view's row scoping. G2-6: ``sc --user`` reads skipped the
+# staff mixin REST applies. G3-1: the HTML 403 never showed the refusal message.
+
+
+@pytest.fixture
+def nonstaff_member():
+    """Not staff, but holds the receipt view permission: passes every permission gate,
+    fails only the staff mixin."""
+    user = User.objects.create_user("g48d-member", password="p")
+    user.user_permissions.add(Permission.objects.get(codename="view_webhookreceipt"))
+    return User.objects.get(pk=user.pk)
+
+
+def _req(user):
+    request = RequestFactory().get("/")
+    request.user = user
+    return request
+
+
+def test_related_tab_honours_the_child_views_staff_mixin(nonstaff_member, staff):
+    """G2-2: WebhookReceiptCRUDView is staff-only; its rows don't show in a parent's tab
+    to a non-staff member, whatever the parent's own page lets in."""
+    tabs = [t["accessor"] for t in WebhookReceiverCRUDView._visible_related_tabs(_req(nonstaff_member))]
+    assert "receipts" not in tabs
+    tabs = [t["accessor"] for t in WebhookReceiverCRUDView._visible_related_tabs(_req(staff))]
+    assert "receipts" in tabs  # control: staff passes the child's gate
+
+
+def _scope_to_user(cls, qs, request):
+    return qs.filter(body__contains=request.user.username)
+
+
+def test_related_tab_applies_the_child_views_row_scoping(client, staff, receiver, monkeypatch):
+    """B-N1: the child view scopes rows per user; the tab and its count follow it."""
+    WebhookReceipt.objects.create(receiver=receiver, body=f"for {staff.username}")
+    monkeypatch.setattr(WebhookReceiptCRUDView, "get_list_queryset", classmethod(_scope_to_user))
+    client.force_login(staff)
+    page = client.get(reverse("webhooks/receivers-detail", kwargs={"pk": receiver.pk}))
+    counts = {t["accessor"]: t["count"] for t in page.context["related_tabs"]}
+    assert counts["receipts"] == 1
+    response = _tab(client, receiver)
+    assert response.status_code == 200
+    bodies = [r.body for r in response.context["object_list"]]
+    assert bodies == [f"for {staff.username}"]
+    assert response.context["related_tab_total_count"] == 1
+    assert b"secret payload 99999" not in response.content
+
+
+def test_unscoped_related_tab_rows_are_unchanged(client, staff, receiver):
+    """Control for B-N1: an ungated, unscoped child lists every child of the parent."""
+    WebhookReceipt.objects.create(receiver=receiver, body="second")
+    client.force_login(staff)
+    page = client.get(reverse("webhooks/receivers-detail", kwargs={"pk": receiver.pk}))
+    counts = {t["accessor"]: t["count"] for t in page.context["related_tabs"]}
+    assert counts["receipts"] == 2
+    response = _tab(client, receiver)
+    assert response.context["related_tab_total_count"] == 2
+
+
+def _token_with_log(user):
+    from apps.activity.models import RequestLog
+
+    token, _raw = APIToken.create_token(user=user, name=f"{user.username}-tok", access_level="readonly")
+    RequestLog.objects.create(path="/api/g48d/", method="GET", status_code=200, response_time_ms=1, api_token=token)
+    return token
+
+
+def _token_tab(client, token):
+    return client.get(reverse("tokenmgr:tokens-related-tab", kwargs={"pk": token.pk, "accessor": "request_logs"}))
+
+
+def test_a_parent_declared_tab_follows_the_parent_page(client, monkeypatch):
+    """G2-2's exception, stated by the parent: tokenmgr's own-token page shows that token's
+    request log to its (non-staff) owner, though RequestLog's only view is staff-only.
+    Without the declaration the child's staff mixin holds; another member's token stays 403."""
+    from apps.tokenmgr.views import TokenCRUDView
+
+    alice = User.objects.create_user("g48d-alice", password="p")
+    bob = User.objects.create_user("g48d-bob", password="p")
+    own, bobs = _token_with_log(alice), _token_with_log(bob)
+    client.force_login(alice)
+
+    assert TokenCRUDView.related_tabs_follow_parent == ["request_logs"]
+    response = _token_tab(client, own)
+    assert response.status_code == 200
+    assert [r.path for r in response.context["object_list"]] == ["/api/g48d/"]
+    assert _token_tab(client, bobs).status_code == 403
+
+    monkeypatch.setattr(TokenCRUDView, "related_tabs_follow_parent", [])
+    assert _token_tab(client, own).status_code == 404  # the child's staff mixin now holds
