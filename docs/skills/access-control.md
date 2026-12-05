@@ -45,7 +45,12 @@ editor publishes posts but doesn't manage users. Then:
    CRUDView), so the gate is in the code and not in a template `if`. On a
    CRUDView, put it in `required_permission`, not only in a mixin's
    `test_func`: REST, MCP and search don't run mixins (see *Required
-   permission* in `crud-views.md`).
+   permission* in `crud-views.md`). That one gate is what every surface over
+   the model asks: its pages, REST, MCP, search, `sc --user`, another view's
+   related tab and Explorer. A rule for one action only (a mixin in
+   `view_mixins`) goes in an override of `has_model_permission(request,
+   action)`; until then the off-page surfaces refuse the view
+   (`smallstack.W003`).
 2. Declare **one group per job**, named for the job ("Support agent",
    "Blog editor"), in the app's `groups.py`, holding only what that job needs.
    Set `staff=True` when its members work in the staff area.

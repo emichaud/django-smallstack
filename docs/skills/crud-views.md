@@ -74,9 +74,9 @@ This generates:
 | `page_sizes` | tuple[int] | `()` | Opt-in "Rows per page" choice on the HTML list: `page_sizes = PAGE_SIZE_CHOICES` (`apps.smallstack.pagination`, 15/25/50/100). `?per_page=` picks one (anything else → the first, which becomes the default); the framework pager shows the control. A custom display paginates with `crud_config.page_size_for(request)` |
 | `mixins` | list | `[]` | View mixins applied to all views (e.g. `[StaffRequiredMixin]`) |
 | `model_permissions` | bool | `False` | Also require the user's Django model permission (view / add / change / delete) on every surface: pages, bulk actions, REST, MCP, `sc --user`. Adds to `mixins`; see **Model permissions** |
-| `required_permission` | str / list / callable | `None` | A gate every surface checks: pages, REST, MCP, search, `sc --user`. A permission, a list (all needed) or `callable(request) -> bool`. **Declare it whenever a mixin narrows access past staff or login**; see **Required permission** |
+| `required_permission` | str / list / callable | `None` | A gate every surface checks: pages, REST, MCP, search, `sc --user`, another view's related tab, Explorer. A permission, a list (all needed) or `callable(request) -> bool`. **Declare it whenever a mixin narrows access past staff or login**; see **Required permission** |
 | `enable_history` | bool | `False` | A **History** page per row (`<pk>/history/`, linked from the detail page) listing its `LogEntry` audit trail. Opt-in: it names who edited a row to everyone who can open it |
-| `view_mixins` | dict | `{}` | Extra mixins for one action's view, e.g. `{Action.DELETE: [MyDeleteMixin]}` (see **Overriding View Behavior**) |
+| `view_mixins` | dict | `{}` | Extra mixins for one action's view, e.g. `{Action.DELETE: [MyDeleteMixin]}` (see **Overriding View Behavior**). HTML only: one that refuses anyone fails closed elsewhere (see **Required permission**) |
 | `displays` | list | `[]` | List displays to switch between. Empty: the built-in table |
 | `detail_displays` | list | `[]` | List of display protocol classes for detail view |
 | `list_accessories` | list | `[]` | Panels drawn above the list toolbar (`ListAccessory` instances): stats, a tag bar |
@@ -285,6 +285,9 @@ class WidgetCRUDView(CRUDView):
 
 The mixin sits after the auth mixins and before the generated base, so `super()` reaches the
 framework's behaviour. Keys are `Action.LIST`, `CREATE`, `DETAIL`, `UPDATE`, `DELETE`.
+A view mixin that *refuses* someone is an access rule only the page sees: the other surfaces
+then refuse the whole view until `has_model_permission` says the same per action (see
+**Required permission**).
 
 **Don't** override `_make_view` and assign functions onto the class it returns. Older apps
 (usermanager, tokenmgr) still do. It works, but it isn't idiomatic Django, it breaks
@@ -409,21 +412,61 @@ class ClientFinancialsCRUDView(CRUDView):
     enable_api = True
 ```
 
-It's checked inside `has_model_permission`, before `model_permissions`, so the
-pages, the buttons, REST, MCP tools, search hits and `sc --user` agree. A list
+It's checked inside `has_model_permission`, before `model_permissions`. A list
 needs every permission. A callable gets the request, but search and `sc` pass
 one that carries only `.user`, so it must not need anything else. One that
 raises refuses. A superuser passes a permission string, as with any `has_perm`.
 
+**Where the gate holds.** The view's gate is `required_permission`, a plain
+`PermissionRequiredMixin` in `mixins` (translated), `model_permissions`, and
+the view-wide login / staff mixins. These all ask it, and refuse with the same
+reason, naming what's missing ("You don't have the permission
+InvoiceCRUDView requires (billing.view_financials)"):
+
+| Surface | What it asks |
+|---|---|
+| the view's pages, buttons, row actions, bulk actions, history | `has_model_permission(request, action)` |
+| REST, `list_*` / `get_*` / write MCP tools, `sc --user` | the same, per method / verb |
+| search hits (page, API, omnibar, `search_*` tools) | the same, for `view` |
+| **another view's related tab** listing this model's rows | `gate_refusal(request, "view", mixins=False)`: the tab is hidden and its URL 404s. Not this view's login / staff mixins: the parent page decides who opens it |
+| **Explorer** over the same model | the same gate, per action (`explorer_wider_than_view = True` on the ModelAdmin opts out; see `explorer.md`) |
+| a `@dataset` over the same model | its own declaration; `datasets.W001` flags one that has none |
+
 **A view that doesn't say fails closed.** If a mixin has its own `test_func`
-(any `UserPassesTestMixin`, a `StaffRequiredMixin` subclass that overrides it)
-or its own `has_permission`, and the view declares no `required_permission`
-and doesn't override `has_model_permission`, REST and MCP answer 403, search
-shows none of its rows and `sc --user` refuses, for everyone, naming the mixin.
-`manage.py check` warns about it (`smallstack.W003`). Earlier versions' off-page
-surfaces treated such a mixin as plain staff, so a page that refused someone
-served the same rows to any staff token. A `dispatch` override is not
-inspected: put an access rule in `test_func` or `required_permission`.
+or `get_test_func` (any `UserPassesTestMixin`, a `StaffRequiredMixin`
+subclass that overrides one), its own `has_permission`, or its own `dispatch`,
+and the view declares no `required_permission` and doesn't override
+`has_model_permission`, REST and MCP answer 403, search shows none of its
+rows, `sc --user` refuses, another view's related tab hides it and Explorer
+refuses it, for everyone, naming the mixin. `manage.py check` warns about it
+(`smallstack.W003`). Earlier versions' off-page surfaces treated such a mixin
+as plain staff, so a page that refused someone served the same rows to any
+staff token. A mixin whose `dispatch` (or other override) never refuses anyone
+says so with a class attribute `narrows_access = False`; `narrows_access =
+True` forces the rule for a mixin that refuses in some way not listed here.
+
+**`view_mixins` are per action, and only the page runs them.** A mixin in
+`view_mixins` that refuses someone the view-wide `mixins` admit (any of the
+above, a plain `PermissionRequiredMixin`, or a staff / login check the view
+doesn't make everywhere) makes the off-page surfaces refuse the **whole** view
+(W003), because they can't tell which action it guards. `required_permission`
+doesn't clear it: it is one gate for every action. Say the rule per action by
+overriding `has_model_permission`, which every surface asks with the action:
+
+```python
+class InvoiceCRUDView(CRUDView):
+    mixins = [StaffRequiredMixin]
+    view_mixins = {Action.DELETE: [ManagersOnlyMixin]}   # the page's own check
+
+    @classmethod
+    def has_model_permission(cls, request, action):
+        if action == "delete" and not request.user.has_perm("billing.delete_invoice"):
+            return False
+        return super().has_model_permission(request, action)
+```
+
+A `view_mixins` entry that only customises the view (a template, extra
+context, a `form_valid`) doesn't count.
 
 A `@dataset` over the same model doesn't go through the view: declare the gate
 there too (`@dataset(..., required_permission=...)`), or `wider_than_view=True`

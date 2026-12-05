@@ -86,6 +86,7 @@ Explorer takes its columns from `list_display`, methods and callables included
 | `explorer_related_tabs_paginate_by` | `int` | `10` | Rows per tab in related object tabs |
 | `explorer_dashboard_widgets` | `list` | `[]` | Dashboard widgets published by this model. See `dashboard-widgets.md`. |
 | `explorer_model_permissions` | `bool\|None` | `None` | Check Django model permissions for this model (see **Permissions** below). `None` follows `SMALLSTACK_EXPLORER_MODEL_PERMISSIONS`. |
+| `explorer_wider_than_view` | `bool` | `False` | Don't ask the app's own CRUDView gate for this model (see **The app's gate**). Like `@dataset(wider_than_view=True)`: only when Explorer is meant to be wider than the app's pages. |
 | `explorer_enable_history` | `bool` | `True` | The **History** button on the detail page: the row's `LogEntry` audit trail at `<pk>/history/`. |
 
 The three `explorer_enable_*` switches act only when Explorer's view is the one
@@ -133,6 +134,19 @@ account may do, they don't open Explorer to non-staff users. A ModelAdmin's
 `explorer_model_permissions = True` / `False` overrides the setting for one model.
 Turning it on is a behaviour change for staff accounts that hold no explicit
 permissions: they lose access until they are granted some.
+
+**The app's gate.** When the model also has a CRUDView of its own that gates
+it (`required_permission`, a `PermissionRequiredMixin` in `mixins`,
+`model_permissions = True`, an overridden `has_model_permission`, or a mixin
+only its page can run, `smallstack.W003`), Explorer asks that gate too, per
+action, on every Explorer surface: the index and group pages, list, detail,
+create, edit, delete, bulk actions, history, and Explorer's own REST, MCP and
+search. So a staff account the app's pages refuse is refused in Explorer as
+well, with the same reason ("You don't have the permission InvoiceCRUDView
+requires (billing.view_financials)"). A model whose CRUDView gates on nothing
+past login or staff, or that has none, behaves as before. Set
+`explorer_wider_than_view = True` on the ModelAdmin when Explorer is meant to
+reach further than the app's pages.
 
 **A ModelAdmin's own `has_*_permission` methods apply either way.** When the
 ModelAdmin declares one, Explorer asks it (fail closed: a method that raises
@@ -276,6 +290,7 @@ The widget inherits its group from the Explorer registration. The Explorer group
 
 - Explorer is staff-only: every page and REST endpoint has `StaffRequiredMixin`, and the nav entry is `staff_required=True`
 - Within that, `SMALLSTACK_EXPLORER_MODEL_PERMISSIONS` adds Django model permissions (see **Permissions**)
+- A model whose own CRUDView is gated keeps that gate in Explorer (see **The app's gate**)
 - Registered in the **Admin** section of the sidebar nav
 - Accessible via sidebar, topbar apps menu, or direct URL `/smallstack/explorer/`
 
