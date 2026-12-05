@@ -295,7 +295,10 @@ everywhere else your code does, with `user.has_perm(...)`,
 admits anyone who gets past its sign-in or staff check. SmallStack's CRUD pages
 check model permissions only when the view sets `model_permissions = True` (or
 names one with `required_permission`), and
-Explorer only with `SMALLSTACK_EXPLORER_MODEL_PERMISSIONS`. A misspelt
+Explorer only with `SMALLSTACK_EXPLORER_MODEL_PERMISSIONS`. Once a CRUD view
+names its permission, that one gate holds wherever the model's rows appear:
+its pages, the API, AI tools, search, the command line, another page's
+related tab, and Explorer. A misspelt
 permission (`blog.chnage_post`) isn't an error; it's simply never held, so
 everyone is refused. **Check a permission** on a user's page, or
 `manage.py access check <user> <perm>`, tells you whether it exists.

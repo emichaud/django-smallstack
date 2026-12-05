@@ -144,19 +144,28 @@ def check_off_page_surfaces_see_the_gate(app_configs: Any, **kwargs: Any) -> lis
         if not unseen:
             continue
         names = ", ".join(m.__name__ for m in unseen)
-        out.append(
-            CheckWarning(
-                f"{view.__module__}.{view.__qualname__} is narrowed by {names}, which REST, MCP and search "
-                "don't run, so they refuse every request to it.",
-                hint=(
-                    "Declare required_permission on the CRUDView (a permission, a list of them, or a "
-                    "callable(request) -> bool), so the page and every other surface check the same thing. "
-                    "Overriding has_model_permission also works."
-                ),
-                obj=view,
-                id="smallstack.W003",
+        if set(unseen) & set(view._view_mixin_gates()):
+            msg = (
+                f"{view.__module__}.{view.__qualname__} is narrowed per action by {names} in view_mixins, "
+                "which REST, MCP and search don't run, so they refuse every request to it."
             )
-        )
+            hint = (
+                "Override has_model_permission(request, action) on the CRUDView to say the same rule per "
+                "action, so the page and every other surface check the same thing. required_permission "
+                "applies to every action, so it can't stand in for a per-action gate."
+            )
+        else:
+            msg = (
+                f"{view.__module__}.{view.__qualname__} is narrowed by {names}, which REST, MCP and search "
+                "don't run, so they refuse every request to it."
+            )
+            hint = (
+                "Declare required_permission on the CRUDView (a permission, a list of them, or a "
+                "callable(request) -> bool), so the page and every other surface check the same thing. "
+                "Overriding has_model_permission also works. A mixin whose dispatch never refuses anyone "
+                "can say so with narrows_access = False."
+            )
+        out.append(CheckWarning(msg, hint=hint, obj=view, id="smallstack.W003"))
     return out
 
 
