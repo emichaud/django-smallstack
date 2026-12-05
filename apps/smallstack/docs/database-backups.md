@@ -5,7 +5,7 @@ description: Protect your data from day one with built-in SQLite backup tooling
 
 # Database Backups
 
-Your database is the most important thing in your application. {{ project_name }} ships with a complete backup system so you can protect your data from day one — scheduled backups, a staff dashboard for manual control, and one-click downloads to get a copy on your local machine.
+Your database is the most important thing in your application. {{ project_name }} ships with a complete backup system so you can protect your data from day one — scheduled backups, a superuser dashboard for manual control, and one-click downloads to get a copy on your local machine.
 
 > **See also:** [SQLite Database](/smallstack/help/smallstack/database-sqlite/) for how {{ project_name }} configures and persists SQLite, and [PostgreSQL Database](/smallstack/help/smallstack/database-postgresql/) for when you need to scale beyond SQLite.
 
@@ -23,7 +23,7 @@ For small sites, departmental tools, hobby projects, or club websites, SQLite is
 
 **Scheduled backups** run automatically via cron inside your Docker container. Disabled by default — enable with one environment variable. The default schedule creates a daily backup at 2 AM UTC and retains two weeks of history.
 
-**Manual backups** are triggered from the staff dashboard or the command line. Click "Backup Now" on the backups page to create an on-server copy instantly.
+**Manual backups** are triggered from the backups dashboard or the command line. Click "Backup Now" on the backups page to create an on-server copy instantly.
 
 **Download backups** create a fresh backup and stream it straight to your browser. This is the fastest way to get a copy of your database onto your local machine for safekeeping or analysis.
 
@@ -43,7 +43,7 @@ That's all you need. Backups are saved to your `BACKUP_DIR` and tracked in the d
 
 ## The Backup Dashboard
 
-Staff users can access the backup management page at `/backups/`. The Backups link appears in the sidebar under the Admin section.
+Superusers can access the backup management page at `/backups/`; the Backups link appears in the sidebar under the Admin section for them only. Other staff get a 403, whatever permissions they hold: a backup is a copy of the whole database, password hashes included, and no permission narrows that.
 
 ### Page Header
 
@@ -273,8 +273,9 @@ If `ADMINS` is empty or email is not configured, backup failures are still recor
 **Backup files contain all application data.** Treat them with the same care as your database file itself.
 
 - Backup files are excluded from git via `.gitignore`
-- The `/backups/` page requires staff access
-- File downloads require staff authentication
+- Every `/backups/` page, creating a backup and every download require an active **superuser** (not just staff)
+- A backup file leaves out live credentials: the `django_session` rows (a session key replayed is a signed-in browser), the plaintext key on any unredeemed MCP OAuth code, and the rows of a database cache table. The file is vacuumed afterwards, so the cleared rows aren't left on free pages. Restoring a backup signs everyone out
+- It still holds password hashes, webhook signing secrets and everything else the site stores: keep downloads as private as the database itself
 - The download endpoint includes path traversal protection
 
 ## Setup Checklist

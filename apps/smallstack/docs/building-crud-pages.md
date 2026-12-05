@@ -462,6 +462,7 @@ The User Manager demonstrates this — its edit form has three tabs (Account, Pr
 | `related_tabs` | `list\|None\|False` | `None` | Related object tabs on detail page. `None`=auto-discover, list=explicit, `False`=disabled |
 | `related_tabs_exclude` | list | `[]` | Accessor names to exclude from auto-discovery |
 | `related_tabs_paginate_by` | int | `10` | Rows per tab in related object tabs |
+| `related_tabs_follow_parent` | list | `[]` | Tabs whose rows belong to the parent row (a token's request log): the related view's sign-in / staff check is left to the parent's page. Other tabs follow the related view's whole gate and row scoping |
 | `enable_api` | bool | `False` | Generate REST API endpoints |
 | `enable_mcp` | bool | `False` | Register MCP tools (`list_X`, `get_X`, `create_X`, …) — see `docs/skills/mcp/build-mcp-solution.md` |
 | `enable_search` | bool | `False` | Keyword search + `search_X` MCP tool — see `docs/skills/search.md` |

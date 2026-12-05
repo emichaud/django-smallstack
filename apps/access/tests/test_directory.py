@@ -109,8 +109,9 @@ def test_first_sight_creates_an_account_without_a_password(declarations):
     assert created.source == "directory:entra" and created.subject == user
 
 
-def test_an_existing_account_is_linked_by_email_once_then_pinned_to_the_subject(declarations):
-    alice = User.objects.create_user("alice", email="alice@example.com", password="p")
+def test_an_existing_account_is_linked_by_email_once_then_pinned_to_the_subject(declarations, settings):
+    settings.SMALLSTACK_DIRECTORY_LINK_BY_EMAIL = True
+    alice = User.objects.create_user("alice", email="alice@example.com")  # pre-provisioned: no password
     identity = directory.resolve_identity("entra", "oid-alice", email="alice@example.com")
     assert identity.user == alice and User.objects.count() == 1
     # The mailbox is handed to someone else: the subject wins, no takeover.
@@ -123,9 +124,12 @@ def test_an_existing_account_is_linked_by_email_once_then_pinned_to_the_subject(
     assert directory.resolve_identity("entra", "unknown", create=False) is None
 
 
-def test_linking_by_email_can_be_turned_off(declarations, settings):
-    settings.SMALLSTACK_DIRECTORY_LINK_BY_EMAIL = False
-    User.objects.create_user("alice", email="alice@example.com", password="p")
+def test_linking_by_email_is_off_by_default(declarations):
+    """L-1: the default never links by email, even to a pre-provisioned account."""
+    from django.conf import settings as conf
+
+    assert conf.SMALLSTACK_DIRECTORY_LINK_BY_EMAIL is False
+    User.objects.create_user("alice", email="alice@example.com")
     identity = directory.resolve_identity("entra", "oid-x", email="alice@example.com")
     # A second account; the taken (unique) email isn't copied onto it.
     assert identity.user.username != "alice" and identity.user.email is None
@@ -181,7 +185,7 @@ def test_link_identity_needs_a_saved_account_and_a_subject(declarations):
         directory.link_identity(User(username="unsaved"), "entra", "oid-x")
 
 
-def test_linking_an_existing_account_is_an_access_event(declarations, client, root):
+def test_linking_an_existing_account_is_an_access_event(declarations, client, root, settings):
     """Whoever holds the subject now signs in as the account: a grant, recorded
     whichever way the link was made; an account created at sign-in isn't 'linked'."""
     Linked = AccessEvent.Kind.IDENTITY_LINKED
@@ -191,11 +195,13 @@ def test_linking_an_existing_account_is_an_access_event(declarations, client, ro
     by_project = AccessEvent.objects.get(kind=Linked, subject=mine)
     assert by_project.is_grant and by_project.detail == {"provider": "entra", "subject": "oid-p", "how": "project"}
 
-    old = User.objects.create_user("pre-sso", email="old@example.com")
+    settings.SMALLSTACK_DIRECTORY_LINK_BY_EMAIL = True
+    old = User.objects.create_user("pre-sso", email="Old@Example.com")
     directory.resolve_identity("entra", "oid-e", email="old@example.com")
     by_email = AccessEvent.objects.get(kind=Linked, subject=old)
     assert (by_email.source, by_email.actor, by_email.detail["how"]) == ("directory:entra", None, "email")
-    assert "matched by email" in record._message(by_email)
+    assert by_email.detail["email"] == "Old@example.com"  # the address that matched, as the account had it
+    assert "matched by email Old@example.com" in record._message(by_email)
 
     created = directory.resolve_identity("entra", "oid-new", email="new@example.com")
     assert not AccessEvent.objects.filter(kind=Linked, subject=created.user).exists()
@@ -380,8 +386,9 @@ def test_a_missing_claim_is_logged_once_per_account(declarations, caplog, monkey
     assert sum("miss-sam" in w for w in warned) == 2  # once for entra, once for okta
 
 
-def test_a_superuser_is_never_linked_by_email(declarations, caplog):
+def test_a_superuser_is_never_linked_by_email(declarations, caplog, settings):
     """A shared or reissued mailbox mustn't hand someone the break-glass account."""
+    settings.SMALLSTACK_DIRECTORY_LINK_BY_EMAIL = True
     admin = User.objects.create_superuser("break-glass", email="it@example.com", password="p")
     identity = directory.resolve_identity("entra", "oid-it", email="it@example.com", name="IT Desk")
     assert identity.user != admin and not identity.user.is_superuser and not identity.user.is_staff

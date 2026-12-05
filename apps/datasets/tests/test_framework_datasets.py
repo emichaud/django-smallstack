@@ -164,7 +164,9 @@ def test_rest_list_includes_bundled_datasets_for_staff(client) -> None:
     resp = client.get(reverse("datasets:list"))
     assert resp.status_code == 200
     keys = {d["key"] for d in resp.json()["results"]}
-    assert EXPECTED_KEYS <= keys
+    # Backups are superuser-only, like the Backups pages (eval 48 G2-4).
+    assert EXPECTED_KEYS - {"smallstack_backups"} <= keys
+    assert "smallstack_backups" not in keys
     resp = client.get(reverse("datasets:rows", args=["smallstack_requests"]))
     assert resp.status_code == 200
     body = resp.json()

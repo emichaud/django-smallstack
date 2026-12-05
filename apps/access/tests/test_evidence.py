@@ -132,7 +132,7 @@ def test_authentication_flags_a_password_beside_a_directory_identity(world, root
     assert by["new@example.com"]["sign_in"] == "directory" and not by["new@example.com"]["usable_password"]
     assert by["alice"]["sign_in"] == "password" and not by["alice"]["password_beside_directory"]
     assert "leaver" not in by, "inactive accounts aren't listed"
-    directory.resolve_identity("entra", "oid-alice", email="alice@example.com")  # links alice, who has a password
+    directory.link_identity(alice, "entra", "oid-alice", email="alice@example.com")  # alice has a password
     sheet = evidence.build(START, END, generated_by=root, only=["authentication"]).sheet("authentication")
     by = {r["username"]: r for r in sheet.rows}
     assert by["alice"]["password_beside_directory"] and sheet.summary["password_beside_directory"] == 1

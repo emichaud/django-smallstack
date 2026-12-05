@@ -163,7 +163,7 @@ python manage.py backup_db --keep 5   # With custom retention
 
 ### Dashboard
 
-Staff users access `/backups/` for:
+Superusers access `/backups/` (every page under it, the downloads included, refuses other staff: a backup holds every password hash). Each backup file leaves out live sessions and unredeemed OAuth bearer keys, so restoring one signs everyone out. Pages:
 
 - **Activity tab** — stat cards, backup history table with status badges
 - **Files tab** — backup files on disk with sizes

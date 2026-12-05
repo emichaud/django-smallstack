@@ -95,13 +95,13 @@ volumes:
 
 ### Backup Strategy
 
-Because SQLite is just a file, backups are remarkably simple. {{ project_name }} includes a **built-in backup system** with scheduled backups, a staff dashboard, and one-click downloads — no configuration required beyond enabling the cron schedule.
+Because SQLite is just a file, backups are remarkably simple. {{ project_name }} includes a **built-in backup system** with scheduled backups, a superuser dashboard, and one-click downloads — no configuration required beyond enabling the cron schedule.
 
 ```bash
 # Create a backup from the command line
 make backup
 
-# Or download your database from the staff dashboard at /backups/
+# Or download your database from the backups dashboard at /backups/ (superusers)
 ```
 
 The backup tool uses Python's `sqlite3.Connection.backup()` API to create safe, non-blocking copies while your application continues serving requests. Combined with VPS-level snapshots and periodic downloads to your local machine, you get solid multi-layer data protection.

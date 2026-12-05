@@ -23,6 +23,15 @@ class RequestLog(models.Model):
         blank=True,
         related_name="request_logs",
     )
+    # A superuser viewing the site as another account (apps.access.view_as)
+    # made the request: ``user`` is the admin, this is the account viewed.
+    viewed_as = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     request_id = models.CharField(max_length=255, blank=True, default="")
     # The URL pattern that served the request ("/smallstack/approvals/requests/<int:pk>/"),
     # stamped by the middleware from request.resolver_match. Empty when nothing

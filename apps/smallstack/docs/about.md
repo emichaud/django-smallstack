@@ -76,7 +76,7 @@ Zero-config request logging with a staff-only dashboard.
 
 ### Database Backups
 
-Built-in SQLite backup system with a staff dashboard.
+Built-in SQLite backup system with a superuser dashboard.
 
 ![Backup dashboard](/static/smallstack/docs/images/about-backups.png)
 

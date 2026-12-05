@@ -74,9 +74,9 @@ This generates:
 | `page_sizes` | tuple[int] | `()` | Opt-in "Rows per page" choice on the HTML list: `page_sizes = PAGE_SIZE_CHOICES` (`apps.smallstack.pagination`, 15/25/50/100). `?per_page=` picks one (anything else → the first, which becomes the default); the framework pager shows the control. A custom display paginates with `crud_config.page_size_for(request)` |
 | `mixins` | list | `[]` | View mixins applied to all views (e.g. `[StaffRequiredMixin]`) |
 | `model_permissions` | bool | `False` | Also require the user's Django model permission (view / add / change / delete) on every surface: pages, bulk actions, REST, MCP, `sc --user`. Adds to `mixins`; see **Model permissions** |
-| `required_permission` | str / list / callable | `None` | A gate every surface checks: pages, REST, MCP, search, `sc --user`. A permission, a list (all needed) or `callable(request) -> bool`. **Declare it whenever a mixin narrows access past staff or login**; see **Required permission** |
+| `required_permission` | str / list / callable | `None` | A gate every surface checks: pages, REST, MCP, search, `sc --user`, another view's related tab, Explorer. A permission, a list (all needed) or `callable(request) -> bool`. **Declare it whenever a mixin narrows access past staff or login**; see **Required permission** |
 | `enable_history` | bool | `False` | A **History** page per row (`<pk>/history/`, linked from the detail page) listing its `LogEntry` audit trail. Opt-in: it names who edited a row to everyone who can open it |
-| `view_mixins` | dict | `{}` | Extra mixins for one action's view, e.g. `{Action.DELETE: [MyDeleteMixin]}` (see **Overriding View Behavior**) |
+| `view_mixins` | dict | `{}` | Extra mixins for one action's view, e.g. `{Action.DELETE: [MyDeleteMixin]}` (see **Overriding View Behavior**). HTML only: one that refuses anyone fails closed elsewhere (see **Required permission**) |
 | `displays` | list | `[]` | List displays to switch between. Empty: the built-in table |
 | `detail_displays` | list | `[]` | List of display protocol classes for detail view |
 | `list_accessories` | list | `[]` | Panels drawn above the list toolbar (`ListAccessory` instances): stats, a tag bar |
@@ -99,6 +99,7 @@ This generates:
 | `related_tabs` | `list\|None\|False` | `None` | Related object tabs on detail page. `None`=auto-discover, list=explicit, `False`=disabled |
 | `related_tabs_exclude` | list | `[]` | Accessor names to exclude from auto-discovery |
 | `related_tabs_paginate_by` | int | `10` | Rows per tab in related object tabs |
+| `related_tabs_follow_parent` | list | `[]` | Tabs whose rows belong to the parent row; the child view's login / staff mixins are not applied to them. See **Where the gate holds** |
 
 ## Display Protocol
 
@@ -285,6 +286,9 @@ class WidgetCRUDView(CRUDView):
 
 The mixin sits after the auth mixins and before the generated base, so `super()` reaches the
 framework's behaviour. Keys are `Action.LIST`, `CREATE`, `DETAIL`, `UPDATE`, `DELETE`.
+A view mixin that *refuses* someone is an access rule only the page sees: the other surfaces
+then refuse the whole view until `has_model_permission` says the same per action (see
+**Required permission**).
 
 **Don't** override `_make_view` and assign functions onto the class it returns. Older apps
 (usermanager, tokenmgr) still do. It works, but it isn't idiomatic Django, it breaks
@@ -409,21 +413,86 @@ class ClientFinancialsCRUDView(CRUDView):
     enable_api = True
 ```
 
-It's checked inside `has_model_permission`, before `model_permissions`, so the
-pages, the buttons, REST, MCP tools, search hits and `sc --user` agree. A list
+It's checked inside `has_model_permission`, before `model_permissions`. A list
 needs every permission. A callable gets the request, but search and `sc` pass
 one that carries only `.user`, so it must not need anything else. One that
 raises refuses. A superuser passes a permission string, as with any `has_perm`.
 
+**Where the gate holds.** The view's gate is `required_permission`, a plain
+`PermissionRequiredMixin` in `mixins` (translated), `model_permissions`, and
+the view-wide login / staff mixins. These all ask it, and refuse with the same
+reason, naming what's missing ("You don't have the permission
+InvoiceCRUDView requires (billing.view_financials)"):
+
+| Surface | What it asks |
+|---|---|
+| the view's pages, buttons, row actions, bulk actions, history | `has_model_permission(request, action)` |
+| REST, `list_*` / `get_*` / write MCP tools, `sc --user` | the same, per method / verb, with the login / staff mixins (`sc ls/get --user` asks `gate_refusal(request, "view")`) |
+| search hits (page, API, omnibar, `search_*` tools) | the same, for `view` |
+| **another view's related tab** listing this model's rows | `gate_refusal(request, "view")`, this view's login / staff mixins included: the tab is hidden and its URL 404s. Its rows and count go through this view's `get_detail_queryset` for the user. A parent opts a tab out of the login / staff step only with `related_tabs_follow_parent` (below) |
+| **Explorer** over the same model | the same gate, per action (`explorer_wider_than_view = True` on the ModelAdmin opts out; see `explorer.md`) |
+| a `@dataset` over the same model | its own declaration; `datasets.W001` flags one that has none |
+
+**The browser 403 says why.** CRUDView raises its page refusals as
+`apps.smallstack.exceptions.Refusal` (a `PermissionDenied`), and the project's
+`handler403 = "apps.smallstack.error_views.permission_denied"` (in
+`config/urls.py`) renders a `Refusal`'s message on the 403 page, autoescaped.
+Any other `PermissionDenied` gets the generic sentence, so no library's or
+internal check's text reaches the page. Raise `Refusal("…")` in your own views
+when the message helps the user act. A project with its own root URLconf adds
+the `handler403` line to get this.
+
+**A tab whose rows belong to the parent row.** A staff-only child stays
+staff-only through any parent. When a parent's page lists rows that are part of
+that parent row (a token's request log on its owner's token page, while
+RequestLog's own view is staff-only), the parent says so per tab:
+
+```python
+class TokenCRUDView(CRUDView):
+    related_tabs_follow_parent = ["request_logs"]  # whoever may open this token reads its log
+```
+
+For a named tab the parent's page, which already decided who opens this row
+(its mixins, `get_detail_queryset`, `check_object_permission`), stands in for the
+child view's login / staff mixins. The child's permission gate
+(`required_permission`, `model_permissions`, W003) and row scoping still apply.
+Name a tab only when every row under a parent the user may open is theirs to read.
+
 **A view that doesn't say fails closed.** If a mixin has its own `test_func`
-(any `UserPassesTestMixin`, a `StaffRequiredMixin` subclass that overrides it)
-or its own `has_permission`, and the view declares no `required_permission`
-and doesn't override `has_model_permission`, REST and MCP answer 403, search
-shows none of its rows and `sc --user` refuses, for everyone, naming the mixin.
-`manage.py check` warns about it (`smallstack.W003`). Earlier versions' off-page
-surfaces treated such a mixin as plain staff, so a page that refused someone
-served the same rows to any staff token. A `dispatch` override is not
-inspected: put an access rule in `test_func` or `required_permission`.
+or `get_test_func` (any `UserPassesTestMixin`, a `StaffRequiredMixin`
+subclass that overrides one), its own `has_permission`, or its own `dispatch`,
+and the view declares no `required_permission` and doesn't override
+`has_model_permission`, REST and MCP answer 403, search shows none of its
+rows, `sc --user` refuses, another view's related tab hides it and Explorer
+refuses it, for everyone, naming the mixin. `manage.py check` warns about it
+(`smallstack.W003`). Earlier versions' off-page surfaces treated such a mixin
+as plain staff, so a page that refused someone served the same rows to any
+staff token. A mixin whose `dispatch` (or other override) never refuses anyone
+says so with a class attribute `narrows_access = False`; `narrows_access =
+True` forces the rule for a mixin that refuses in some way not listed here.
+
+**`view_mixins` are per action, and only the page runs them.** A mixin in
+`view_mixins` that refuses someone the view-wide `mixins` admit (any of the
+above, a plain `PermissionRequiredMixin`, or a staff / login check the view
+doesn't make everywhere) makes the off-page surfaces refuse the **whole** view
+(W003), because they can't tell which action it guards. `required_permission`
+doesn't clear it: it is one gate for every action. Say the rule per action by
+overriding `has_model_permission`, which every surface asks with the action:
+
+```python
+class InvoiceCRUDView(CRUDView):
+    mixins = [StaffRequiredMixin]
+    view_mixins = {Action.DELETE: [ManagersOnlyMixin]}   # the page's own check
+
+    @classmethod
+    def has_model_permission(cls, request, action):
+        if action == "delete" and not request.user.has_perm("billing.delete_invoice"):
+            return False
+        return super().has_model_permission(request, action)
+```
+
+A `view_mixins` entry that only customises the view (a template, extra
+context, a `form_valid`) doesn't count.
 
 A `@dataset` over the same model doesn't go through the view: declare the gate
 there too (`@dataset(..., required_permission=...)`), or `wider_than_view=True`
@@ -516,14 +585,16 @@ Detail pages can show tabbed sections for reverse FK relations. Each tab display
 | `related_tabs` | `list\|None\|False` | `None` | `None`=auto-discover, `["accessor_name", ...]`=explicit list+order, `False`=disabled |
 | `related_tabs_exclude` | `list` | `[]` | Accessor names to hide from auto-discovery |
 | `related_tabs_paginate_by` | `int` | `10` | Rows per tab page |
+| `related_tabs_follow_parent` | `list` | `[]` | Accessor names whose rows belong to the parent row: the child view's login / staff mixins are not applied to these tabs (its permission gate and row scoping are). See **Where the gate holds** |
 
 ### How It Works
 
 1. CRUDView maintains a `_registry` mapping Model→CRUDView, populated at URL-config time
 2. On the detail page, `_get_related_tabs()` iterates `model._meta.get_fields()` for `ManyToOneRel` (reverse FK) relations
-3. Only relations whose related model is in `_registry` are shown
-4. Tab counts are eager (indexed FK lookups); tab content loads lazily via HTMX
-5. The FK field pointing back to the parent is automatically hidden from tab columns (redundant)
+3. Only relations whose related model is in `_registry` are shown, and only to a user the related CRUDView's gate admits (see **Where the gate holds**)
+4. A tab lists the parent's children through the related CRUDView's `get_detail_queryset(qs, request)`, so a per-user or per-tenant scope on the child holds in the tab and its count; an unscoped child lists them all
+5. Tab counts are eager (indexed FK lookups); tab content loads lazily via HTMX
+6. The FK field pointing back to the parent is automatically hidden from tab columns (redundant)
 
 ### Example
 

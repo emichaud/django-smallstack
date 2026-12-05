@@ -5,7 +5,7 @@ description: Visual backup management dashboard for scheduling, running, and dow
 
 # Backup Tool
 
-{{ project_name }} includes a staff-only backup dashboard at `/backups/` that gives you full visibility and control over your SQLite database backups. Create backups on demand, download copies to your local machine, monitor scheduled backup status, and review your complete backup history — all from a single page.
+{{ project_name }} includes a superuser-only backup dashboard at `/backups/` that gives you full visibility and control over your SQLite database backups. Create backups on demand, download copies to your local machine, monitor scheduled backup status, and review your complete backup history — all from a single page.
 
 The dashboard is designed for quick daily use. At a glance you can see whether scheduled backups are running, how many backups succeeded or failed recently, and how much disk space they consume. For detailed configuration, scheduling, retention policies, and backup strategy guidance, see the full [Database Backups guide](/smallstack/help/smallstack/database-backups/).
 

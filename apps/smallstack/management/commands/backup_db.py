@@ -11,7 +11,7 @@ from django.core.mail import mail_admins
 from django.core.management.base import BaseCommand
 
 from apps.smallstack.models import BackupRecord
-from apps.smallstack.views import _prune_backups
+from apps.smallstack.views import _prune_backups, discard_backup_file, new_backup_path, scrub_backup
 
 
 class Command(BaseCommand):
@@ -71,15 +71,23 @@ class Command(BaseCommand):
         backup_dir = Path(getattr(settings, "BACKUP_DIR", settings.BASE_DIR / "backups"))
         backup_dir.mkdir(parents=True, exist_ok=True)
 
-        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        filename = f"db-{timestamp}.sqlite3"
-
+        # Remove the file on failure only if this run created it or wrote the
+        # database into it (then it may hold unscrubbed keys): never a file
+        # that was there and untouched (eval 48 G4-1).
+        owned = False
         if options["output"]:
             dest_path = Path(options["output"])
+            if dest_path.resolve() == Path(db_path).resolve():
+                msg = f"--output is the database itself ({db_path}): choose another path."
+                self.stderr.write(self.style.ERROR(msg))
+                return
             dest_path.parent.mkdir(parents=True, exist_ok=True)
+            owned = not dest_path.exists()
             filename = dest_path.name
         else:
-            dest_path = backup_dir / filename
+            dest_path = new_backup_path(backup_dir)
+            owned = True
+            filename = dest_path.name
 
         start = time.monotonic()
         try:
@@ -87,8 +95,11 @@ class Command(BaseCommand):
             dest = sqlite3.connect(str(dest_path))
             with dest:
                 source.backup(dest)
+            owned = True
             source.close()
             dest.close()
+            # No live sessions or bearer keys in the file (views.BACKUP_SCRUB).
+            scrub_backup(dest_path)
             duration_ms = int((time.monotonic() - start) * 1000)
             file_size = os.path.getsize(dest_path)
 
@@ -103,6 +114,8 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(f"Backup created: {dest_path} ({file_size:,} bytes, {duration_ms}ms)"))
 
         except Exception as e:
+            if owned:
+                discard_backup_file(dest_path)
             duration_ms = int((time.monotonic() - start) * 1000)
             BackupRecord.objects.create(
                 filename="",

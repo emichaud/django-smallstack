@@ -103,6 +103,12 @@ class TokenCRUDView(CRUDView):
     paginate_by = 20
     link_field = "name"
 
+    # A token's request log belongs to the token: whoever may open this token
+    # (its owner, or a reader of every token; check_object_permission) reads its
+    # log here, though RequestLog's own view (Explorer's) is staff-only. Without
+    # this, a related tab applies the child view's staff mixin (eval 48 G2-2).
+    related_tabs_follow_parent = ["request_logs"]
+
     @classmethod
     def _get_template_names(cls, suffix):
         if suffix == "list":

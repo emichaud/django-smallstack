@@ -482,7 +482,7 @@ def _check_api_permissions(request, crud_config, method="GET"):
     if refusal:
         return _error(refusal, 403)
     if not crud_config.passes_required_permission(request):
-        return _error(f"You don't have the permission {crud_config.__name__} requires", 403)
+        return _error(f"You don't have {crud_config.missing_permission(request)}", 403)
 
     # Django model permissions, when the view opts in: the method names the
     # action (GET view, POST add, PUT/PATCH change, DELETE delete).
@@ -1863,6 +1863,12 @@ def api_auth_register(request: HttpRequest) -> JsonResponse:
     # Check uniqueness
     if User.objects.filter(username=username).exists():
         return JsonResponse({"errors": {"username": ["A user with that username already exists."]}}, status=400)
+    # The email too, whatever its case (accounts_user_email_ci_unique): a
+    # taken one is a validation error, not an IntegrityError 500 (eval 48 G2-5).
+    from apps.accounts.forms import EMAIL_TAKEN, email_taken
+
+    if email and email_taken(email):
+        return JsonResponse({"errors": {"email": [EMAIL_TAKEN]}}, status=400)
 
     # Validate password
     try:
@@ -1870,15 +1876,24 @@ def api_auth_register(request: HttpRequest) -> JsonResponse:
     except ValidationError as e:
         return JsonResponse({"errors": {"password": e.messages}}, status=400)
 
-    # Create user — always non-staff, non-superuser
-    new_user = User.objects.create_user(
-        username=username,
-        password=password,
-        email=email,
-        is_staff=False,
-        is_superuser=False,
-        is_active=True,
-    )
+    # Create user — always non-staff, non-superuser. A concurrent request can
+    # still take the username or email between the checks and the insert.
+    from django.db import IntegrityError, transaction
+
+    try:
+        with transaction.atomic():
+            new_user = User.objects.create_user(
+                username=username,
+                password=password,
+                email=email,
+                is_staff=False,
+                is_superuser=False,
+                is_active=True,
+            )
+    except IntegrityError:
+        return JsonResponse(
+            {"errors": {"__all__": ["A user with that username or email address already exists."]}}, status=400
+        )
 
     from datetime import timedelta
 

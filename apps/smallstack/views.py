@@ -1,5 +1,6 @@
 """Views for SmallStack dashboard and SQLite database backup management."""
 
+import logging
 import os
 import time
 from typing import Any
@@ -13,9 +14,11 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from .dashboard import DashboardWidgetsMixin, get_dashboard_page
-from .mixins import StaffRequiredMixin
+from .mixins import StaffRequiredMixin, SuperuserRequiredMixin
 from .models import BackupRecord
 from .pagination import paginate_queryset
+
+logger = logging.getLogger(__name__)
 
 
 class LayoutPreviewView(StaffRequiredMixin, TemplateView):
@@ -104,10 +107,113 @@ def _prune_backups(triggered_by: str = "manual", keep: int | None = None) -> lis
     return pruned
 
 
+#: What a backup leaves out, as ``(installed app, "module.Model", field)``:
+#: ``field=None`` deletes every row, a field name blanks that column. A backup
+#: is for restoring the site's data, and these are live credentials: a session
+#: row is a signed-in browser (replaying its key acts as that account), and an
+#: unredeemed OAuth code holds a bearer token's raw key until it is exchanged.
+#: Restoring a backup signs everyone out, which is the point. Tables and
+#: columns come from each model's ``_meta`` (never literals: the MCP app's
+#: label is ``mcp_server``, and a hand-written ``mcp_…`` name silently missed).
+#: An entry whose app isn't installed is skipped; one whose app is installed but
+#: whose table isn't in the file fails the backup (:class:`BackupScrubError`).
+BACKUP_SCRUB: list[tuple[str, str, str | None]] = [
+    ("django.contrib.sessions", "django.contrib.sessions.models.Session", None),
+    ("apps.mcp", "apps.mcp.models.OAuthAuthorizationCode", "raw_key"),
+]
+
+
+class BackupScrubError(RuntimeError):
+    """A table the scrub must clear isn't in the backup file. The backup is
+    refused (and its file removed) rather than written with credentials in it."""
+
+
+def backup_scrub_statements() -> list[tuple[str, str]]:
+    """``(table, SQL)`` for every scrub target installed in this project,
+    named from the models' ``_meta``, plus the rows of any database cache."""
+    from django.apps import apps as django_apps
+    from django.utils.module_loading import import_string
+
+    statements: list[tuple[str, str]] = []
+    for app, model_path, field in BACKUP_SCRUB:
+        if not django_apps.is_installed(app):
+            continue
+        model = import_string(model_path)
+        table = model._meta.db_table
+        if field is None:
+            statements.append((table, f'DELETE FROM "{table}"'))  # noqa: S608
+        else:
+            column = model._meta.get_field(field).column
+            statements.append(
+                (table, f"""UPDATE "{table}" SET "{column}" = '' WHERE "{column}" <> ''""")  # noqa: S608
+            )
+    for cache in getattr(settings, "CACHES", {}).values():
+        if cache.get("BACKEND", "").endswith("DatabaseCache") and cache.get("LOCATION"):
+            table = str(cache["LOCATION"]).replace('"', "")
+            statements.append((table, f'DELETE FROM "{table}"'))  # noqa: S608
+    return statements
+
+
+def scrub_backup(path: Any) -> None:
+    """Clear live credentials from a backup file (:func:`backup_scrub_statements`),
+    then ``VACUUM`` so the cleared rows are not left on free pages of the file.
+
+    Raises :class:`BackupScrubError` if a target table is missing from the
+    file, so a renamed table can't turn the scrub into a silent no-op."""
+    import sqlite3
+
+    statements = backup_scrub_statements()
+    con = sqlite3.connect(str(path))
+    try:
+        tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        missing = sorted({table for table, _ in statements if table not in tables})
+        if missing:
+            logger.error("backup scrub: table(s) %s not in %s; refusing the backup", ", ".join(missing), path)
+            raise BackupScrubError(
+                f"backup scrub: table(s) {', '.join(missing)} not in the backup, so their credentials "
+                "can't be cleared (run migrate, or createcachetable for a database cache)"
+            )
+        with con:
+            for _table, sql in statements:
+                con.execute(sql)
+        con.execute("VACUUM")
+    finally:
+        con.close()
+
+
+def discard_backup_file(path: Any) -> None:
+    """Remove a backup file that failed part-way (it may be unscrubbed)."""
+    from pathlib import Path
+
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        logger.exception("couldn't remove the failed backup %s", path)
+
+
+def new_backup_path(backup_dir: Any) -> Any:
+    """Claim a fresh ``db-<timestamp>[-n].sqlite3`` in ``backup_dir``.
+
+    The file is created here (empty, which SQLite takes as an empty database),
+    so two backups in the same second get two files instead of one
+    overwriting the other (eval 48 G4-2)."""
+    from datetime import datetime
+    from pathlib import Path
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    for n in range(1, 1000):
+        path = Path(backup_dir) / (f"db-{stamp}.sqlite3" if n == 1 else f"db-{stamp}-{n}.sqlite3")
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        except FileExistsError:
+            continue
+        return path
+    raise FileExistsError(f"no free backup name for {stamp} in {backup_dir}")
+
+
 def _do_backup(triggered_by: str = "manual") -> BackupRecord:
     """Perform a SQLite backup and return the BackupRecord."""
     import sqlite3
-    from datetime import datetime
     from pathlib import Path
 
     db = settings.DATABASES["default"]
@@ -115,9 +221,8 @@ def _do_backup(triggered_by: str = "manual") -> BackupRecord:
     backup_dir = Path(getattr(settings, "BACKUP_DIR", settings.BASE_DIR / "backups"))
     backup_dir.mkdir(parents=True, exist_ok=True)
 
-    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    filename = f"db-{timestamp}.sqlite3"
-    dest_path = backup_dir / filename
+    dest_path = new_backup_path(backup_dir)
+    filename = dest_path.name
 
     start = time.monotonic()
     try:
@@ -127,6 +232,7 @@ def _do_backup(triggered_by: str = "manual") -> BackupRecord:
             source.backup(dest)
         source.close()
         dest.close()
+        scrub_backup(dest_path)
         duration_ms = int((time.monotonic() - start) * 1000)
         file_size = os.path.getsize(dest_path)
 
@@ -140,6 +246,7 @@ def _do_backup(triggered_by: str = "manual") -> BackupRecord:
         _prune_backups(triggered_by=triggered_by)
         return record
     except Exception as e:
+        discard_backup_file(dest_path)
         duration_ms = int((time.monotonic() - start) * 1000)
         record = BackupRecord.objects.create(
             filename="",
@@ -152,8 +259,9 @@ def _do_backup(triggered_by: str = "manual") -> BackupRecord:
         return record
 
 
-class BackupPageView(StaffRequiredMixin, TemplateView):
-    """Staff-only backup status page."""
+class BackupPageView(SuperuserRequiredMixin, TemplateView):
+    """Backup status page. Superusers only: a backup is a copy of the whole
+    database, password hashes included, which no permission narrows."""
 
     template_name = "smallstack/backups.html"
 
@@ -243,7 +351,7 @@ class BackupPageView(StaffRequiredMixin, TemplateView):
         return TemplateResponse(request, self.template_name, context)
 
 
-class BackupDetailView(StaffRequiredMixin, TemplateView):
+class BackupDetailView(SuperuserRequiredMixin, TemplateView):
     """Detail page for a single backup record."""
 
     template_name = "smallstack/backup_detail.html"
@@ -301,7 +409,7 @@ class BackupDetailView(StaffRequiredMixin, TemplateView):
         return context
 
 
-class BackupStatDetailView(StaffRequiredMixin, View):
+class BackupStatDetailView(SuperuserRequiredMixin, View):
     """Return a partial table of backup records filtered by stat type."""
 
     def get(self, request, stat):
@@ -330,7 +438,7 @@ class BackupStatDetailView(StaffRequiredMixin, View):
         )
 
 
-class BackupNowView(StaffRequiredMixin, View):
+class BackupNowView(SuperuserRequiredMixin, View):
     """Create a backup on persistent storage without downloading."""
 
     def post(self, request):
@@ -347,7 +455,7 @@ class BackupNowView(StaffRequiredMixin, View):
         return redirect("smallstack:backups")
 
 
-class BackupDownloadView(StaffRequiredMixin, View):
+class BackupDownloadView(SuperuserRequiredMixin, View):
     """Create a backup and download it immediately."""
 
     def post(self, request):
@@ -381,7 +489,7 @@ class BackupDownloadView(StaffRequiredMixin, View):
         return response
 
 
-class BackupFileDownloadView(StaffRequiredMixin, View):
+class BackupFileDownloadView(SuperuserRequiredMixin, View):
     """Download an existing backup file by filename."""
 
     def get(self, request, filename):

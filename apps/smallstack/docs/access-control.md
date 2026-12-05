@@ -70,13 +70,22 @@ with a message, and a page that would normally change something as it loads
 account isn't touched: its last sign-in, sessions and notifications stay as
 they were, and it isn't signed out.
 
-A view ends after 30 minutes, when you exit or sign out, or as soon as you're
-no longer a superuser or the account is deactivated or made a superuser. You
-can't view as a superuser, a deactivated account or yourself. Starting and
-ending a view are both recorded under **Changes** (*Viewed as*) and on the
-account's History page, and the request log lists the requests as yours, not
-theirs. API tokens and AI clients are unaffected: a token always acts as its
-owner.
+A view ends after 30 minutes (`SMALLSTACK_VIEW_AS_MAX_MINUTES`), when you
+exit or sign out, or as soon as you're no longer a superuser or the account is
+deactivated or made a superuser. Opening a sign-out link doesn't end it; only
+signing out does. You can't view as a superuser, a deactivated account or
+yourself. Starting and ending a view are both recorded under **Changes**
+(*Viewed as*) and on the account's History page; a view that ran out is
+recorded as ending when it ran out. The request log lists the requests as
+yours, marked with the account you were viewing. API tokens and AI clients are
+unaffected: a request that carries a token acts as the token's owner, even
+from a browser that is in a view.
+
+The view shows everything the account can see, including pages kept to named
+people only (a group the account is in, which a superuser normally doesn't
+pass): that's what makes it the account's view, and it's recorded. A site where
+that must never happen turns View as off with
+`SMALLSTACK_VIEW_AS_ENABLED=False`; the button disappears.
 
 ## Groups
 
@@ -240,7 +249,10 @@ deciding and signing exist on the Reviews page only.
 superuser passes every permission check, so normally no. A developer can
 gate a page on *membership of a group that grants the permission* instead
 (`group_has_perm`); then a superuser who should see it is added to the group
-like anyone else, and the access review lists exactly who can.
+like anyone else, and the access review lists exactly who can. One exception:
+a superuser using **View as** on a member sees the page as the member does.
+That view is recorded under **Changes**, and a site can turn View as off
+(`SMALLSTACK_VIEW_AS_ENABLED=False`).
 
 **Does a group have to exist in the app before the directory can fill it?**
 Yes. The app never creates groups from what a directory sends: you decide what
@@ -258,7 +270,8 @@ Entra steps.
 **Someone new signs in and the directory says they hold `Blog.Editors`. Are
 they in the group?** Yes, during that sign-in: the account is created if it's
 their first, they're added to *Blog editors*, and they have its permissions
-straight away. The change is recorded as made by `directory:entra`.
+straight away. The change is recorded as made by `directory:<provider>`
+(`directory:entra`, `directory:okta`, …: the provider the sign-in named).
 
 **The directory removes them later. When do they lose access?** At their
 **next sign-in**. Until then they keep the group for as long as their session
@@ -295,7 +308,10 @@ everywhere else your code does, with `user.has_perm(...)`,
 admits anyone who gets past its sign-in or staff check. SmallStack's CRUD pages
 check model permissions only when the view sets `model_permissions = True` (or
 names one with `required_permission`), and
-Explorer only with `SMALLSTACK_EXPLORER_MODEL_PERMISSIONS`. A misspelt
+Explorer only with `SMALLSTACK_EXPLORER_MODEL_PERMISSIONS`. Once a CRUD view
+names its permission, that one gate holds wherever the model's rows appear:
+its pages, the API, AI tools, search, the command line, another page's
+related tab, and Explorer. A misspelt
 permission (`blog.chnage_post`) isn't an error; it's simply never held, so
 everyone is refused. **Check a permission** on a user's page, or
 `manage.py access check <user> <perm>`, tells you whether it exists.

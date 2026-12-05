@@ -105,8 +105,49 @@ class ExplorerCRUDView(CRUDView):
         return explorer_uses_model_permissions(cls.admin_class, cls.model)
 
     @classmethod
+    def view_gate(cls) -> type[CRUDView] | None:
+        """The app's own CRUDView for this model, when it gates access: the
+        gate Explorer asks too, so Explorer never serves what the app's pages,
+        REST and MCP refuse (one gate per model). ``None`` when the model has
+        no CRUDView of its own, when that view gates on nothing past login or
+        staff, or when the ModelAdmin sets ``explorer_wider_than_view = True``
+        (Explorer deliberately wider, like ``@dataset(wider_than_view=True)``)."""
+        if getattr(cls.admin_class, "explorer_wider_than_view", False):
+            return None
+        owner = CRUDView._registry.get(cls._model())
+        if owner is None or issubclass(owner, ExplorerCRUDView):
+            return None
+        gated = owner.narrows_access() or owner.uses_model_permissions() or owner._overrides_has_model_permission()
+        return owner if gated else None
+
+    @classmethod
+    def passes_required_permission(cls, request) -> bool:
+        if not super().passes_required_permission(request):
+            return False
+        owner = cls.view_gate()
+        return owner is None or owner.gate_refusal(request, "view") is None
+
+    @classmethod
+    def missing_permission(cls, request) -> str | None:
+        """What the user lacks: Explorer's own declaration first, then the app
+        view's gate (named by that view)."""
+        if not super().passes_required_permission(request):
+            return super().missing_permission(request)
+        owner = cls.view_gate()
+        if owner is None:
+            return None
+        missing = owner.missing_permission(request)
+        if missing:
+            return missing
+        refusal = owner.gate_refusal(request, "view")
+        return f"the access {owner.__name__} requires ({refusal})" if refusal else None
+
+    @classmethod
     def has_model_permission(cls, request, action: str) -> bool:
         if not _admin_allows(cls, request, action):
+            return False
+        owner = cls.view_gate()
+        if owner is not None and owner.gate_refusal(request, action) is not None:
             return False
         return super().has_model_permission(request, action)
 
@@ -768,11 +809,13 @@ class ExplorerSite:
 
     def user_may_view(self, info: ModelInfo, user) -> bool:
         """Whether ``user`` may view ``info``'s rows: always, unless the model
-        checks Django model permissions (then its Explorer ``view`` check)."""
+        checks Django model permissions or its app CRUDView gates it (then its
+        Explorer ``view`` check)."""
         from types import SimpleNamespace
 
         crud = next((c for c in self._crud_classes if c.model is info.model_class), None)
-        if crud is None or not crud.uses_model_permissions():
+        gated = isinstance(crud, type) and issubclass(crud, ExplorerCRUDView) and crud.view_gate() is not None
+        if crud is None or not (crud.uses_model_permissions() or gated):
             return True
         return crud.has_model_permission(SimpleNamespace(user=user), "view")
 

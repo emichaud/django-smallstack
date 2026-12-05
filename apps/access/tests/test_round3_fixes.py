@@ -348,6 +348,7 @@ def test_an_unmatched_role_mapping_is_a_system_check_warning(monkeypatch):
 def test_a_directory_account_with_a_local_password_is_a_finding(dir_groups):
     """T2-10."""
     bob = User.objects.create_user("bob", email="bob@x.test", password="old-local")
+    directory.link_identity(bob, "proxy", "sub-bob")  # linking by email never picks an account with a password
     directory.sign_in("proxy", "sub-bob", ["Ops.Team"], email="bob@x.test")
     f = next(f for f in run_checks() if f.key == "directory_password_beside_identity")
     assert f.severity == "warning" and [r["label"] for r in f.rows] == ["bob"]
@@ -530,32 +531,49 @@ def _doc_block(path, heading):
     return section[start:section.index("```", start)]
 
 
-def test_the_directory_sso_proxy_recipe_works_as_written(dir_groups):
-    """T2-11 / T2-4: the doc's middleware, verbatim: refuses with no recognised
-    role and creates nobody; signs a recognised person in; leaves public paths."""
+def test_the_directory_sso_proxy_recipe_works_as_written(dir_groups, settings):
+    """T2-11 / T2-4: the doc's oauth2-proxy settings, verbatim, through the
+    shipped TrustedProxyMiddleware: refuses with no recognised role and
+    creates nobody; signs a recognised person in; leaves public paths."""
+    from django.contrib.auth.models import AnonymousUser
+    from django.core.exceptions import PermissionDenied
     from django.http import HttpResponse
     from django.test import RequestFactory
 
+    from apps.access.models import DirectoryIdentity
+    from apps.access.providers.proxy import TrustedProxyMiddleware
+
     namespace: dict = {}
-    exec(_doc_block("docs/skills/directory-sso.md", "### Failing closed without creating accounts"), namespace)  # noqa: S102
-    mw = namespace["DirectoryHeaderMiddleware"](lambda r: HttpResponse("ok"))
+    exec(_doc_block("docs/skills/directory-sso.md", "### oauth2-proxy in front of Okta"), namespace)  # noqa: S102
+    for name, value in namespace.items():
+        if name.startswith("SMALLSTACK_"):
+            setattr(settings, name, value)
+    settings.SMALLSTACK_DIRECTORY_PROXY_TRUSTED = True
+    mw = TrustedProxyMiddleware(lambda r: HttpResponse("ok"))
     rf = RequestFactory()
+
+    def get(path, **headers):
+        req = rf.get(path, **headers)
+        req.user = AnonymousUser()
+        return req
+
     before = User.objects.count()
-    refused = mw(rf.get("/x/", HTTP_X_FORWARDED_USER="sub-nobody", HTTP_X_FORWARDED_GROUPS="Other.Team"))
-    assert refused.status_code == 403 and User.objects.count() == before
+    with pytest.raises(PermissionDenied):
+        mw(get("/x/", HTTP_X_FORWARDED_USER="sub-nobody", HTTP_X_FORWARDED_GROUPS="Other.Team"))
+    assert User.objects.count() == before
     headers = {
         "HTTP_X_FORWARDED_USER": "sub-ok",
         "HTTP_X_FORWARDED_GROUPS": "Ops.Team",
         "HTTP_X_FORWARDED_EMAIL": "ok@x.test",
     }
-    req = rf.get("/x/", **headers)
+    req = get("/x/", **headers)
     assert mw(req).status_code == 200 and req.user.groups.filter(name="Ops team").exists()
-    assert mw(rf.get("/health/", HTTP_X_FORWARDED_USER="sub-z")).status_code == 200
+    assert DirectoryIdentity.objects.get(subject="sub-ok").provider == "okta"
+    assert mw(get("/health/", HTTP_X_FORWARDED_USER="sub-z")).status_code == 200
     # G4-4: IT removes the person from every role: synced, then refused.
-    gone = rf.get("/x/", HTTP_X_FORWARDED_USER="sub-ok", HTTP_X_FORWARDED_GROUPS="")
-    assert mw(gone).status_code == 403
+    with pytest.raises(PermissionDenied):
+        mw(get("/x/", HTTP_X_FORWARDED_USER="sub-ok", HTTP_X_FORWARDED_GROUPS=""))
     assert not User.objects.get(directory_identities__subject="sub-ok").groups.filter(name="Ops team").exists()
-
 
 
 # --- Batch 5: what gates G3 and G4 found ----------------------------------------------

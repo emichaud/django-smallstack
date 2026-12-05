@@ -196,7 +196,7 @@ Sets `data-theme` / `data-palette` before first paint: the signed-in user's save
 | Dashboard | `/smallstack/` | Staff |
 | Explorer | `/smallstack/explorer/` | Staff |
 | Activity | `/smallstack/activity/` | Staff |
-| Backups | `/smallstack/backups/` | Staff |
+| Backups | `/smallstack/backups/` | Superuser |
 | Users | `/smallstack/manage/users/` | Staff |
 | Help | `/smallstack/help/` | All |
 | Profile | `/smallstack/profile/` | Authenticated |

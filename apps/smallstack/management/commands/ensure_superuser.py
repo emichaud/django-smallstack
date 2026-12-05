@@ -28,7 +28,18 @@ class Command(BaseCommand):
             self.stdout.write(f"Superuser '{username}' already exists.")
             return
 
-        email = os.environ.get("DJANGO_SUPERUSER_EMAIL", "admin@example.com")
+        email: str | None = os.environ.get("DJANGO_SUPERUSER_EMAIL", "admin@example.com")
+        # Emails are unique whatever their case: a taken one would crash the
+        # container's entrypoint, so create the account without it (eval 48 G2-5).
+        from apps.accounts.forms import email_taken
+
+        if email and email_taken(email):
+            self.stdout.write(
+                self.style.WARNING(
+                    f"Email {email!r} already belongs to another account; creating '{username}' without an email."
+                )
+            )
+            email = None
 
         User.objects.create_superuser(
             username=username,
