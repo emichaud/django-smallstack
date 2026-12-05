@@ -317,17 +317,34 @@ SMALLSTACK_DIRECTORY_LINK_BY_EMAIL = config("SMALLSTACK_DIRECTORY_LINK_BY_EMAIL"
 # The name the manifest suggests for each directory group: prefix + group
 # name. Empty → "APP - <BRAND_NAME> - ".
 SMALLSTACK_DIRECTORY_GROUP_PREFIX = config("SMALLSTACK_DIRECTORY_GROUP_PREFIX", default="")
-# Azure App Service / Container Apps "Easy Auth" (apps/access/providers/easyauth.py).
-# Trust the X-MS-CLIENT-PRINCIPAL* headers it adds. Only where every request
-# reaches the app through Easy Auth, which strips any copy a client sends:
-# anywhere else (local dev, a port reachable directly) anyone can send them
-# and sign in as anyone. Off: the reader and its middleware ignore them.
-SMALLSTACK_EASYAUTH_TRUSTED = config("SMALLSTACK_EASYAUTH_TRUSTED", default=False, cast=bool)
-# Paths EasyAuthMiddleware lets through without a recognised role.
-SMALLSTACK_EASYAUTH_PUBLIC_PATHS: tuple[str, ...] = ("/health/", "/static/", "/status/")
-# How long the middleware trusts its last sync of an unchanged claim before
-# syncing again (a changed claim always syncs at once). 0 syncs every request.
-SMALLSTACK_EASYAUTH_RESYNC_SECONDS = config("SMALLSTACK_EASYAUTH_RESYNC_SECONDS", default=300, cast=int)
+# Sign-in behind a trusted proxy (apps/access/providers/proxy.py): something in
+# front of Django (Azure Easy Auth, oauth2-proxy, Pomerium, Authelia,
+# Cloudflare Access) signs people in and forwards who they are in headers;
+# TrustedProxyMiddleware (directly after AuthenticationMiddleware) signs that
+# person in. Trust the headers only where every request reaches the app through
+# the proxy, which strips any copy a client sends: anywhere else (local dev, a
+# port reachable directly) anyone can send them and sign in as anyone. Off: the
+# middleware ignores them.
+SMALLSTACK_DIRECTORY_PROXY_TRUSTED = config("SMALLSTACK_DIRECTORY_PROXY_TRUSTED", default=False, cast=bool)
+# Dotted path to the reader, request -> Principal | None. Presets:
+# "apps.access.providers.easyauth.read_principal" (Azure App Service /
+# Container Apps), "apps.access.providers.headers.read_principal" (plain
+# headers, named below).
+SMALLSTACK_DIRECTORY_PRINCIPAL_READER = config("SMALLSTACK_DIRECTORY_PRINCIPAL_READER", default="")
+# Paths a refused or unreadable principal is served as anonymous on (not a 403).
+SMALLSTACK_DIRECTORY_PROXY_PUBLIC_PATHS: tuple[str, ...] = ("/health/", "/static/", "/status/")
+# How long the middleware trusts its last sync of an unchanged principal before
+# syncing again (a changed principal always syncs at once). 0 syncs every request.
+SMALLSTACK_DIRECTORY_PROXY_RESYNC_SECONDS = config("SMALLSTACK_DIRECTORY_PROXY_RESYNC_SECONDS", default=300, cast=int)
+# The plain-headers reader: the provider name (directory:<provider>) and the
+# header names. The subject header must carry the provider's stable id, not an
+# email the person can change. No roles header at all is "claim missing".
+SMALLSTACK_DIRECTORY_HEADER_PROVIDER = config("SMALLSTACK_DIRECTORY_HEADER_PROVIDER", default="proxy")
+SMALLSTACK_DIRECTORY_HEADER_SUBJECT = config("SMALLSTACK_DIRECTORY_HEADER_SUBJECT", default="X-Forwarded-User")
+SMALLSTACK_DIRECTORY_HEADER_ROLES = config("SMALLSTACK_DIRECTORY_HEADER_ROLES", default="X-Forwarded-Groups")
+SMALLSTACK_DIRECTORY_HEADER_ROLES_SEPARATOR = config("SMALLSTACK_DIRECTORY_HEADER_ROLES_SEPARATOR", default=",")
+SMALLSTACK_DIRECTORY_HEADER_EMAIL = config("SMALLSTACK_DIRECTORY_HEADER_EMAIL", default="X-Forwarded-Email")
+SMALLSTACK_DIRECTORY_HEADER_NAME = config("SMALLSTACK_DIRECTORY_HEADER_NAME", default="")
 
 # ---------------------------------------------------------------------------
 # Explorer

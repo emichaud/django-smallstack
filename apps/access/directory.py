@@ -4,15 +4,18 @@ roles, this module makes the directory-managed groups match.
 Every identity provider, whatever the protocol, hands a sign-in two things:
 who this is (a stable subject) and a list of role strings (an Entra ``roles``
 claim, an Okta ``groups`` claim, a header a proxy forwards). Everything from
-that list down is the same for all of them and lives here; reading the claim
-is the provider's own ten lines, kept in the project that signs in that way
-(Easy Auth's, whose shape the platform fixes, ships in
-:mod:`apps.access.providers.easyauth`)::
+that list down is the same for all of them and lives here. Reading the claim
+is the provider's own few lines: behind a trusted proxy, a principal reader
+for :class:`apps.access.providers.proxy.TrustedProxyMiddleware` (presets for
+Azure Easy Auth and plain headers ship in :mod:`apps.access.providers`); in
+an OIDC or SAML library's callback, one call::
 
-    from apps.access.directory import resolve_identity, sync_roles
+    from apps.access.directory import sign_in_or_refuse
 
-    identity = resolve_identity("entra", claims["oid"], email=claims["email"], name=claims["name"])
-    result = sync_roles(identity, claims.get("roles"), "entra")
+    identity = sign_in_or_refuse("okta", claims["sub"], claims.get("groups"),
+                                 email=claims.get("email", ""), name=claims.get("name", ""))
+    if identity is None:
+        raise PermissionDenied  # no recognised role, a deactivated account…
 
 A project that already knows which account a subject is (its own table keyed
 on the object id) links it once with :func:`link_identity` instead, and
