@@ -9,6 +9,8 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.34.1] - 2026-12-05
+
 ### Upgrading from 0.34.0
 - `uv sync` after you merge: `uv.lock` moves to Django 6.1.4 and four major versions (django-axes 9, croniter 7, gunicorn 27, python-dateutil 4). None needs a code change in SmallStack.
 - **A stored cron expression whose field starts at its maximum followed by `/` now means that one value** (croniter 7): `59/15 * * * *` fires at :59 only, not every 15 minutes, and `* * * * 6/1` only on Saturdays. Nothing fails; the schedule just fires differently. Look for one in your `@scheduled` cron strings and the scheduler's saved schedules, and write it as `*/15` (or `*`).
@@ -3717,7 +3719,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.34.0...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.34.1...HEAD
+[0.34.1]: https://github.com/emichaud/django-smallstack/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/emichaud/django-smallstack/compare/v0.33.4...v0.34.0
 [0.33.4]: https://github.com/emichaud/django-smallstack/compare/v0.33.3...v0.33.4
 [0.33.3]: https://github.com/emichaud/django-smallstack/compare/v0.33.2...v0.33.3
