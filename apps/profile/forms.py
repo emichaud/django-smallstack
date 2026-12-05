@@ -55,6 +55,19 @@ class UserProfileForm(forms.ModelForm):
         if self.instance and self.instance.pk and self.instance.user:
             self.fields["email"].initial = self.instance.user.email
 
+    def clean_email(self):
+        """Another account's address, in any case, is a form error rather than
+        a 500 from the unique constraint (G1-3, S1-7)."""
+        from apps.accounts.forms import EMAIL_TAKEN, email_taken
+
+        email = (self.cleaned_data.get("email") or "").strip()
+        if not email:
+            return ""
+        user = getattr(self.instance, "user", None) if self.instance and self.instance.pk else None
+        if email_taken(email, exclude_pk=getattr(user, "pk", None)):
+            raise forms.ValidationError(EMAIL_TAKEN)
+        return email
+
     def save(self, commit=True):
         """Save the profile and update the user's email."""
         profile = super().save(commit=commit)

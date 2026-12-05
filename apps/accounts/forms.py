@@ -18,6 +18,19 @@ class StyledSetPasswordForm(SetPasswordForm):
             field.widget.attrs["class"] = "vTextField"
 
 
+EMAIL_TAKEN = "A user with that email address already exists."
+
+
+def email_taken(email: str, *, exclude_pk: int | None = None) -> bool:
+    """Whether another account already has ``email``, ignoring case (S1-7):
+    the uniqueness the database enforces (``accounts_user_email_ci_unique``),
+    asked first so a form shows an error instead of a 500."""
+    qs = User.objects.filter(email__iexact=email)
+    if exclude_pk is not None:
+        qs = qs.exclude(pk=exclude_pk)
+    return qs.exists()
+
+
 class InviteUserForm(forms.Form):
     """Invite a new user by email. They set their own password via the link."""
 
@@ -84,6 +97,16 @@ class AccountFormRulesMixin:
             if field is not None:
                 field.disabled = True
                 field.help_text = refusal
+
+    def clean_email(self):
+        """The email is unique whatever its case; blank is stored as no email."""
+        email = (self.cleaned_data.get("email") or "").strip()  # type: ignore[attr-defined]
+        if not email:
+            return None
+        instance = getattr(self, "instance", None)
+        if email_taken(email, exclude_pk=getattr(instance, "pk", None)):
+            raise forms.ValidationError(EMAIL_TAKEN)
+        return email
 
     #: Ask :func:`apps.access.services.account_flags_refusal` in ``clean()``.
     #: Off for the User Manager's own form, whose view applies the same

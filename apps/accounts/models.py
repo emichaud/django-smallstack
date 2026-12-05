@@ -8,6 +8,7 @@ from typing import cast
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
+from django.db.models.functions import Lower
 from django.utils import timezone
 
 
@@ -65,6 +66,16 @@ class User(AbstractBaseUser, PermissionsMixin):
     class Meta:
         verbose_name = "user"
         verbose_name_plural = "users"
+        constraints = [
+            # Unique whatever the case: "Ann@x.test" and "ann@x.test" are one
+            # mailbox, and directory sign-in matches emails case-insensitively
+            # (S1-7). NULLs (no email) stay allowed any number of times.
+            models.UniqueConstraint(
+                Lower("email"),
+                name="accounts_user_email_ci_unique",
+                violation_error_message="A user with that email address already exists.",
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.username
