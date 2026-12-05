@@ -430,7 +430,7 @@ Attached in each module's `datasets.py` via `register_calendar` (all staff):
 | Upcoming scheduled jobs | `smallstack_scheduled_jobs` | `next_run_at`, status `calendar_status` |
 | Scheduled job runs | `smallstack_scheduled_job_runs` | `scheduled_for`, status `calendar_status` |
 | API token expiry | `smallstack_api_tokens` | `expires_at`; warning ≤14 days, danger past |
-| Backups | `smallstack_backups` | `created_at`; success/failed |
+| Backups | `smallstack_backups` | `created_at`; success/failed; superusers only |
 | Approval deadlines | `smallstack_approval_requests` | `expires_at`; pending=warning |
 | Blog posts | `smallstack_blog_posts` | `published_at` |
 | Newsletter sends | `smallstack_blog_issues` | `started_at` |
