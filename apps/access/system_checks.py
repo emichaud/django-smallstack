@@ -50,13 +50,27 @@ def check_view_as_middleware(app_configs: Any = None, **kwargs: Any) -> list[War
 
     mw = list(getattr(settings, "MIDDLEWARE", []))
     if _VIEW_AS not in mw and _VIEW_AS_READ_ONLY not in mw:
-        return []  # the project left View as out
+        if not getattr(settings, "SMALLSTACK_VIEW_AS_ENABLED", True):
+            return []  # the project left View as out, and turned it off
+        # On (the default) with neither middleware: a MIDDLEWARE list that
+        # predates View as. Starts are refused until it's fixed (G3-2).
+        return [
+            Warning(
+                "SMALLSTACK_VIEW_AS_ENABLED is on but neither ViewAsMiddleware nor ViewAsReadOnlyMiddleware is "
+                "installed: View as is refused and its button hidden.",
+                hint=f"Add {_VIEW_AS} after AuthenticationMiddleware (and TrustedProxyMiddleware) and before "
+                f"ActorMiddleware, and {_VIEW_AS_READ_ONLY} after ActivityMiddleware; "
+                "or set SMALLSTACK_VIEW_AS_ENABLED=False.",
+                id="access.W103",
+            )
+        ]
     out: list[Warning] = []
     order = "AuthenticationMiddleware, TrustedProxyMiddleware (if used), ViewAsMiddleware, ActorMiddleware"
     if _VIEW_AS not in mw:
         out.append(
             Warning(
-                "ViewAsReadOnlyMiddleware is installed without ViewAsMiddleware: View as can't swap the account.",
+                "ViewAsReadOnlyMiddleware is installed without ViewAsMiddleware: View as can't swap the account, "
+                "so a start is refused.",
                 hint=f"Add {_VIEW_AS} to MIDDLEWARE in this order: {order}.",
                 id="access.W101",
             )
@@ -82,7 +96,8 @@ def check_view_as_middleware(app_configs: Any = None, **kwargs: Any) -> list[War
     if _VIEW_AS_READ_ONLY not in mw:
         out.append(
             Warning(
-                "ViewAsMiddleware is installed without ViewAsReadOnlyMiddleware: a view is not read-only.",
+                "ViewAsMiddleware is installed without ViewAsReadOnlyMiddleware: a view would not be read-only, "
+                "so a start is refused.",
                 hint=f"Add {_VIEW_AS_READ_ONLY} after ActivityMiddleware.",
                 id="access.W102",
             )

@@ -369,7 +369,7 @@ MIDDLEWARE = [
   the admin while the bar still says "viewing as". It puts the viewed account
   on `request.user`, the admin on `request.real_user`, and the view on
   `request.view_as`. It re-checks on **every** request (`view_as.refusal`:
-  View as is on, the admin is an active superuser, the account is active,
+  View as is on and both middleware are installed, the admin is an active superuser, the account is active,
   isn't a superuser and isn't the admin; the time box hasn't run out) and ends
   the view when any of these fails.
 - `ViewAsReadOnlyMiddleware`, after `ActivityMiddleware`: refuses any method
@@ -381,7 +381,11 @@ MIDDLEWARE = [
 `manage.py check` warns when the order is wrong: `access.W101`
 (`ViewAsMiddleware` before `AuthenticationMiddleware` or `TrustedProxyMiddleware`,
 after `ActorMiddleware`, or missing) and `access.W102`
-(`ViewAsReadOnlyMiddleware` missing, or before `ActivityMiddleware`).
+(`ViewAsReadOnlyMiddleware` missing, or before `ActivityMiddleware`), and
+`access.W103` when `SMALLSTACK_VIEW_AS_ENABLED` is on but neither middleware
+is installed (a project whose own `MIDDLEWARE` list predates View as). With
+either middleware missing, `view_as.refusal` refuses every start with the
+reason (nothing is recorded) and the button is hidden.
 
 **How a view ends.** `access:view_as_exit` (POST) ends it and returns to the
 page it started from. Only a real sign-out ends it otherwise: the POST to
