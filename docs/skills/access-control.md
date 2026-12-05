@@ -743,9 +743,12 @@ key that fits every provider), unique across groups, stored on
   changes nothing** and logs; `[]` strips, because the directory said so.
 - **The account is keyed by the provider's subject**, not the email:
   `DirectoryIdentity(provider, subject)` → user, created on first sight (no
-  usable password, not staff). An existing account with the same email is
-  linked once (`SMALLSTACK_DIRECTORY_LINK_BY_EMAIL`, default on) and the
-  subject is pinned from then on, so a reissued mailbox can't take it over.
+  usable password, not staff). Attach an existing account on purpose with
+  `link_identity`; linking by email (`SMALLSTACK_DIRECTORY_LINK_BY_EMAIL`) is
+  off by default, and when on picks only a pre-provisioned account (active,
+  not staff or superuser, no usable password, no identity yet), since a
+  profile email is self-set and unverified. Either way the subject is pinned
+  from then on, so a reissued mailbox can't take it over.
   `last_roles` and `last_seen_at` are kept on the identity for the review.
 - **Local changes are refused** on every surface (`services.directory_refusal`
   inside `set_membership`: the pages hide the forms, REST/CLI/approvals return

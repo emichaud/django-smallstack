@@ -96,24 +96,41 @@ deployed app holds no permission to change your tenant.
   members of the assigned group get the role, so use flat groups or dynamic
   groups.
 - The person is identified by the **`oid`** claim (their object id, stable
-  within your tenant), never by email: a mailbox can be renamed or reissued.
-  On first sign-in SmallStack links to an existing account with the same email
-  (so people who had accounts before single sign-on keep their history), then
-  remembers the `oid`. `SMALLSTACK_DIRECTORY_LINK_BY_EMAIL=False` turns that
-  off. A project that already knows which account each `oid` belongs to
-  links them itself with `link_identity` and skips the email match entirely.
+  within your tenant), never by email: a mailbox can be renamed or reissued,
+  Entra's `email` claim can be edited, and the email on an account here is
+  whatever its holder typed on their profile page, which nobody verifies.
+  On first sign-in a new `oid` gets **a new account**. To keep someone's
+  pre-single-sign-on account and history, link it on purpose with
+  `apps.access.directory.link_identity(user, "entra", oid)` (an admin
+  command, a one-off script, your own table of who is who): that is the
+  recommended way.
+- `SMALLSTACK_DIRECTORY_LINK_BY_EMAIL=True` (off by default) makes the first
+  sign-in link by email instead, but only to an account that is plainly
+  waiting for it: exactly one account has that address (in any case), and it
+  is active, not staff, not a superuser, has **no usable password** (invited
+  and never set one, or made by an administrator for single sign-on) and no
+  directory identity yet. An account with a password is never matched: its
+  holder set its email, so matching would hand the next directory user with
+  that address to whoever typed it. The link is recorded as an *identity
+  linked* event naming the matched address. The Easy Auth reader never links
+  by email, whatever the setting.
 - v1 tokens carry roles under the long claim name
   `http://schemas.microsoft.com/ws/2008/06/identity/claims/role` instead of
   `roles`; the sign-in code reads both.
 - **Behind App Service or Container Apps Authentication ("Easy Auth")**
   the claims arrive in the `X-MS-CLIENT-PRINCIPAL` header and the `oid` in
   `X-MS-CLIENT-PRINCIPAL-ID`. SmallStack reads them: add
-  `apps.access.providers.easyauth.EasyAuthMiddleware` right after
-  `AuthenticationMiddleware`, and set `SMALLSTACK_EASYAUTH_TRUSTED=True` in
-  that deployment only. Anywhere Easy Auth doesn't stand in front of every
-  request, those headers can be sent by anyone, which is why it's off by
-  default. Someone without a role gets a 403; signing out is Easy Auth's
-  `/.auth/logout`.
+  `apps.access.providers.easyauth.EasyAuthMiddleware` **directly after**
+  `AuthenticationMiddleware` (so before `ViewAsMiddleware`), and set
+  `SMALLSTACK_EASYAUTH_TRUSTED=True` in that deployment only. Anywhere Easy
+  Auth doesn't stand in front of every request, those headers can be sent by
+  anyone, which is why it's off by default. `manage.py check` warns when the
+  setting is on without the middleware (`access.W010`) or the middleware is
+  out of place (`access.W011`). Someone without a role gets a 403, and so
+  does a principal header that can't be read (not base64 JSON, another
+  identity provider, no `oid`, an id header that disagrees with the claim):
+  it is never treated as anonymous, so it can't fall back to a local session.
+  Signing out is Easy Auth's `/.auth/logout`.
 - Removing a role takes effect at the person's next sign-in, and a session can
   outlive the change. To cut access at once, disable the user in Entra *and*
   deactivate the account here.

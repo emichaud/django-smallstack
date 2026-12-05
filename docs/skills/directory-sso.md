@@ -63,11 +63,13 @@ gets no stamp; prefer `sign_in`. Call it on every authenticated request if your 
 re-sends claims, or once per session on the sign-in callback; it's idempotent
 and cheap (one query per directory-managed group plus the user's groups).
 
-**When the project already knows the account.** `resolve_identity` matches by
-subject, then (by default) by email, then creates an account. A project that
-already maps people to accounts its own way (its own table keyed on the Entra
-`oid`, say) shouldn't let it guess: link the pair once, and every later
-`sign_in` / `sign_in_or_refuse` finds that account by subject.
+**Attaching an existing account: `link_identity`.** `resolve_identity` matches
+by subject and otherwise **creates an account**; by default it never matches
+by email. To keep someone's pre-single-sign-on account (and its history), or
+when the project already maps people to accounts its own way (its own table
+keyed on the Entra `oid`, say), link the pair once; every later `sign_in` /
+`sign_in_or_refuse` finds that account by subject. This is the recommended
+path.
 
 ```python
 from apps.access.directory import IdentityConflict, link_identity
@@ -80,10 +82,23 @@ account already linked to a different subject of the same provider, raises
 `IdentityConflict` (either would sign one person in as someone else). Unlink in
 the admin first if that's really what you mean.
 
+**Linking by email (off by default).** An account's email is set by its
+holder on the profile page and nobody verifies it, so matching a new subject
+on it would hand that directory user to whoever typed the address. With
+`SMALLSTACK_DIRECTORY_LINK_BY_EMAIL=True`, the first sign-in links only to a
+**pre-provisioned** account: exactly one account has the email
+(case-insensitively), and it is active, not staff, not superuser, has **no
+usable password** (invited and never set one, or made for SSO) and no
+directory identity of any provider. Everything else gets a new account and a
+logged reason. Pass `link_by_email=False` to `resolve_identity` / `sign_in` /
+`sign_in_or_refuse` when the email you have isn't verified by the provider;
+the shipped Easy Auth middleware always does (Entra's `email` claim is
+editable).
+
 Every link to an account that already existed (this call, or sign-in matching
-by email) is recorded as an `identity_linked` access event, a grant; deleting an
-identity records `identity_unlinked`. Both are under *Directory links* on the
-Changes page.
+by email) is recorded as an `identity_linked` access event, a grant (with the
+matched address when by email); deleting an identity records
+`identity_unlinked`. Both are under *Directory links* on the Changes page.
 
 What `sync_roles` guarantees:
 
@@ -104,8 +119,9 @@ What `sync_roles` guarantees:
   if a backend does it anyway, and `directory_reachable_superuser` goes red
   for a superuser account that has a directory identity (the directory never
   granted it, but whoever holds that subject is a superuser here).
-- `resolve_identity` **never links a superuser by email**: the person gets a
-  separate, unprivileged account and a warning is logged. Linking a
+- `resolve_identity` **never links a superuser, staff, deactivated or
+  password-holding account by email**: the person gets a separate,
+  unprivileged account and a warning is logged. Linking a
   superuser is only ever deliberate, through `link_identity`, and the finding
   above still flags it.
 - Every change is recorded from `directory:<provider>` through the same
@@ -166,7 +182,13 @@ map_directory_role("Log reader", "Logs.Reader", accepts=["Ops.Logs"])
 The sync reads an accepted value as the `directory_role`: the group is set,
 the identity's roles show `Events.Planner`, and it's never an *unknown role*.
 The manifest lists only `directory_role`, the group page shows the aliases,
-and no value may mean two groups (a `ValueError` at import). Prefer it to
+and no value may mean two groups: one group's `directory_role` and another's
+alias, an overlay made before its group is declared, or a role set on the
+Access pages. That is a `ValueError` at import when the clash is already
+visible, `access.E001` from `manage.py check` once everything is registered,
+a refusal on the Access page, and at sign-in a value that means two groups
+refuses the sign-in (`sign_in_or_refuse`) and grants neither (`sync_roles`).
+Prefer it to
 `SMALLSTACK_DIRECTORY_ROLE_MAP`: the setting rewrites a value for every
 declaration, SmallStack's own tests included, while an alias belongs to its
 declaration and goes where it goes. Keep the setting for a provider whose
@@ -236,17 +258,23 @@ shared secret header): anyone who can reach the app directly could send them.
    assigned group get the role: nested groups aren't honoured, so use flat or
    dynamic groups.
 4. **Sign people in.** Behind Easy Auth (App Service or Container Apps
-   authentication), use the shipped middleware, right after
-   `AuthenticationMiddleware`:
+   authentication), use the shipped middleware, **directly after**
+   `AuthenticationMiddleware` and before `ViewAsMiddleware`:
 
    ```python
    MIDDLEWARE = [
        ...,
        "django.contrib.auth.middleware.AuthenticationMiddleware",
        "apps.access.providers.easyauth.EasyAuthMiddleware",
+       "apps.access.view_as.ViewAsMiddleware",
        ...,
    ]
    ```
+
+   `manage.py check` warns when `SMALLSTACK_EASYAUTH_TRUSTED` is on without the
+   middleware (`access.W010`), when the middleware isn't directly after
+   `AuthenticationMiddleware` (`access.W011`), and notes the middleware with
+   the setting off (`access.I010`).
 
    and set `SMALLSTACK_EASYAUTH_TRUSTED=True` **only in the deployment Easy
    Auth fronts**. Easy Auth strips the `X-MS-CLIENT-PRINCIPAL*` headers a client
@@ -260,16 +288,23 @@ shared secret header): anyone who can reach the app directly could send them.
      names in `role_typ`, `roles` (v2) and the `…/claims/role` URI (v1), `None`
      when there is no role claim at all; email and name. Only the `aad`
      identity provider signs in; Easy Auth's others carry no roles;
-   - calls `sign_in_or_refuse("entra", …)`; a refusal (no recognised role, no
-     roles claim, a deactivated account) is the themed 403, except under
-     `SMALLSTACK_EASYAUTH_PUBLIC_PATHS` (`/health/`, `/static/`, `/status/`);
+   - answers **403** for a principal header it can't read (not base64 JSON,
+     another identity provider, no `oid`, an id header that disagrees with
+     the claim): never "anonymous", so it can't fall back to a local session;
+   - calls `sign_in_or_refuse("entra", …, link_by_email=False)`: the subject
+     is the only key, the email claim only fills a new account's address; a
+     refusal (no recognised role, no roles claim, a deactivated account) is
+     the themed 403. Under `SMALLSTACK_EASYAUTH_PUBLIC_PATHS` (`/health/`,
+     `/static/`, `/status/`) a refused or unreadable principal is served as
+     anonymous, never as the session's user;
    - sets `request.user` to the account, whoever the session said: a
      principal wins, and a break-glass local sign-in works where Easy Auth
      lets a request through without one;
    - remembers its last sync in the session and skips it for an unchanged
      claim for `SMALLSTACK_EASYAUTH_RESYNC_SECONDS` (300; 0 syncs every
-     request). A changed claim, another person or a deactivated account is
-     looked at again at once.
+     request), as long as the identity still links that subject to that active
+     account and a role is still recognised. A changed claim, another person,
+     a deleted identity or a deactivated account is looked at again at once.
 
    Entra leaves the roles claim out when someone holds no role, so removing a
    person from every role refuses them on their next request but leaves their
@@ -356,7 +391,10 @@ own). Keep the three in step when the behaviour changes.
 ## Don't
 
 - Don't match a directory user by email. The subject is stable; a mailbox
-  can be renamed or reissued to someone else.
+  can be renamed or reissued to someone else, and a profile email is
+  whatever the account's holder typed. Leave `SMALLSTACK_DIRECTORY_LINK_BY_EMAIL`
+  off and use `link_identity`; turn it on only if every account it could
+  match was pre-provisioned by an administrator.
 - Don't call `user.groups.set(...)` or `add(...)` from a sign-in backend; call
   `sign_in` so the rules above hold and the change is recorded.
 - Don't treat a missing roles claim as "no roles". `sync_roles` won't; don't
