@@ -19,8 +19,18 @@
     align-items: center;
     margin: 0.3rem 0;
 }
-@media (max-width: 640px) { .ft-leaf { grid-template-columns: 1fr 1fr; } }
-.ft-leaf .ft-values { display: flex; gap: 6px; }
+@media (max-width: 640px) {
+    .ft-leaf { grid-template-columns: 1fr 1fr auto; }
+    /* Field, operator and ✕ on one row; the value(s) below on a row of their
+       own (a date's "when" and day, twice for between). */
+    .ft-leaf .ft-values { grid-column: 1 / -1; order: 1; }
+}
+.ft-leaf .ft-values { display: flex; gap: 6px; flex-wrap: wrap; }
+/* A date: "when" (a day, today, N days ago…) and the day or the count. */
+.ft-leaf .ft-values > .ft-when { display: flex; gap: 4px; flex: 1 1 12rem; min-width: 0; }
+.ft-when > * { flex: 1 1 0; min-width: 0; }
+.ft-when > .ft-count { flex: 0 0 4.5rem; }
+.ft-when > [hidden] { display: none; }
 .ft-leaf .ft-values > * { flex: 1; min-width: 0; }
 .ft-btn {
     border: 1px solid var(--card-border);

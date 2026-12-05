@@ -85,6 +85,64 @@
         return raw;
     }
 
+    // -- a date: a day, or one relative to today (filter_tree.relative_day) ---
+    var RELATIVE = /^\s*today\s*(?:([+-])\s*(\d{1,5})\s*([dwmy]))?\s*$/i;
+    var WHEN = [
+        ["date", "on a date"], ["today", "today"],
+        ["-d", "days ago"], ["-w", "weeks ago"], ["-m", "months ago"], ["-y", "years ago"],
+        ["+d", "days from now"], ["+w", "weeks from now"], ["+m", "months from now"],
+    ];
+    var DEFAULT_COUNT = { d: 30, w: 1, m: 1, y: 1 };
+
+    function dateControl(t, value, onChange) {
+        var text = value == null ? "" : String(value);
+        var rel = RELATIVE.exec(text);
+        var mode = "date", count = "";
+        if (rel) {
+            if (!rel[1] || Number(rel[2]) === 0) mode = "today";
+            else { mode = rel[1] + rel[3].toLowerCase(); count = String(Number(rel[2])); }
+        }
+        var wrap = el("span", { class: "ft-when" });
+        var when = el("select", { class: "vTextField", "aria-label": "When" });
+        WHEN.forEach(function (w) { opt(when, w[0], w[1], w[0] === mode); });
+        // A stored instant keeps its time; a day is picked as a day (it means the whole day).
+        var precise = !rel && t === "datetime" && /\d[T ]\d/.test(text);
+        var day = el("input", { type: precise ? "datetime-local" : "date", class: "vTextField", "aria-label": "Date" });
+        day.value = rel ? "" : text;
+        // No theme stepper: a one- or two-digit count beside a dropdown has no room for one.
+        var n = el("input", { type: "number", min: "1", step: "1", class: "vTextField ft-count", "aria-label": "How many", "data-no-stepper": "" });
+        n.value = count;
+        function show() {
+            day.hidden = when.value !== "date";
+            n.hidden = when.value === "date" || when.value === "today";
+        }
+        function emit() {
+            var m = when.value;
+            if (m === "date") return onChange(day.value);
+            if (m === "today") return onChange("today");
+            var k = parseInt(n.value, 10);
+            if (!(k > 0)) { k = DEFAULT_COUNT[m.charAt(1)]; n.value = String(k); }
+            onChange("today" + m.charAt(0) + k + m.charAt(1));
+        }
+        var previous = when.value;
+        when.addEventListener("change", function () {
+            // 30 days → weeks reads as 1 week, not 30: a count still at the old
+            // unit's default takes the new one's; a typed count stays.
+            var was = previous.length === 2 ? DEFAULT_COUNT[previous.charAt(1)] : null;
+            if (when.value.length === 2 && String(was) === n.value) n.value = String(DEFAULT_COUNT[when.value.charAt(1)]);
+            previous = when.value;
+            show(); emit();
+        });
+        day.addEventListener("input", emit);
+        n.addEventListener("input", emit);
+        show();
+        // Reads left to right: "30 | days ago", or "on a date | 2026-01-31".
+        wrap.appendChild(n);
+        wrap.appendChild(when);
+        wrap.appendChild(day);
+        return wrap;
+    }
+
     function valueControl(f, op, value, onChange) {
         var t = f ? f.column_type : "string";
         if (op === "isnull") {
@@ -118,8 +176,8 @@
             });
             return i;
         }
-        var type = (t === "date") ? "date" : (t === "datetime") ? "datetime-local"
-            : (t === "integer" || t === "float" || t === "decimal") ? "number" : "text";
+        if (t === "date" || t === "datetime") return dateControl(t, value, onChange);
+        var type = (t === "integer" || t === "float" || t === "decimal") ? "number" : "text";
         var x = el("input", { type: type, class: "vTextField", "aria-label": "Value" });
         if (type === "number") x.step = "any";
         x.value = value == null ? "" : value;

@@ -160,12 +160,30 @@ ds.scalar(filter_tree={"and": [
 | op | value | applies to |
 |---|---|---|
 | `=` `!=` | one value (`!=` keeps NULLs) | all |
-| `>` `>=` `<` `<=` | number / ISO date | numbers, dates |
-| `between` | `value` + `value2` (dates half-open `[lo, hi)`, numbers inclusive) | numbers, dates |
+| `>` `>=` `<` `<=` | number / ISO date / relative day | numbers, dates |
+| `between` | `value` + `value2`, both included | numbers, dates |
 | `in` | non-empty list | text, numbers, FKs |
 | `contains` | substring, case-insensitive | text |
-| `isnull` | `true` (default) / `false` | all |
+| `isnull` | `true` (default) / `false`; on a text column `""` counts as empty | all |
 | `period` | a relative period key | dates |
+
+**Dates compare by day.** A value without a time means that whole day, on a
+date or a datetime column alike: `= 2026-01-05` is any time that day, `>` it
+starts the next day, `<=` it runs to the end of it, and `between 2026-01-01 and
+2026-01-31` includes the 31st. A value with a time (`2026-01-05T14:00`)
+compares at that instant. The flat lookups (`<col>__gte` / `__gt` / `__lte` /
+`__lt`) follow the same rule.
+
+**Relative days** stand anywhere a date does, in a tree or a flat lookup:
+`today`, `today-30d`, `today+2w`, `today-3m`, `today-1y` (days, weeks,
+months, years; a month step keeps the day where it can, Mar 31 - 1m is Feb 28).
+They're worked out from the local date each time the filter applies, so a
+stored "older than 30 days" (`{"field": "created_at", "op": "<", "value":
+"today-30d"}`) never goes stale; a fixed date would. Use them for open-ended
+conditions (overdue, older than, due within); use a `period` for a closed
+window (this month, last quarter). The condition builder offers both: a date
+field's value is *on a date*, *today*, or *N days / weeks / months / years ago
+or from now*.
 
 Word aliases are accepted (`eq`, `ne`, `is`, `is not`, `gt`, `gte`, `lt`,
 `lte`, `before`, `after`, `icontains`, `relative`). `schema()["filters"][*]`
@@ -384,6 +402,12 @@ def tickets_by_assignee(request=None):
 ```
 
 Model-field columns need nothing; only computed ones need the `(name, type)` hint.
+The type is one of `string`, `integer`, `float`, `decimal`, `boolean`, `date`,
+`datetime`, `time`, `fk` (what a model field resolves to). Anything else
+(`"str"`, `"int"`) is read as text with no type rules, and an explicit lookup
+such as `<col>__icontains` or `<col>__gte` on it is an unknown key, ignored:
+the filter narrows nothing. `manage.py check` warns (`datasets.W002`) and
+names the type you meant.
 
 Every operation works on a computed dataset: `list_datasets()`, `schema()`, `series()`, `scalar()`, and `rows()`.
 
@@ -404,18 +428,33 @@ date/datetime gets the usual preset dropdown (plus `range`), and anything else
 gets a **dropdown of the values actually present** (probed, capped at 30
 distinct — the same ceiling model fields use).
 
-That pairing is deliberate: in this framework a **choice widget means an exact
-match** and a text widget means `icontains`, and computed columns always
-compare exactly — so a dropdown is the only widget whose semantics we can
-honour. Two cases are therefore advertised as *nothing*:
+In this framework a **choice widget means an exact match** and a **text
+widget means `icontains`**, and a computed column's bare param always compares
+exactly. So above the ceiling:
+
+- a **string** annotation gets a text box whose `param` is
+  `<col>__icontains` (every filter carries `param`: the flat key its control
+  submits, normally the column itself). The browse bar submits that key, so
+  the box matches substrings as its placeholder says; the bare key stays exact
+  for stored filters, REST and MCP;
+- a **number** annotation gets `type: "number"`, an exact-value box;
+- the condition builder offers both with the column type's operators: a
+  string takes `=`, `!=`, `in`, `contains` (compiled to `icontains`, which
+  applies to an annotation as to a field) and `isnull`.
+
+The column must be **declared with its real type** (`"string"`, `"integer"`,
+…): the `__icontains` key is only a lookup on a `string` column, so a column
+declared with a type outside the vocabulary isn't given the box
+(`datasets.W002` flags it). Two cases are
+still advertised as *nothing*:
 
 - an **aggregate** annotation (`Count`, `Sum`): probing its domain would mean a
   GROUP BY over the table, and the filter is a `HAVING` clause;
-- a computed string with **more than 30 distinct values**: a text box would
-  promise substring matching that the exact comparison won't deliver.
+- an annotation above the ceiling whose type Django can't tell (no
+  `output_field`), or whose declared type doesn't match it.
 
 **Not offered is not the same as not supported** — the filter still applies in
-both cases when you pass the param. Render your own control if you want one. A `.values().annotate()` queryset yields plain dicts (no model instance), so `rows()` returns those annotated dicts projected onto your declared columns (any extra annotation keys are appended) — no FK `expand` applies to a values-queryset since it's already reduced to scalars.
+those cases when you pass the param. Render your own control if you want one. A `.values().annotate()` queryset yields plain dicts (no model instance), so `rows()` returns those annotated dicts projected onto your declared columns (any extra annotation keys are appended) — no FK `expand` applies to a values-queryset since it's already reduced to scalars.
 
 ## Row links — where to view the object
 

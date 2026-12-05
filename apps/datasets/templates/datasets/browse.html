@@ -94,7 +94,9 @@ when there are some.
         <div class="ds-field">
             <label for="f-{{ w.name }}">{{ w.label }}</label>
             {% if w.type == "text" %}
-                <input id="f-{{ w.name }}" type="search" name="{{ w.name }}" value="{{ w.value }}" placeholder="contains…">
+                <input id="f-{{ w.name }}" type="search" name="{{ w.param|default:w.name }}" value="{{ w.value }}" placeholder="contains…">
+            {% elif w.type == "number" %}
+                <input id="f-{{ w.name }}" type="number" step="any" name="{{ w.param|default:w.name }}" value="{{ w.value }}" placeholder="equals…">
             {% elif w.range %}
                 <span class="ds-range">
                     <select id="f-{{ w.name }}" name="{{ w.name }}">
