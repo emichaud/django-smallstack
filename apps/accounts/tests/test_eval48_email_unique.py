@@ -86,3 +86,19 @@ def test_the_migration_stops_on_case_variant_duplicates_with_the_list():
     message = str(exc.value)
     assert "e48_carol <carol@x.test>" in message and "e48_mallory <CAROL@x.test>" in message
     assert "run migrate again" in message
+
+
+def test_the_migration_refusal_is_a_command_error_without_a_traceback():
+    """G3-4: ``migrate`` prints a CommandError as one message (no 40-line
+    traceback), and the wording says what it didn't change: other apps'
+    migrations in the same run may already have applied."""
+    from django.core.management import CommandError
+
+    with connection.cursor() as cursor:
+        cursor.execute("DROP INDEX accounts_user_email_ci_unique")
+    User.objects.create_user("e48_dan", email="dan@x.test")
+    User.objects.create_user("e48_dana", email="DAN@x.test")
+    with pytest.raises(CommandError) as exc:
+        _run_precheck()
+    assert isinstance(exc.value, RuntimeError)  # callers that caught RuntimeError still do
+    assert "No account was changed" in str(exc.value)

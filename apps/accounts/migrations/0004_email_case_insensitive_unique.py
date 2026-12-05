@@ -3,12 +3,22 @@
 Before the constraint is added, the migration looks for accounts whose emails
 differ only in case (the profile form used to allow it). It doesn't guess which
 account should keep the address: it stops with the list and how to fix it, and
-nothing is changed. Fix the duplicates and run ``migrate`` again.
+no account is changed. Fix the duplicates and run ``migrate`` again.
+
+The refusal is a ``CommandError`` so ``migrate`` prints it as one message, not
+a traceback (eval 48 G3-4). Other apps' migrations earlier in the same run may
+already have applied; they're additive.
 """
 
+from django.core.management import CommandError
 from django.db import migrations, models
 from django.db.models import Count
 from django.db.models.functions import Lower
+
+
+class CaseVariantEmails(CommandError, RuntimeError):
+    """Accounts share an email that differs only in case. A ``CommandError``
+    (``migrate`` prints just the message) and still a ``RuntimeError``."""
 
 
 def refuse_case_variant_duplicates(apps, schema_editor):
@@ -34,12 +44,12 @@ def refuse_case_variant_duplicates(apps, schema_editor):
         clashes.append(", ".join(f"#{pk} {username} <{email}>" for pk, username, email in accounts))
     if clashes:
         lines = "\n  ".join(clashes)
-        raise RuntimeError(
+        raise CaseVariantEmails(
             "accounts.0004 makes user emails unique regardless of case, but these accounts share an email "
             f"that differs only in case:\n  {lines}\n"
             "Decide which account keeps each address and clear or change the others' emails (the User Manager, "
             "or `manage.py shell`: User.objects.filter(pk=<id>).update(email=None)), then run migrate again. "
-            "Nothing was changed."
+            "No account was changed."
         )
 
 
