@@ -353,7 +353,7 @@ their order matters:
 MIDDLEWARE = [
     ...,
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "apps.access.providers.easyauth.EasyAuthMiddleware",  # if used: BEFORE ViewAsMiddleware
+    "apps.access.providers.proxy.TrustedProxyMiddleware",  # if used: BEFORE ViewAsMiddleware
     "apps.access.view_as.ViewAsMiddleware",
     "apps.access.context.ActorMiddleware",
     ...,
@@ -364,7 +364,7 @@ MIDDLEWARE = [
 ```
 
 - `ViewAsMiddleware`, after `AuthenticationMiddleware` **and after every other
-  middleware that sets `request.user`** (`EasyAuthMiddleware`, or your own
+  middleware that sets `request.user`** (`TrustedProxyMiddleware`, or your own
   proxy-header sign-in): one placed after it overwrites the viewed account with
   the admin while the bar still says "viewing as". It puts the viewed account
   on `request.user`, the admin on `request.real_user`, and the view on
@@ -379,7 +379,7 @@ MIDDLEWARE = [
   It also adds the bar to every `text/html` response that lacks it.
 
 `manage.py check` warns when the order is wrong: `access.W101`
-(`ViewAsMiddleware` before `AuthenticationMiddleware` or `EasyAuthMiddleware`,
+(`ViewAsMiddleware` before `AuthenticationMiddleware` or `TrustedProxyMiddleware`,
 after `ActorMiddleware`, or missing) and `access.W102`
 (`ViewAsReadOnlyMiddleware` missing, or before `ActivityMiddleware`).
 
@@ -799,9 +799,12 @@ key that fits every provider), unique across groups, stored on
   changes nothing** and logs; `[]` strips, because the directory said so.
 - **The account is keyed by the provider's subject**, not the email:
   `DirectoryIdentity(provider, subject)` → user, created on first sight (no
-  usable password, not staff). An existing account with the same email is
-  linked once (`SMALLSTACK_DIRECTORY_LINK_BY_EMAIL`, default on) and the
-  subject is pinned from then on, so a reissued mailbox can't take it over.
+  usable password, not staff). Attach an existing account on purpose with
+  `link_identity`; linking by email (`SMALLSTACK_DIRECTORY_LINK_BY_EMAIL`) is
+  off by default, and when on picks only a pre-provisioned account (active,
+  not staff or superuser, no usable password, no identity yet), since a
+  profile email is self-set and unverified. Either way the subject is pinned
+  from then on, so a reissued mailbox can't take it over.
   `last_roles` and `last_seen_at` are kept on the identity for the review.
 - **Local changes are refused** on every surface (`services.directory_refusal`
   inside `set_membership`: the pages hide the forms, REST/CLI/approvals return

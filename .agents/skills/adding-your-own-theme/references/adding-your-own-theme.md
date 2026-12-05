@@ -513,7 +513,7 @@ These are the URL names you can link to from your custom navbar or footer:
 |-----|----------|------|--------|
 | Activity | `activity:dashboard` | `/activity/` | Staff only |
 | Status | `heartbeat:dashboard` | `/status/` | Staff only |
-| Backups | `smallstack:backups` | `/backups/` | Staff only |
+| Backups | `smallstack:backups` | `/backups/` | Superuser only |
 | User Manager | `manage/users-list` | `/manage/users/` | Staff only |
 | Help & Docs | `help:index` | `/smallstack/help/` | All users |
 | Profile | `profile` | `/profile/` | Authenticated |

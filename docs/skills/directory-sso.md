@@ -1,6 +1,7 @@
 # Skill: Directory SSO — groups whose membership comes from the identity provider
 
-How to put an app behind Entra, Okta, Google or an auth proxy so that **IT
+How to put an app behind any identity provider (Entra, Okta, Keycloak,
+Google) or an auth proxy (Easy Auth, oauth2-proxy, Pomerium) so that **IT
 assigns people to groups in the directory and the app picks membership up at
 sign-in**. Read before writing any sign-in backend, middleware or claims hook,
 and before deciding what a directory should be allowed to grant. The access
@@ -15,45 +16,250 @@ directory-managed group's membership inside the app, and the app never asks
 the directory for write access. A group without a role key is an ordinary
 local Django group and the sync never touches it.
 
-## Why one design fits every provider
+## The contract: a subject and a list of roles
 
 Whatever the protocol, a sign-in hands the app two things: *who this is* (a
-stable subject) and *a list of role strings*:
+**stable subject**, never an email) and *a list of role strings*. SmallStack
+turns them into group membership; nothing else about the provider matters.
+
+```
+(provider, subject, roles)  →  sign_in_or_refuse()  →  the account, its directory groups set to exactly those roles
+                                                      or None: refuse (403)
+```
 
 | Provider | Subject | Roles arrive as |
 |---|---|---|
-| Entra app roles (recommended) | `oid` | `roles` claim (v2 tokens; `…/claims/role` URI on v1) |
-| Entra, behind App Service Easy Auth | `X-MS-CLIENT-PRINCIPAL-ID` | the same claims, base64-JSON in `X-MS-CLIENT-PRINCIPAL` |
+| Entra app roles | `oid` | `roles` claim (v2 tokens; `…/claims/role` URI on v1) |
+| Entra, behind App Service / Container Apps Easy Auth | `X-MS-CLIENT-PRINCIPAL-ID` | the same claims, base64-JSON in `X-MS-CLIENT-PRINCIPAL` |
 | Okta | `sub` | `groups` claim (filtered to the app's groups) |
 | Keycloak | `sub` | `realm_access.roles` / `resource_access.<client>.roles` |
 | Auth0 | `sub` | a namespaced custom claim |
 | Google Workspace | `sub` | **no groups claim**: group emails via the Directory API, mapped with `SMALLSTACK_DIRECTORY_ROLE_MAP` |
-| Cloudflare Access / oauth2-proxy / Pomerium | a header | a header (`Cf-Access-Jwt-Assertion` claims, `X-Forwarded-Groups`) |
+| oauth2-proxy / Pomerium / Authelia / Cloudflare Access | a header | a header (`X-Forwarded-Groups`, `Remote-Groups`, …) |
 
-Everything from "list of strings" downward is identical, and lives in
-`apps/access/directory.py`. The only provider-specific code is reading the
-claim: ten to thirty lines, kept in the project that signs in that way. The
-exception is Easy Auth, whose header shape the platform fixes: its reader and
-middleware ship in `apps/access/providers/easyauth.py` (see *Entra, step by
-step*).
+Everything from "list of strings" downward is identical and lives in
+`apps/access/directory.py`. The provider-specific part is only reading the
+subject and the list.
 
-## The two calls
+## Three ways in
+
+1. **A trusted proxy in front of Django** (Easy Auth, oauth2-proxy, Pomerium,
+   Authelia, Cloudflare Access) signs people in and forwards who they are in
+   headers. Install **`TrustedProxyMiddleware`** and name a **principal
+   reader**: a preset or your own few lines (`request -> Principal | None`).
+   The middleware holds every trust and safety rule.
+2. **Your own OIDC or SAML library** (`mozilla-django-oidc`,
+   `django-allauth`, `python3-saml`) runs the sign-in flow; in its callback or
+   claims hook, call **`sign_in_or_refuse(provider, subject, roles, …)`** and
+   refuse on `None`.
+3. **You already know who is who** (your own table keyed on the provider's
+   id, accounts made before single sign-on): call **`link_identity(user,
+   provider, subject)`** once per person; ways 1 and 2 then find that account
+   by subject.
+
+### 1. The trusted proxy: `TrustedProxyMiddleware` + a reader
 
 ```python
-from apps.access.directory import sign_in
-
-identity, result = sign_in(
-    "entra",                 # the <provider> in directory:<provider>
-    claims["oid"],           # the provider's stable subject — never the email
-    claims.get("roles"),     # the list as sent; None when the claim is absent
-    email=claims.get("preferred_username", ""),
-    name=claims.get("name", ""),
-)
-request.user = identity.user
-if result.unknown:
-    ...                      # roles no group carries; logged once, shown as a finding
+# config/settings/…
+MIDDLEWARE = [
+    ...,
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.access.providers.proxy.TrustedProxyMiddleware",   # directly after
+    "apps.access.view_as.ViewAsMiddleware",
+    ...,
+]
+SMALLSTACK_DIRECTORY_PRINCIPAL_READER = "apps.access.providers.easyauth.read_principal"
+# SMALLSTACK_DIRECTORY_PROXY_TRUSTED=True  ← in the environment of the deployment the proxy fronts, only
 ```
 
+The order is **Authentication → TrustedProxy → ViewAs**. **The header-forgery
+warning:** the proxy strips these headers from what a client sends, so behind
+it they can't be forged. Anywhere a request can reach Django without passing
+through the proxy (local development, a staging slot without
+authentication, a container port reachable directly) anyone can send them and
+**be anyone**. So the middleware ignores them unless
+`SMALLSTACK_DIRECTORY_PROXY_TRUSTED` is on; set it only where the proxy fronts
+every request. `manage.py check` reports the setting without the middleware
+(`access.W010`), the middleware out of place (`access.W011`), the setting
+without a reader or with one that won't import (`access.E002`, `access.E003`),
+and the middleware with the setting off (`access.I010`).
+
+What the middleware does, whatever the reader:
+
+- **no principal**: the request goes on as Django sees it, so a break-glass
+  local sign-in works where the proxy lets a request through without one;
+- **a principal the reader can't read** (it raises `InvalidPrincipal`: bad
+  encoding, a subject that disagrees with itself, an identity provider it
+  doesn't sign in): **403**, never "anonymous", so it can't fall back to a
+  local session the browser also carries;
+- **a principal**: `sign_in_or_refuse(provider, subject, roles, …,
+  link_by_email=False)`. The subject is the only key; the forwarded email only
+  fills a newly created account's address and is **never used to link**.
+  Refused (no recognised role, no roles claim, a deactivated account, a role
+  that means two groups) is the themed 403; otherwise `request.user` is that
+  account, whoever the session said;
+- under `SMALLSTACK_DIRECTORY_PROXY_PUBLIC_PATHS` (`/health/`, `/static/`,
+  `/status/`) a refused or unreadable principal is served as **anonymous**,
+  never as the session's user;
+- the principal is **never written into Django's login session**: a request
+  without the headers is anonymous (or the local session's user);
+- an unchanged principal is synced at most every
+  `SMALLSTACK_DIRECTORY_PROXY_RESYNC_SECONDS` (300; 0 syncs every request), and
+  only while the identity still links that subject to that active account and
+  a role is still recognised. A changed principal, another person, a deleted
+  identity or a deactivated account is looked at again at once.
+
+**The readers.** A reader takes the request and returns
+`apps.access.providers.proxy.Principal(provider, subject, roles, name=,
+email=)`, `None` when there is no principal, or raises `InvalidPrincipal`.
+`roles=None` means the claim is missing (nothing changes, the sign-in is
+refused); `[]` means the provider said "none". Two ship:
+
+| Reader | For | Settings |
+|---|---|---|
+| `apps.access.providers.easyauth.read_principal` | Azure App Service / Container Apps authentication ("Easy Auth") in front of Entra | none: the platform fixes the header shape |
+| `apps.access.providers.headers.read_principal` | plain headers: oauth2-proxy, Pomerium, Authelia, Cloudflare Access-style | `SMALLSTACK_DIRECTORY_HEADER_PROVIDER` (`proxy`), `SMALLSTACK_DIRECTORY_HEADER_SUBJECT` (`X-Forwarded-User`), `SMALLSTACK_DIRECTORY_HEADER_ROLES` (`X-Forwarded-Groups`), `SMALLSTACK_DIRECTORY_HEADER_ROLES_SEPARATOR` (`,`), `SMALLSTACK_DIRECTORY_HEADER_EMAIL` (`X-Forwarded-Email`), `SMALLSTACK_DIRECTORY_HEADER_NAME` (none) |
+
+The headers reader: no subject header is no principal; a roles header
+without a subject, or an empty subject, is `InvalidPrincipal`; no roles header
+at all is `roles=None`, an empty one `[]`. Point `_SUBJECT` at the provider's
+stable id, not an email the person can change. Your own reader, for a proxy
+that forwards a signed JWT (Cloudflare's `Cf-Access-Jwt-Assertion`), verifies
+the token and returns a `Principal`; raising `InvalidPrincipal` on a bad
+signature gives the 403.
+
+### 2. Your own library: `sign_in_or_refuse`
+
+```python
+from django.core.exceptions import PermissionDenied
+
+from apps.access.directory import sign_in_or_refuse
+
+identity = sign_in_or_refuse(
+    "okta",                  # the <provider> in directory:<provider>
+    claims["sub"],           # the provider's stable subject — never the email
+    claims.get("groups"),    # the list as sent; None when the claim is absent
+    email=claims.get("email", ""),
+    name=claims.get("name", ""),
+    link_by_email=False,     # unless the provider verified the email; see below
+)
+if identity is None:
+    raise PermissionDenied   # no recognised role, a missing claim, a deactivated account
+user = identity.user         # log this account in with your library's own login()
+```
+
+### 3. Accounts you already have: `link_identity`
+
+```python
+from apps.access.directory import IdentityConflict, link_identity
+
+link_identity(account, "entra", oid, email=email, name=name)  # idempotent
+```
+
+The recommended way to keep someone's pre-single-sign-on account and history.
+It never moves an identity: a subject already linked to another account, or an
+account already linked to a different subject of the same provider, raises
+`IdentityConflict` (either would sign one person in as someone else). Unlink
+in the admin first if that's really what you mean.
+
+## Worked examples
+
+### Entra behind Easy Auth (App Service or Container Apps)
+
+1. Declare the groups with `directory_role` (below) and deploy; create the
+   app roles and groups from the manifest (*Entra, step by step*).
+2. Turn on App Service / Container Apps authentication with the Microsoft
+   provider, "require authentication".
+3. Settings: the middleware as in way 1,
+   `SMALLSTACK_DIRECTORY_PRINCIPAL_READER =
+   "apps.access.providers.easyauth.read_principal"`, and
+   `SMALLSTACK_DIRECTORY_PROXY_TRUSTED=True` in that app's environment only.
+
+The reader takes the `oid` from `X-MS-CLIENT-PRINCIPAL-ID` (cross-checked
+against the principal's own object-id claim), roles from the claim type the
+principal names in `role_typ`, `roles` (v2) and the `…/claims/role` URI (v1),
+`None` when there is no role claim at all, and the email from
+`preferred_username` then `email`. Only the `aad` identity provider signs in;
+a principal from Easy Auth's others (Google, GitHub) is refused. Entra leaves
+the roles claim out when someone holds no role, so removing a person from
+every role refuses them on their next request but leaves their directory
+groups as they were; deactivate the account to cut API tokens too. Signing
+out is Easy Auth's (`/.auth/logout`): Django's own sign-out doesn't end the
+Easy Auth session.
+
+### oauth2-proxy in front of Okta
+
+```bash
+oauth2-proxy --provider=oidc --oidc-issuer-url=https://example.okta.com/oauth2/default \
+  --user-id-claim=sub --oidc-groups-claim=groups \
+  --pass-user-headers=true --upstream=http://app:8000
+```
+
+```python
+SMALLSTACK_DIRECTORY_PRINCIPAL_READER = "apps.access.providers.headers.read_principal"
+SMALLSTACK_DIRECTORY_HEADER_PROVIDER = "okta"
+# defaults: X-Forwarded-User (the sub), X-Forwarded-Groups (comma-separated), X-Forwarded-Email
+```
+
+Filter the groups claim at Okta to the app's own groups. Bind the app so only
+oauth2-proxy can reach it, then set `SMALLSTACK_DIRECTORY_PROXY_TRUSTED=True`.
+Pomerium (`X-Pomerium-Claim-*`) and Authelia (`Remote-User`,
+`Remote-Groups`) are the same reader with other header names.
+
+### A hand-written OIDC callback
+
+```python
+# apps/website/views.py — after your library (authlib, requests-oauthlib)
+# has exchanged the code and verified the ID token into `claims`.
+from django.contrib.auth import login
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import redirect
+
+from apps.access.directory import sign_in_or_refuse
+
+
+def oidc_callback(request):
+    claims = verify_and_decode_id_token(request)          # yours: signature, iss, aud, nonce, exp
+    identity = sign_in_or_refuse(
+        "keycloak", claims["sub"], claims.get("realm_access", {}).get("roles"),
+        email=claims.get("email", ""), name=claims.get("name", ""), link_by_email=False,
+    )
+    if identity is None:
+        raise PermissionDenied("You have no role in this application.")
+    login(request, identity.user, backend="django.contrib.auth.backends.ModelBackend")
+    return redirect("/")
+```
+
+Unlike the proxy, this *does* log the account into Django's session: the
+library owns the session, and roles change at the next sign-in.
+
+## Email linking: off, and why
+
+An account's email is set by its holder on the profile page and nobody
+verifies it; a provider's email claim is often editable too (Entra's `email`,
+the "nOAuth" pattern). Matching a new subject on it would hand that directory
+user, with their roles, to whoever typed the address. So by default a new
+subject always gets **a new account**; `link_identity` attaches an existing one.
+
+`SMALLSTACK_DIRECTORY_LINK_BY_EMAIL=True` lets `resolve_identity` /
+`sign_in` / `sign_in_or_refuse` link a new subject to a **pre-provisioned**
+account instead: exactly one account has the email (case-insensitively), and
+it is active, not staff, not superuser, has **no usable password** (invited
+and never set one, or made for SSO) and no directory identity of any provider.
+Everything else gets a new account and a logged reason. It applies only to
+callers that pass `link_by_email=True` (the default for the functions; the
+proxy middleware always passes `False`), so pass it only when the provider
+verified the address. Every link to an account that already existed
+(`link_identity`, or sign-in matching by email) is recorded as an
+`identity_linked` access event, a grant (with the matched address when by
+email); deleting an identity records `identity_unlinked`. Both are under
+*Directory links* on the Changes page.
+
+## What sign-in does
+
+`sign_in(provider, subject, roles, *, email=, name=, link_by_email=True)` is
+the non-refusing form: it returns `(identity, result)` (`result.unknown`
+lists roles no group carries; logged once, shown as a finding).
 `sign_in` is `resolve_identity` (find or create the account by `(provider,
 subject)`) followed by `sync_roles` (set the directory-managed groups to
 exactly the roles sent), and then stamps the account's `last_login` (at most
@@ -62,28 +268,6 @@ dormancy findings see the sign-in. A backend that calls the two halves itself
 gets no stamp; prefer `sign_in`. Call it on every authenticated request if your proxy
 re-sends claims, or once per session on the sign-in callback; it's idempotent
 and cheap (one query per directory-managed group plus the user's groups).
-
-**When the project already knows the account.** `resolve_identity` matches by
-subject, then (by default) by email, then creates an account. A project that
-already maps people to accounts its own way (its own table keyed on the Entra
-`oid`, say) shouldn't let it guess: link the pair once, and every later
-`sign_in` / `sign_in_or_refuse` finds that account by subject.
-
-```python
-from apps.access.directory import IdentityConflict, link_identity
-
-link_identity(account, "entra", oid, email=email, name=name)  # idempotent
-```
-
-It never moves an identity: a subject already linked to another account, or an
-account already linked to a different subject of the same provider, raises
-`IdentityConflict` (either would sign one person in as someone else). Unlink in
-the admin first if that's really what you mean.
-
-Every link to an account that already existed (this call, or sign-in matching
-by email) is recorded as an `identity_linked` access event, a grant; deleting an
-identity records `identity_unlinked`. Both are under *Directory links* on the
-Changes page.
 
 What `sync_roles` guarantees:
 
@@ -104,8 +288,9 @@ What `sync_roles` guarantees:
   if a backend does it anyway, and `directory_reachable_superuser` goes red
   for a superuser account that has a directory identity (the directory never
   granted it, but whoever holds that subject is a superuser here).
-- `resolve_identity` **never links a superuser by email**: the person gets a
-  separate, unprivileged account and a warning is logged. Linking a
+- `resolve_identity` **never links a superuser, staff, deactivated or
+  password-holding account by email**: the person gets a separate,
+  unprivileged account and a warning is logged. Linking a
   superuser is only ever deliberate, through `link_identity`, and the finding
   above still flags it.
 - Every change is recorded from `directory:<provider>` through the same
@@ -166,7 +351,13 @@ map_directory_role("Log reader", "Logs.Reader", accepts=["Ops.Logs"])
 The sync reads an accepted value as the `directory_role`: the group is set,
 the identity's roles show `Events.Planner`, and it's never an *unknown role*.
 The manifest lists only `directory_role`, the group page shows the aliases,
-and no value may mean two groups (a `ValueError` at import). Prefer it to
+and no value may mean two groups: one group's `directory_role` and another's
+alias, an overlay made before its group is declared, or a role set on the
+Access pages. That is a `ValueError` at import when the clash is already
+visible, `access.E001` from `manage.py check` once everything is registered,
+a refusal on the Access page, and at sign-in a value that means two groups
+refuses the sign-in (`sign_in_or_refuse`) and grants neither (`sync_roles`).
+Prefer it to
 `SMALLSTACK_DIRECTORY_ROLE_MAP`: the setting rewrites a value for every
 declaration, SmallStack's own tests included, while an alias belongs to its
 declaration and goes where it goes. Keep the setting for a provider whose
@@ -182,45 +373,12 @@ seen is refused before any account is created. A missing claim (`None`)
 changes nothing and is refused. (`recognised_roles(roles)` answers the role
 question alone, without a write.)
 
-```python
-# apps/<app>/middleware.py — behind an auth proxy (Cloudflare Access,
-# oauth2-proxy, Pomerium) that sets these headers and strips them from
-# client requests. Add after AuthenticationMiddleware and before
-# apps.access.view_as.ViewAsMiddleware (it sets request.user).
-from django.http import HttpResponseForbidden
-
-from apps.access.directory import sign_in_or_refuse
-
-PUBLIC = ("/health/", "/static/")
-
-
-class DirectoryHeaderMiddleware:
-    def __init__(self, get_response):
-        self.get_response = get_response
-
-    def __call__(self, request):
-        subject = request.headers.get("X-Forwarded-User")
-        if not subject or request.path.startswith(PUBLIC):
-            return self.get_response(request)
-        raw = request.headers.get("X-Forwarded-Groups")
-        roles = [r for r in raw.split(",") if r.strip()] if raw is not None else None  # absent ≠ empty
-        identity = sign_in_or_refuse(
-            "proxy", subject, roles,
-            email=request.headers.get("X-Forwarded-Email", ""),
-            name=request.headers.get("X-Forwarded-Name", ""),
-        )
-        if identity is None:
-            return HttpResponseForbidden("No role for this application.")
-        request.user = identity.user
-        return self.get_response(request)
-```
+Behind a proxy, `TrustedProxyMiddleware` does exactly this (way 1); in a
+library's callback, call it yourself (way 2).
 
 A refused person's API tokens keep working until revoked (the sign-in can't
 reach them): the *accounts the directory hasn't seen, with live tokens* finding
 is the safety net, and deactivating the account revokes them.
-
-Trust these headers only from the proxy (bind the app to it, or check a
-shared secret header): anyone who can reach the app directly could send them.
 
 ## Entra, step by step
 
@@ -236,54 +394,8 @@ shared secret header): anyone who can reach the app directly could send them.
    Group-to-role assignment needs Entra ID P1. Only *direct* members of the
    assigned group get the role: nested groups aren't honoured, so use flat or
    dynamic groups.
-4. **Sign people in.** Behind Easy Auth (App Service or Container Apps
-   authentication), use the shipped middleware, right after
-   `AuthenticationMiddleware` and **before** `ViewAsMiddleware` (after it, it
-   puts the admin back on a View as request; `manage.py check` warns,
-   `access.W101`):
-
-   ```python
-   MIDDLEWARE = [
-       ...,
-       "django.contrib.auth.middleware.AuthenticationMiddleware",
-       "apps.access.providers.easyauth.EasyAuthMiddleware",
-       "apps.access.view_as.ViewAsMiddleware",
-       ...,
-   ]
-   ```
-
-   and set `SMALLSTACK_EASYAUTH_TRUSTED=True` **only in the deployment Easy
-   Auth fronts**. Easy Auth strips the `X-MS-CLIENT-PRINCIPAL*` headers a client
-   sends; anywhere else (local development, a container port reachable
-   without it) anyone can send them and sign in as anyone, so with the setting
-   off both the reader and the middleware ignore them. The middleware:
-
-   - reads the principal with `apps.access.providers.easyauth.principal(request)`:
-     the `oid` from `X-MS-CLIENT-PRINCIPAL-ID` (cross-checked against the
-     principal's own object-id claim), roles from the claim type the principal
-     names in `role_typ`, `roles` (v2) and the `…/claims/role` URI (v1), `None`
-     when there is no role claim at all; email and name. Only the `aad`
-     identity provider signs in; Easy Auth's others carry no roles;
-   - calls `sign_in_or_refuse("entra", …)`; a refusal (no recognised role, no
-     roles claim, a deactivated account) is the themed 403, except under
-     `SMALLSTACK_EASYAUTH_PUBLIC_PATHS` (`/health/`, `/static/`, `/status/`);
-   - sets `request.user` to the account, whoever the session said: a
-     principal wins, and a break-glass local sign-in works where Easy Auth
-     lets a request through without one;
-   - remembers its last sync in the session and skips it for an unchanged
-     claim for `SMALLSTACK_EASYAUTH_RESYNC_SECONDS` (300; 0 syncs every
-     request). A changed claim, another person or a deactivated account is
-     looked at again at once.
-
-   Entra leaves the roles claim out when someone holds no role, so removing a
-   person from every role refuses them on their next request but leaves their
-   directory groups as they were (a missing claim changes nothing); deactivate
-   the account to cut API tokens too. Signing out is Easy Auth's
-   (`/.auth/logout`): Django's own sign-out doesn't end the Easy Auth session.
-
-   Behind an OIDC library instead of Easy Auth, read the same claims from the
-   ID token and call `sign_in_or_refuse` yourself, as in the proxy middleware
-   above.
+4. **Sign people in**: behind Easy Auth as in *Worked examples*, or with an
+   OIDC library reading `oid` and `roles` from the ID token (way 2).
 5. **Switch the token off the groups claim** once the roles path is live
    (`groupMembershipClaims: None`): the groups claim lists every group the user
    is in, and above 200 Entra drops it entirely (the "overage"), which reads as
@@ -294,8 +406,10 @@ shared secret header): anyone who can reach the app directly could send them.
 Use `mozilla-django-oidc` or `django-allauth`; don't write the redirect and
 code exchange yourself. In its claims hook (`OIDCAuthenticationBackend.
 create_user` / `update_user`, or allauth's `pre_social_login` /
-`populate_user`) call `sign_in(provider, claims["sub"], claims.get("groups"),
-…)` and return `identity.user`. Filter the groups claim at the provider to the
+`populate_user`) call `sign_in_or_refuse(provider, claims["sub"],
+claims.get("groups"), …, link_by_email=False)`, refuse on `None` (so a
+deactivated account or one without a role doesn't get in) and return
+`identity.user`. Filter the groups claim at the provider to the
 app's own groups so the list stays short and the names stay stable.
 
 ## Google Workspace
@@ -360,14 +474,17 @@ own). Keep the three in step when the behaviour changes.
 ## Don't
 
 - Don't match a directory user by email. The subject is stable; a mailbox
-  can be renamed or reissued to someone else.
+  can be renamed or reissued to someone else, and a profile email is
+  whatever the account's holder typed. Leave `SMALLSTACK_DIRECTORY_LINK_BY_EMAIL`
+  off and use `link_identity`; turn it on only if every account it could
+  match was pre-provisioned by an administrator.
 - Don't call `user.groups.set(...)` or `add(...)` from a sign-in backend; call
   `sign_in` so the rules above hold and the change is recorded.
 - Don't treat a missing roles claim as "no roles". `sync_roles` won't; don't
   convert `None` to `[]` before passing it.
 - Don't grant `is_superuser` from a claim, ever.
-- Don't set `SMALLSTACK_EASYAUTH_TRUSTED` anywhere Easy Auth doesn't front
-  every request (a dev box, a staging slot without authentication, a port
+- Don't set `SMALLSTACK_DIRECTORY_PROXY_TRUSTED` anywhere the proxy doesn't
+  front every request (a dev box, a staging slot without authentication, a port
   reachable directly): the headers are then anyone's to send.
 - Don't give the deployed app directory write permissions to create its own
   roles and groups. That's one script run by a directory administrator.

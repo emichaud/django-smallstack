@@ -4,15 +4,18 @@ roles, this module makes the directory-managed groups match.
 Every identity provider, whatever the protocol, hands a sign-in two things:
 who this is (a stable subject) and a list of role strings (an Entra ``roles``
 claim, an Okta ``groups`` claim, a header a proxy forwards). Everything from
-that list down is the same for all of them and lives here; reading the claim
-is the provider's own ten lines, kept in the project that signs in that way
-(Easy Auth's, whose shape the platform fixes, ships in
-:mod:`apps.access.providers.easyauth`)::
+that list down is the same for all of them and lives here. Reading the claim
+is the provider's own few lines: behind a trusted proxy, a principal reader
+for :class:`apps.access.providers.proxy.TrustedProxyMiddleware` (presets for
+Azure Easy Auth and plain headers ship in :mod:`apps.access.providers`); in
+an OIDC or SAML library's callback, one call::
 
-    from apps.access.directory import resolve_identity, sync_roles
+    from apps.access.directory import sign_in_or_refuse
 
-    identity = resolve_identity("entra", claims["oid"], email=claims["email"], name=claims["name"])
-    result = sync_roles(identity, claims.get("roles"), "entra")
+    identity = sign_in_or_refuse("okta", claims["sub"], claims.get("groups"),
+                                 email=claims.get("email", ""), name=claims.get("name", ""))
+    if identity is None:
+        raise PermissionDenied  # no recognised role, a deactivated account…
 
 A project that already knows which account a subject is (its own table keyed
 on the object id) links it once with :func:`link_identity` instead, and
@@ -53,7 +56,7 @@ from django.utils import timezone
 from .context import acting_as
 from .models import AccessEvent, DirectoryIdentity, ManagedGroup
 from .record import record
-from .registry import accepted_roles, declared_groups
+from .registry import accepted_roles, declared_groups, role_collisions
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +105,43 @@ def recognised_roles(roles: Iterable[Any] | None) -> list[str]:
     if roles is None:
         return []
     known = set(directory_groups())
-    return [r for r in normalize_roles(roles) if r in known]
+    clashes = role_collisions(page_role_claims())
+    return [r for r in normalize_roles(roles) if r in known and r not in clashes]
+
+
+def page_role_claims() -> list[tuple[str, str, str]]:
+    """``(role, group name, how)`` for each role set on the Access pages, in
+    the shape :func:`~apps.access.registry.role_collisions` takes."""
+    return [
+        (m.directory_role, m.group.name, "set on the Access pages")
+        for m in ManagedGroup.objects.filter(source=ManagedGroup.Source.PAGE, directory_role__isnull=False)
+        .select_related("group")
+        .order_by("group__name")
+        if m.directory_role
+    ]
+
+
+def ambiguous_roles(roles: Iterable[Any] | None) -> list[str]:
+    """The values in ``roles`` that mean more than one group: one group's
+    ``directory_role`` and another's ``accepts`` alias, or a role set on the
+    Access pages that code also claims (T2-1). Checked when a sign-in
+    happens, whatever order the declarations were imported in;
+    :func:`sign_in_or_refuse` refuses such a sign-in and changes nothing,
+    and :func:`sync_roles` grants none of them."""
+    if roles is None:
+        return []
+    clashes = role_collisions(page_role_claims())
+    if not clashes:
+        return []
+    aliases = role_map()
+    accepted = accepted_roles()
+    out: list[str] = []
+    for raw in roles:
+        value = str(raw or "").strip()
+        value = aliases.get(value, value)
+        if (value in clashes or accepted.get(value, value) in clashes) and value not in out:
+            out.append(value)
+    return out
 
 
 def local_override_allowed() -> bool:
@@ -156,20 +195,29 @@ def resolve_identity(
     email: str = "",
     name: str = "",
     create: bool = True,
+    link_by_email: bool = True,
 ) -> DirectoryIdentity | None:
     """The account behind ``(provider, subject)``, created or linked on first
     sight. Returns ``None`` only when ``create=False`` and nothing matches.
 
-    Matching is by subject. On a miss, and when
-    ``SMALLSTACK_DIRECTORY_LINK_BY_EMAIL`` is on (default), an existing account
-    whose email equals the provider's (one account, no identity for this
-    provider yet) is linked, so an account made before single sign-on keeps
-    its history; the subject is pinned from then on and a later email change
-    doesn't move it. A superuser is never linked by email (a shared mailbox
-    or a reissued address would hand over the break-glass account): the
-    person gets a separate account, and :func:`link_identity` is the
-    deliberate way. Otherwise a new account is created (unusable password,
-    not staff, not superuser), recorded from ``directory:<provider>``.
+    Matching is by subject. On a miss a new account is created (unusable
+    password, not staff, not superuser), recorded from ``directory:<provider>``.
+
+    Linking by email is **off** by default (``SMALLSTACK_DIRECTORY_LINK_BY_EMAIL``)
+    because an account's email is set by the person who holds it (the profile
+    page) and nothing verifies it: matching on it hands the next new directory
+    subject with that address to whoever typed it (L-1). :func:`link_identity`
+    is the deliberate, recommended way to attach an existing account. With the
+    setting on, and ``link_by_email`` (the caller's word that ``email`` comes
+    from the provider verified; the Easy Auth reader passes ``False``), the
+    subject is linked to an existing account only when exactly one account has
+    that email (case-insensitively) and it is **pre-provisioned**: active, not
+    staff, not superuser, no usable password (an invited account that never
+    set one, one an administrator made for SSO) and no directory identity of
+    any provider. Anything else gets a new account, and the reason is logged.
+    The link is recorded as ``identity_linked`` with ``how=email`` and the
+    matched address; the subject is pinned from then on and a later email
+    change doesn't move it.
 
     Email and display name are refreshed on every call; ``last_seen_at`` is
     stamped by :func:`sync_roles`, which should follow.
@@ -187,20 +235,9 @@ def resolve_identity(
             if not create:
                 return None
             user = None
-            if email and getattr(settings, "SMALLSTACK_DIRECTORY_LINK_BY_EMAIL", True):
-                matches = list(User.objects.filter(email__iexact=email)[:2])
-                if len(matches) == 1 and matches[0].is_superuser:
-                    # A shared email isn't enough to hand someone the break-glass account.
-                    logger.warning(
-                        "access: %s did not link superuser %s by email; creating a separate account. "
-                        "link_identity it explicitly if that is really meant.",
-                        source,
-                        matches[0].get_username(),
-                    )
-                elif len(matches) == 1 and not matches[0].directory_identities.filter(provider=provider).exists():
-                    user = matches[0]
-                    linked_by_email = True
-                    logger.info("access: %s linked to existing account %s by email", source, user.get_username())
+            if email and link_by_email and getattr(settings, "SMALLSTACK_DIRECTORY_LINK_BY_EMAIL", False):
+                user = _email_link_target(email, source)
+                linked_by_email = user is not None
             if user is None:
                 first, last = _split_name(name)
                 taken = bool(email) and User.objects.filter(email__iexact=email).exists()
@@ -227,13 +264,48 @@ def resolve_identity(
             identity.save()
             if linked_by_email:
                 with acting_as(None, source):
-                    _record_link(identity, "email")
+                    _record_link(identity, "email", matched_email=identity.user.email or "")
         elif changed:
             identity.save(update_fields=changed)
     return identity
 
 
-def _record_link(identity: DirectoryIdentity, how: str) -> None:
+def _email_link_target(email: str, source: str) -> Any:
+    """The one pre-provisioned account ``email`` may be linked to, or ``None``
+    (logged with the reason). See :func:`resolve_identity`."""
+    matches = list(User.objects.filter(email__iexact=email).order_by("pk")[:2])
+    if len(matches) != 1:
+        if matches:
+            logger.warning("access: %s did not link by email: more than one account has %s", source, email)
+        return None
+    user = matches[0]
+    if user.is_superuser:
+        # A shared email isn't enough to hand someone the break-glass account.
+        why = "superuser"
+    elif user.is_staff:
+        why = "staff account"
+    elif not user.is_active:
+        # Reactivating it later would hand it to whoever holds the subject (T2-4).
+        why = "deactivated account"
+    elif user.has_usable_password():
+        # Its holder signs in with a password and set the email themselves (L-1).
+        why = "account with a password"
+    elif user.directory_identities.exists():
+        why = "account already linked to a directory identity"
+    else:
+        logger.info("access: %s linked to existing account %s by email", source, user.get_username())
+        return user
+    logger.warning(
+        "access: %s did not link %s %s by email; creating a separate account. "
+        "link_identity it explicitly if that is really meant.",
+        source,
+        why,
+        user.get_username(),
+    )
+    return None
+
+
+def _record_link(identity: DirectoryIdentity, how: str, *, matched_email: str = "") -> None:
     """An identity attached to an account that already existed: an access
     event (a grant), since whoever holds the subject now signs in as it. An
     account the sign-in creates carries its identity from birth; its
@@ -241,7 +313,12 @@ def _record_link(identity: DirectoryIdentity, how: str) -> None:
     record(
         AccessEvent.Kind.IDENTITY_LINKED,
         subject=identity.user,
-        detail={"provider": identity.provider, "subject": identity.subject, "how": how},
+        detail={
+            "provider": identity.provider,
+            "subject": identity.subject,
+            "how": how,
+            **({"email": matched_email} if matched_email else {}),
+        },
     )
 
 
@@ -390,6 +467,19 @@ def sync_roles(identity: DirectoryIdentity | Any, roles: Iterable[Any] | None, p
             identity.save(update_fields=["last_seen_at"])
         return result
 
+    roles = list(roles)
+    # A value that means more than one group (T2-1) grants neither: the sync
+    # can't tell which the directory meant. sign_in_or_refuse refuses outright.
+    ambiguous = ambiguous_roles(roles)
+    if ambiguous:
+        mapped = role_map()
+        roles = [r for r in roles if mapped.get(str(r or "").strip(), str(r or "").strip()) not in ambiguous]
+        result.unknown.extend(ambiguous)
+        logger.warning(
+            "access: directory:%s sent %s, which more than one group claims; granting none of them",
+            provider,
+            ", ".join(repr(r) for r in ambiguous),
+        )
     result.roles = normalize_roles(roles)
     by_role = directory_groups()
     wanted: dict[int, Group] = {}
@@ -442,13 +532,14 @@ def sign_in(
     *,
     email: str = "",
     name: str = "",
+    link_by_email: bool = True,
 ) -> tuple[DirectoryIdentity, SyncResult]:
     """:func:`resolve_identity` then :func:`sync_roles`, the two calls a
     sign-in backend makes, then the account's ``last_login`` is stamped (at
     most every :data:`LAST_LOGIN_EVERY`, since a proxy may call this on every
     request), so a directory user doesn't read as never signed in and the
     dormancy findings see the sign-in (T2-5)."""
-    identity = resolve_identity(provider, subject, email=email, name=name)
+    identity = resolve_identity(provider, subject, email=email, name=name, link_by_email=link_by_email)
     assert identity is not None  # create=True
     result = sync_roles(identity, roles, provider)
     _stamp_last_login(identity.user)
@@ -462,6 +553,7 @@ def sign_in_or_refuse(
     *,
     email: str = "",
     name: str = "",
+    link_by_email: bool = True,
 ) -> DirectoryIdentity | None:
     """The fail-closed sign-in: the identity to sign in, or ``None`` to refuse.
 
@@ -473,12 +565,31 @@ def sign_in_or_refuse(
     - A missing claim (``None``) changes nothing and is refused.
     - A deactivated account is refused (after the sync): deactivating it here
       is how a local administrator shuts a directory account out.
+    - A role that means more than one group (:func:`ambiguous_roles`) is
+      refused before anything changes: a configuration error, logged.
+
+    ``provider`` and ``subject`` are normalised as :func:`resolve_identity`
+    does (T2-3), so ``"Entra"`` finds the identity ``"entra"`` made.
     """
+    provider = (provider or "").strip().lower()
+    subject = (subject or "").strip()
+    if not provider or not subject:
+        return None
+    roles = None if roles is None else list(roles)
+    ambiguous = ambiguous_roles(roles)
+    if ambiguous:
+        logger.warning(
+            "access: directory:%s refused %s: role %s means more than one group (see manage.py check)",
+            provider,
+            subject,
+            ", ".join(repr(r) for r in ambiguous),
+        )
+        return None
     known = DirectoryIdentity.objects.filter(provider=provider, subject=subject).exists()
     recognised = recognised_roles(roles)
     if not known and not recognised:
         return None
-    identity, _result = sign_in(provider, subject, roles, email=email, name=name)
+    identity, _result = sign_in(provider, subject, roles, email=email, name=name, link_by_email=link_by_email)
     if not recognised or not identity.user.is_active:
         return None
     return identity

@@ -1,10 +1,12 @@
-"""The shipped Easy Auth reader and middleware (apps.access.providers.easyauth).
+"""The Easy Auth preset reader (apps.access.providers.easyauth.read_principal)
+and the trusted-proxy middleware end to end with it.
 
-Every Azure downstream wrote the same principal() from the skill: decode
+Every Azure downstream wrote the same reader from the skill: decode
 X-MS-CLIENT-PRINCIPAL, find the role claim under its v1 or v2 type, keep a
-missing claim ``None``. It now ships, off unless SMALLSTACK_EASYAUTH_TRUSTED is
-on (the headers are forgeable anywhere Easy Auth doesn't front the app), with
-a middleware that fails closed and doesn't write on every request.
+missing claim ``None``. It ships as a preset for TrustedProxyMiddleware, which
+is off unless SMALLSTACK_DIRECTORY_PROXY_TRUSTED is on (the headers are
+forgeable anywhere Easy Auth doesn't front the app), fails closed and doesn't
+write on every request.
 """
 
 from __future__ import annotations
@@ -23,8 +25,9 @@ from django.test import RequestFactory
 
 from apps.access import directory, registry
 from apps.access.models import DirectoryIdentity
-from apps.access.providers import easyauth
-from apps.access.providers.easyauth import EasyAuthMiddleware, principal
+from apps.access.providers import proxy
+from apps.access.providers.easyauth import read_principal
+from apps.access.providers.proxy import InvalidPrincipal, TrustedProxyMiddleware
 from apps.access.registry import register_group, sync_groups
 
 pytestmark = pytest.mark.django_db
@@ -34,9 +37,26 @@ OID = "11111111-2222-3333-4444-555555555555"
 ROLE_URI = "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
 
 
+READER = "apps.access.providers.easyauth.read_principal"
+
+
 @pytest.fixture
 def trusted(settings):
-    settings.SMALLSTACK_EASYAUTH_TRUSTED = True
+    settings.SMALLSTACK_DIRECTORY_PROXY_TRUSTED = True
+    settings.SMALLSTACK_DIRECTORY_PRINCIPAL_READER = READER
+
+
+@pytest.fixture(autouse=True)
+def reader(settings):
+    settings.SMALLSTACK_DIRECTORY_PRINCIPAL_READER = READER
+
+
+def principal(req):
+    """The reader, with an unreadable principal as ``None`` for the reading tests."""
+    try:
+        return read_principal(req)
+    except InvalidPrincipal:
+        return None
 
 
 @pytest.fixture
@@ -81,8 +101,9 @@ SAM = [("name", "Sam Ops"), ("preferred_username", "sam@example.com"), ("roles",
 # --- reading the principal --------------------------------------------------------
 
 
-def test_the_headers_are_ignored_unless_trusted():
-    assert principal(request(claims=SAM)) is None
+def test_the_headers_are_ignored_unless_trusted(ops_group):
+    assert not run(request(claims=SAM)).is_authenticated
+    assert not DirectoryIdentity.objects.exists()
 
 
 def test_it_reads_subject_roles_email_and_name(trusted):
@@ -107,18 +128,25 @@ def test_no_role_claim_is_none_not_empty(trusted):
     assert principal(request(claims=[("name", "Sam")])).roles is None
 
 
-def test_the_subject_falls_back_to_the_oid_claim_and_a_mismatch_refuses(trusted):
+def test_the_subject_falls_back_to_the_oid_claim_and_a_mismatch_is_invalid(trusted):
     oid_claim = "http://schemas.microsoft.com/identity/claims/objectidentifier"
-    assert principal(request(claims=[(oid_claim, OID)], oid=None)).subject == OID
-    assert principal(request(claims=[(oid_claim, "someone-else")])) is None
-    assert principal(request(claims=SAM, oid=None)) is None
+    assert read_principal(request(claims=[(oid_claim, OID)], oid=None)).subject == OID
+    with pytest.raises(InvalidPrincipal, match="disagree"):
+        read_principal(request(claims=[(oid_claim, "someone-else")]))
+    with pytest.raises(InvalidPrincipal, match="no object id"):
+        read_principal(request(claims=SAM, oid=None))
 
 
-def test_another_provider_or_a_broken_header_is_anonymous(trusted):
-    assert principal(request(claims=SAM, idp="google")) is None
-    assert principal(request(raw="not base64 json!")) is None
-    assert principal(request(raw=base64.b64encode(b"[1, 2]").decode())) is None
-    assert principal(request()) is None  # Easy Auth let an anonymous request through
+def test_another_provider_or_a_broken_header_is_invalid_not_anonymous(trusted):
+    for req in (
+        request(claims=SAM, idp="google"),
+        request(raw="not base64 json!"),
+        request(raw=base64.b64encode(b"[1, 2]").decode()),
+        request(),  # an id header and no principal
+    ):
+        with pytest.raises(InvalidPrincipal):
+            read_principal(req)
+    assert read_principal(request(oid=None)) is None  # Easy Auth let an anonymous request through
 
 
 def test_unpadded_base64_decodes(trusted):
@@ -136,7 +164,7 @@ def run(req) -> Any:
         seen["user"] = r.user
         return HttpResponse("ok")
 
-    EasyAuthMiddleware(view)(req)
+    TrustedProxyMiddleware(view)(req)
     return seen.get("user")
 
 
@@ -173,8 +201,8 @@ def test_a_deactivated_account_is_refused(trusted, ops_group):
     with pytest.raises(PermissionDenied):
         run(request(claims=SAM, session=session))
     # Even with a remembered sync for the same claim.
-    session[easyauth.SESSION_KEY] = {
-        "fingerprint": principal(request(claims=SAM)).fingerprint(),
+    session[proxy.SESSION_KEY] = {
+        "fingerprint": read_principal(request(claims=SAM)).fingerprint(),
         "user": user.pk,
         "at": 9e18,
     }
@@ -202,7 +230,7 @@ def test_an_unchanged_claim_skips_the_sync_and_a_changed_one_doesnt(trusted, ops
 
 
 def test_resync_seconds_zero_syncs_every_request(trusted, ops_group, monkeypatch, settings):
-    settings.SMALLSTACK_EASYAUTH_RESYNC_SECONDS = 0
+    settings.SMALLSTACK_DIRECTORY_PROXY_RESYNC_SECONDS = 0
     calls: list[Any] = []
     real = directory.sign_in_or_refuse
     monkeypatch.setattr(directory, "sign_in_or_refuse", lambda *a, **k: calls.append(a) or real(*a, **k))
@@ -219,13 +247,12 @@ def test_the_principal_wins_over_a_session_user(trusted, ops_group):
     assert run(req).email == "sam@example.com"
 
 
-def test_the_themed_403_answers_a_refusal(client, settings, ops_group):
-    settings.SMALLSTACK_EASYAUTH_TRUSTED = True
+def test_the_themed_403_answers_a_refusal(client, settings, ops_group, trusted):
     settings.MIDDLEWARE = [
         *settings.MIDDLEWARE[
             : settings.MIDDLEWARE.index("django.contrib.auth.middleware.AuthenticationMiddleware") + 1
         ],
-        "apps.access.providers.easyauth.EasyAuthMiddleware",
+        "apps.access.providers.proxy.TrustedProxyMiddleware",
         *settings.MIDDLEWARE[
             settings.MIDDLEWARE.index("django.contrib.auth.middleware.AuthenticationMiddleware") + 1 :
         ],

@@ -85,6 +85,7 @@ def test_facts_carry_grants_in_period_and_directory_sightings(attester, alice, r
     with acting_as(root, "test"):
         alice.groups.add(readers)
     AccessEvent.objects.filter(subject=alice).update(at="2026-08-15T12:00:00Z")
+    directory.link_identity(alice, "entra", "oid-alice", email="alice@example.com")
     directory.sign_in("entra", "oid-alice", [], email="alice@example.com")
     review = reviews.open_review(period_start=period[0], period_end=period[1], scope="all", actor=attester)
     facts = item_for(review, alice).facts

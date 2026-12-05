@@ -8,6 +8,72 @@ listed, no downstream migration is required.
 
 ---
 
+## Unreleased — directory sign-in, View as, one gate per model, superuser-only backups
+
+**Who is affected:** every project (four migrations); projects with directory sign-in; projects whose
+staff use Backups or Explorer; projects with access checks in `view_mixins` or mixins that override
+`dispatch` / `get_test_func`.
+
+**Migration.**
+
+1. `make migrate`. `accounts.0004` adds a case-insensitive unique constraint on `User.email`. If two
+   accounts share an address that differs only in case, the migration stops **before changing
+   anything** and lists them (`#<id> <username> <email>`). Decide which keeps the address, clear or
+   change the others (`User.objects.filter(pk=<id>).update(email=None)` or the User Manager), and run
+   `migrate` again. The other three add access event kinds and a nullable `RequestLog.viewed_as`.
+2. **Middleware.** Add View as, and the trusted proxy if you sign in behind one, in this order:
+   ```python
+   MIDDLEWARE = [
+       ...,
+       "django.contrib.auth.middleware.AuthenticationMiddleware",
+       "apps.access.providers.proxy.TrustedProxyMiddleware",  # only behind a sign-in proxy
+       "apps.access.view_as.ViewAsMiddleware",
+       ...,
+       "apps.activity.middleware.ActivityMiddleware",
+       "apps.access.view_as.ViewAsReadOnlyMiddleware",
+       ...,
+   ]
+   ```
+   Run `manage.py check` and fix any `access.W101` / `W102` (View as order) or `W010` / `W011`
+   (proxy). To turn View as off: `SMALLSTACK_VIEW_AS_ENABLED=False`.
+3. **Email linking is off.** If directory sign-in relied on finding pre-SSO accounts by email, link
+   them on purpose (recommended):
+   ```python
+   from apps.access.directory import link_identity
+   link_identity(user, "entra", oid)   # once per person; idempotent
+   ```
+   or set `SMALLSTACK_DIRECTORY_LINK_BY_EMAIL=True`, knowing it now matches only accounts that are
+   active, not staff or superuser, have **no usable password** and no directory identity.
+4. **Behind a sign-in proxy** (Azure Easy Auth, oauth2-proxy, Pomerium, Authelia, Cloudflare
+   Access): replace your own header middleware with `TrustedProxyMiddleware` and a reader:
+   ```python
+   SMALLSTACK_DIRECTORY_PRINCIPAL_READER = "apps.access.providers.easyauth.read_principal"   # Azure
+   # or "apps.access.providers.headers.read_principal" with SMALLSTACK_DIRECTORY_HEADER_* settings
+   ```
+   and `SMALLSTACK_DIRECTORY_PROXY_TRUSTED=True` **only** in the deployment the proxy fronts. A
+   malformed principal is a 403; Easy Auth principals from non-Entra providers are refused.
+5. **Role collisions.** `access.E001` names a directory role value two groups claim; until it's
+   fixed, a sign-in sending it is refused.
+6. **Backups:** staff who aren't superusers lose the Backups pages and downloads. Give the job to a
+   superuser, or run `manage.py backup_db` on the server. Restoring a backup signs everyone out.
+7. **Explorer and related tabs** follow a model's CRUDView gate. Staff who don't pass a model's
+   `required_permission` / `model_permissions` / `PermissionRequiredMixin` lose it in Explorer and
+   in related tabs. To keep Explorer wider on purpose: `explorer_wider_than_view = True` on its
+   ModelAdmin.
+8. **`view_mixins` access checks** (e.g. `{Action.DELETE: [ManagersOnlyMixin]}`) and mixins
+   overriding `dispatch` / `get_test_func` now raise `smallstack.W003` and are refused off the page.
+   For a per-action rule, override `has_model_permission(request, action)` on the CRUDView; for a
+   mixin that never refuses anyone, add `narrows_access = False`.
+9. Code matching refusal text: REST/MCP say "You don't have the permission XCRUDView requires
+   (perm, …)"; `sc` says "<user> lacks the permission XCRUDView requires (…)".
+10. **Downstream tests:** `apps.smallstack.isolation.DIRECTORY_DEFAULTS` pins
+    `SMALLSTACK_DIRECTORY_LINK_BY_EMAIL=False`; a test relying on email linking sets it to `True`
+    and uses an account without a usable password, or calls `link_identity`.
+11. Template libraries renamed: `access_tags` → `smallstack_access`, `access_approval_tags` →
+    `smallstack_access_approvals` (change the `{% load %}` line in any copied template).
+
+---
+
 ## v0.33.0 — access reviews, the evidence pack, directory-managed groups
 
 **Who is affected:** projects that set `SMALLSTACK_PRIVATE_MEDIA_PREFIXES` themselves, projects that

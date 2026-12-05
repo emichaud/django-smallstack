@@ -1,3 +1,7 @@
-"""Claim readers for identity providers whose shape is fixed by the platform,
-so every project would otherwise write the same lines. Each hands
-:func:`apps.access.directory.sign_in_or_refuse` a subject and a roles list."""
+"""Sign-in behind a trusted proxy (:mod:`.proxy`: the middleware, the
+:class:`~.proxy.Principal` contract) and preset principal readers for proxies
+whose header shape is fixed: :mod:`.easyauth` (Azure App Service / Container
+Apps) and :mod:`.headers` (oauth2-proxy, Pomerium, Authelia, Cloudflare
+Access-style plain headers). Each reader hands the middleware a subject and a
+roles list; the middleware calls
+:func:`apps.access.directory.sign_in_or_refuse`."""

@@ -147,6 +147,8 @@ def _message(event: AccessEvent) -> str:
         if kind == AccessEvent.Kind.IDENTITY_UNLINKED:
             return f"{who} unlinked {subject} from {identity}"
         how = {"email": " (matched by email)", "project": " (linked by the project)"}.get(str(d.get("how", "")), "")
+        if d.get("how") == "email" and d.get("email"):
+            how = f" (matched by email {d['email']})"
         return f"{who} linked {subject} to {identity}{how}"
     if kind == AccessEvent.Kind.VIEW_AS_STARTED:
         minutes = event.detail.get("minutes", "?")

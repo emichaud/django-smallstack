@@ -4,7 +4,7 @@ The view lives in the admin's session (``SESSION_KEY``); nothing about the
 other account changes. Two middlewares carry it:
 
 * :class:`ViewAsMiddleware`, after ``AuthenticationMiddleware`` and after
-  any other middleware that sets ``request.user`` (``EasyAuthMiddleware``),
+  any other middleware that sets ``request.user`` (``TrustedProxyMiddleware``),
   swaps ``request.user`` for the viewed account and keeps the admin on
   ``request.real_user``. It re-checks the view on every request: View as is
   still on, the admin is still an active superuser, the account is still

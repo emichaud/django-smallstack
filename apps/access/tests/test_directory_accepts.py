@@ -85,7 +85,7 @@ def test_map_directory_role_takes_accepts(clean):
 def test_the_page_refuses_an_alias_for_another_group(planners):
     root = User.objects.create_superuser("root-accepts", password="p")
     local = Group.objects.create(name="Local planners")
-    with pytest.raises(services.GroupRefused, match="declared in code"):
+    with pytest.raises(services.GroupRefused, match="accepted \\(accepts=\\) in code by group"):
         services.set_directory_role(local, "Events.Organiser", actor=root, source="test")
 
 

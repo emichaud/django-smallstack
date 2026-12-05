@@ -236,13 +236,14 @@ def test_view_as_before_authentication_is_flagged(settings):
         assert "access.W101" in _check_ids()
 
 
-def test_easy_auth_after_view_as_is_flagged(settings):
+def test_trusted_proxy_after_view_as_is_flagged(settings):
     mw = list(settings.MIDDLEWARE)
-    mw.insert(mw.index("apps.access.view_as.ViewAsMiddleware") + 1, "apps.access.providers.easyauth.EasyAuthMiddleware")
+    proxy = "apps.access.providers.proxy.TrustedProxyMiddleware"
+    mw.insert(mw.index("apps.access.view_as.ViewAsMiddleware") + 1, proxy)
     with override_settings(MIDDLEWARE=mw):
         assert "access.W101" in _check_ids()
-    mw.remove("apps.access.providers.easyauth.EasyAuthMiddleware")
-    mw.insert(mw.index("apps.access.view_as.ViewAsMiddleware"), "apps.access.providers.easyauth.EasyAuthMiddleware")
+    mw.remove(proxy)
+    mw.insert(mw.index("apps.access.view_as.ViewAsMiddleware"), proxy)
     with override_settings(MIDDLEWARE=mw):
         assert _check_ids() == []
 
