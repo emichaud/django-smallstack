@@ -1,5 +1,6 @@
 """Views for SmallStack dashboard and SQLite database backup management."""
 
+import logging
 import os
 import time
 from typing import Any
@@ -16,6 +17,8 @@ from .dashboard import DashboardWidgetsMixin, get_dashboard_page
 from .mixins import StaffRequiredMixin, SuperuserRequiredMixin
 from .models import BackupRecord
 from .pagination import paginate_queryset
+
+logger = logging.getLogger(__name__)
 
 
 class LayoutPreviewView(StaffRequiredMixin, TemplateView):
@@ -104,38 +107,88 @@ def _prune_backups(triggered_by: str = "manual", keep: int | None = None) -> lis
     return pruned
 
 
-#: Rows a backup leaves out, as ``(table, SQL that clears them)``. A backup is
-#: for restoring the site's data, and these are live credentials: a session
+#: What a backup leaves out, as ``(installed app, "module.Model", field)``:
+#: ``field=None`` deletes every row, a field name blanks that column. A backup
+#: is for restoring the site's data, and these are live credentials: a session
 #: row is a signed-in browser (replaying its key acts as that account), and an
-#: unredeemed OAuth code holds a bearer token in plaintext until it is
-#: exchanged. Restoring a backup signs everyone out, which is the point.
-BACKUP_SCRUB = [
-    ("django_session", 'DELETE FROM "django_session"'),
-    ("mcp_oauthauthorizationcode", """UPDATE "mcp_oauthauthorizationcode" SET "raw_key" = '' WHERE "raw_key" <> ''"""),
+#: unredeemed OAuth code holds a bearer token's raw key until it is exchanged.
+#: Restoring a backup signs everyone out, which is the point. Tables and
+#: columns come from each model's ``_meta`` (never literals: the MCP app's
+#: label is ``mcp_server``, and a hand-written ``mcp_…`` name silently missed).
+#: An entry whose app isn't installed is skipped; one whose app is installed but
+#: whose table isn't in the file fails the backup (:class:`BackupScrubError`).
+BACKUP_SCRUB: list[tuple[str, str, str | None]] = [
+    ("django.contrib.sessions", "django.contrib.sessions.models.Session", None),
+    ("apps.mcp", "apps.mcp.models.OAuthAuthorizationCode", "raw_key"),
 ]
 
 
-def scrub_backup(path: Any) -> None:
-    """Clear live credentials from a backup file (:data:`BACKUP_SCRUB`, and the
-    rows of any database cache table), then ``VACUUM`` so the cleared rows are
-    not left on free pages of the file."""
-    import sqlite3
+class BackupScrubError(RuntimeError):
+    """A table the scrub must clear isn't in the backup file. The backup is
+    refused (and its file removed) rather than written with credentials in it."""
 
-    statements = list(BACKUP_SCRUB)
+
+def backup_scrub_statements() -> list[tuple[str, str]]:
+    """``(table, SQL)`` for every scrub target installed in this project,
+    named from the models' ``_meta``, plus the rows of any database cache."""
+    from django.apps import apps as django_apps
+    from django.utils.module_loading import import_string
+
+    statements: list[tuple[str, str]] = []
+    for app, model_path, field in BACKUP_SCRUB:
+        if not django_apps.is_installed(app):
+            continue
+        model = import_string(model_path)
+        table = model._meta.db_table
+        if field is None:
+            statements.append((table, f'DELETE FROM "{table}"'))  # noqa: S608
+        else:
+            column = model._meta.get_field(field).column
+            statements.append(
+                (table, f"""UPDATE "{table}" SET "{column}" = '' WHERE "{column}" <> ''""")  # noqa: S608
+            )
     for cache in getattr(settings, "CACHES", {}).values():
         if cache.get("BACKEND", "").endswith("DatabaseCache") and cache.get("LOCATION"):
             table = str(cache["LOCATION"]).replace('"', "")
             statements.append((table, f'DELETE FROM "{table}"'))  # noqa: S608
+    return statements
+
+
+def scrub_backup(path: Any) -> None:
+    """Clear live credentials from a backup file (:func:`backup_scrub_statements`),
+    then ``VACUUM`` so the cleared rows are not left on free pages of the file.
+
+    Raises :class:`BackupScrubError` if a target table is missing from the
+    file, so a renamed table can't turn the scrub into a silent no-op."""
+    import sqlite3
+
+    statements = backup_scrub_statements()
     con = sqlite3.connect(str(path))
     try:
         tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        missing = sorted({table for table, _ in statements if table not in tables})
+        if missing:
+            logger.error("backup scrub: table(s) %s not in %s; refusing the backup", ", ".join(missing), path)
+            raise BackupScrubError(
+                f"backup scrub: table(s) {', '.join(missing)} not in the backup, so their credentials "
+                "can't be cleared (run migrate, or createcachetable for a database cache)"
+            )
         with con:
-            for table, sql in statements:
-                if table in tables:
-                    con.execute(sql)
+            for _table, sql in statements:
+                con.execute(sql)
         con.execute("VACUUM")
     finally:
         con.close()
+
+
+def discard_backup_file(path: Any) -> None:
+    """Remove a backup file that failed part-way (it may be unscrubbed)."""
+    from pathlib import Path
+
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        logger.exception("couldn't remove the failed backup %s", path)
 
 
 def _do_backup(triggered_by: str = "manual") -> BackupRecord:
@@ -175,6 +228,7 @@ def _do_backup(triggered_by: str = "manual") -> BackupRecord:
         _prune_backups(triggered_by=triggered_by)
         return record
     except Exception as e:
+        discard_backup_file(dest_path)
         duration_ms = int((time.monotonic() - start) * 1000)
         record = BackupRecord.objects.create(
             filename="",
