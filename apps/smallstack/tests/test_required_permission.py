@@ -189,7 +189,9 @@ def test_search_hides_hits_from_staff_without_the_permission(staff, member, decl
 
 
 def test_sc_checks_it_for_a_user(staff, member, receiver, declared):
-    with pytest.raises(CommandError, match="lacks the view permission"):
+    # Names what's missing (eval 48 T3-5), not "the view permission" it holds.
+    named = r"lacks the permission WebhookReceiverCRUDView requires \(accounts\.view_user\)"
+    with pytest.raises(CommandError, match=named):
         call_command("sc", "ls", "webhooks.webhookreceiver", "--user", staff.username, stdout=StringIO())
     out = StringIO()
     call_command("sc", "ls", "webhooks.webhookreceiver", "--user", member.username, stdout=out)

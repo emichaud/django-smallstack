@@ -73,7 +73,7 @@ def _permission_refusal(view_cls, request, action: str) -> dict[str, Any] | None
     if refusal:
         return _tool_error("not_permitted", refusal)
     if not view_cls.passes_required_permission(request):
-        return _tool_error("not_permitted", f"you don't have the permission {view_cls.__name__} requires")
+        return _tool_error("not_permitted", f"you don't have {view_cls.missing_permission(request)}")
     if view_cls.has_model_permission(request, action):
         return None
     return _tool_error("not_permitted", f"you need the {action} permission on {view_cls.model.__name__}")

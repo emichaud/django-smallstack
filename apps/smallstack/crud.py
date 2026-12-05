@@ -678,22 +678,75 @@ def _mixin_permissions_required(mixins: list[Any]) -> list[tuple[str, ...]]:
 
 def _mixin_narrows_unseen(mixin: Any) -> bool:
     """Whether ``mixin`` decides access with logic only a running view can
-    evaluate: its own ``test_func``, or a ``has_permission`` /
-    ``get_permission_required`` other than ``PermissionRequiredMixin``'s."""
-    from django.contrib.auth.mixins import PermissionRequiredMixin, UserPassesTestMixin
+    evaluate: its own ``test_func`` or ``get_test_func``, a ``has_permission`` /
+    ``get_permission_required`` other than ``PermissionRequiredMixin``'s, or a
+    ``dispatch`` other than Django's own auth mixins' (a ``dispatch`` can refuse
+    anyone, and nothing off the page runs it).
+
+    A mixin settles the question itself with a class attribute
+    ``narrows_access``: ``False`` for one whose overrides never refuse anyone
+    (a ``dispatch`` that only sets something up), ``True`` to force it.
+    """
+    from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin, UserPassesTestMixin
+    from django.views.generic import View
 
     from .mixins import StaffRequiredMixin
 
     if not isinstance(mixin, type):
         return False
+    declared = getattr(mixin, "narrows_access", None)
+    if isinstance(declared, bool):
+        return declared
     test_func = getattr(mixin, "test_func", None)
     if test_func is not None and test_func not in (StaffRequiredMixin.test_func, UserPassesTestMixin.test_func):
+        return True
+    get_test_func = getattr(mixin, "get_test_func", None)
+    if get_test_func is not None and get_test_func is not UserPassesTestMixin.get_test_func:
+        return True
+    dispatch = getattr(mixin, "dispatch", None)
+    known_dispatch = (
+        View.dispatch,
+        LoginRequiredMixin.dispatch,
+        UserPassesTestMixin.dispatch,
+        PermissionRequiredMixin.dispatch,
+    )
+    if dispatch is not None and dispatch not in known_dispatch:
         return True
     if issubclass(mixin, PermissionRequiredMixin):
         return (
             mixin.has_permission is not PermissionRequiredMixin.has_permission
             or mixin.get_permission_required is not PermissionRequiredMixin.get_permission_required
         )
+    return False
+
+
+def _mixin_gates_an_action(mixin: Any, view_wide: list[Any]) -> bool:
+    """Whether a ``view_mixins`` entry refuses someone the view-wide ``mixins``
+    (``view_wide``) admit. The off-page surfaces check the view-wide mixins
+    for every action and never run ``view_mixins``, so any of these gates an
+    action they can't see: a mixin that narrows unseen, a plain
+    ``PermissionRequiredMixin``, or a staff / login check the view doesn't
+    already make everywhere."""
+    from django.contrib.auth.mixins import AccessMixin, LoginRequiredMixin, PermissionRequiredMixin
+
+    from .mixins import StaffRequiredMixin
+
+    if not isinstance(mixin, type) or not issubclass(mixin, AccessMixin) and not _mixin_narrows_unseen(mixin):
+        return False
+    if _mixin_narrows_unseen(mixin):
+        return True
+    if getattr(mixin, "narrows_access", None) is False:
+        return False
+    if issubclass(mixin, PermissionRequiredMixin):
+        return bool(getattr(mixin, "permission_required", None))
+
+    def _wide(kind: type) -> bool:
+        return any(isinstance(m, type) and issubclass(m, kind) for m in view_wide)
+
+    if issubclass(mixin, StaffRequiredMixin):
+        return not _wide(StaffRequiredMixin)
+    if issubclass(mixin, LoginRequiredMixin):
+        return not (_wide(LoginRequiredMixin))
     return False
 
 
@@ -708,7 +761,11 @@ class _CRUDContextMixin:
     _model_permission = "view"
 
     def dispatch(self, request, *args, **kwargs):
-        if not self.crud_config.has_model_permission(request, self._model_permission):
+        cfg = self.crud_config
+        missing = cfg.missing_permission(request)
+        if missing:
+            raise PermissionDenied(f"You don't have {missing}.")
+        if not cfg.has_model_permission(request, self._model_permission):
             raise PermissionDenied(f"You need the {self._model_permission} permission for this.")
         return super().dispatch(request, *args, **kwargs)  # type: ignore[misc]
 
@@ -1884,7 +1941,11 @@ class CRUDView:
 
     Prefer the classmethod hooks (``get_list_queryset``, ``can_update``,
     ``on_form_valid``, ``on_delete``, ``row_actions``…) when one fits: those
-    apply to REST and MCP too, a view mixin only to the HTML view.
+    apply to REST and MCP too, a view mixin only to the HTML view. So a view
+    mixin that refuses someone (a permission, staff or login check, its own
+    ``test_func`` or ``dispatch``) makes every other surface refuse the whole
+    view (``smallstack.W003``) until the view overrides
+    ``has_model_permission(request, action)`` to say the same per action.
 
     Legacy:
         form_class:       Custom ModelForm (auto-generated if None)
@@ -1976,7 +2037,8 @@ class CRUDView:
     enable_history = False
     # Per-action view mixins, e.g. {Action.DELETE: [MyDeleteMixin]} — placed
     # after the auth mixins and before the generated base, so they can
-    # override and super() into it. HTML views only (see the class docstring).
+    # override and super() into it. HTML views only (see the class docstring):
+    # one that refuses someone fails closed off the page (`unevaluated_mixins`).
     view_mixins: dict[Any, list[type]] = {}
     actions = [Action.LIST, Action.CREATE, Action.DETAIL, Action.UPDATE, Action.DELETE]
     breadcrumb_parent: Any = None  # Optional (label, url_name) for parent breadcrumb
@@ -2411,51 +2473,140 @@ class CRUDView:
         return passes_gate(cls.required_permission, request, owner=cls.__name__)
 
     @classmethod
+    def missing_permission(cls, request) -> str | None:
+        """What ``request.user`` lacks to pass :meth:`passes_required_permission`,
+        as a phrase every surface puts in its refusal ("You don't have …",
+        "<user> lacks …"), or ``None`` when it passes. Names the permissions
+        when they're strings; a callable gate is named by its view."""
+        if cls.passes_required_permission(request):
+            return None
+        user = getattr(request, "user", None)
+        wanted: list[str] = [p for perms in _mixin_permissions_required(cls._resolved_mixins()) for p in perms]
+        gate = cls.required_permission
+        if isinstance(gate, str):
+            wanted.append(gate)
+        elif gate is not None and not callable(gate):
+            wanted.extend(gate)
+        active = user is not None and getattr(user, "is_active", False)
+        missing = [p for p in dict.fromkeys(wanted) if not (active and user is not None and user.has_perm(p))]
+        if missing:
+            return f"the permission {cls.__name__} requires ({', '.join(missing)})"
+        return f"the permission {cls.__name__} requires (its required_permission check refused)"
+
+    @classmethod
     def narrows_access(cls) -> bool:
         """Whether this view gates on more than login or staff: a
-        ``required_permission``, a plain ``PermissionRequiredMixin``, or a mixin
-        only the page can evaluate. Surfaces that don't go through the view
-        (a ``@dataset`` over the same model) ask this to know a gate exists."""
+        ``required_permission``, a plain ``PermissionRequiredMixin``, a mixin
+        only the page can evaluate, or a gate in ``view_mixins``. Surfaces that
+        don't go through the view (a ``@dataset`` over the same model) ask this
+        to know a gate exists."""
         mixins = cls._resolved_mixins()
         return bool(
             cls.required_permission is not None
             or _mixin_permissions_required(mixins)
             or any(_mixin_narrows_unseen(m) for m in mixins)
+            or cls._view_mixin_gates()
         )
 
     @classmethod
+    def _view_mixin_gates(cls) -> list[type]:
+        """The ``view_mixins`` entries that refuse someone the view-wide
+        ``mixins`` admit (see :func:`_mixin_gates_an_action`), in order."""
+        wide = cls._resolved_mixins()
+        out: list[type] = []
+        for extra in (cls.view_mixins or {}).values():
+            for m in extra:
+                if m not in out and _mixin_gates_an_action(m, wide):
+                    out.append(m)
+        return out
+
+    @classmethod
+    def _overrides_has_model_permission(cls) -> bool:
+        """Whether the view states its own gate by overriding
+        :meth:`has_model_permission` (which every surface asks, per action)."""
+        base = CRUDView.__dict__["has_model_permission"].__func__
+        return getattr(cls.has_model_permission, "__func__", None) is not base
+
+    @classmethod
     def unevaluated_mixins(cls) -> list[type]:
-        """The mixins in ``mixins`` that narrow access in a way REST, MCP and
-        search can't evaluate, when nothing else says what they require.
+        """The mixins that narrow access in a way REST, MCP and search can't
+        evaluate, when nothing else says what they require.
 
         Those surfaces don't run mixins. They understand ``LoginRequiredMixin``,
-        ``StaffRequiredMixin`` and a plain ``PermissionRequiredMixin``; a mixin
-        with its own ``test_func`` (a ``StaffRequiredMixin`` subclass that adds a
-        ``has_perm``, any ``UserPassesTestMixin``) or its own ``has_permission``
-        is something they can't see. Unless the view declares
+        ``StaffRequiredMixin`` and a plain ``PermissionRequiredMixin`` in
+        ``mixins``; a mixin with its own ``test_func`` / ``get_test_func`` (a
+        ``StaffRequiredMixin`` subclass that adds a ``has_perm``, any
+        ``UserPassesTestMixin``), its own ``has_permission`` or its own
+        ``dispatch`` is something they can't see. Unless the view declares
         ``required_permission`` or overrides ``has_model_permission``, those
-        surfaces refuse it, rather than serve what the page refuses. Empty means
-        the off-page surfaces check everything the page checks.
+        surfaces refuse it, rather than serve what the page refuses.
+
+        A gate in ``view_mixins`` (any of the above, or a plain permission,
+        staff or login mixin on one action) is per action, which
+        ``required_permission`` can't say: only an override of
+        ``has_model_permission(request, action)`` clears it. Empty means the
+        off-page surfaces check everything the page checks.
         """
+        if cls._overrides_has_model_permission():
+            return []  # the view states its own gate on every surface, per action
+        per_action = cls._view_mixin_gates()
         if cls.required_permission is not None:
-            return []
-        base = CRUDView.__dict__["has_model_permission"].__func__
-        if getattr(cls.has_model_permission, "__func__", None) is not base:
-            return []  # the view states its own gate on every surface
-        return [m for m in cls._resolved_mixins() if _mixin_narrows_unseen(m)]
+            return per_action
+        wide = [m for m in cls._resolved_mixins() if _mixin_narrows_unseen(m)]
+        return wide + [m for m in per_action if m not in wide]
 
     @classmethod
     def off_page_refusal(cls) -> str | None:
-        """Why REST, MCP, search and ``sc --user`` refuse this view outright, or
-        ``None``. See :meth:`unevaluated_mixins`."""
+        """Why REST, MCP, search, ``sc --user``, related tabs and Explorer
+        refuse this view outright, or ``None``. See :meth:`unevaluated_mixins`."""
         unseen = cls.unevaluated_mixins()
         if not unseen:
             return None
         names = ", ".join(m.__name__ for m in unseen)
+        if set(unseen) & set(cls._view_mixin_gates()):
+            return (
+                f"{cls.__name__} is narrowed per action by {names} in view_mixins, which this surface can't "
+                "evaluate; override has_model_permission(request, action) on the CRUDView so every surface "
+                "checks the same thing"
+            )
         return (
             f"{cls.__name__} is narrowed by {names}, which this surface can't evaluate; "
             "declare required_permission on the CRUDView so every surface checks the same thing"
         )
+
+    @classmethod
+    def gate_refusal(cls, request, action: str = "view", *, mixins: bool = True) -> str | None:
+        """Why this view's gate refuses ``request.user`` ``action`` on its model,
+        or ``None``: the one model-wide gate a surface that doesn't run this
+        view's mixins asks before it shows the model's rows (another view's
+        related tab, Explorer). In order: :meth:`off_page_refusal`, the
+        view-wide login / staff mixins, :meth:`missing_permission`, then
+        :meth:`has_model_permission` for ``action``. ``request`` may carry only
+        ``.user``. ``mixins=False`` leaves out the login / staff step, for a
+        surface whose own page already decided who may open it (a related
+        tab: a member's own token page lists that token's request log, though
+        the request log's own view is staff-only)."""
+        from django.contrib.auth.mixins import LoginRequiredMixin
+
+        from .mixins import StaffRequiredMixin
+
+        refusal = cls.off_page_refusal()
+        if refusal:
+            return refusal
+        user = getattr(request, "user", None)
+        for m in cls._resolved_mixins() if mixins else []:
+            if not isinstance(m, type):
+                continue
+            if issubclass(m, LoginRequiredMixin) and not getattr(user, "is_authenticated", False):
+                return "Sign-in required"
+            if issubclass(m, StaffRequiredMixin) and not getattr(user, "is_staff", False):
+                return "Staff access required"
+        missing = cls.missing_permission(request)
+        if missing:
+            return f"You don't have {missing}"
+        if not cls.has_model_permission(request, action):
+            return f"You need the {action} permission on {cls._model().__name__}"
+        return None
 
     @classmethod
     def check_cascade_permission(cls, obj, request) -> None:
@@ -2496,10 +2647,18 @@ class CRUDView:
     def _visible_related_tabs(cls, request) -> list[dict[str, Any]]:
         """Related tabs, less any whose rows the user may not view.
 
-        A tab lists another model's rows, so with ``model_permissions`` on it
-        needs view permission on that model too, whatever its own CRUDView says.
+        A tab lists another model's rows, so it asks that model's CRUDView the
+        same gate its own pages and REST ask (:meth:`gate_refusal` for
+        ``view``: its ``required_permission``, a translated
+        ``PermissionRequiredMixin``, its ``model_permissions`` or
+        ``has_model_permission`` override, and fail-closed for a mixin no
+        other surface can evaluate). Not its login / staff mixins: the parent
+        page decided who opens it and scopes the parent row. With ``model_permissions`` on here too, it also needs view
+        permission on that model, whatever its own CRUDView says.
         """
-        tabs = cls._get_related_tabs()
+        tabs = [
+            t for t in cls._get_related_tabs() if t["related_crud"].gate_refusal(request, "view", mixins=False) is None
+        ]
         if not cls.uses_model_permissions():
             return tabs
         user = getattr(request, "user", None)

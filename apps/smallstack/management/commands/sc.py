@@ -131,6 +131,9 @@ class Command(BaseCommand):
             if refusal:
                 raise CommandError(refusal)
             # A write verb checks its own permission first (`_check_write_permission`).
+            missing = view.missing_permission(request) if check_view else None
+            if missing:
+                raise CommandError(f"{actor.get_username()} lacks {missing}")
             if check_view and not view.has_model_permission(request, "view"):
                 raise CommandError(f"{actor.get_username()} lacks the view permission on {view.model.__name__}")
             qs = view.get_list_queryset(qs, request)
@@ -480,6 +483,9 @@ class Command(BaseCommand):
         refusal = view.off_page_refusal() if actor is not None else None
         if refusal:
             raise CommandError(refusal)
+        missing = view.missing_permission(self._fake_request(actor)) if actor is not None else None
+        if missing:
+            raise CommandError(f"{actor.get_username()} lacks {missing}")
         if actor is not None and not view.has_model_permission(self._fake_request(actor), action):
             raise CommandError(f"{actor.get_username()} lacks the {action} permission on {view.model.__name__}")
 
