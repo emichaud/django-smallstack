@@ -568,7 +568,7 @@ class Metric(OwnedModel):
         ds = get_dataset(self.dataset)
         if ds is None:
             return describe_filter_tree(self.filter_tree)
-        return describe_filter_tree(self.filter_tree, ds.column_labels(), ds.choice_labels())
+        return ds.describe(self.filter_tree)
 
 
 class MetricEntry(models.Model):
@@ -818,12 +818,57 @@ class Dashboard(OwnedModel):
         if self.default_period and not is_period(self.default_period):
             errors["default_period"] = [f"{self.default_period!r} is not a known period."]
         layout, problems = normalize_layout(self.layout, owner_id=self.owner_id)
+        if problems and self.pk:
+            layout, problems = self._kept_problems(layout, problems)
         if problems:
             errors["layout"] = problems
         else:
             self.layout = layout
         if errors:
             raise ValidationError(errors)
+
+    def _kept_problems(
+        self, normalized: list[dict[str, Any]], problems: list[str]
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        """A write is refused only for what it changes (V1-4). A card stored
+        with a problem it still has, left exactly as it was, stays as stored
+        (the card shows the problem; ``layout_problems`` names it), so each
+        broken card can be fixed on its own and the rest of the dashboard —
+        other cards, its name — can still be edited. A changed or new card, a
+        problem the write adds (say the owner changed and a card's metric is
+        now someone else's), or a problem of the whole layout that wasn't
+        there before is still refused. Returns ``(layout, problems left)``."""
+        from .components import normalize_layout, problems_by_cell
+
+        stored = type(self).objects.filter(pk=self.pk).values_list("layout", "owner_id").first()
+        if stored is None or not isinstance(stored[0], list):
+            return normalized, problems
+        before_cells = {c.get("id"): c for c in stored[0] if isinstance(c, dict)}
+        before = problems_by_cell(stored[0], normalize_layout(stored[0], owner_id=stored[1])[1])
+        raw = self.layout if isinstance(self.layout, list) else []
+        kept: set[str] = set()
+        left: list[str] = []
+        for cell_id, text, problem in problems_by_cell(raw, problems, keep_original=True):
+            unchanged = cell_id is not None and before_cells.get(cell_id) == _raw_cell(raw, cell_id)
+            if unchanged and (cell_id, text) in before:
+                kept.add(str(cell_id))
+            elif cell_id is None and (None, text) in before:
+                continue  # a layout-wide problem it already had
+            else:
+                left.append(problem)
+        if left:
+            return normalized, left
+        out: list[dict[str, Any]] = []
+        pending = list(normalized)
+        for cell in raw:
+            cell_id = cell.get("id") if isinstance(cell, dict) else None
+            if cell_id in kept:
+                out.append(before_cells[cell_id])
+                if pending and pending[0].get("id") == cell_id:
+                    pending.pop(0)  # its partly-normalised copy
+            elif pending:
+                out.append(pending.pop(0))
+        return out, []
 
     def cell(self, cell_id: str) -> dict[str, Any] | None:
         for cell in self.layout if isinstance(self.layout, list) else []:
@@ -833,6 +878,10 @@ class Dashboard(OwnedModel):
 
     def metric_keys(self) -> set[str]:
         return {c["metric"] for c in self.layout if isinstance(c, dict) and isinstance(c.get("metric"), str)}
+
+
+def _raw_cell(raw: list[Any], cell_id: Any) -> Any:
+    return next((c for c in raw if isinstance(c, dict) and c.get("id") == cell_id), None)
 
 
 class Component(OwnedModel):
@@ -939,6 +988,12 @@ class Component(OwnedModel):
             self.dataset, self.filter_tree, self.measure, self.period_field = "", {}, "", ""
         cell = {**self.as_cell(), "id": "c", "x": 0, "y": 0, "w": ct.default_size[0], "h": ct.default_size[1]}
         normalized, problems = normalize_layout([cell], owner_id=self.owner_id)
+        if problems and self.pk:
+            # V1-4: a saved card stored with a problem can still be renamed,
+            # described or tagged; only a change to its design is checked.
+            stored = type(self).objects.filter(pk=self.pk).first()
+            if stored is not None and stored.as_cell() == self.as_cell() and stored.owner_id == self.owner_id:
+                return
         if problems:
             errors: dict[str, list[str]] = {}
             for problem in problems:
@@ -1135,7 +1190,9 @@ class Snapshot(models.Model):
     @property
     def week_start(self) -> Any:
         """The local date the period starts: a weekly capture's Monday."""
-        return timezone.localtime(self.period_start).date()
+        from apps.datasets.dateranges import filter_timezone
+
+        return timezone.localtime(self.period_start, filter_timezone()).date()
 
 
 class SnapshotTracker(models.Model):

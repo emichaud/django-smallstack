@@ -8,7 +8,7 @@ broader-audience surface builds its own view over ``core.get_dataset``.
 Routes:
     GET  /smallstack/datasets/                  → list (api-exposed datasets)
     GET  /smallstack/datasets/<key>/schema/     → typed columns + filters
-    GET  /smallstack/datasets/<key>/series/     → grouped [{label, value}] (?sort=-value: a top N)
+    GET  /smallstack/datasets/<key>/series/     → grouped [{label, value}] (?sort=-value: top N; ?grain=week)
     GET  /smallstack/datasets/<key>/scalar/     → one aggregate {value}
     GET  /smallstack/datasets/<key>/cells/      → an x × y grid (?dimension=&dimension2=)
     GET  /smallstack/datasets/<key>/            → filtered rows
@@ -51,6 +51,8 @@ _RESERVED = {
     "label_field",
     "bucket",
     "filter_tree",
+    "grain",
+    "_",  # a cache-buster (jQuery's cache: false, many fetch wrappers)
 }
 
 
@@ -68,7 +70,7 @@ def _filters(request: HttpRequest, ds: Dataset) -> dict[str, Any]:
     value its choices column can't hold, is a ValueError (→ 400) naming it."""
     filters = {k: v for k, v in request.GET.items() if k not in _RESERVED}
     if _wants_json(request):
-        problems = ds.unknown_filter_problems(filters)
+        problems = ds.unknown_filter_problems(filters, options=sorted(_RESERVED))
         if problems:
             raise ValueError("; ".join(problems))
     return filters
@@ -325,6 +327,7 @@ class DatasetSeriesView(_DatasetApiView):
                 bucketed if bucketed is not None else field,
                 measure=(request.GET.get("measure") or None),
                 agg=request.GET.get("agg", "count"),
+                grain=(request.GET.get("grain", "").strip() or None),
                 sort=_parse_sort(request),
                 limit=_int_param(request, "limit", 50),
                 filters=filters,

@@ -108,6 +108,34 @@ def test_a_filter_that_cant_be_applied_is_named_not_fatal(seeded):
     assert "can't be applied" in _run()
 
 
+def test_a_filter_whose_count_raises_is_named_and_the_list_goes_on(seeded):
+    # V1-3: 0.34.1 saved this; counting it raised OverflowError and the command
+    # stopped with a traceback, leaving every later filter unlisted.
+    Metric.objects.bulk_create(
+        [
+            Metric(
+                key="a_far",
+                name="A",
+                dataset=KEY,
+                agg="count",
+                filter_tree={"field": "timestamp", "op": "<=", "value": "9999-12-31T23:59"},
+            ),
+            Metric(
+                key="b_changed",
+                name="B",
+                dataset=KEY,
+                agg="count",
+                filter_tree={"field": "timestamp", "op": "=", "value": "2026-01-31"},
+            ),
+        ]
+    )
+    out = _run("--all")
+    lines = {line.split(" (")[0]: line for line in out.splitlines() if " (" in line}
+    assert "metric a_far" in lines
+    assert lines["metric b_changed"].endswith("1 → 2 rows")
+    assert "2 stored filter(s) checked" in out
+
+
 # -- T1-8: sc new metric without --user says what's missing ----------------------------------------
 
 

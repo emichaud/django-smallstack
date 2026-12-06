@@ -136,9 +136,9 @@ def test_query_tool_describes_each_lookup_by_its_columns_type(bearer):
     assert "relative day" not in props["response_time_ms__gte"]["description"]
     assert "HH:MM" in props["at_time__gte"]["description"] and "relative" not in props["at_time__gte"]["description"]
     assert "today-30d" in props["timestamp__lt"]["description"]
-    # The bare date arg lists its presets and points at the lookups.
+    # The bare date arg lists what it takes (V1-7: not only the presets) and points at the lookups.
     bare = props["timestamp"]["description"]
-    assert "today, yesterday, week" in bare and "timestamp__gte" in bare
+    assert "yesterday" in bare and "today-3d" in bare and "mtd" in bare and "timestamp__gte" in bare
 
 
 # -- T3-2: a bad date in a tree teaches the forms --------------------------------------------------
@@ -296,3 +296,67 @@ def test_today_is_the_sites_today_not_the_viewers(settings, monkeypatch):
     with timezone.override("Asia/Tokyo"):
         assert relative_day("today") == date(2026, 1, 30)
         assert relative_day("today-1d") == date(2026, 1, 29)
+
+
+# -- V1-6: chart buckets, the bare "today" preset and goal captures use the site's zone too ---------
+
+
+def _tokyo_session(admin) -> Client:
+    admin.profile.timezone = "Asia/Tokyo"
+    admin.profile.save()
+    session = Client()
+    session.force_login(admin)
+    return session
+
+
+def test_a_trend_buckets_by_the_sites_days_for_every_reader(admin, bearer, settings):
+    from apps.dashboards.models import Metric
+
+    settings.TIME_ZONE = "America/New_York"
+    session = _tokyo_session(admin)
+    _row(datetime(2026, 1, 31, 3, 0, tzinfo=dt_timezone.utc))  # Jan 30 in New York
+    _row(datetime(2026, 1, 31, 16, 0, tzinfo=dt_timezone.utc))  # Jan 31 everywhere
+    # Only the seeded rows: each request here logs a RequestLog row of its own.
+    Metric.objects.create(
+        key="g_trend",
+        name="T",
+        dataset=KEY,
+        agg="count",
+        period_field="timestamp",
+        filter_tree={"field": "path", "op": "=", "value": "/g"},
+    )
+    url = "/smallstack/dashboards/api/metrics/g_trend/trend/"
+
+    def days(client: Client, **extra: str) -> dict[str, Any]:
+        body = client.get(url, {"grain": "day"}, **extra).json()
+        return {p["label"]: p["value"] for p in body["points"] if p["value"]}
+
+    by_session, by_token = days(session), days(Client(), HTTP_AUTHORIZATION=bearer)
+    assert by_session == by_token
+    assert by_token.get("Jan 30, 2026") == 1 and by_token.get("Jan 31, 2026") == 1
+
+
+def test_the_bare_today_preset_is_the_sites_today(admin, bearer, settings, monkeypatch):
+    settings.TIME_ZONE = "America/New_York"
+    session = _tokyo_session(admin)
+    _row(datetime(2026, 1, 31, 3, 0, tzinfo=dt_timezone.utc))  # Jan 30 in New York, Jan 31 in Tokyo
+    _row(datetime(2026, 1, 31, 16, 0, tzinfo=dt_timezone.utc))  # Jan 31 in both
+    moment = datetime(2026, 1, 31, 4, 0, tzinfo=dt_timezone.utc)  # still Jan 30 in New York
+    monkeypatch.setattr(timezone, "now", lambda: moment)
+    url = reverse("datasets:scalar", args=[KEY])
+    query = {"timestamp": "today", "path": "/g"}  # each request logs a row of its own
+    by_session = session.get(url, query).json()["value"]
+    by_token = Client().get(url, query, HTTP_AUTHORIZATION=bearer).json()["value"]
+    assert by_session == by_token == 1
+
+
+def test_a_goal_capture_period_is_the_sites_day_whoever_takes_it(settings, monkeypatch):
+    from apps.dashboards.snapshots import DAILY, current_period
+
+    settings.TIME_ZONE = "America/New_York"
+    moment = datetime(2026, 12, 6, 2, 55, tzinfo=dt_timezone.utc)  # Dec 5, 21:55 in New York; Dec 6 in Tokyo
+    monkeypatch.setattr(timezone, "now", lambda: moment)
+    with timezone.override("Asia/Tokyo"):  # what a Tokyo viewer's session activates
+        period = current_period(DAILY)
+    assert period.start.isoformat() == "2026-12-05T00:00:00-05:00"
+    assert period.label == "Dec 5, 2026"
