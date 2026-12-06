@@ -1177,6 +1177,7 @@ class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDCo
         return self._inject_display_context(context, obj=self.object)
 
     def form_valid(self, form):
+        from django.core.exceptions import ValidationError
         from django.utils.html import format_html
 
         from .exceptions import Conflict
@@ -1184,6 +1185,12 @@ class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDCo
         # See _CRUDCreateBase.form_valid — same gap on the edit path.
         try:
             response = super().form_valid(form)
+        except ValidationError as exc:
+            # The model refused at save time (something it checks changed after the
+            # form was valid): the form again with why, never a 500 (Q4-1).
+            for message in exc.messages:
+                form.add_error(None, message)
+            return self.form_invalid(form)
         except Conflict as exc:
             # Changed since the page was opened (Y1-2): the form again, saying so,
             # with a way to the current version — never a 500.

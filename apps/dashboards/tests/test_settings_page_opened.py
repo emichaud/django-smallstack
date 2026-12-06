@@ -272,3 +272,37 @@ def test_conflicts_use_the_pages_labels(staff, board):
     html = _save(b, board, page_b, refresh_seconds="120").content.decode()
     error = html[html.index("since you opened this page") - 120 : html.index("since you opened this page")]
     assert "refresh every (seconds)" in error and "refresh seconds" not in error
+
+
+# -- Q4-1: sharing from the settings page still checks the layout ---------------------
+
+
+def test_a_board_showing_a_personal_metric_cant_be_shared_from_any_road(staff):
+    from apps.dashboards.models import Metric
+
+    mine = Metric(key="q41-mine", name="My private count", dataset="smallstack_requests", agg="count", owner=staff)
+    mine.save()
+    card = {"id": "m1", "type": "metric", "metric": "q41-mine", "x": 0, "y": 0, "w": 3, "h": 2}
+    board = Dashboard(name="Mine", slug="q41", owner=staff, layout=[card])
+    board.save()
+    page = Client()
+    page.force_login(staff)
+    opened = _open(page, board)
+    resp = _save(page, board, opened, visibility="shared")
+    assert resp.status_code == 200, resp.status_code  # the form again, not a redirect and not a 500
+    assert "personal" in resp.content.decode() and Dashboard.objects.get(pk=board.pk).owner == staff
+    raw = APIToken.create_token(user=staff, name="t", access_level="staff")[1]
+    rest = Client(headers={"authorization": f"Bearer {raw}"})
+    resp = rest.patch(
+        f"/smallstack/api/dashboards/boards/{board.pk}/", json.dumps({"visibility": "shared"}), "application/json"
+    )
+    assert resp.status_code == 400
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "update_dashboard", "arguments": {"slug": "q41", "visibility": "shared"}},
+    }
+    out = rest.post("/mcp", json.dumps(body), "application/json").json()
+    assert out["result"]["isError"] is True
+    assert Dashboard.objects.get(pk=board.pk).owner == staff  # personal on every road
