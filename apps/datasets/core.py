@@ -27,7 +27,6 @@ from typing import Any, Callable, Optional
 from django.db.models import Aggregate, FloatField, Model, QuerySet
 from django.db.models.functions import Cast
 from django.http import HttpRequest, QueryDict
-from django.utils import timezone
 
 from .filter_tree import EMPTY_VALUE, FilterTreeError, compile_filter_tree, is_empty, ops_for_type
 from .registry import DatasetDef, all_defs, get_def
@@ -885,9 +884,14 @@ class Dataset:
             # How a filter value is written: whole days, relative days, HH:MM…
             "value_grammar": FILTER_GRAMMAR_DOC,
         }
-        # The site's zone: a naive date-and-time in a filter is read in it, so a
-        # builder draws and saves datetimes in it, not in the browser's zone.
-        out["time_zone"] = timezone.get_current_timezone_name()
+        # The zone a naive date-and-time in a stored filter is read in (the
+        # site's TIME_ZONE, dateranges.filter_timezone), so a builder draws and
+        # saves datetimes in it: not the browser's zone, and not the active zone,
+        # which a browser session sets to the viewer's profile (W1-1).
+        from .dateranges import filter_timezone
+
+        zone = filter_timezone()
+        out["time_zone"] = getattr(zone, "key", None) or str(zone)
         out["capabilities"] = sorted(capabilities(out))
         return out
 
