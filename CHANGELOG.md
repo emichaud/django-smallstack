@@ -169,6 +169,12 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - A dashboard save that writes only some columns (the settings page, a layout write, a picture upload) no longer confuses what reacts to it: a picture uploaded at the same moment keeps its file, playlists follow an address change made meanwhile, and a picture upload no longer undoes a settings or layout change made while it was uploading.
 - A dashboard settings page left open no longer undoes settings changed after it was opened, by another page, an agent or the API. Fields you didn't touch keep their current values, and a field you and someone else both changed is refused with a reload link. - Uploading a dashboard picture and "Make a unique copy" write only what they change, so a settings or layout change made at the same moment is kept.
 - A linked row whose name is built from several fields (an API token's "name (prefix…) — owner", a runbook document's "title (v2)") is found when you type its name as shown, not only one part of it.
+- The dashboard settings page's record of what it opened with is checked strictly. A malformed one is a clear error, never a server error, and it is not offered to API or MCP callers.
+- A multi-line description no longer makes the settings page refuse a save that didn't touch it.
+- The audit record of a settings save names only what that person changed.
+- Editing a saved card, or deleting a metric, no longer undoes a settings change made at the same moment on the dashboards that show it.
+- A settings conflict names fields as the page does, and two people making the same change isn't a conflict.
+- Typing a linked row's name as shown finds it even when another row's name shares a part of it ("Guide (v3)" beside "Release v3 notes"), and finds it while you're still typing ("Guide (v").
 
 ## [0.34.1] - 2026-12-05
 
