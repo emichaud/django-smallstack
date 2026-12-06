@@ -844,9 +844,11 @@ is owned, and its form checks the owner can read the dataset.
   it out to remove it); sending it changed in any other way is refused, and so is `dashboard_update_card`
   on anything but its `x`/`y`/`w`/`h`. Its Edit card dialog is refused for you.
 - **Goal history over per-person data.** A shared goal list is captured as its maker. A value over a
-  dataset whose rows differ by who asks (`@dataset(per_user=True)`, or an `access="auth"` dataset whose
-  function takes `request`) is shown only to that person; everyone else sees "captured as someone
-  else" (their live value is their own). `metric_entries` declares `per_user=False`.
+  dataset whose rows differ by who asks (`@dataset(per_user=True)`, or any dataset whose function takes
+  `request` and doesn't declare `per_user=False`) is shown only to that person; everyone else sees
+  "captured as someone else" (their live value is their own). Shipped: `smallstack_approval_requests`
+  is per-person (a kind's view permission narrows rows between staff); `smallstack_events` and
+  `metric_entries` declare `per_user=False`.
 - **Archive with `"archived": true`** (`false` restores) on any metric, card, dashboard, report,
   playlist or goal list: `PATCH …/boards/<id>/ {"archived": true}` or the `update_*` MCP tool. An
   archived row leaves lists and pickers and is still drawn wherever it's used; `archived_at` reads

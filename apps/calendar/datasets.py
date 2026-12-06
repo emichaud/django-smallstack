@@ -82,6 +82,10 @@ def visible_events(user: Any, qs: QuerySet[Event] | None = None) -> QuerySet[Eve
         "visibility",
         "created_by",
     ],
+    # Staff (the only readers: a staff dataset) see every entry, so the rows don't
+    # differ between those who may read it; a private entry is narrowed only for
+    # non-staff, who can't read this dataset (X1-3 audit).
+    per_user=False,
 )
 def events(request: HttpRequest | None = None) -> QuerySet[Event]:
     return visible_events(getattr(request, "user", None)).select_related("created_by")
