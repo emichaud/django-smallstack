@@ -280,3 +280,34 @@ def test_a_label_built_from_several_fields_is_found_as_shown(client, db):
         assert _search(client, field="api_token", q="ann_w Deploy").json()["results"] == []
     finally:
         unregister(KEY)
+
+
+def test_decoration_is_judged_among_the_rows_already_matched(client, db):
+    """Q2: a runbook document reads "<title> (v<version>)". "Guide (v3)" typed
+    as shown found nothing when another document's title held "v3": the "v3"
+    was checked against every row, so it narrowed to that other document. Each
+    word now narrows the rows the earlier words matched; a partly typed last
+    word ("Guide (v") works while typing."""
+    from apps.runbook.models import Document
+    from apps.runbook.tests._factory import make_document
+
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    guide = make_document(title="Guide", description="quixotic hidden note")
+    other = make_document(title="Release v3 notes")
+    Document.objects.filter(pk=guide.pk).update(version=3)
+    guide.refresh_from_db()
+    assert str(guide) == "Guide (v3)" and "v3" in str(other)
+    client.force_login(admin)
+
+    def find(q):
+        url = reverse("datasets:filter-search", args=["smallstack_runbook_document_versions", "document"])
+        return [r["value"] for r in client.get(url, {"q": q}).json()["results"]]
+
+    for typed in ("Guide (v3)", "guide (V3)", "Guide (v", "Guide (", "Gui"):
+        assert find(typed) == [str(guide.pk)], typed
+    assert find("Release v3") == [str(other.pk)]
+    # A word that is only the label's decoration can't be searched by itself
+    # (no field holds it): "v3" alone finds the title that has it, not Guide.
+    assert find("v3") == [str(other.pk)]
+    # Never a field the label doesn't show.
+    assert find("quixotic") == [] and find("Guide hidden") == []
