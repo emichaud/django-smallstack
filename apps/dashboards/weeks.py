@@ -426,10 +426,25 @@ def _viewer_may_read(dataset: str, user: Any, cache: dict[str, bool]) -> bool:
     return cache[dataset]
 
 
-def _masked(rows: list[dict[str, Any]], user: Any) -> list[dict[str, Any]]:
-    """Snapshot rows as *user* may see them: a value from a dataset they
-    can't read is hidden (the snapshot was taken with someone else's access)."""
+def _per_user(dataset: str, cache: dict[str, bool]) -> bool:
+    from apps.datasets.registry import get_def, rows_per_user
+
+    key = f"per_user:{dataset}"
+    if key not in cache:
+        dfn = get_def(dataset) if dataset else None
+        cache[key] = dfn is not None and rows_per_user(dfn)
+    return cache[key]
+
+
+def _masked(rows: list[dict[str, Any]], user: Any, captured_as: Any = None) -> list[dict[str, Any]]:
+    """Snapshot rows as *user* may see them. A capture is taken with someone's
+    access (*captured_as*: a personal list's owner, a shared one's maker), so a
+    value is hidden when *user* can't read the dataset behind it, and also when
+    that dataset's rows differ by who asks (``rows_per_user``) and *user* isn't
+    who it was captured as: the maker's count would include rows *user* may not
+    see (W3-5). Unknown *captured_as* (``None``) hides those for everyone."""
     cache: dict[str, bool] = {}
+    same_person = captured_as is not None and getattr(user, "pk", None) == getattr(captured_as, "pk", None)
     out = []
     for row in rows:
         unjudged = not row.get("target") and row.get("value") is not None
@@ -442,6 +457,13 @@ def _masked(rows: list[dict[str, Any]], user: Any) -> list[dict[str, Any]]:
         if not all(_viewer_may_read(dataset, user, cache) for dataset in sources):
             row.update(value=None, display="—", status="none", status_label="No data", state="muted", gap_text="")
             row["error"], row["restricted"] = "You don't have access to this metric's data.", True
+        elif not same_person and any(_per_user(dataset, cache) for dataset in sources):
+            row.update(value=None, display="—", status="none", status_label="No data", state="muted", gap_text="")
+            row["error"] = (
+                "Captured as someone else, over data that differs by person: their number isn't shown to you. "
+                "The live value is yours."
+            )
+            row["restricted"] = True
         out.append(row)
     return out
 
@@ -470,7 +492,7 @@ def _week_rows(
     goal_list: "GoalList", request: HttpRequest, start: date, snapshot: Optional["Snapshot"]
 ) -> list[dict[str, Any]]:
     if snapshot is not None:
-        return _masked(snapshot.rows, request.user)
+        return _masked(snapshot.rows, request.user, snapshot_user(goal_list))
     return [
         {**row, "status_label": STATUS_LABELS[row["status"]], "state": STATUS_STATES[row["status"]]}
         for row in build_week(goal_list, request, start)
@@ -567,7 +589,8 @@ def _grid(goal_list: "GoalList", request: HttpRequest, first: date, count: int) 
     weeks = [first + timedelta(weeks=i) for i in range(count)]
     snaps = weekly_captures(goal_list, weeks)
     live = live_cells(goal_list, request, first, count) if len(snaps) < count else {}
-    snap_rows = {w: {r["id"]: r for r in _masked(s.rows, request.user)} for w, s in snaps.items()}
+    captured_as = snapshot_user(goal_list)
+    snap_rows = {w: {r["id"]: r for r in _masked(s.rows, request.user, captured_as)} for w, s in snaps.items()}
     metrics, cards = goal_lookups(goal_list)
     order: list[tuple[str, str, str, dict[str, Any]]] = []
     seen: set[str] = set()

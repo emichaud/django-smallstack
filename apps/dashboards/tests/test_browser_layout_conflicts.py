@@ -148,3 +148,22 @@ def test_a_stale_save_says_so_and_offers_a_reload(browser_page):
     quiet.settle()
     assert _cells()["c2"]["title"] == "AGENT"
     assert errors == []
+
+
+def test_add_card_after_an_agents_change_adds_it_and_keeps_theirs(browser_page):
+    # W3-9: the page's Add card used the whole-layout save with the version the
+    # page loaded: a 409, and the card the person built was gone.
+    page, quiet, errors = browser_page
+    board = Dashboard.objects.get(slug="race-ui")
+    assert update_card(board, "c2", {"title": "AGENT"})["ok"]
+    page.click("#dash-edit")
+    page.click("#dash-add")
+    page.select_option("#dash-add-type", "text")
+    page.fill('#dash-add-form textarea[name="markdown"]', "the person's note")
+    with page.expect_navigation():
+        page.click('#dash-add-form button[type="submit"]')
+    quiet.settle()
+    cells = _cells()
+    assert cells["c2"]["title"] == "AGENT"
+    assert any((c.get("options") or {}).get("markdown") == "the person's note" for c in cells.values())
+    assert errors == []

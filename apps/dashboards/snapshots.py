@@ -488,7 +488,8 @@ def history_grid(obj: Any, request: HttpRequest, cadence: str, last: Optional[Pe
     count = GRID_PERIODS[cadence]
     periods = [newest.shifted(-i) for i in range(count)]
     found = latest_captures(obj, cadence, periods)
-    masked = {start: {r["id"]: r for r in _masked(s.rows, request.user)} for start, s in found.items()}
+    captured_as = _subject(obj).user(obj)
+    masked = {start: {r["id"]: r for r in _masked(s.rows, request.user, captured_as)} for start, s in found.items()}
     metrics, cards = goal_lookups(obj)
     order: list[tuple[str, str, str, str]] = []
     seen: set[str] = set()
