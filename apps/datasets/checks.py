@@ -9,10 +9,10 @@ reports and calendars. Same failure shape as ``smallstack.W003``: the author
 gates the view, sees it refuse, and has no reason to look at the dataset.
 
 ``datasets.W002``: a column declared with a type outside the vocabulary
-(``("team_name", "str")``). Nothing refuses it, and every type-driven rule
-quietly misreads it: the operators offered, value coercion, and the explicit
-lookups (``<col>__icontains``, ``<col>__gte``), which are then unknown keys,
-ignored, so the filter narrows nothing and returns every row. A case or
+(``("team_name", "str")``). It is read as text: the text operators and
+lookups apply (``<col>__icontains``, ``<col>__ne``), and anything a number or
+a date would take (``<col>__gte``, ``>``, a period) is refused, so a column
+meant as a number or a date can't be compared as one. A case or
 whitespace variant (``"Integer"``, ``"float "``) is still not the type (the
 rules compare exactly), so it warns too, naming the spelling meant.
 
@@ -224,8 +224,8 @@ def check_dataset_column_types(app_configs: Any, **kwargs: Any) -> list[CheckWar
             out.append(
                 CheckWarning(
                     f"Dataset {dfn.key!r} declares column {name!r} as {typ!r}, which isn't a column type. It is "
-                    "read as text with no type rules: a filter on it may narrow nothing (an explicit lookup "
-                    "such as <col>__icontains or <col>__gte is ignored, returning every row).",
+                    "read as text: the text filters apply (<col>__icontains, <col>__ne), and a comparison a "
+                    "number or a date would take (<col>__gte, >, a period) is refused.",
                     hint=(f"Did you mean {meant!r}? " if meant else "")
                     + f"Use one of {', '.join(COLUMN_TYPES)}, or leave the type out to read it from the model.",
                     obj=dfn.key,

@@ -119,3 +119,11 @@ def test_manage_py_check_lists_w003(isolated):
     out, err = StringIO(), StringIO()
     call_command("check", stdout=out, stderr=err)
     assert "datasets.W003" in out.getvalue() + err.getvalue()
+
+
+def test_w002_says_what_a_mistyped_column_now_does(isolated):
+    # V1-5: the lookups are no longer ignored (every row); text ones apply, the rest are refused.
+    _declare(("username", "str"))
+    (warning,) = check_dataset_column_types(None)
+    assert "read as text" in warning.msg and "refused" in warning.msg
+    assert "ignored" not in warning.msg and "every row" not in warning.msg

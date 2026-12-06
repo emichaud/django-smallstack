@@ -38,6 +38,7 @@ from django.http import HttpRequest
 from django.utils import timezone
 
 from apps.datasets.core import SafeCsvWriter
+from apps.datasets.dateranges import filter_timezone
 
 from .goals import (
     STATUS_LABELS,
@@ -84,7 +85,7 @@ _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
 
 def today() -> date:
     now = timezone.now()
-    return timezone.localtime(now).date() if timezone.is_aware(now) else now.date()
+    return timezone.localtime(now, filter_timezone()).date() if timezone.is_aware(now) else now.date()
 
 
 def week_of(day: date) -> date:
@@ -549,7 +550,7 @@ def week_choices(goal_list: "GoalList", around: date, count: int = 26) -> list[d
     """The weeks a picker offers: the *count* weeks up to this one, newest
     first, each flagged when it has a snapshot."""
     have = {
-        timezone.localtime(start).date()
+        timezone.localtime(start, filter_timezone()).date()
         for start in goal_list.snapshots.filter(cadence="weekly").order_by().values_list("period_start", flat=True)
     }
     newest = this_week()

@@ -568,7 +568,7 @@ class Metric(OwnedModel):
         ds = get_dataset(self.dataset)
         if ds is None:
             return describe_filter_tree(self.filter_tree)
-        return describe_filter_tree(self.filter_tree, ds.column_labels(), ds.choice_labels())
+        return ds.describe(self.filter_tree)
 
 
 class MetricEntry(models.Model):
@@ -1135,7 +1135,9 @@ class Snapshot(models.Model):
     @property
     def week_start(self) -> Any:
         """The local date the period starts: a weekly capture's Monday."""
-        return timezone.localtime(self.period_start).date()
+        from apps.datasets.dateranges import filter_timezone
+
+        return timezone.localtime(self.period_start, filter_timezone()).date()
 
 
 class SnapshotTracker(models.Model):
