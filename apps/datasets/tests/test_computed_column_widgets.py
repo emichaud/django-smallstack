@@ -6,12 +6,12 @@ v0.21.11 made filters on computed (annotated) columns actually apply, but
 control even though the filter worked when passed. This closes that half.
 
 The design constraint worth keeping in mind: in this framework a **choice
-widget means an exact match** and a **text widget means `icontains`**
-(`_apply_list_filters` only uses `icontains` when `meta["type"] == "text"`).
-Computed columns always compare exactly, so a dropdown is the only widget
-whose semantics we can honour — which is why a high-cardinality computed
-string is advertised as *nothing* rather than as a text box that would promise
-substring matching and not deliver it. The filter still applies either way.
+widget means an exact match** and a **text widget means `icontains`**.
+A computed column's bare flat key compares exactly, so a high-cardinality
+computed string is advertised as a text box whose ``param`` is
+``<col>__icontains`` (the explicit lookup that does match substrings), not as
+nothing: leaving it out hid it from the dashboards condition builder too,
+where a team or player name is exactly what people filter on.
 """
 
 from __future__ import annotations
@@ -44,12 +44,12 @@ def widget_ds(db):
         "t_computed_widgets",
         label="Computed widgets probe",
         columns=[
-            ("username", "str"),
-            ("answered", "bool"),
-            ("hours_band", "str"),
+            ("username", "string"),
+            ("answered", "boolean"),
+            ("hours_band", "string"),
             ("seen_at", "datetime"),
-            ("login_count", "int"),
-            ("handle", "str"),
+            ("login_count", "integer"),
+            ("handle", "string"),
         ],
         filterable=[
             "username",
@@ -135,13 +135,18 @@ def test_aggregate_annotation_is_not_advertised(widget_ds, people):
     assert "login_count" not in _filters(widget_ds)
 
 
-def test_high_cardinality_computed_string_is_not_advertised(widget_ds, db):
-    """Too many distinct values for a dropdown, and a text box would promise
-    substring matching the exact comparison won't deliver — so: no widget.
-    The filter itself still works (asserted below)."""
+def test_high_cardinality_computed_string_is_a_contains_box(widget_ds, db):
+    """Too many values for a dropdown: a text box that submits
+    ``handle__icontains``, so it matches substrings as its placeholder says,
+    with every string operator in the condition builder."""
     for i in range(_max() + 5):
         User.objects.create_user(f"user_{i:03d}", password="p")
-    assert "handle" not in _filters(widget_ds)
+    meta = _filters(widget_ds)["handle"]
+    assert (meta["type"], meta["param"]) == ("text", "handle__icontains")
+    assert "contains" in meta["ops"]
+    assert widget_ds.count(filters={"handle__icontains": "USER_00"}) == 10
+    assert widget_ds.count(filters={"handle": "@user_001"}) == 1  # the bare key stays exact
+    assert widget_ds.count(filters={"handle": "user_001"}) == 0
 
 
 def _max() -> int:
@@ -171,3 +176,76 @@ def test_every_advertised_choice_actually_narrows(widget_ds, people, col):
         assert 0 < n < total, f"{col}={value} selected {n} of {total}"
         seen += n
     assert seen == total, "the offered values should partition the rows"
+
+
+# --- high-cardinality computed columns everywhere they're used (the NFL report) --
+
+
+@pytest.fixture
+def many(db):
+    return [User.objects.create_user(f"team_{i:02d}", password="p") for i in range(_max() + 2)]
+
+
+def test_every_param_the_schema_advertises_is_a_flat_key_that_applies(widget_ds, many):
+    """A widget's ``param`` is what the browse bar submits: it must filter."""
+    for meta in _filters(widget_ds).values():
+        assert meta["param"] in (meta["name"], f"{meta['name']}__icontains"), meta
+    assert widget_ds.count(filters={"handle__icontains": "team_1"}) == 10
+
+
+def test_the_condition_builder_can_use_a_high_cardinality_computed_column(widget_ds, many):
+    """The tree compiles `contains` to icontains, which an annotation takes like a field."""
+    assert widget_ds.count(filter_tree={"field": "handle", "op": "contains", "value": "TEAM_0"}) == 10
+    assert widget_ds.count(filter_tree={"field": "handle", "op": "=", "value": "@team_03"}) == 1
+    assert widget_ds.count(filter_tree={"field": "handle", "op": "in", "value": ["@team_03", "@team_04"]}) == 2
+    assert widget_ds.count(filter_tree={"field": "handle", "op": "!=", "value": "@team_03"}) == len(many) - 1
+
+
+def test_a_high_cardinality_computed_number_is_an_exact_box(db, many):
+    from django.db.models import IntegerField
+    from django.db.models.functions import Cast
+
+    @dataset("t_computed_number", columns=[("username", "string"), ("seq", "integer")], filterable=["seq"])
+    def _ds():
+        return User.objects.annotate(seq=Cast(F("id"), output_field=IntegerField()))
+
+    ds = core.get_dataset("t_computed_number")
+    meta = {f["name"]: f for f in ds.schema()["filters"]}["seq"]
+    assert (meta["type"], meta["param"]) == ("number", "seq")
+    assert ">" in meta["ops"] and "contains" not in meta["ops"]
+    first = many[0].pk
+    assert ds.count(filters={"seq": str(first)}) == 1
+    assert ds.count(filters={"seq__gte": str(first)}) == len(many)
+
+
+def test_the_browse_bar_renders_and_applies_the_contains_box(client, widget_ds, many):
+    from django.urls import reverse
+
+    client.force_login(User.objects.create_superuser("browse-admin", password="p"))
+    url = reverse("datasets:browse", args=["t_computed_widgets"])
+    page = client.get(url).content.decode()
+    assert 'name="handle__icontains"' in page
+    narrowed = client.get(url, {"handle__icontains": "team_1"})
+    assert narrowed.status_code == 200
+    assert narrowed.context["page_obj"].total_count == 10
+    assert 'value="team_1"' in narrowed.content.decode()  # the box keeps what was typed
+
+
+def test_make_a_metric_from_the_browse_bar_keeps_the_contains(widget_ds, many):
+    from apps.datasets.views import DatasetBrowseView
+
+    tree = DatasetBrowseView._tree_from_quick_filters(widget_ds.schema(), {"handle__icontains": "team_1"})
+    assert tree == {"field": "handle", "op": "contains", "value": "team_1"}
+    assert widget_ds.count(filter_tree=tree) == 10
+
+
+def test_an_explicit_lookup_on_a_computed_column_doesnt_crash_the_page(client, widget_ds, people):
+    """filter_problems checked lookups against the bare model, which has no
+    annotations: `seen_at__gte` on a computed date was a 500, as was the box."""
+    from django.urls import reverse
+
+    client.force_login(User.objects.create_superuser("browse-admin2", password="p"))
+    url = reverse("datasets:browse", args=["t_computed_widgets"])
+    assert client.get(url, {"seen_at__gte": "2000-01-01"}).status_code == 200
+    bad = client.get(url, {"seen_at__gte": "not a date"})
+    assert bad.status_code == 200 and "isn&#x27;t an ISO date" in bad.content.decode()

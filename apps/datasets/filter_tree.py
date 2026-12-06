@@ -35,7 +35,8 @@ building ``Q`` objects.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+import re
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
@@ -45,8 +46,14 @@ from .dateranges import is_period, period_label, relative_dates
 
 #: Canonical operators. ``=`` / ``!=`` compare exactly; ``contains`` is a
 #: case-insensitive substring; ``in`` takes a list; ``between`` takes ``value``
-#: and ``value2`` (inclusive low, exclusive high for dates, inclusive for
-#: numbers); ``isnull`` takes a boolean; ``period`` a relative-date key.
+#: and ``value2``, both included; ``isnull`` takes a boolean (on a text column
+#: an empty string counts as empty); ``period`` a relative-date key.
+#:
+#: **Dates.** A value without a time (``2026-01-31``, or a relative day such as
+#: ``today-30d``, see :func:`relative_day`) means that whole day, on a date or
+#: a datetime column alike: ``= 2026-01-05`` is any time that day, ``> `` it is
+#: from the next day, ``between 2026-01-01 and 2026-01-31`` includes the 31st.
+#: A value with a time compares at that instant.
 OPS: tuple[str, ...] = ("=", "!=", ">", ">=", "<", "<=", "between", "in", "contains", "isnull", "period")
 
 #: Word spellings a builder or an agent may emit — normalised before compiling.
@@ -101,11 +108,69 @@ def ops_for_type(col_type: str) -> list[str]:
         return ["=", "!=", ">", ">=", "<", "<=", "between", "period", "isnull"]
     if col_type in _NUMBER_TYPES:
         return ["=", "!=", ">", ">=", "<", "<=", "between", "in", "isnull"]
+    if col_type == "time":
+        # A time of day (09:30): compared like a number, no periods.
+        return ["=", "!=", ">", ">=", "<", "<=", "between", "in", "isnull"]
     if col_type == "boolean":
         return ["=", "isnull"]
     if col_type == "fk":
         return ["=", "!=", "in", "isnull"]
     return ["=", "!=", "in", "contains", "isnull"]
+
+
+#: A day relative to today: ``today``, ``today-30d``, ``today+2w``,
+#: ``today-3m``, ``today-1y`` (days, weeks, months, years).
+_RELATIVE_DAY = re.compile(r"^\s*today\s*(?:([+-])\s*(\d{1,5})\s*([dwmy]))?\s*$", re.IGNORECASE)
+_UNIT_WORDS = {"d": "day", "w": "week", "m": "month", "y": "year"}
+
+
+def is_relative_day(value: object) -> bool:
+    """Whether *value* is a relative day (``today``, ``today-30d``…)."""
+    return isinstance(value, str) and _RELATIVE_DAY.match(value) is not None
+
+
+def relative_day(value: object, today: Optional[date] = None) -> Optional[date]:
+    """The date a relative day stands for, worked out from *today* (default:
+    the local date) every time a filter is applied, so a stored "older than
+    30 days" never goes stale. ``None`` when *value* isn't one. A month or
+    year step keeps the day of the month where it can (Mar 31 - 1m is Feb 28)."""
+    match = _RELATIVE_DAY.match(value) if isinstance(value, str) else None
+    if match is None:
+        return None
+    if today is None:
+        from django.utils import timezone
+
+        today = timezone.localdate()
+    sign, count, unit = match.groups()
+    if not sign:
+        return today
+    n = int(count) * (-1 if sign == "-" else 1)
+    try:
+        unit = unit.lower()
+        if unit == "d":
+            return today + timedelta(days=n)
+        if unit == "w":
+            return today + timedelta(weeks=n)
+        months = n if unit == "m" else 12 * n
+        index = today.year * 12 + today.month - 1 + months
+        year, month = divmod(index, 12)
+        import calendar
+
+        return date(year, month + 1, min(today.day, calendar.monthrange(year, month + 1)[1]))
+    except (OverflowError, ValueError):
+        raise _Bad(f"{value!r} is outside the calendar") from None
+
+
+def relative_day_label(value: str) -> str:
+    """``today-30d`` → ``30 days ago``; ``today+1w`` → ``in 1 week``."""
+    match = _RELATIVE_DAY.match(value)
+    if match is None:
+        return value
+    sign, count, unit = match.groups()
+    if not sign or int(count) == 0:
+        return "today"
+    word = _UNIT_WORDS[unit.lower()] + ("" if int(count) == 1 else "s")
+    return f"{int(count)} {word} ago" if sign == "-" else f"in {int(count)} {word}"
 
 
 def is_empty(tree: object) -> bool:
@@ -126,6 +191,8 @@ def _coerce(value: Any, col_type: str) -> Any:
         raise _Bad("a value is required (use op 'isnull' to match empty)")
     if col_type in _DATE_TYPES:
         return _coerce_date(value, col_type)
+    if col_type == "time":
+        return _coerce_time(value)
     if col_type == "boolean":
         return _coerce_bool(value)
     if col_type in _NUMBER_TYPES:
@@ -140,6 +207,16 @@ def _coerce(value: Any, col_type: str) -> Any:
     if isinstance(value, (dict, list)):
         raise _Bad(f"expected a single value, got {type(value).__name__}")
     return value if isinstance(value, (int, float, bool)) else str(value)
+
+
+def _coerce_time(value: Any) -> time:
+    """A time of day: a ``time`` or ``HH:MM`` / ``HH:MM:SS`` (raises ``_Bad``)."""
+    if isinstance(value, time):
+        return value
+    try:
+        return time.fromisoformat(str(value).strip())
+    except ValueError:
+        raise _Bad(f"expected a time of day like 09:30, got {value!r}") from None
 
 
 def _coerce_bool(value: Any) -> bool:
@@ -207,10 +284,17 @@ def _period_bounds(key: str, col_type: str, today: Optional[date]) -> tuple[Any,
 
 
 class _Compiler:
-    def __init__(self, columns: dict[str, str], filterable: set[str], today: Optional[date]) -> None:
+    def __init__(
+        self,
+        columns: dict[str, str],
+        filterable: set[str],
+        today: Optional[date],
+        text_columns: Optional[set[str]] = None,
+    ) -> None:
         self.columns = columns
         self.filterable = filterable
         self.today = today
+        self.text_columns = text_columns or set()
         self.problems: list[str] = []
         self.leaves = 0
 
@@ -288,7 +372,13 @@ class _Compiler:
     def condition(self, field: str, col_type: str, op: str, value: Any, value2: Any) -> Q:
         if op == "isnull":
             flag = True if value is None else _coerce_bool(value)
+            if field in self.text_columns:
+                # A text field stores "no value" as "" far more often than NULL.
+                empty = Q(**{f"{field}__isnull": True}) | Q(**{field: ""})
+                return empty if flag else ~empty
             return Q(**{f"{field}__isnull": flag})
+        if col_type in _DATE_TYPES and op in ("=", "!=", ">", ">=", "<", "<=", "between"):
+            return self.date_condition(field, col_type, op, value, value2)
         if op == "period":
             if not is_period(value):
                 raise _Bad(f"unknown period {value!r}")
@@ -311,6 +401,62 @@ class _Compiler:
             return ~Q(**{field: coerced})
         return Q(**{f"{field}__{_CMP_LOOKUP[op]}": coerced})
 
+    def date_condition(self, field: str, col_type: str, op: str, value: Any, value2: Any) -> Q:
+        """A comparison on a date or datetime column, where a value without a
+        time means its whole day (see ``OPS``)."""
+        start, end = self.bounds(value, col_type)
+        if op == "between":
+            _, high = self.bounds(value2, col_type)
+            return Q(**{f"{field}__gte": start}) & high.upper(field)
+        if op in ("=", "!="):
+            same = Q(**{f"{field}__gte": start}) & end.upper(field) if end.is_day else Q(**{field: start})
+            return same if op == "=" else ~same
+        if op == ">=":
+            return Q(**{f"{field}__gte": start})
+        if op == "<":
+            return Q(**{f"{field}__lt": start})
+        if op == ">":
+            # After a day on a datetime column: from the next midnight.
+            return Q(**{f"{field}__gte": end.value}) if not end.inclusive else Q(**{f"{field}__gt": start})
+        return end.upper(field)  # "<="
+
+    def bounds(self, value: Any, col_type: str) -> tuple[Any, _Upper]:
+        """Where *value* starts, and how to say "up to and including it". A day
+        on a date column is itself (``<=``); on a datetime column it runs to the
+        next local midnight (``<``); an instant is itself (``<=``)."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            raise _Bad("a value is required (use op 'isnull' to match empty)")
+        day = relative_day(value, self.today)
+        if day is None and isinstance(value, date) and not isinstance(value, datetime):
+            day = value
+        if day is None and isinstance(value, str) and len(value.strip()) == 10:
+            try:
+                day = date.fromisoformat(value.strip())
+            except ValueError:
+                day = None
+        if col_type == "date":
+            if day is None:
+                day = _coerce_date(value, "date")
+            return day, _Upper(day, inclusive=True, is_day=True)
+        if day is not None:
+            from .dateranges import _local_midnight
+
+            return _local_midnight(day), _Upper(_local_midnight(day + timedelta(days=1)), inclusive=False, is_day=True)
+        instant = _coerce_date(value, col_type)
+        return instant, _Upper(instant, inclusive=True, is_day=False)
+
+
+class _Upper:
+    """The top of a date comparison: a value and whether it's included."""
+
+    def __init__(self, value: Any, *, inclusive: bool, is_day: bool) -> None:
+        self.value = value
+        self.inclusive = inclusive
+        self.is_day = is_day
+
+    def upper(self, field: str) -> Q:
+        return Q(**{f"{field}__{'lte' if self.inclusive else 'lt'}": self.value})
+
 
 def compile_filter_tree(
     tree: Any,
@@ -318,18 +464,22 @@ def compile_filter_tree(
     columns: dict[str, str],
     filterable: set[str],
     today: Optional[date] = None,
+    text_columns: Optional[set[str]] = None,
 ) -> Optional[Q]:
     """Compile *tree* to a ``Q`` (``None`` for an empty tree).
 
     ``columns`` maps column name → schema type (``Dataset.columns()``);
     ``filterable`` is the set of names the dataset allows filtering on.
     Raises :class:`FilterTreeError` listing every problem — never drops a
-    condition. ``today`` pins the date ``period`` leaves resolve against
-    (default: the local date).
+    condition. ``today`` pins the date ``period`` leaves and relative days
+    (``today-30d``) resolve against (default: the local date).
+    ``text_columns`` names the string columns that really hold text, where
+    ``isnull`` also matches ``""``; a "string" that is a UUID or JSON field
+    can't be compared with ``""``, so it's left out.
     """
     if is_empty(tree):
         return None
-    compiler = _Compiler(columns, filterable, today)
+    compiler = _Compiler(columns, filterable, today, text_columns)
     q = compiler.node(tree, "", 0)
     if compiler.problems:
         raise FilterTreeError(compiler.problems)
@@ -403,6 +553,8 @@ _OP_WORDS = {
 def _fmt_value(value: Any) -> str:
     if isinstance(value, bool):
         return "yes" if value else "no"
+    if is_relative_day(value):
+        return relative_day_label(str(value))
     if isinstance(value, str):
         when = _fmt_iso_datetime(value)
         if when is not None:

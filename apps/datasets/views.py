@@ -347,6 +347,9 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
         date preset a relative ``period``, and ``<col>__gte`` / ``__lt`` the
         bounds. Mirrors how the flat filters apply (core._filtered_qs)."""
         meta = {w["name"]: w for w in schema.get("filters", [])}
+        # A box that submits another key (a computed text column's
+        # <col>__icontains) is found by that key, and the leaf names the column.
+        params = {w["param"]: w for w in schema.get("filters", []) if w.get("param") and w["param"] != w["name"]}
         # An explicit bound on a column drops that column's preset (as the flat
         # filters apply it: explicit wins), so the tree says the same thing.
         ranged = {n.partition("__")[0] for n in filters if n.partition("__")[2] in ("gte", "lt")}
@@ -355,6 +358,9 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
             base, sep, lookup = name.partition("__")
             if sep and lookup in ("gte", "lt"):
                 leaves.append({"field": base, "op": ">=" if lookup == "gte" else "<", "value": raw})
+                continue
+            if name in params:
+                leaves.append({"field": params[name]["name"], "op": "contains", "value": raw})
                 continue
             w = meta.get(name)
             if w is None or name in ranged:
@@ -391,9 +397,10 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
 
     @staticmethod
     def _active_filters(request: HttpRequest, ds: Dataset, schema: dict[str, Any]) -> dict[str, str]:
-        """The non-empty query params that are real dataset filters (or a
-        ``<datecol>__gte``/``__lt`` bound on one)."""
-        allowed = set(ds.filter_field_names())
+        """The non-empty query params that are real dataset filters, a
+        ``<datecol>__gte``/``__lt`` bound on one, or the key a widget submits
+        in place of its column (a computed text box's ``<col>__icontains``)."""
+        allowed = set(ds.filter_field_names()) | {m["param"] for m in schema["filters"] if m.get("param")}
         out: dict[str, str] = {}
         for name, raw in request.GET.items():
             value = str(raw).strip()
@@ -412,7 +419,7 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
         for meta in schema["filters"]:
             name = meta["name"]
             widget = dict(meta)
-            widget["value"] = request.GET.get(name, "")
+            widget["value"] = request.GET.get(meta.get("param") or name, "")
             if meta.get("range"):
                 widget["gte"] = request.GET.get(f"{name}__gte", "")
                 widget["lt"] = request.GET.get(f"{name}__lt", "")

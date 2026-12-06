@@ -9,6 +9,25 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Upgrading from 0.34.1
+- **Stored date filters count whole days.** A filter-tree comparison with a date (no time) now means that whole day, so some saved metrics change: `between 2026-01-01 and 2026-01-31` now includes the 31st (it stopped before it), `= <date>` on a datetime column now matches the whole day (it matched only midnight), `> <date>` on a datetime column now starts the next day, and the flat `<col>__lte=` / `__gt=` with a date do the same. `is empty` on a text column now also counts `""`. A value with a time is unchanged. Check metrics and goals that filter on dates with `between`, `=`, `>` or `<=`.
+- **`manage.py check` may list `datasets.W002`** for a `@dataset` column declared with a type outside the vocabulary (`("team_name", "str")`). Use the name it suggests (`string`, `integer`, `boolean`…): until you do, an explicit lookup on that column (`team_name__icontains`, `<col>__gte`) is ignored and returns every row.
+
+### Added
+- **Relative days in filters**: `today`, `today-30d`, `today+2w`, `today-3m`, `today-1y` wherever a date goes (a stored filter tree, `<col>__lt=today-30d`, REST, MCP), worked out each time the filter applies, so an "older than 30 days" or "overdue" metric never goes stale. The condition builder offers them: a date's value is *on a date*, *today*, or *N days / weeks / months / years ago or from now*. Filter descriptions read them as words ("Created < 30 days ago").
+
+### Fixed
+- **`between` on dates includes its end date.** It stopped before the end date (numbers included theirs), so a month built in the condition builder as 1st to 31st dropped the 31st. A date without a time now means the whole day on every comparison; `=` with a date on a datetime column matched only midnight and now matches the day.
+- **`is empty` on a text column also matches `""`**, how text fields usually store "no value" (only on real text columns: a UUID or IP field typed as a string isn't compared with `""`).
+- **A dataset column declared with a type outside the vocabulary is flagged** (`datasets.W002`, naming the type meant: `"str"` → `"string"`). Nothing refused one, and every type-driven rule misread it; an explicit lookup on it was an unknown key, ignored, so the filter returned every row.
+- **A computed column with more than 30 values can be filtered on in the dashboards condition builder and the dataset browser.** A computed (annotated) string or number column above the dropdown ceiling (a team name, a player name) was left out of `schema()["filters"]`, so the condition builder never offered it. A string now gets a text box whose new `param` is `<col>__icontains`, so the box matches substrings as it says while the bare key stays exact; a number gets an exact `"number"` box. The condition builder offers them with the type's operators (`contains` included). Every filter in `schema()["filters"]` now carries `param`, the flat key its control submits. Reported by a downstream.
+- **A `time` column (a time of day) compares like a number.** It was offered the text operators, so "after 09:00" couldn't be written: it now takes `>` `>=` `<` `<=` `between` `in` in a filter tree (no `contains`, no `period`), the flat `<col>__gte`/`__gt`/`__lte`/`__lt` lookups, and a time picker in the condition builder. A value is `HH:MM` or `HH:MM:SS`.
+- **The condition builder shows short lists of values as buttons.** *Is any of* on a column with up to 12 known values is a set of chips to switch on and off (it was a text box for the stored values, comma separated, so a typo matched nothing; a stored value that isn't one of them shows, marked, until switched off). *Is* / *is not* on a column with up to 4 short values, and every yes/no column, is a segmented bar. Longer lists keep their dropdown.
+- **"Is empty" and "is not empty" are operators of their own** in the condition builder, in place of *is empty?* followed by a second dropdown that answered it.
+- **`between` on dates no longer cuts off its dates.** Two days, each with its *on a date* picker, squeezed the inputs to `01/01/20`; the high end now wraps onto its own line, starting with *and*.
+- **The condition builder offers *years from now*** beside days, weeks and months, as `today+1y` already worked when typed.
+- **An explicit lookup on a computed column no longer breaks the dataset browser.** `?<col>__gte=` (or `__icontains`) on an annotated column was checked against the bare model, which raised `FieldError` (a 500).
+
 ## [0.34.1] - 2026-12-05
 
 ### Upgrading from 0.34.0

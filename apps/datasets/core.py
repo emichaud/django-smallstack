@@ -54,6 +54,7 @@ _COMPARISONS = ("gte", "gt", "lte", "lt")
 _LOOKUPS_BY_TYPE: dict[str, tuple[str, ...]] = {
     "date": (*_COMPARISONS, "period"),
     "datetime": (*_COMPARISONS, "period"),
+    "time": _COMPARISONS,
     "integer": _COMPARISONS,
     "float": _COMPARISONS,
     "decimal": _COMPARISONS,
@@ -189,28 +190,6 @@ def _ratio_expr(spec: dict[str, Any]) -> Any:
         Cast(Sum(spec["num"]), FloatField()) * mult / NullIf(Sum(spec["denom"]), Value(0)),
         output_field=FloatField(),
     )
-
-
-def _parse_date_bound(raw: Any) -> Any:
-    """An ISO date or datetime string (or a date/datetime) for a comparison
-    bound. None when unparseable; the caller refuses it (see _apply_lookup)."""
-    from datetime import date, datetime
-
-    if isinstance(raw, (date, datetime)):  # an in-process caller's own value
-        return raw
-    if not isinstance(raw, str):
-        return None
-    text = raw.strip()
-    if not text:
-        return None
-    try:
-        return datetime.fromisoformat(text)
-    except ValueError:
-        pass
-    try:
-        return date.fromisoformat(text)
-    except ValueError:
-        return None
 
 
 def _parse_number(raw: Any, *, whole: bool = False) -> Any:
@@ -439,7 +418,39 @@ class Dataset:
         Raises ``FilterTreeError`` (a ValueError → HTTP 400) on any problem —
         a condition is never silently dropped (see filter_tree.py)."""
         types = self.filter_column_types()
-        return compile_filter_tree(filter_tree, columns=types, filterable=set(types))
+        return compile_filter_tree(
+            filter_tree, columns=types, filterable=set(types), text_columns=self.text_column_names()
+        )
+
+    def text_column_names(self) -> set[str]:
+        """Filterable string columns that really hold text (a ``CharField`` /
+        ``TextField``, or an annotation with that output), where "is empty"
+        also means ``""``. A "string" column that is a UUID, JSON or file field
+        can't be compared with ``""``, so it isn't one. DB-free."""
+        from django.db import models as _m
+
+        text = (_m.CharField, _m.TextField)
+        names = {n for n, t in self.filter_column_types().items() if t == "string"}
+        out: set[str] = set()
+        annotations: dict[str, Any] = {}
+        try:
+            annotations = dict(self._queryset().query.annotations)
+        except Exception:  # noqa: BLE001 — a dataset that can't build has no annotations to read
+            logger.debug("Dataset %s couldn't build its queryset to read its columns", self.key, exc_info=True)
+        for name in names:
+            if name in annotations:
+                try:
+                    if isinstance(annotations[name].output_field, text):
+                        out.add(name)
+                except Exception:  # noqa: BLE001 — mixed-type expression: not known to be text
+                    pass
+                continue
+            try:
+                if isinstance(self.model._meta.get_field(name), text):
+                    out.add(name)
+            except Exception:  # noqa: BLE001 — not a model field
+                continue
+        return out
 
     def validate_filter_tree(self, filter_tree: Any) -> list[str]:
         """Every problem with *filter_tree* on this dataset (empty = valid)."""
@@ -620,6 +631,9 @@ class Dataset:
                 # The filter-tree operators this column accepts (a builder's
                 # op dropdown) and its schema type (value coercion).
                 meta["column_type"] = col_types.get(name, "string")
+                # The flat key a widget submits: the column itself, except a
+                # computed text column's box, which says <col>__icontains.
+                meta.setdefault("param", name)
                 meta["ops"] = ops_for_type(col_types.get(name, "string"))
                 # The flat-key suffixes it accepts (<col>__gt=…, <col>__period=mtd).
                 meta["lookups"] = list(_LOOKUPS_BY_TYPE.get(col_types.get(name, "string"), ()))
@@ -648,23 +662,32 @@ class Dataset:
         """Filter-widget metadata for a COMPUTED (annotated) column.
 
         Mirrors ``_build_filter_meta``'s conventions, including its
-        distinct-value probe, so the widget and the comparison agree. That
-        pairing is the whole point: in this framework a **choice widget means
-        an exact match** and a text widget means ``icontains`` — and computed
-        columns always compare exactly (see ``_filter_annotated_column``), so
-        a dropdown is the only widget whose semantics we can honour.
+        distinct-value probe, so the widget and the comparison agree: a
+        **choice widget means an exact match** and a **text widget means
+        ``icontains``**. A computed column's bare flat key always compares
+        exactly (``_filter_annotated_column``), so:
 
-        Returns ``None`` — i.e. advertise nothing, as before — when we cannot:
+        * up to ``_COMPUTED_CHOICE_MAX`` distinct values: a dropdown (exact);
+        * more, on a text column: a text box whose ``param`` is
+          ``<col>__icontains``, the explicit lookup that does match substrings.
+          The browse bar submits that key; the bare key stays exact for
+          stored filters, REST and MCP;
+        * more, on a number column: ``"number"``, an exact-value box.
+
+        The condition builder offers whatever is advertised here with the
+        column type's operators (``contains`` compiles to ``icontains``, which
+        applies to an annotation as to a field), so a high-cardinality column
+        is no longer missing from it (a team name, a player name).
+
+        Returns ``None`` (advertise nothing) only when it can't be honoured:
 
         * the name isn't an annotation (nothing to introspect);
         * the annotation is an **aggregate** (the distinct probe would mean a
           GROUP BY over the whole table, and the filter is a HAVING clause);
-        * there are too many distinct values, which would need a text box
-          promising substring matching that the exact comparison won't deliver.
+        * too many values and a type Django can't tell (no ``output_field``).
 
-        The filter itself still applies in every one of those cases; it just
-        isn't offered as a control. Honest beats convenient — a widget that
-        lies is worse than no widget.
+        The filter itself still applies in every case; not offered isn't
+        unsupported.
         """
         from django.db import models as _m
 
@@ -708,6 +731,21 @@ class Dataset:
         try:
             qs = self._queryset()
             if qs.values(name).distinct().count() > self._COMPUTED_CHOICE_MAX:
+                # The box's key must be a lookup the column's *declared* type
+                # takes (_LOOKUPS_BY_TYPE): otherwise it's an unknown flat key,
+                # ignored, and the box would narrow nothing.
+                declared = self.filter_column_types().get(name)
+                if isinstance(output_field, (_m.CharField, _m.TextField)) and declared == "string":
+                    meta["type"] = "text"
+                    meta["param"] = f"{name}__icontains"
+                    return meta
+                if isinstance(output_field, (_m.IntegerField, _m.FloatField, _m.DecimalField)) and declared in (
+                    "integer",
+                    "float",
+                    "decimal",
+                ):
+                    meta["type"] = "number"
+                    return meta
                 return None
             values = qs.values_list(name, flat=True).distinct().order_by(name)[: self._COMPUTED_CHOICE_MAX]
             choices = [("", "All")] + [(str(v), str(v)) for v in values if v is not None]
@@ -830,7 +868,12 @@ class Dataset:
         for a page that shows the problem instead of an error."""
         lookups, _flat = self._split_range_filters(filters or {})
         types = self.filter_column_types()
-        empty = self.model._default_manager.none()
+        # The dataset's own queryset, emptied: a lookup on a computed column
+        # names an annotation the bare model doesn't have (a FieldError → 500).
+        try:
+            empty = self._queryset().none()
+        except Exception:  # noqa: BLE001 — a dataset that can't build: check against the model
+            empty = self.model._default_manager.none()
         problems = []
         for key, raw in lookups.items():
             if raw in (None, ""):
@@ -858,11 +901,30 @@ class Dataset:
                 raise ValueError(f"{key}: unknown period {raw!r}")
             return qs.filter(**{f"{base}__gte": bounds[0], f"{base}__lt": bounds[1]})
         if typ in _DATE_TYPES:
-            parsed = _parse_date_bound(raw)
-            kind = "an ISO date or datetime"
-        else:
-            parsed = _parse_number(raw, whole=typ == "integer")
-            kind = "a whole number" if typ == "integer" else "a number"
+            # The filter tree's comparison, so a day means the whole day and a
+            # relative day (today-30d) works here as in a stored filter.
+            from datetime import date, datetime
+
+            from .filter_tree import FilterTreeError
+
+            op = {"gte": ">=", "gt": ">", "lte": "<=", "lt": "<"}[lookup]
+            leaf = raw.isoformat() if isinstance(raw, (date, datetime)) else raw
+            try:
+                q = compile_filter_tree(
+                    {"field": base, "op": op, "value": leaf}, columns={base: typ}, filterable={base}
+                )
+            except FilterTreeError:
+                raise ValueError(f"{key}: {raw!r} isn't an ISO date or datetime, or a day like today-30d") from None
+            return qs.filter(q)
+        if typ == "time":
+            from datetime import time
+
+            try:
+                return qs.filter(**{key: raw if isinstance(raw, time) else time.fromisoformat(str(raw).strip())})
+            except ValueError:
+                raise ValueError(f"{key}: {raw!r} isn't a time of day like 09:30") from None
+        parsed = _parse_number(raw, whole=typ == "integer")
+        kind = "a whole number" if typ == "integer" else "a number"
         if parsed is None:
             raise ValueError(f"{key}: {raw!r} isn't {kind}")
         return qs.filter(**{key: parsed})

@@ -71,10 +71,10 @@ def _bucket_dimension(field: str, args: dict) -> dict | None:
 
 #: Tool-argument help for each explicit lookup suffix (``core._LOOKUPS_BY_TYPE``).
 _LOOKUP_HELP = {
-    "gte": "{name} at or above this value (dates: ISO, inclusive).",
-    "gt": "{name} above this value.",
-    "lte": "{name} at or below this value.",
-    "lt": "{name} below this value (dates: ISO, exclusive).",
+    "gte": "{name} at or above this value (dates: ISO or a relative day like today-30d; a day includes all of it).",
+    "gt": "{name} above this value (dates: after that whole day).",
+    "lte": "{name} at or below this value (dates: through the end of that day).",
+    "lt": "{name} below this value (dates: before that day starts).",
     "period": "{name} within a relative period: today, yesterday, wtd, mtd, qtd, ytd, last_<N>, … "
     "(describe_dataset lists them).",
     "ne": "{name} is not this value (rows without one are kept).",
@@ -112,7 +112,9 @@ def _input_schema(dfn: DatasetDef) -> dict[str, Any]:
             "Nested AND/OR filter, AND-ed with the flat filter args: "
             '{"and": [{"field": "status", "op": "=", "value": "open"}, '
             '{"or": [...]}, {"field": "created_at", "op": "period", "value": "mtd"}]}. '
-            "Ops: = != > >= < <= between(value,value2) in(list) contains isnull period. "
+            "Ops: = != > >= < <= between(value,value2, both included) in(list) contains isnull period. "
+            "Dates: a day (2026-01-31) means that whole day; a relative day is today, today-30d, "
+            "today+2w, today-3m, today-1y (worked out when applied). "
             "Call describe_dataset for each field's ops and the period keys."
         ),
     }
