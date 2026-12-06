@@ -17,8 +17,8 @@ from apps.datasets.core import get_dataset
 from apps.datasets.dateranges import is_period
 from apps.datasets.registry import get_def, user_may_read
 
-from .metrics import FORMATS, all_aggs_available, effective_tree, evaluate, request_for
-from .models import SOURCE_DATASET, SOURCE_RATE, SOURCES, Metric, Report
+from .metrics import FORMATS, MANUAL_AGGS, all_aggs_available, effective_tree, evaluate, request_for
+from .models import SOURCE_DATASET, SOURCE_MANUAL, SOURCE_RATE, SOURCES, Metric, Report
 from .periods import NO_PERIOD_FIELD_NOTE, period_problem
 from .reports import present_report, report_matrix
 
@@ -63,6 +63,11 @@ def unsaved_metric(user: Any, payload: dict[str, Any]) -> tuple[Optional[Metric]
             if side and (part is None or not part.can_view(user)):
                 # A key you can't open reads as unknown, as an unreadable dataset does.
                 problems.append(f"no metric {side!r} — list the metrics you may use first")
+    if source == SOURCE_MANUAL and payload.get("agg") not in (None, ""):
+        # As create_metric refuses it (OPS51), rather than previewing it as latest.
+        manual = [c for c, _label in MANUAL_AGGS]
+        if str(payload["agg"]) not in manual:
+            problems.append(f"agg: a metric entered by hand rolls up with {', '.join(manual)}")
     for name, vocabulary in (("agg", all_aggs_available()), ("format", FORMATS)):
         allowed = [c for c, _label in vocabulary]
         if getattr(metric, name) not in allowed:

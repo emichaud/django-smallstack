@@ -330,6 +330,14 @@ class ComponentType:
     #: saved card of this type over a metric can be a goal (``goals.py``); the
     #: goal takes the card's metric, number format and unit.
     single_value: bool = False
+    #: What the card shows, as data, for an agent checking a dashboard
+    #: (``dashboard_snapshot`` / ``boards/<slug>/values/``): ``(cell, ctx) ->
+    #: {...}`` merged into the cell's entry, JSON-able, e.g. ``{"groups": [...]}``
+    #: for a chart split by a column, ``{"series": [...]}`` for one over time,
+    #: ``{"rows": [...]}`` for a table, ``{"events": [...]}`` for a calendar.
+    #: Called only for a card its viewer may read. ``None``: the entry has no
+    #: values beyond the cell's definition (a one-number design has ``result``).
+    values: Optional[Callable[[dict[str, Any], CellContext], dict[str, Any]]] = None
 
 
 _TYPES: dict[str, ComponentType] = {}

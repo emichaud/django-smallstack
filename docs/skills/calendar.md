@@ -113,6 +113,9 @@ Both go in an app's `datasets.py` (autodiscovered with `views.py`). Rules:
   may not see is reported as *unknown*, not forbidden (existence doesn't leak).
   An `authenticated` calendar **must scope its rows per user** via the dataset
   function's `request` arg — every surface passes the calling user's request.
+  With `@calendar_dataset`, `access` is the dataset's tier too (`authenticated`
+  = the dataset's `auth`), so metrics and dashboards can use it in one
+  declaration; `dataset_access="staff"` keeps the dataset to staff.
 - A spec whose dataset never registered (bundled set off, typo) is simply
   absent from `iter_calendars()`; `get_calendar(key)` returns `None`.
 

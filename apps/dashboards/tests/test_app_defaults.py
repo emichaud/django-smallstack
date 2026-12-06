@@ -259,3 +259,17 @@ def test_the_page_says_where_a_default_came_from_and_resets_it(client, staff):
     assert client.get(reverse("dashboards_default_reset", args=["metric", mine.pk])).status_code == 404
     client.force_login(User.objects.create_user("viewer", password="x"))
     assert client.get(reset).status_code == 404
+
+
+def test_a_goals_card_naming_the_bundles_own_goal_list_works_on_the_first_sync():
+    # C3-2: dashboards were applied before goal lists, so the card's goal list
+    # wasn't there yet: "not applied" on the first sync, created on the second.
+    goals_card = {"id": "g", "type": "goals", "options": {"goal_list": "website-goals"}, "x": 6, "y": 0, "w": 4, "h": 3}
+    spec = bundle()
+    spec.dashboards[0]["layout"].append(goals_card)
+    register_defaults(spec)
+    out = StringIO()
+    call_command("dashboard_defaults", "--app", APP, stdout=out)
+    assert "6 created." in out.getvalue() and "not applied" not in out.getvalue(), out.getvalue()
+    board = Dashboard.objects.get(slug="website-overview")
+    assert board.cell("g")["options"]["goal_list"] == "website-goals"
