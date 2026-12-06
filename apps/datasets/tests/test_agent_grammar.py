@@ -136,9 +136,9 @@ def test_query_tool_describes_each_lookup_by_its_columns_type(bearer):
     assert "relative day" not in props["response_time_ms__gte"]["description"]
     assert "HH:MM" in props["at_time__gte"]["description"] and "relative" not in props["at_time__gte"]["description"]
     assert "today-30d" in props["timestamp__lt"]["description"]
-    # The bare date arg lists its presets and points at the lookups.
+    # The bare date arg lists what it takes (V1-7: not only the presets) and points at the lookups.
     bare = props["timestamp"]["description"]
-    assert "today, yesterday, week" in bare and "timestamp__gte" in bare
+    assert "yesterday" in bare and "today-3d" in bare and "mtd" in bare and "timestamp__gte" in bare
 
 
 # -- T3-2: a bad date in a tree teaches the forms --------------------------------------------------

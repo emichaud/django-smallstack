@@ -104,23 +104,35 @@ def _lookup_help(col_type: str, lookup: str, name: str) -> str:
     return text.format(name=name)
 
 
+_EMPTY_HELP = " __empty__ matches rows with no value (NULL, or '' on text), as op isnull does in a filter_tree."
+
+
 def _bare_help(col_type: str, name: str) -> str:
-    """The description of the bare ``<name>`` filter arg for a column of *col_type*."""
+    """The description of the bare ``<name>`` filter arg for a column of *col_type*
+    (what ``Dataset.flat_leaf`` takes)."""
     if col_type in ("date", "datetime"):
-        return (
-            f"Filter by {name}: one of today, yesterday, week (the 7 days ending today), month, year. "
-            f"For a day, a range or a relative day use {name}__gte / {name}__lte / {name}__period."
+        text = (
+            f"Filter by {name}: a day (2026-01-31, all of it), a datetime (2026-01-31T14:00), a relative day "
+            "(today, today-3d, today+2w), a period key (mtd, last_30, … see describe_dataset) or "
+            "today/yesterday/week/month/year. "
+            f"Ranges: {name}__gte / {name}__lte / {name}__period."
         )
-    if col_type == "time":
-        return f"Filter by {name}: exactly this time of day, HH:MM. Ranges: {name}__gte / {name}__lt."
-    if col_type == "boolean":
-        return f"Filter by {name}: true or false."
-    return f"Filter by {name} (exact value)."
+    elif col_type == "time":
+        text = f"Filter by {name}: exactly this time of day, H:MM or HH:MM[:SS]. Ranges: {name}__gte / {name}__lt."
+    elif col_type == "boolean":
+        text = f"Filter by {name}: true or false."
+    elif col_type in ("integer", "float", "decimal"):
+        text = f"Filter by {name}: exactly this number. Ranges: {name}__gte / {name}__lt."
+    elif col_type == "fk":
+        text = f"Filter by {name}: the related row's id."
+    else:
+        text = f"Filter by {name} (exact value)."
+    return text + _EMPTY_HELP
 
 
 def _input_schema(dfn: DatasetDef) -> dict[str, Any]:
     """JSON Schema for a dataset tool. Filter field names are derived DB-free."""
-    from .core import _AGG_NAMES, Dataset, _lookups_for
+    from .core import _AGG_NAMES, Dataset
 
     props: dict[str, Any] = {}
     declared_measures: list[str] = []
@@ -131,7 +143,7 @@ def _input_schema(dfn: DatasetDef) -> dict[str, Any]:
             props[fname] = {"type": "string", "description": _bare_help(types.get(fname, ""), fname)}
         # The explicit lookups each column's type takes, alongside its bare key.
         for fname in ds.filter_field_names():
-            for lookup in _lookups_for(types.get(fname, "string")):
+            for lookup in ds.column_lookups(fname):
                 props[f"{fname}__{lookup}"] = {
                     "type": "string",
                     "description": _lookup_help(types.get(fname, ""), lookup, fname),

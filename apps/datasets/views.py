@@ -32,7 +32,7 @@ from apps.smallstack.mixins import StaffRequiredMixin
 from apps.smallstack.pagination import PAGE_SIZE_CHOICES, paginate_queryset
 from apps.smallstack.sorting import build_sort_headers
 
-from .core import Dataset, _lookups_for, get_dataset, list_datasets
+from .core import Dataset, get_dataset, list_datasets
 from .filter_tree import and_trees, describe_filter_tree, is_empty
 from .framework import is_framework_dataset
 from .registry import get_def, user_may_view_model
@@ -406,25 +406,24 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
         column's bare key, or ``<col>__<lookup>`` for any lookup its type takes
         (``__gte`` ``__gt`` ``__lte`` ``__lt`` ``__period`` ``__ne``
         ``__icontains``), so a REST address pasted here shows the rows REST
-        does. Second, the problems: a lookup the column doesn't take is
-        refused, not dropped (the page would show every row). A name that
-        isn't a column at all is somebody else's parameter and is left alone."""
+        does. Second, the problems, as REST gives an API caller: a key that
+        isn't a filter, a lookup the column doesn't take, a value a choices
+        column can't hold. Each is refused, not dropped (the page would show
+        every row, or a silent 0)."""
         types = ds.filter_column_types()
         out: dict[str, str] = {}
-        refused: list[str] = []
         for name, raw in request.GET.items():
             value = str(raw).strip()
             if not value or name in _PAGE_PARAMS:
                 continue
             base, sep, lookup = name.partition("__")
-            if name in types:
+            if name in types or (sep and base in types and lookup in ds.column_lookups(base)):
                 out[name] = value
-            elif sep and base in types:
-                if lookup in _lookups_for(types[base]):
-                    out[name] = value
-                else:
-                    takes = ", ".join(f"{base}__{x}" for x in _lookups_for(types[base])) or "no lookups"
-                    refused.append(f"{name}: {base!r} doesn't take {lookup!r} (it takes {takes})")
+        # Everything else in the address is said, the same way for each: a key
+        # that isn't a filter, a lookup the column doesn't take, a value its
+        # choices can't hold. The page shows no rows rather than the wrong ones.
+        given = {n: str(v).strip() for n, v in request.GET.items() if str(v).strip() and n not in _PAGE_PARAMS}
+        refused = ds.unknown_filter_problems(given, options=sorted(_PAGE_PARAMS))
         return out, refused
 
     @staticmethod
