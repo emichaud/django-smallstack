@@ -93,3 +93,59 @@ def test_a_hand_built_post_with_a_losing_version_gets_the_form_back_not_a_500(pa
     assert resp.status_code == 200 and "changed since you read it" in html and "Reload this page" in html
     stored = Dashboard.objects.get(slug="y1-settings")
     assert stored.cell("c2")["title"] == "AGENT" and "title" not in stored.cell("c1")
+
+
+# -- Z1-1: a layout write at the same moment as a settings save ----------------------
+
+
+@pytest.fixture
+def settings_save_meanwhile(monkeypatch):
+    """Between a layout write's checks and its save, a settings save lands: the
+    board renamed and made personal (as Z1's race_vis2.py did at once)."""
+    original = dashboard_forms.DashboardForm.clean
+    done = {"once": False}
+
+    def clean(self):
+        cleaned = original(self)
+        if "layout" in self.fields and not done["once"]:
+            done["once"] = True
+            owner = User.objects.get(username="y1-staff")
+            Dashboard.objects.filter(slug="y1-settings").update(name="Made personal", owner=owner)
+        return cleaned
+
+    monkeypatch.setattr(dashboard_forms.DashboardForm, "clean", clean)
+
+
+def test_a_layout_write_never_undoes_a_settings_change_made_meanwhile(page, board, settings_save_meanwhile):
+    from apps.smallstack.models import APIToken
+
+    staff = User.objects.get(username="y1-staff")
+    raw = APIToken.create_token(user=staff, name="t", access_level="staff")[1]
+    rest = Client(headers={"authorization": f"Bearer {raw}"})
+    read = rest.get(f"/smallstack/api/dashboards/boards/{board.pk}/").json()
+    layout = [{**c, "title": "AGENT"} if c["id"] == "c2" else c for c in read["layout"]]
+    resp = rest.patch(
+        f"/smallstack/api/dashboards/boards/{board.pk}/",
+        json.dumps({"layout": layout, "version": read["version"]}),
+        "application/json",
+    )
+    assert resp.status_code == 200, resp.json()
+    stored = Dashboard.objects.get(slug="y1-settings")
+    assert stored.cell("c2")["title"] == "AGENT"  # the layout write landed
+    assert stored.name == "Made personal" and stored.owner == staff  # and didn't put the settings back
+
+
+# -- Z1-2: a crafted settings POST with a stale version says so ------------------------
+
+
+def test_a_stale_version_on_the_settings_page_shows_the_error(page, board):
+    stale = layout_version(board.layout)
+    Dashboard.objects.filter(pk=board.pk).update(layout=[_note("c9", 0, "agent")])
+    layout = [_note("c1", 0, "mine")]
+    resp = page.post(
+        f"/smallstack/dashboards/boards/{board.pk}/edit/",
+        _settings_post(board, layout=json.dumps(layout), version=stale),
+    )
+    html = resp.content.decode()
+    assert resp.status_code == 200 and "changed since you read it" in html and "Reload this page" in html
+    assert [c["id"] for c in Dashboard.objects.get(pk=board.pk).layout] == ["c9"]
