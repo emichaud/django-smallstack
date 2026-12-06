@@ -147,3 +147,29 @@ def test_the_superuser_control_sees_it(world):
     # The probe works: the filter is visible to someone who can open the data on each kind of surface.
     assert {"rest /smallstack/api/dashboards/metrics/", "mcp get_metric", "mcp get_component"} <= seen, seen
     assert any(name.startswith("html ") for name in seen), seen
+
+
+# -- Z1-5: the sc CLI's --user answers "what this user sees" -------------------------
+
+
+@pytest.mark.parametrize("model_token", ["metric", "component", "dashboard"])
+def test_sc_get_and_ls_as_a_user_hide_what_they_cant_open(world, model_token):
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    User.objects.create_user("rr-sc-alice", password="x")
+    pk = {"metric": world["metric"].pk, "component": world["component"].pk, "dashboard": world["board"].pk}[model_token]
+    token = {
+        "metric": "smallstack_dashboards.metric",
+        "component": "smallstack_dashboards.component",
+        "dashboard": "smallstack_dashboards.dashboard",
+    }[model_token]
+    as_alice, as_admin = StringIO(), StringIO()
+    call_command("sc", "get", token, str(pk), "--user", "rr-sc-alice", "--json", stdout=as_alice)
+    call_command("sc", "get", token, str(pk), "--json", stdout=as_admin)
+    assert NEEDLE not in as_alice.getvalue() and "restricted" in as_alice.getvalue()
+    assert NEEDLE in as_admin.getvalue()  # without --user: the local admin's view, as before
+    listed = StringIO()
+    call_command("sc", "ls", token, "--user", "rr-sc-alice", "--json", stdout=listed)
+    assert NEEDLE not in listed.getvalue()
