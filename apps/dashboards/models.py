@@ -261,6 +261,16 @@ class OwnedModel(models.Model):
         """Shipped by an app (``provided_by``), not made here."""
         return bool(self.provided_by)
 
+    #: Columns this write doesn't write (a partial save, or a form that didn't
+    #: change them): clean() doesn't check those, which may have changed under it
+    #: (a deleted metric's row a report still listed when this write read it).
+    #: Not a field.
+    unwritten_fields: frozenset[str] = frozenset()
+
+    def checks(self, field: str) -> bool:
+        """Whether this write checks *field* (it writes it)."""
+        return field not in self.unwritten_fields
+
     def save(self, *args: Any, **kwargs: Any) -> None:
         # The one gate: an invalid row never reaches the table, whichever
         # surface wrote it (form, REST, MCP, shell, seed command). Archiving or
@@ -268,6 +278,28 @@ class OwnedModel(models.Model):
         # because the row stopped validating since: say a metric it draws went
         # personal. The next real edit still has to fix that.
         update_fields = kwargs.get("update_fields")
+        if update_fields is not None and "owner" not in update_fields:
+            # Unwritten columns aren't checked; a change of owner checks them all
+            # (what's valid depends on whose it is).
+            self.unwritten_fields = frozenset(f.name for f in self._meta.concrete_fields) - set(update_fields)
+        else:
+            self.unwritten_fields = frozenset()
+        if update_fields is not None and self.pk:
+            from django.db import transaction
+
+            with transaction.atomic():
+                # A partial save takes the columns it doesn't write from the row as
+                # stored now, so validation and every post_save receiver see the row
+                # after the write, not this writer's older read (Q1-2, for every kind).
+                written = set(update_fields)
+                unwritten = [f for f in self._meta.concrete_fields if f.name not in written and not f.primary_key]
+                current = type(self).objects.filter(pk=self.pk).values(*[f.attname for f in unwritten]).first()
+                for f in unwritten if current is not None else []:
+                    setattr(self, f.attname, current[f.attname])
+                if not set(update_fields) <= BOOKKEEPING_FIELDS:
+                    self.full_clean()
+                super().save(*args, **kwargs)
+            return
         if update_fields is None or not set(update_fields) <= BOOKKEEPING_FIELDS:
             self.full_clean()
         super().save(*args, **kwargs)
@@ -1226,11 +1258,12 @@ class GoalList(OwnedModel):
         errors: dict[str, list[str]] = {}
         if self.default_period and not is_period(self.default_period):
             errors["default_period"] = [f"{self.default_period!r} is not a known period."]
-        sections, problems = normalize_sections(self.sections, owner_id=self.owner_id)
-        if problems:
-            errors["sections"] = problems
-        else:
-            self.sections = sections
+        if self.checks("sections"):  # not this write's: left as stored (Q3-5)
+            sections, problems = normalize_sections(self.sections, owner_id=self.owner_id)
+            if problems:
+                errors["sections"] = problems
+            else:
+                self.sections = sections
         if errors:
             raise ValidationError(errors)
 
@@ -1370,7 +1403,9 @@ class Report(OwnedModel):
 
         errors: dict[str, list[str]] = {}
         items = self.items if self.items not in (None, "") else []
-        if not isinstance(items, list):
+        if not self.checks("items"):
+            pass  # not this write's: a rename doesn't answer for a row a delete just removed (Q3-5)
+        elif not isinstance(items, list):
             errors["items"] = ["items must be a list of {metric, label?} rows"]
         else:
             if len(items) > self.MAX_ITEMS:
@@ -1563,31 +1598,50 @@ def detach_metric(metric: Metric, user: Any) -> tuple[int, int]:
                 cards += len(d.layout) - len(kept)
                 d.layout = kept
                 d.save(update_fields=["layout", "updated_at"])
-    for r in Report.objects.editable_by(user):
-        kept_items = [i for i in r.items if not (isinstance(i, dict) and i.get("metric") == metric.key)]
-        if len(kept_items) != len(r.items):
-            rows += len(r.items) - len(kept_items)
-            r.items = kept_items
-            r.save()
-    for g in GoalList.objects.editable_by(user):
-        before = len(g.goals())
-        g.sections = [
-            {
-                **sec,
-                "goals": [
-                    x
-                    for x in sec.get("goals", [])
-                    if x.get("metric") != metric.key and x.get("component") not in saved_keys
-                ],
-            }
-            for sec in g.sections
-            if isinstance(sec, dict)
-        ]
-        if len(g.goals()) != before:
-            rows += before - len(g.goals())
-            g.save()
+    from django.db import transaction
+
+    for pk in Report.objects.editable_by(user).values_list("pk", flat=True):
+        # Each report as stored now, locked to the write, and only its items
+        # written: a rename made at the same moment stays (Q3-5).
+        with transaction.atomic():
+            r = Report.objects.select_for_update().filter(pk=pk).first()
+            if r is None:
+                continue
+            kept_items = [i for i in r.items if not (isinstance(i, dict) and i.get("metric") == metric.key)]
+            if len(kept_items) != len(r.items):
+                rows += len(r.items) - len(kept_items)
+                r.items = kept_items
+                r.save(update_fields=["items", "updated_at"])
+    for gpk in GoalList.objects.editable_by(user).values_list("pk", flat=True):
+        with transaction.atomic():
+            rows += _detach_from_goal_list(gpk, metric.key, saved_keys)
     saved_cards.delete()
     return cards, rows
+
+
+def _detach_from_goal_list(pk: Any, metric_key: str, saved_keys: set[str]) -> int:
+    """A goal list without *metric_key*'s goals, written alone (sections), from
+    the row as stored now (call in a transaction): the goals it removed."""
+    g = GoalList.objects.select_for_update().filter(pk=pk).first()
+    if g is None:
+        return 0
+    before = len(g.goals())
+    g.sections = [
+        {
+            **sec,
+            "goals": [
+                x
+                for x in sec.get("goals", [])
+                if x.get("metric") != metric_key and x.get("component") not in saved_keys
+            ],
+        }
+        for sec in g.sections
+        if isinstance(sec, dict)
+    ]
+    removed = before - len(g.goals())
+    if removed:
+        g.save(update_fields=["sections", "updated_at"])
+    return removed
 
 
 class RemovedDefault(models.Model):

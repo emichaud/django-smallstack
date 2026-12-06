@@ -1,0 +1,3 @@
+{% comment %}What this edit page showed when it was opened (Q1-1, Q3-5, Q4-2): a field the person leaves as they saw it keeps whatever is stored now, and one they changed that someone else changed too comes back as a conflict, with the way on.{% endcomment %}
+{% if form.opened_value %}<input type="hidden" name="opened" value="{{ form.opened_value }}">{% elif form.data.opened %}<input type="hidden" name="opened" value="{{ form.data.opened }}">{% endif %}
+{% if form.conflict %}<p class="crud-error" role="alert"><a href="{{ request.path }}">Reload this page</a> to see it as it is now.</p>{% endif %}

@@ -824,7 +824,21 @@ def goal_values(goal_list: "GoalList", request: HttpRequest, *, period: Optional
 def add_goal(goal_list: "GoalList", goal: dict[str, Any], section: str = "") -> dict[str, Any]:
     """Append *goal* to the section titled *section* (matched ignoring case),
     starting that section at the end when there's none; saves, so the model's
-    validation applies. Returns the goal as stored (with its ``id``)."""
+    validation applies. Returns the goal as stored (with its ``id``). The list
+    is read as stored now, under the row lock, and only its sections written: a
+    change made since the caller read it stays (Q3-5)."""
+    from django.db import transaction
+
+    from .models import GoalList
+
+    with transaction.atomic():
+        fresh = GoalList.objects.select_for_update().filter(pk=goal_list.pk).first()
+        if fresh is not None:
+            goal_list.sections = fresh.sections
+        return _append_goal(goal_list, goal, section)
+
+
+def _append_goal(goal_list: "GoalList", goal: dict[str, Any], section: str) -> dict[str, Any]:
     sections = [dict(s, goals=list(s.get("goals", []))) for s in goal_list.sections if isinstance(s, dict)]
     title = (section or "").strip()
     target = next((s for s in sections if (s.get("title") or "").strip().lower() == title.lower()), None)
@@ -835,7 +849,7 @@ def add_goal(goal_list: "GoalList", goal: dict[str, Any], section: str = "") -> 
     clean.pop("id", None)
     target["goals"].append(clean)
     goal_list.sections = sections
-    goal_list.save()
+    goal_list.save(update_fields=["sections", "updated_at"])
     for s in goal_list.sections:
         if (s.get("title") or "").strip().lower() == title.lower() and s["goals"]:
             return dict(s["goals"][-1])
