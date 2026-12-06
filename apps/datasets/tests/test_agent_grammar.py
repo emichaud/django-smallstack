@@ -66,7 +66,10 @@ def bearer(admin):
 def _rpc(bearer: str, method: str, params: dict | None = None) -> dict:
     body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
     resp = Client().post(
-        "/mcp", data=json.dumps(body), content_type="application/json", HTTP_HOST="localhost",
+        "/mcp",
+        data=json.dumps(body),
+        content_type="application/json",
+        HTTP_HOST="localhost",
         HTTP_AUTHORIZATION=bearer,
     )
     assert resp.status_code == 200, resp.content
@@ -108,7 +111,7 @@ def test_every_tool_taking_a_filter_tree_teaches_the_value_grammar(bearer):
     }
     assert _TREE_TOOLS <= set(takes_tree), _TREE_TOOLS - set(takes_tree)
     for name, text in takes_tree.items():
-        for must in ("today-30d", "whole day", "HH:MM", "includes both ends", 'on a text column', "site's time zone"):
+        for must in ("today-30d", "whole day", "HH:MM", "includes both ends", "on a text column", "site's time zone"):
             assert must in text, f"{name}: {must!r} missing"
 
 
@@ -185,15 +188,22 @@ def test_a_choice_reads_as_its_label(bearer):
     from apps.dashboards.models import Metric
 
     m = Metric.objects.create(
-        key="g_choice", name="G", dataset=KEY, agg="count",
+        key="g_choice",
+        name="G",
+        dataset=KEY,
+        agg="count",
         filter_tree={"field": "method", "op": "in", "value": ["GET", "POST"]},
     )
     # No choices on RequestLog.method: values read as they are.
     assert m.filter_summary.endswith("in GET, POST")
-    assert describe_filter_tree(
-        {"field": "priority", "op": "in", "value": ["high", "low"]}, {"priority": "Priority"},
-        {"priority": {"high": "High", "low": "Low"}},
-    ) == "Priority in High, Low"
+    assert (
+        describe_filter_tree(
+            {"field": "priority", "op": "in", "value": ["high", "low"]},
+            {"priority": "Priority"},
+            {"priority": {"high": "High", "low": "Low"}},
+        )
+        == "Priority in High, Low"
+    )
 
 
 #: Trees over one dataset's columns. Every pair that reads the same must compile
