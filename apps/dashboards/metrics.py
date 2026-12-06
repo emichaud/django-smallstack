@@ -354,7 +354,7 @@ def evaluate(
     result.summary = (
         metric.filter_summary
         if metric.is_manual
-        else describe_filter_tree(effective_tree(metric, applied, extra_tree), ds.column_labels())
+        else describe_filter_tree(effective_tree(metric, applied, extra_tree), ds.column_labels(), ds.choice_labels())
     )
     if not may_read(metric, getattr(request, "user", None)):
         result.restricted = True

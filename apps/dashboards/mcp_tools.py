@@ -38,6 +38,8 @@ import logging
 from datetime import timedelta
 from typing import Any
 
+from apps.datasets.filter_tree import FILTER_TREE_TOOL_DOC
+
 logger = logging.getLogger(__name__)
 
 _CADENCES = ["hourly", "daily", "weekly", "monthly", "quarterly"]
@@ -617,11 +619,9 @@ def _report_values(args: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-_FILTER_TREE_DOC = (
-    'Nested AND/OR filter: {"and": [{"field": "status", "op": "=", "value": "open"}, {"or": [...]}, '
-    '{"field": "created_at", "op": "period", "value": "mtd"}]}. Ops: = != > >= < <= between(value,value2) '
-    "in(list) contains isnull period. describe_dataset lists each field's ops and the period keys."
-)
+#: The filter-tree argument's description on every dashboards tool that takes
+#: one (the CRUD create/update_metric and _component say the same, views.py).
+_FILTER_TREE_DOC = FILTER_TREE_TOOL_DOC
 
 
 def register_dashboard_tools() -> int:
@@ -883,7 +883,10 @@ def register_dashboard_tools() -> int:
                     "type": {"type": "string"},
                     "metric": {"type": "string", "description": "A saved metric's key: single-value designs only."},
                     "dataset": {"type": "string", "description": "The card's own source: a dataset key."},
-                    "filter_tree": {"type": "object", "description": "The card's own filter over its dataset."},
+                    "filter_tree": {
+                        "type": "object",
+                        "description": "The card's own filter over its dataset. " + _FILTER_TREE_DOC,
+                    },
                     "agg": {
                         "type": "string",
                         "description": "count | distinct | sum | avg | median | min | max (all but count need a "
@@ -971,7 +974,7 @@ def register_dashboard_tools() -> int:
                     "type": {"type": "string"},
                     "metric": {"type": "string"},
                     "dataset": {"type": "string"},
-                    "filter_tree": {"type": "object"},
+                    "filter_tree": {"type": "object", "description": _FILTER_TREE_DOC},
                     "agg": {"type": "string"},
                     "measure": {"type": "string"},
                     "period_field": {"type": "string"},

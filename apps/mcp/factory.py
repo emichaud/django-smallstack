@@ -252,6 +252,10 @@ def _build_form_input_schema(view_cls, *, include_pk: bool = False) -> dict[str,
         except Exception:
             logger.exception("Failed to introspect form_class for %s", view_cls)
 
+    for fname, text in (getattr(view_cls, "mcp_field_descriptions", None) or {}).items():
+        if fname in props:
+            props[fname]["description"] = str(text)
+
     out: dict[str, Any] = {
         "type": "object",
         "properties": props,

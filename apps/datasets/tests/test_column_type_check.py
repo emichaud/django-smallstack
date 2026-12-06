@@ -52,3 +52,70 @@ def test_every_type_the_model_resolves_to_is_accepted(isolated):
 def test_the_framework_ships_no_dataset_the_check_flags():
     test_modules = {d.key for d in registry.all_defs() if ".tests." in getattr(d.fn, "__module__", "")}
     assert [w.obj for w in check_dataset_column_types(None) if w.obj not in test_modules] == []
+
+
+# -- T1-12: case and whitespace variants, and "number" ------------------------------------------
+
+
+def _declare_over(qs_fn, *columns):
+    @dataset("t_w002", columns=list(columns))
+    def _ds():
+        return qs_fn()
+
+
+def _scored():
+    from django.db.models import FloatField, Value
+
+    return User.objects.annotate(score=Value(1.5, output_field=FloatField()))
+
+
+@pytest.mark.parametrize(
+    "spelling,meant",
+    [("Integer", "integer"), ("STRING", "string"), ("float ", "float"), ("Date", "date"), ("datetime ", "datetime")],
+)
+def test_a_case_or_whitespace_variant_names_the_type(isolated, spelling, meant):
+    _declare(("username", spelling))
+    (warning,) = check_dataset_column_types(None)
+    assert warning.id == "datasets.W002" and f"Did you mean {meant!r}?" in warning.hint
+
+
+def test_number_means_the_annotations_own_number_type(isolated):
+    _declare_over(_scored, ("score", "number"))
+    (warning,) = check_dataset_column_types(None)
+    assert "Did you mean 'float'?" in warning.hint
+
+
+def test_number_on_an_integer_field_means_integer(isolated):
+    _declare(("id", "number"))
+    (warning,) = check_dataset_column_types(None)
+    assert "Did you mean 'integer'?" in warning.hint
+
+
+# -- G1-5: datasets.W003, a real type that contradicts the field ---------------------------------
+
+
+def test_a_type_that_contradicts_the_annotation_is_flagged(isolated):
+    _declare_over(_scored, ("score", "date"), ("username", "integer"))
+    warnings = check_dataset_column_types(None)
+    assert [w.id for w in warnings] == ["datasets.W003", "datasets.W003"]
+    assert "'score'" in warnings[0].msg and "float field" in warnings[0].msg
+    assert "Declare it as 'float'" in warnings[0].hint
+    assert "'username'" in warnings[1].msg and "Declare it as 'string'" in warnings[1].hint
+
+
+def test_compatible_declarations_are_not_flagged(isolated):
+    # A number declared as another number, a pk as an integer, a matching type.
+    _declare_over(_scored, ("score", "decimal"), ("id", "integer"), ("date_joined", "datetime"), ("email", "string"))
+    assert check_dataset_column_types(None) == []
+
+
+@pytest.mark.django_db
+def test_manage_py_check_lists_w003(isolated):
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    _declare_over(_scored, ("score", "date"))
+    out, err = StringIO(), StringIO()
+    call_command("check", stdout=out, stderr=err)
+    assert "datasets.W003" in out.getvalue() + err.getvalue()

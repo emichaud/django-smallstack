@@ -62,7 +62,7 @@ from django.views.generic import DeleteView, TemplateView
 
 from apps.datasets.core import SafeCsvWriter, get_dataset
 from apps.datasets.dateranges import RELATIVE_PERIODS
-from apps.datasets.filter_tree import FilterTreeError, describe_filter_tree
+from apps.datasets.filter_tree import FILTER_TREE_TOOL_DOC, FilterTreeError, describe_filter_tree
 from apps.datasets.registry import all_defs
 from apps.smallstack.crud import Action, CRUDView
 from apps.smallstack.displays import TableDisplay
@@ -1936,6 +1936,7 @@ class MetricCRUDView(_OwnedCRUD):
     mcp_singular = "metric"
     mcp_plural = "metrics"
     mcp_lookup_field = "key"
+    mcp_field_descriptions = {"filter_tree": FILTER_TREE_TOOL_DOC}
     mcp_description = (
         "a metric: one named number (KPI). source says where it comes from: dataset (default: a stored filter "
         "over a dataset, rolled up), manual (values entered by hand with metric_record_value; agg is "
@@ -3101,6 +3102,7 @@ class ComponentCRUDView(_OwnedCRUD):
     mcp_singular = "component"
     mcp_plural = "components"
     mcp_lookup_field = "key"
+    mcp_field_descriptions = {"filter_tree": "The card's own filter over its dataset. " + FILTER_TREE_TOOL_DOC}
     mcp_description = (
         "a saved dashboard card: type = a card type from list_dashboard_components (metric = single stat, "
         "metric_group = grouped stat with options.dimension, widget = info card, text = note, or an app's chart "

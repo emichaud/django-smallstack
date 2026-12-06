@@ -70,6 +70,17 @@ scope reads/writes through the view's `get_list_queryset` tenancy hook *as that 
 audit actor. Writes to a **staff-only** model (`StaffRequiredMixin`) require a **staff** `--user`,
 mirroring the MCP `requires_access="staff"` gate.
 
+**Writes whose form checks who is saving need `--user` too.** Full access covers reads and model
+gates, but a form that takes the saving user — an **owned** row (the dashboards models: metrics,
+dashboards, saved cards, reports, goal lists, playlists) or choices scoped per user (blog posts) — has no
+one to check without it, so `sc new metric …` without `--user` fails (`Pick a dataset you can read`,
+`Sign in to save this`) and the error ends with a hint to pass `--user`. The row is owned by that user:
+
+```bash
+sc new metric --name="Overdue" --key=overdue --dataset=tickets --agg=count \
+  --filter_tree='{"field": "due_on", "op": "<", "value": "today"}' --user admin
+```
+
 Field names use **underscores** (`--expected_status`, not `--expected-status`); unknown `--field` keys on
 a write error out rather than silently no-op. `sc` runs with local shell privileges (it's `manage.py`) —
 treat it as a local admin tool.

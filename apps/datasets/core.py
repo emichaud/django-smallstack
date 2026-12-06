@@ -401,6 +401,25 @@ class Dataset:
             logger.debug("Couldn't label the columns of dataset %s", self.key, exc_info=True)
             return {}
 
+    def choice_labels(self) -> dict[str, dict[str, str]]:
+        """``{column: {stored value: label}}`` for each filterable model field
+        with ``choices``, so a filter's reading says "Priority in High, Low",
+        not the stored "high, low". DB-free (no distinct-value probe)."""
+        out: dict[str, dict[str, str]] = {}
+        try:
+            model = self.model
+            for name in self.filter_field_names():
+                try:
+                    field = model._meta.get_field(name)
+                except Exception:  # noqa: BLE001 — a computed column has no field
+                    continue
+                flat = getattr(field, "flatchoices", None)
+                if flat:
+                    out[name] = {str(value): str(label) for value, label in flat}
+        except Exception:  # noqa: BLE001 — labels are cosmetic
+            logger.debug("Couldn't read the choice labels of dataset %s", self.key, exc_info=True)
+        return out
+
     def filter_column_types(self) -> dict[str, str]:
         """``{name: type}`` for every filterable name — the vocabulary a filter
         tree may reference. A filterable name that isn't a declared column is
@@ -575,10 +594,13 @@ class Dataset:
 
     def schema(self) -> dict:
         """Typed columns (dimension vs measure) + filter widget metadata."""
+        from datetime import timedelta
+
         from apps.smallstack.crud import _build_filter_meta
 
         from .capabilities import capabilities
-        from .dateranges import RELATIVE_PERIODS
+        from .dateranges import RELATIVE_PERIODS, period_description, relative_dates
+        from .filter_tree import FILTER_GRAMMAR_DOC
 
         model = self.model
         cols = self.columns()
@@ -609,6 +631,21 @@ class Dataset:
                 }
             )
         date_types = {"date", "datetime"}
+        # Each period with what it covers in words and the days it is right now
+        # (inclusive, in the site's zone), so "last_7" and ">= today-7d" can't
+        # be mistaken for each other.
+        periods = []
+        for k, lbl in RELATIVE_PERIODS:
+            span = relative_dates(k)
+            periods.append(
+                {
+                    "key": k,
+                    "label": lbl,
+                    "description": period_description(k),
+                    "from": span[0].isoformat() if span else None,
+                    "to": (span[1] - timedelta(days=1)).isoformat() if span else None,
+                }
+            )
         col_types = dict(cols)
         filter_names = set(self.filter_field_names())
         filters = []
@@ -627,7 +664,7 @@ class Dataset:
                 # picker alongside the preset dropdown.
                 if col_types.get(name) in date_types:
                     meta["range"] = True
-                    meta["periods"] = [{"key": k, "label": lbl} for k, lbl in RELATIVE_PERIODS]
+                    meta["periods"] = periods
                 # The filter-tree operators this column accepts (a builder's
                 # op dropdown) and its schema type (value coercion).
                 meta["column_type"] = col_types.get(name, "string")
@@ -647,6 +684,8 @@ class Dataset:
             "aggs": [a for a in _AGG_NAMES if a != "median" or median_supported(self._queryset().db)],
             # Rows carry a ``url`` key pointing at the object's page.
             "links": self.has_links(),
+            # How a filter value is written: whole days, relative days, HH:MM…
+            "value_grammar": FILTER_GRAMMAR_DOC,
         }
         out["capabilities"] = sorted(capabilities(out))
         return out
