@@ -76,6 +76,49 @@ def stored_filters() -> Iterator[tuple[str, str, str, Any]]:
                 yield "dashboard cell", f"{d.slug}#{cell.get('id', '?')}", str(cell["dataset"]), cell.get("filter_tree")
 
 
+def legacy_error(tree: Any, types: dict[str, str]) -> str | None:
+    """Why 0.34.1 couldn't count *tree*, or None. It made a datetime value
+    aware in the site's zone and handed it to the database as UTC, so a value
+    at the calendar's edge (``9999-12-31T23:59`` west of UTC) overflowed and
+    the card showed an error; the current rules clamp it and count."""
+    from datetime import date, datetime
+    from datetime import timezone as dt_timezone
+
+    from django.utils import timezone
+
+    from apps.datasets.dateranges import filter_timezone
+
+    def walk(node: Any) -> str | None:
+        if isinstance(node, list):
+            return next((r for r in (walk(c) for c in node) if r), None)
+        if not isinstance(node, dict):
+            return None
+        if "field" not in node:
+            return next((r for r in (walk(c) for c in node.values()) if r), None)
+        if types.get(str(node.get("field"))) != "datetime":
+            return None
+        for raw in (node.get("value"), node.get("value2")):
+            if not isinstance(raw, str) or not raw.strip():
+                continue
+            text = raw.strip()
+            try:
+                parsed: datetime = (
+                    datetime.fromisoformat(text)
+                    if ("T" in text or " " in text)
+                    else datetime.combine(date.fromisoformat(text), datetime.min.time())
+                )
+            except ValueError:
+                continue
+            try:
+                aware = parsed if timezone.is_aware(parsed) else timezone.make_aware(parsed, filter_timezone())
+                aware.astimezone(dt_timezone.utc)
+            except (OverflowError, ValueError) as exc:
+                return f"{type(exc).__name__}: {exc}"
+        return None
+
+    return walk(tree)
+
+
 def counts(dataset: str, tree: Any) -> tuple[int | str, int | str] | str:
     """``(old, new)`` row counts for *tree* over *dataset*, or why it can't be
     counted at all. Either count may instead be the reason it can't be
@@ -96,6 +139,9 @@ def counts(dataset: str, tree: Any) -> tuple[int | str, int | str] | str:
         return f"can't be applied: {exc}"
     except Exception as exc:  # noqa: BLE001 — name it, keep listing the rest
         return f"can't be evaluated: {type(exc).__name__}: {exc}"
+    failed = legacy_error(tree, types)
+    if failed is not None:
+        return f"an error ({failed})", new
     try:
         old_q = compile_filter_tree(legacy_tree(tree, types), columns=types, filterable=set(types), text_columns=set())
         base = ds._queryset(None)
@@ -135,7 +181,7 @@ class Command(BaseCommand):
                 self.stdout.write(f"{head}: {old} → {new} rows")
             elif options["all"]:
                 self.stdout.write(f"{head}: {new} rows, unchanged")
-        self.stdout.write(
-            f"{checked} stored filter(s) checked, {changed} count differently under the 0.35 rules, "
-            f"{refused} can't be applied or evaluated (their cards show the problem; fix the filter)."
-        )
+        summary = f"{checked} stored filter(s) checked, {changed} count differently under the 0.35 rules"
+        if refused:
+            summary += f", {refused} can't be applied or evaluated: fix those filters (see UPGRADING.md)"
+        self.stdout.write(summary + ".")
