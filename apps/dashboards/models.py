@@ -774,6 +774,27 @@ class Dashboard(OwnedModel):
         self._save(*args, **kwargs)
 
     def _save(self, *args: Any, **kwargs: Any) -> None:
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and self.pk:
+            from django.db import transaction
+
+            with transaction.atomic():
+                # A partial save (a form writing only what it changed: Z1-1) takes
+                # the columns it doesn't write from the row as stored now, so the
+                # instance every save signal sees is the row after the write: a
+                # picture or an address set meanwhile by someone else isn't read as
+                # this save replacing it (Q1-2: its file deleted, playlists pointed
+                # back at the old address), and search and webhooks see the row.
+                written = set(update_fields)
+                unwritten = [f for f in self._meta.concrete_fields if f.name not in written and not f.primary_key]
+                current = type(self).objects.filter(pk=self.pk).values(*[f.attname for f in unwritten]).first()
+                for f in unwritten if current is not None else []:
+                    setattr(self, f.attname, current[f.attname])
+                self._save_row(*args, **kwargs)
+            return
+        self._save_row(*args, **kwargs)
+
+    def _save_row(self, *args: Any, **kwargs: Any) -> None:
         # Sharing is the owner's choice: a dashboard changing hands (made
         # shared, or taken personal by someone) starts unshared, rather than
         # bringing back a list a past owner chose.

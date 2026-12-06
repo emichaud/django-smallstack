@@ -703,14 +703,19 @@ def set_picture(dashboard: Dashboard, image: UploadedFile, alt: str = "") -> dic
     form = DashboardPictureForm(data={"cover_alt": alt}, files={"cover_image": image}, instance=dashboard)
     if not form.is_valid():
         return {"error": "the picture was not saved", "problems": form.errors.get_json_data()}
-    form.save()
+    # Only the picture's columns: a settings or layout change made meanwhile stays (Q1-2).
+    form.save(commit=False).save(update_fields=PICTURE_COLUMNS)
     return picture_payload(dashboard)
+
+
+#: What setting or clearing a picture writes, and nothing else.
+PICTURE_COLUMNS = ["cover_image", "cover_alt", "updated_at"]
 
 
 def clear_picture(dashboard: Dashboard) -> dict[str, Any]:
     dashboard.cover_image = ""  # type: ignore[assignment]
     dashboard.cover_alt = ""
-    dashboard.save()
+    dashboard.save(update_fields=PICTURE_COLUMNS)
     return picture_payload(dashboard)
 
 
