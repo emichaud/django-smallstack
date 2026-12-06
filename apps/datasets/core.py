@@ -368,6 +368,38 @@ def grain_label(start: Any, grain: str) -> str:
     return f"{_MONTH_ABBR[m]} {d}, {y}"  # day
 
 
+def schema_choice_labels(schema: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """``{column: {value: label}}`` from ``schema()["filters"]`` choices (the
+    probed ones included); date presets aren't values, so they're left out."""
+    return {
+        f["name"]: {str(v): str(lbl) for v, lbl in (f.get("choices") or []) if v != ""}
+        for f in schema.get("filters", [])
+        if f.get("choices") and not f.get("is_date")
+    }
+
+
+def _leaf_values(tree: Any, field: str) -> list[Any]:
+    """Every value (``value``, ``value2``, the items of an ``in`` list) the
+    leaves of *tree* on *field* compare with."""
+    found: list[Any] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, list):
+            for child in node:
+                walk(child)
+        elif isinstance(node, dict):
+            if node.get("field") == field:
+                for key in ("value", "value2"):
+                    v = node.get(key)
+                    found.extend(v if isinstance(v, list) else [v] if v is not None else [])
+            else:
+                for child in node.values():
+                    walk(child)
+
+    walk(tree)
+    return found
+
+
 class Dataset:
     """Runtime wrapper around a registered ``DatasetDef``."""
 
@@ -486,6 +518,40 @@ class Dataset:
         except Exception:  # noqa: BLE001 — labels are cosmetic
             logger.debug("Couldn't read the choice labels of dataset %s", self.key, exc_info=True)
         return out
+
+    def reading_labels(self, tree: Any) -> dict[str, dict[str, str]]:
+        """:meth:`choice_labels` plus, for each foreign-key column *tree*
+        compares, the related rows it names (``{"2": "Team 2"}``), so a reading
+        says "Team = Harbor", not "Team = 2". One query per such column."""
+        from .filter_tree import tree_fields
+
+        out = self.choice_labels()
+        try:
+            fk_cols = self.fk_column_names() & tree_fields(tree)
+            model = self.model
+        except Exception:  # noqa: BLE001 — labels are cosmetic
+            return out
+        for name in fk_cols:
+            pks = {str(v) for v in _leaf_values(tree, name) if str(v).strip().lstrip("-").isdigit()}
+            if not pks:
+                continue
+            try:
+                related = model._meta.get_field(name).related_model
+                rows = related._default_manager.filter(pk__in=list(pks))  # type: ignore[union-attr]
+                out[name] = {**out.get(name, {}), **{str(obj.pk): str(obj) for obj in rows}}
+            except Exception:  # noqa: BLE001 — not a model FK (a values() path): ids stay ids
+                logger.debug("Couldn't label %s.%s for a reading", self.key, name, exc_info=True)
+        return out
+
+    def describe(self, tree: Any, extra_labels: Optional[dict[str, dict[str, str]]] = None) -> str:
+        """*tree*'s one-line reading with this dataset's column labels, choice
+        labels and related rows' names (``describe_filter_tree``)."""
+        from .filter_tree import describe_filter_tree
+
+        values = self.reading_labels(tree)
+        for name, labels in (extra_labels or {}).items():
+            values[name] = {**labels, **values.get(name, {})}
+        return describe_filter_tree(tree, self.column_labels(), values)
 
     def filter_column_types(self) -> dict[str, str]:
         """``{name: type}`` for every filterable name — the vocabulary a filter

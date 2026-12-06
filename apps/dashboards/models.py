@@ -568,7 +568,7 @@ class Metric(OwnedModel):
         ds = get_dataset(self.dataset)
         if ds is None:
             return describe_filter_tree(self.filter_tree)
-        return describe_filter_tree(self.filter_tree, ds.column_labels(), ds.choice_labels())
+        return ds.describe(self.filter_tree)
 
 
 class MetricEntry(models.Model):
