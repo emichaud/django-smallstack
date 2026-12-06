@@ -173,6 +173,11 @@
    value)"); the warning tone is on the edge, not the text, which keeps the
    pressed pair's contrast in every palette. */
 .ft-chips button.ft-stray { border-style: dashed; border-color: var(--warning-fg); }
-.ft-segmented button.ft-stray { text-decoration: underline wavy var(--warning-fg); text-underline-offset: 0.25em; }
+/* The wave is the warning tone pulled toward the text, so it stays >= 3:1 on
+   the pressed fill (plain --warning-fg is 2.98:1 on high-contrast light). */
+.ft-segmented button.ft-stray {
+    text-decoration: underline wavy color-mix(in srgb, var(--warning-fg) 65%, var(--body-fg));
+    text-underline-offset: 0.25em;
+}
 /* "+ other…": a value the probe didn't find, added as a chip. */
 .ft-chips .ft-other { flex: 0 1 9rem; min-width: 6rem; width: 9rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }

@@ -58,7 +58,7 @@ class _OneRequestAtATime(ThreadedWSGIServer):
     Requests still arrive on their own threads (a browser's idle keep-alive
     connection blocks nothing); only the application call is serialised. The
     test's own database work waits for the page to go quiet (see
-    ``apps/dashboards/tests/test_browser_layout_conflicts.py``, ``Quiet``).
+    ``apps/smallstack/tests/browser_support.py``, ``Quiet``).
     """
 
     def set_app(self, application):  # noqa: ANN001, ANN201 — wsgiref's signature
