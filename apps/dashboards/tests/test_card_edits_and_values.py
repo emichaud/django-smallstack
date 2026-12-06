@@ -306,3 +306,20 @@ def test_rest_and_mcp_list_rows_carry_the_definition(rest, call, board):
     _e, listed = call("list_dashboards")
     rows = listed.get("results", listed)
     assert next(b for b in rows if b["slug"] == "edit-me")["layout"][1]["type"] == "bars"
+
+
+# -- REF25: the Add card dialog has no fields it can never show --------------------
+
+
+def test_the_add_card_dialog_has_no_dead_group_by_fields(board, staff):
+    from pathlib import Path
+
+    from django.conf import settings
+
+    client = Client()
+    client.force_login(staff)
+    html = client.get("/smallstack/dashboards/d/edit-me/").content.decode()
+    assert 'id="dash-add-dialog"' in html
+    assert 'id="dash-add-dimension"' not in html and 'name="limit"' not in html
+    js = (Path(settings.BASE_DIR) / "apps/dashboards/static/dashboards/js/dashboard.js").read_text()
+    assert "dash-add-dimension" not in js and "loadDimensions" not in js
