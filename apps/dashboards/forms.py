@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import copy
 import json
-from typing import Any, cast
+from typing import Any, Optional, cast
 
 from django import forms
 from django.db import models
@@ -307,10 +307,9 @@ class DashboardForm(_OwnedForm):
         help_text="The layout's version as you read it (get_dashboard's version). Send it with a layout: if the "
         "dashboard has changed since, the write is refused (409) rather than undoing that change.",
     )
-    # Not stored: the settings as the page showed them when it was opened (Q1-1).
-    # A field the person didn't change keeps whatever is stored now; one they
-    # changed that someone else changed too is refused. Agents don't send it.
-    opened = forms.CharField(required=False, widget=forms.HiddenInput)
+    # The settings page also posts ``opened``: the settings as it showed them when
+    # it was opened (Q1-1). It is read from the raw POST, not declared as a field,
+    # so it isn't offered to REST or MCP callers (Q2-1): see _merge_opened.
 
     #: What the settings page edits (and ``opened`` records).
     SETTINGS = ("name", "description", "cover_alt", "default_period", "refresh_seconds", "visibility", "tags", "slug")
@@ -345,11 +344,11 @@ class DashboardForm(_OwnedForm):
             self._loaded = {
                 f.name: copy.deepcopy(_column(f, self.instance)) for f in self.instance._meta.concrete_fields
             }
+        #: What the settings page shows now, sent back with the save (Q1-1); the
+        #: template renders it as a hidden ``opened`` input.
+        self.opened_value = ""
         if self.instance.pk and not self.is_bound:
-            # What the page shows now, sent back with the save (Q1-1).
-            self.fields["opened"].initial = json.dumps(
-                {f: _shown(self[f].value()) for f in self.SETTINGS if f in self.fields}
-            )
+            self.opened_value = json.dumps({f: _shown(self[f].value()) for f in self.SETTINGS if f in self.fields})
         if self.instance.pk and not self.is_bound:
             # The settings page carries the version it opened on (Y1-1).
             from .boards import layout_version
@@ -391,28 +390,53 @@ class DashboardForm(_OwnedForm):
             raise forms.ValidationError(problems)
         return layout
 
+    #: The longest ``opened`` accepted: the page's own is a few hundred characters.
+    OPENED_MAX = 20_000
+
+    def _opened(self) -> Optional[dict[str, str]]:
+        """The ``opened`` the settings page posted, checked strictly (Q2-1): a
+        JSON object of setting name to text, of bounded size. None when it wasn't
+        sent; a form error (never a 500) when it isn't that."""
+        raw = self.data.get("opened") if hasattr(self.data, "get") else None
+        if raw in (None, ""):
+            return None
+        problem = "opened: send it as the settings page renders it (a JSON object of text values), or leave it out."
+        if not isinstance(raw, str) or len(raw) > self.OPENED_MAX:
+            self.add_error(None, problem)
+            return None
+        try:
+            opened = json.loads(raw)
+        except (ValueError, RecursionError):
+            self.add_error(None, problem)
+            return None
+        if not isinstance(opened, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) and k in self.SETTINGS for k, v in opened.items()
+        ):
+            self.add_error(None, problem)
+            return None
+        return opened
+
     def _merge_opened(self, cleaned: dict[str, Any]) -> None:
         """The settings page's save against what changed since it was opened
         (Q1-1): a field the person left as they saw it keeps the stored value
         (someone else's change stays); a field they changed that someone else
-        changed too is a conflict, so neither change is lost silently."""
-        try:
-            opened = json.loads(self.data.get("opened") or "")
-        except ValueError:
-            return
-        if not isinstance(opened, dict) or not self.instance.pk:
+        changed too is a conflict, so neither change is lost silently — unless
+        both chose the same value (Q2-6). Values compare as the page shows them,
+        line endings and outer spaces aside (Q2-2: a browser posts CRLF)."""
+        self._person_changed: list[str] = []
+        opened = self._opened()
+        if opened is None or not self.instance.pk:
             return
         loaded = getattr(self, "_loaded", {})
         moved: list[str] = []
-        self._person_changed: list[str] = []
         for name in self.SETTINGS:
-            if name not in opened or name not in self.fields:
-                continue
+            if name not in opened or name not in self.fields or name not in self.data:
+                continue  # not on this page (the address, for most people): nothing posted to compare
             was = _shown(opened[name])
             posted = _shown(self.data.get(name))
             now = _shown(self.get_initial_for_field(self.fields[name], name))
-            if posted == was:
-                if now != was:  # someone else's change: keep it
+            if posted == was or posted == now:
+                if now != posted or now != was:  # someone else's change (or the same one): keep what's stored
                     if name == "visibility":
                         self.instance.owner_id = loaded.get("owner")
                     elif name in loaded:
@@ -420,12 +444,23 @@ class DashboardForm(_OwnedForm):
             else:
                 self._person_changed.append(name)
                 if now != was:
-                    moved.append(str(self.fields[name].label or name).lower())
+                    moved.append(str(self[name].label).lower())
         if moved:
             from .models import STALE_SETTINGS_MESSAGE
 
             self.conflict = True
             self.add_error("version", STALE_SETTINGS_MESSAGE.format(fields=", ".join(moved)))
+
+    @property
+    def changed_data(self) -> list[str]:  # type: ignore[override]
+        """What this save changes, for the audit record (Q2-3): the settings the
+        person changed on the page (never someone else's change it kept), and
+        never the bookkeeping inputs ``version`` / ``opened``."""
+        base = [n for n in super().changed_data if n not in ("version", "opened")]
+        if self.data.get("opened") and hasattr(self, "_person_changed"):
+            settings = set(self.SETTINGS)
+            return [n for n in base if n not in settings or n in self._person_changed]
+        return base
 
     def _recheck_settings(self, obj: Any) -> None:
         """Inside the write: the settings this page changed are still as this
@@ -441,7 +476,12 @@ class DashboardForm(_OwnedForm):
         columns = ["owner" if name == "visibility" else name for name in changed]
         current = Dashboard.objects.select_for_update().filter(pk=obj.pk).values(*columns).first() or {}
         loaded = getattr(self, "_loaded", {})
-        moved = [name for name, column in zip(changed, columns) if current.get(column) != loaded.get(column)]
+        moved = [
+            str(self[name].label).lower()
+            for name, column in zip(changed, columns)
+            # Moved since this request read it, to something other than what this save writes.
+            if current.get(column) != loaded.get(column) and current.get(column) != _column_value(obj, column)
+        ]
         if moved:
             raise Conflict(STALE_SETTINGS_MESSAGE.format(fields=", ".join(moved)))
 
@@ -503,8 +543,15 @@ class DashboardForm(_OwnedForm):
 
 def _shown(value: Any) -> str:
     """A form value as the page shows it, for comparing what was opened with
-    what is posted and what is stored."""
-    return "" if value is None else str(value).strip()
+    what is posted and what is stored: line endings and outer spaces aside (a
+    browser posts a textarea with CRLF; Q2-2), None as ""."""
+    if value is None:
+        return ""
+    return str(value).replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def _column_value(obj: Any, column: str) -> Any:
+    return obj.owner_id if column == "owner" else getattr(obj, column, None)
 
 
 def _column(field: Any, obj: Any) -> Any:

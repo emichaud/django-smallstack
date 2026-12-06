@@ -1525,12 +1525,18 @@ def detach_metric(metric: Metric, user: Any) -> tuple[int, int]:
     # Their goals are on the same number, so they leave with the metric's own.
     saved_cards = Component.objects.editable_by(user).filter(metric=metric.key)
     saved_keys = set(saved_cards.values_list("key", flat=True))
-    for d in Dashboard.objects.editable_by(user):
-        kept = [c for c in d.layout if not (isinstance(c, dict) and c.get("metric") == metric.key)]
-        if len(kept) != len(d.layout):
-            cards += len(d.layout) - len(kept)
-            d.layout = kept
-            d.save()
+    for pk in Dashboard.objects.editable_by(user).values_list("pk", flat=True):
+        # Each board's layout as stored now, locked to the write, and only the
+        # layout written: a settings change made meanwhile stays (Q2-4).
+        from django.db import transaction
+
+        with transaction.atomic():
+            d = Dashboard.objects.select_for_update().get(pk=pk)
+            kept = [c for c in d.layout if not (isinstance(c, dict) and c.get("metric") == metric.key)]
+            if len(kept) != len(d.layout):
+                cards += len(d.layout) - len(kept)
+                d.layout = kept
+                d.save(update_fields=["layout", "updated_at"])
     for r in Report.objects.editable_by(user):
         kept_items = [i for i in r.items if not (isinstance(i, dict) and i.get("metric") == metric.key)]
         if len(kept_items) != len(r.items):

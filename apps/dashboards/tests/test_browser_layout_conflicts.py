@@ -187,3 +187,24 @@ def test_a_card_removed_while_its_dialog_is_open_says_so(browser_page):
     quiet.settle()
     assert "removed from the dashboard" in page.inner_text(".cb-dialog-failed")
     assert errors == []
+
+
+def test_the_settings_page_saves_a_rename_beside_a_multi_line_description(browser_page, live_server):
+    # Q2-2: the browser posts a textarea with CRLF, the stored text is LF: an
+    # untouched multi-line description looked changed, and an agent's change to
+    # it made the page refuse a rename it had nothing to do with.
+    page, quiet, errors = browser_page
+    board = Dashboard.objects.get(slug="race-ui")
+    Dashboard.objects.filter(pk=board.pk).update(description="line one\nline two")
+    page.goto(f"{live_server.url}/smallstack/dashboards/boards/{board.pk}/edit/")
+    quiet.settle()
+    agents = "line one\nline two\nline three"
+    Dashboard.objects.filter(pk=board.pk).update(description=agents)  # an agent's change while the page is open
+    page.fill('#df-form [name="name"]', "Renamed in the browser")
+    with page.expect_navigation():
+        page.click('#df-form button[type="submit"]')
+    quiet.settle()
+    stored = Dashboard.objects.get(pk=board.pk)
+    assert stored.name == "Renamed in the browser", page.inner_text("body")[:400]
+    assert stored.description == agents  # the agent's change stays, untouched by the page
+    assert errors == []

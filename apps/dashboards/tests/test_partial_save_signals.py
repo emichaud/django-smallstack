@@ -142,3 +142,36 @@ def test_make_a_unique_copy_writes_only_its_card(board):
     make_card_unique(stale, "c2", None)
     stored = Dashboard.objects.get(pk=board.pk)
     assert stored.name == "Renamed meanwhile" and stored.cell("c1")["title"] == "AGENT"
+
+
+def test_editing_a_saved_card_refreshes_boards_without_undoing_their_settings(board, admin, monkeypatch):
+    # Q2-4: a saved card's edit re-saved each board placing it as a whole row from
+    # an unlocked read, undoing a settings change that landed in between.
+    from apps.dashboards import signals as dashboard_signals
+    from apps.dashboards.models import Component
+
+    comp = Component(key="q24-card", name="Q24", type="text", options={"markdown": "v1"})
+    comp.save()
+    Dashboard.objects.filter(pk=board.pk).update(
+        layout=[*board.layout, {"id": "k1", "component": "q24-card", "x": 6, "y": 0, "w": 3, "h": 2}]
+    )
+    Dashboard.objects.get(pk=board.pk).save()  # expand the placement as a real save would
+    original = dashboard_signals._boards_placing
+
+    def placing(key):
+        boards = original(key)  # read now...
+        Dashboard.objects.filter(pk=board.pk).update(name="Renamed meanwhile", owner=admin)  # ...changed after
+        return boards
+
+    monkeypatch.setattr(dashboard_signals, "_boards_placing", placing)
+    raw = APIToken.create_token(user=admin, name="t", access_level="staff")[1]
+    rest = Client(headers={"authorization": f"Bearer {raw}"})
+    resp = rest.patch(
+        f"/smallstack/api/dashboards/components/{comp.pk}/",
+        json.dumps({"options": {"markdown": "v2"}}),
+        "application/json",
+    )
+    assert resp.status_code == 200, resp.json()
+    stored = Dashboard.objects.get(pk=board.pk)
+    assert stored.name == "Renamed meanwhile" and stored.owner == admin  # the settings change stays
+    assert stored.cell("k1")["options"]["markdown"] == "v2"  # and the copy was refreshed
