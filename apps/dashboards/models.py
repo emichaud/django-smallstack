@@ -37,7 +37,7 @@ is refused on every surface — the form, REST, MCP, the shell.
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Optional
 
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
@@ -740,7 +740,33 @@ class Dashboard(OwnedModel):
     def __str__(self) -> str:
         return self.name
 
+    #: Set by a write that read the layout at a known version (DashboardForm's
+    #: ``version``): :meth:`save` writes only if the stored layout is still at it,
+    #: checked inside the write's own transaction, so two writers holding the
+    #: same version can't both get through (X1-1). Not a field.
+    expected_version: Optional[str] = None
+
     def save(self, *args: Any, **kwargs: Any) -> None:
+        expected, self.expected_version = self.expected_version, None
+        if expected and self.pk:
+            from django.db import transaction
+
+            from apps.smallstack.exceptions import Conflict
+
+            from .boards import layout_version
+
+            with transaction.atomic():
+                # The row lock (SQLite: the write lock a transaction takes) is held
+                # from this read to the write, so the second writer reads the first's
+                # layout here and is refused.
+                stored = type(self).objects.select_for_update().filter(pk=self.pk).values_list("layout", flat=True)
+                if layout_version(stored.first()) != expected:
+                    raise Conflict(STALE_LAYOUT_MESSAGE)
+                self._save(*args, **kwargs)
+            return
+        self._save(*args, **kwargs)
+
+    def _save(self, *args: Any, **kwargs: Any) -> None:
         # Sharing is the owner's choice: a dashboard changing hands (made
         # shared, or taken personal by someone) starts unshared, rather than
         # bringing back a list a past owner chose.
@@ -888,6 +914,11 @@ class Dashboard(OwnedModel):
 
 
 _PLACEMENT = ("x", "y", "w", "h")
+
+STALE_LAYOUT_MESSAGE = (
+    "This dashboard changed since you read it, so nothing was saved: read it again (get_dashboard, or GET "
+    "the board), make your change on what is there now, and send the new version."
+)
 
 
 def _unplaced(cell: Any) -> Any:

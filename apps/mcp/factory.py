@@ -558,7 +558,12 @@ def _build_update_tool(view_cls, *, singular: str):
                 message = "the row changed since you read it; nothing was saved"
                 return _tool_error("conflict", message, fields=form.errors)
             return _tool_error("validation_error", "the submitted fields are not valid", fields=form.errors)
-        obj = form.save()
+        from apps.smallstack.exceptions import Conflict
+
+        try:
+            obj = form.save()
+        except Conflict as exc:  # changed between the form's check and the write (X1-1)
+            return _tool_error("conflict", str(exc), fields={exc.field: [str(exc)]})
         view_cls.on_form_valid(request, form, obj, is_create=False)
         log_write(ctx.user, obj, CHANGE, "MCP")
         fields = view_cls._get_detail_fields() or view_cls.fields

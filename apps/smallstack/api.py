@@ -1474,7 +1474,12 @@ def _api_update(request, obj, crud_config):
     # tenant's row must fail validation here, not just on the HTML surface.
     form = build_form(form_class, data, instance=obj, user=getattr(request, "user", None))
     if form.is_valid():
-        obj = form.save()
+        from .exceptions import Conflict
+
+        try:
+            obj = form.save()
+        except Conflict as exc:  # changed between the form's check and the write (X1-1)
+            return JsonResponse({"errors": {exc.field: [str(exc)]}}, status=409)
         crud_config.on_form_valid(request, form, obj, is_create=False)
         log_write(request.user, obj, CHANGE, "REST API")
         expand_fields = _resolve_expand_fields(request, crud_config)
@@ -1699,7 +1704,13 @@ def _make_api_bulk_update_view(crud_config):
                 form_class, merged, instance=obj, user=getattr(request, "user", None)
             )
             if form.is_valid():
-                obj = form.save()
+                from .exceptions import Conflict
+
+                try:
+                    obj = form.save()
+                except Conflict as exc:
+                    errors[str(pk)] = {exc.field: [str(exc)]}
+                    continue
                 crud_config.on_form_valid(request, form, obj, is_create=False)
                 log_write(request.user, obj, CHANGE, "REST API (bulk)")
                 fields = crud_config._get_detail_fields() or crud_config.fields
