@@ -298,8 +298,11 @@ def test_a5_a_fresh_database_has_every_shipped_group_with_all_its_permissions():
     """The pytest DB is built by one migrate: the same as a first deploy."""
     from apps.access.models import ManagedGroup
     from apps.access.registry import declared_groups
+    from apps.smallstack.template_hygiene import FRAMEWORK_APPS
 
-    for spec in declared_groups():
+    # SmallStack's groups only: a project's are renamed out of the way before
+    # each framework test (apps/smallstack/isolation.py), so they can't be found by name.
+    for spec in (s for s in declared_groups() if s.app_label in FRAMEWORK_APPS):
         group = Group.objects.get(name=spec.name)
         held = {f"{p.content_type.app_label}.{p.codename}" for p in group.permissions.select_related("content_type")}
         assert set(spec.permissions) <= held, spec.name

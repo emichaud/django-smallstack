@@ -18,6 +18,7 @@ from apps.dashboards.models import GoalList, Metric
 from apps.dashboards.snapshots import DAILY, capture, current_period
 from apps.datasets.registry import all_defs, rows_per_user
 from apps.smallstack.models import APIToken
+from apps.smallstack.template_hygiene import FRAMEWORK_APPS
 
 pytestmark = pytest.mark.django_db
 
@@ -38,7 +39,9 @@ def test_every_shipped_dataset_taking_the_request_has_a_decision():
             takes = len(inspect.signature(dfn.fn).parameters) >= 1
         except (TypeError, ValueError):
             takes = True
-        shipped = dfn.fn.__module__.startswith("apps.") and ".tests" not in dfn.fn.__module__
+        # SmallStack's own apps only: a project's datasets live under apps.* too.
+        module = dfn.fn.__module__.split(".")
+        shipped = module[0] == "apps" and len(module) > 1 and module[1] in FRAMEWORK_APPS and "tests" not in module
         if takes and shipped:
             taking.add(dfn.key)
             assert dfn.per_user is not None, f"{dfn.key} takes request: declare per_user"
