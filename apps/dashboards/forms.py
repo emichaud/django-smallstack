@@ -300,6 +300,7 @@ class DashboardForm(_OwnedForm):
     # conflict (409) instead of a silent undo of someone else's change (W3-2).
     version = forms.CharField(
         required=False,
+        widget=forms.HiddenInput,
         help_text="The layout's version as you read it (get_dashboard's version). Send it with a layout: if the "
         "dashboard has changed since, the write is refused (409) rather than undoing that change.",
     )
@@ -329,6 +330,11 @@ class DashboardForm(_OwnedForm):
     def __init__(self, *args: Any, user: Any = None, **kwargs: Any) -> None:
         super().__init__(*args, user=user, **kwargs)
         cast(forms.ChoiceField, self.fields["default_period"]).choices = [("", "All time"), *RELATIVE_PERIODS]
+        if self.instance.pk and not self.is_bound:
+            # The settings page carries the version it opened on (Y1-1).
+            from .boards import layout_version
+
+            self.fields["version"].initial = layout_version(self.instance.layout)
         if self.is_bound and "layout" not in self.data:
             # The settings page has no layout field — cards are arranged on the
             # dashboard. Leaving the field out keeps a save from overwriting a
@@ -368,7 +374,9 @@ class DashboardForm(_OwnedForm):
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean()
         version = (cleaned.get("version") or "").strip()
-        if version and self.instance.pk:
+        # Checked only for a write that sends the layout: a save that doesn't edit
+        # it (the settings page) leaves it alone instead (see save).
+        if version and self.instance.pk and "layout" in self.fields:
             from .boards import layout_version
             from .models import Dashboard
 
@@ -387,6 +395,19 @@ class DashboardForm(_OwnedForm):
             self.instance.owner = None
             self.errors.pop("visibility", None)
         return cleaned
+
+    def save(self, commit: bool = True) -> Any:
+        """A form without the layout (the settings page) never writes it: every
+        other column is saved, so a layout an agent or the page changed meanwhile
+        stays as it is (Y1-1). A write with a layout goes through as usual, its
+        ``version`` compared and set inside the save (Dashboard.save)."""
+        if "layout" in self.fields or not self.instance.pk or not commit:
+            return super().save(commit)
+        obj = super().save(commit=False)
+        keep = [f.name for f in obj._meta.concrete_fields if f.name not in ("id", "layout")]
+        obj.save(update_fields=keep)
+        self._save_m2m()  # type: ignore[attr-defined]  # ModelForm's own, after save(commit=False)
+        return obj
 
 
 class DashboardPictureForm(forms.ModelForm):
@@ -725,6 +746,7 @@ def builder_payload(user: Any, owner_id: Any) -> dict[str, Any]:
     from apps.datasets.capabilities import REASONS, capabilities
     from apps.datasets.core import get_dataset
 
+    from .boards import definition_unreadable
     from .components import components_payload
 
     payload = components_payload(user)
@@ -776,7 +798,8 @@ def builder_payload(user: Any, owner_id: Any) -> dict[str, Any]:
                     "measure": m.measure,
                     "period_field": m.period_field,
                 }
-                if m.source == SOURCE_DATASET
+                # ...unless its data is closed to this person: no definition to copy (Y1-4).
+                if m.source == SOURCE_DATASET and not definition_unreadable(m, user)
                 else None,
             }
         )

@@ -1177,8 +1177,21 @@ class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDCo
         return self._inject_display_context(context, obj=self.object)
 
     def form_valid(self, form):
+        from django.utils.html import format_html
+
+        from .exceptions import Conflict
+
         # See _CRUDCreateBase.form_valid — same gap on the edit path.
-        response = super().form_valid(form)
+        try:
+            response = super().form_valid(form)
+        except Conflict as exc:
+            # Changed since the page was opened (Y1-2): the form again, saying so,
+            # with a way to the current version — never a 500.
+            reload_link = format_html(
+                '{} <a href="{}">Reload this page</a> to see it as it is now.', str(exc), self.request.path
+            )
+            form.add_error(None, reload_link)
+            return self.form_invalid(form)
         self.crud_config.on_form_valid(self.request, form, self.object, is_create=False)
         _audit_web_write(self.request, self.object, CHANGE, _change_message(form, add=False))
         return response

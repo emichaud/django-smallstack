@@ -135,8 +135,56 @@ def cell_unreadable(cell: Any, user: Any) -> bool:
     or its own dataset's access tier, as the page judges it)."""
     if not isinstance(cell, dict):
         return False
+    if cell.get("component") and not (cell.get("metric") or cell.get("dataset")):
+        # A placement by saved card's key (as written, before the layout expands
+        # it): judged by the saved card's own source (Y1-5).
+        from .models import Component
+
+        saved = Component.objects.filter(key=str(cell["component"])).first()
+        return saved is not None and cell_unreadable(saved.as_cell(), user)
     source = cell_source(cell)
     return source is not None and not may_read(source, user)
+
+
+def definition_unreadable(obj: Any, user: Any) -> bool:
+    """Whether *user* may not read the data behind *obj*: a Metric, a Component,
+    or a dashboard cell. The one test every read surface uses (pages, REST,
+    MCP) before showing a stored definition."""
+    from .models import Component
+
+    if isinstance(obj, Metric):
+        return not may_read(obj, user)
+    if isinstance(obj, Component):
+        return cell_unreadable(obj.as_cell(), user)
+    return cell_unreadable(obj, user)
+
+
+def readable_definition(user: Any, obj: Any) -> Any:
+    """*obj* as *user* may see its definition, for every read surface (X1-7 /
+    Y1-4; the round's UPSTREAM item 1). A Metric they can't read gets
+    ``definition_hidden`` (its ``filter_summary`` then reads as
+    :data:`HIDDEN_READING`, and pages leave its filter JSON out); a dashboard
+    cell or layout is stripped to placement, type, title and source name
+    (:func:`readable_cell`); a serialised row (REST/MCP) loses ``filter_tree``
+    (and a card's ``options``) and says ``restricted``. Never saved: a write
+    keeps a definition its writer can't read as stored (:func:`guard_unreadable`)."""
+    if isinstance(obj, Metric):
+        if definition_unreadable(obj, user):
+            obj.definition_hidden = True
+        return obj
+    if isinstance(obj, list):
+        return readable_layout(obj, user)
+    return readable_cell(obj, user)
+
+
+def readable_row(user: Any, data: dict[str, Any], obj: Any) -> dict[str, Any]:
+    """A REST/MCP row of *obj* (a Metric or Component) through the same rule."""
+    if obj is not None and definition_unreadable(obj, user):
+        data.pop("filter_tree", None)
+        if not isinstance(obj, Metric):
+            data.pop("options", None)
+        data["restricted"] = True
+    return data
 
 
 def readable_cell(cell: Any, user: Any) -> Any:
