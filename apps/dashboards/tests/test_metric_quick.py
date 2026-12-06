@@ -180,7 +180,9 @@ def test_the_redraw_needs_no_eval_and_skips_the_name(client, staff):
     assert trigger and "[" not in trigger.group(1), trigger
     assert "from:.mq-redraw" in trigger.group(1)
     name_input = re.search(r'<input id="mq-name"[^>]*>', html).group(0)
-    assert "mq-redraw" not in name_input and "autofocus" in name_input  # first open: focus the name
+    # First open: the name is where to start, focused as the body arrives
+    # (data-modal-focus), not by autofocus, which htmx applies late (in settle).
+    assert "mq-redraw" not in name_input and "data-modal-focus" in name_input and "autofocus" not in name_input
     for control in ("mq-agg", "mq-measure", "mq-period", "mq-format"):
         assert re.search(rf'<select id="{control}"[^>]*class="[^"]*\bmq-redraw\b', html), control
     assert html.count('class="mq-redraw" name="visibility"') == 2
@@ -188,4 +190,4 @@ def test_the_redraw_needs_no_eval_and_skips_the_name(client, staff):
     assert """hx-vals='{"redraw": "1"}'""" in html
     resp = client.get(QUICK, {"dataset": "smallstack_requests", "agg": "count", "name": "Mine", "redraw": "1"})
     name_input = re.search(r'<input id="mq-name"[^>]*>', resp.content.decode()).group(0)
-    assert 'value="Mine"' in name_input and "autofocus" not in name_input
+    assert 'value="Mine"' in name_input and "data-modal-focus" not in name_input
