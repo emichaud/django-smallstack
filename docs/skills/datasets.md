@@ -236,11 +236,14 @@ period for a rolling window, the relative day for "since". Each period in
 **One time zone: the site's.** "Today" and the start and end of a day are
 worked out in `settings.TIME_ZONE` on every road: a browser session (which
 otherwise runs in the viewer's profile zone), an API token, MCP and the
-scheduler. So a stored filter, and the shared card or goal built on it, is
-one number whoever reads it. `dateranges.filter_timezone()` names the zone,
-`site_today()` the date. (The flat bare-date presets of the CRUD list
-pipeline, `?<col>=today|week|month`, still follow the active zone; use
-`<col>__period=` for a stored link.)
+scheduler. The same zone sets a dataset's bare date presets
+(`?<col>=today|week|month`), a `grain=` chart's days and weeks
+(`series(..., grain="day")`, `metric_trend`) and the period a goal-list
+capture files under. So a stored filter, and the shared card, chart or goal
+built on it, is one number whoever reads it. `dateranges.filter_timezone()`
+names the zone, `site_today()` the date. (Dates *shown* to a person, like a
+row's timestamp, still use their profile zone; a CRUDView admin list's own
+date presets do too, as they aren't stored filters.)
 
 **Daylight saving.** A day boundary on a DST day is that day's real local
 midnight, so a whole day is 23 or 25 hours when it must be. A local *time*

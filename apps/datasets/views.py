@@ -32,8 +32,8 @@ from apps.smallstack.mixins import StaffRequiredMixin
 from apps.smallstack.pagination import PAGE_SIZE_CHOICES, paginate_queryset
 from apps.smallstack.sorting import build_sort_headers
 
-from .core import Dataset, get_dataset, list_datasets
-from .filter_tree import and_trees, describe_filter_tree, is_empty
+from .core import Dataset, get_dataset, list_datasets, schema_choice_labels
+from .filter_tree import and_trees, is_empty
 from .framework import is_framework_dataset
 from .registry import get_def, user_may_view_model
 
@@ -173,11 +173,7 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
             header["type"] = col["type"]
         labels = {c["name"]: c["label"] for c in schema["columns"]}
         # A choice's label in the reading ("Priority in High, Low"); date presets aren't values.
-        value_labels = {
-            f["name"]: {str(v): str(lbl) for v, lbl in (f.get("choices") or []) if v != ""}
-            for f in schema["filters"]
-            if f.get("choices") and not f.get("is_date")
-        }
+        value_labels = schema_choice_labels(schema)
 
         context.update(
             {
@@ -200,7 +196,7 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
                 "ignored_params": ignored,
                 "blocked": blocked,
                 "tree_reading": (
-                    describe_filter_tree(tree, labels, value_labels) if tree is not None and not tree_error else ""
+                    ds.describe(tree, value_labels) if tree is not None and not tree_error else ""
                 ),
                 "page_obj": page_obj,
                 "per_page": per_page,
@@ -453,8 +449,6 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
             shown.add(w.get("param") or w["name"])
             if w.get("range"):
                 shown.update({f"{w['name']}__gte", f"{w['name']}__lt"})
-        from .filter_tree import describe_filter_tree
-
         out: list[dict[str, str]] = []
         for name, value in filters.items():
             if name in shown:
@@ -462,7 +456,7 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
             leaf = (
                 ds.lookup_leaf(name, value) or ds.flat_leaf(name, value) or {"field": name, "op": "=", "value": value}
             )
-            out.append({"name": name, "value": value, "reading": describe_filter_tree(leaf, labels)})
+            out.append({"name": name, "value": value, "reading": ds.describe(leaf, schema_choice_labels(schema))})
         return out
 
     @staticmethod

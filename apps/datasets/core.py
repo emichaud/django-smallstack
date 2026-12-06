@@ -27,6 +27,7 @@ from typing import Any, Callable, Optional
 from django.db.models import Aggregate, FloatField, Model, QuerySet
 from django.db.models.functions import Cast
 from django.http import HttpRequest, QueryDict
+from django.utils import timezone
 
 from .filter_tree import EMPTY_VALUE, FilterTreeError, compile_filter_tree, is_empty, ops_for_type
 from .registry import DatasetDef, all_defs, get_def
@@ -299,6 +300,12 @@ def _domain_flags(model: type[Model], name: str, meta: dict[str, Any]) -> None:
         field = None
     if field is not None and getattr(field, "concrete", False):
         meta["nullable"] = bool(field.null)
+        # A nullable yes/no or date gets the "(empty)" choice a text column has
+        # (the flat key __empty__ is isnull on any column, as_tree_leaf).
+        choices = meta.get("choices")
+        empty_kind = meta.get("type") == "boolean" or meta.get("is_date")
+        if field.null and empty_kind and choices and all(c[0] != EMPTY_CHOICE for c in choices):
+            meta["choices"] = [*choices, (EMPTY_CHOICE, "(empty)")]
     declared = bool(getattr(field, "choices", None))
     if meta.get("type") == "choice" and not meta.get("is_date") and not declared and meta.get("column_type") != "fk":
         meta["probed"] = True
@@ -366,6 +373,38 @@ def grain_label(start: Any, grain: str) -> str:
     if grain == "week":
         return f"Wk of {_MONTH_ABBR[m]} {d}, {y}"
     return f"{_MONTH_ABBR[m]} {d}, {y}"  # day
+
+
+def schema_choice_labels(schema: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """``{column: {value: label}}`` from ``schema()["filters"]`` choices (the
+    probed ones included); date presets aren't values, so they're left out."""
+    return {
+        f["name"]: {str(v): str(lbl) for v, lbl in (f.get("choices") or []) if v != ""}
+        for f in schema.get("filters", [])
+        if f.get("choices") and not f.get("is_date")
+    }
+
+
+def _leaf_values(tree: Any, field: str) -> list[Any]:
+    """Every value (``value``, ``value2``, the items of an ``in`` list) the
+    leaves of *tree* on *field* compare with."""
+    found: list[Any] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, list):
+            for child in node:
+                walk(child)
+        elif isinstance(node, dict):
+            if node.get("field") == field:
+                for key in ("value", "value2"):
+                    v = node.get(key)
+                    found.extend(v if isinstance(v, list) else [v] if v is not None else [])
+            else:
+                for child in node.values():
+                    walk(child)
+
+    walk(tree)
+    return found
 
 
 class Dataset:
@@ -486,6 +525,40 @@ class Dataset:
         except Exception:  # noqa: BLE001 — labels are cosmetic
             logger.debug("Couldn't read the choice labels of dataset %s", self.key, exc_info=True)
         return out
+
+    def reading_labels(self, tree: Any) -> dict[str, dict[str, str]]:
+        """:meth:`choice_labels` plus, for each foreign-key column *tree*
+        compares, the related rows it names (``{"2": "Team 2"}``), so a reading
+        says "Team = Harbor", not "Team = 2". One query per such column."""
+        from .filter_tree import tree_fields
+
+        out = self.choice_labels()
+        try:
+            fk_cols = self.fk_column_names() & tree_fields(tree)
+            model = self.model
+        except Exception:  # noqa: BLE001 — labels are cosmetic
+            return out
+        for name in fk_cols:
+            pks = {str(v) for v in _leaf_values(tree, name) if str(v).strip().lstrip("-").isdigit()}
+            if not pks:
+                continue
+            try:
+                related = model._meta.get_field(name).related_model
+                rows = related._default_manager.filter(pk__in=list(pks))  # type: ignore[union-attr]
+                out[name] = {**out.get(name, {}), **{str(obj.pk): str(obj) for obj in rows}}
+            except Exception:  # noqa: BLE001 — not a model FK (a values() path): ids stay ids
+                logger.debug("Couldn't label %s.%s for a reading", self.key, name, exc_info=True)
+        return out
+
+    def describe(self, tree: Any, extra_labels: Optional[dict[str, dict[str, str]]] = None) -> str:
+        """*tree*'s one-line reading with this dataset's column labels, choice
+        labels and related rows' names (``describe_filter_tree``)."""
+        from .filter_tree import describe_filter_tree
+
+        values = self.reading_labels(tree)
+        for name, labels in (extra_labels or {}).items():
+            values[name] = {**labels, **values.get(name, {})}
+        return describe_filter_tree(tree, self.column_labels(), values)
 
     def filter_column_types(self) -> dict[str, str]:
         """``{name: type}`` for every filterable name — the vocabulary a filter
@@ -812,6 +885,9 @@ class Dataset:
             # How a filter value is written: whole days, relative days, HH:MM…
             "value_grammar": FILTER_GRAMMAR_DOC,
         }
+        # The site's zone: a naive date-and-time in a filter is read in it, so a
+        # builder draws and saves datetimes in it, not in the browser's zone.
+        out["time_zone"] = timezone.get_current_timezone_name()
         out["capabilities"] = sorted(capabilities(out))
         return out
 
@@ -1493,12 +1569,18 @@ class Dataset:
         # A date/datetime dimension with a `grain` → a time-truncated trend: the
         # most recent `limit` periods (a long daily span shows recent history,
         # not the oldest slice), returned chronologically.
-        if grain and dict(self.columns()).get(dimension) in ("date", "datetime"):
+        dim_type = dict(self.columns()).get(dimension)
+        if grain and dim_type in ("date", "datetime"):
             trunc = _grain_truncs().get(grain)
             if trunc is None:
                 raise ValueError(f"unknown grain {grain!r}; valid: {list(GRAINS)}")
+            # Buckets are the site's days (the zone "today" and a stored filter's
+            # day use), not the viewer's, so a chart agrees with the cards beside it.
+            from .dateranges import filter_timezone
+
+            truncated = trunc(dimension, tzinfo=filter_timezone()) if dim_type == "datetime" else trunc(dimension)
             periods = (
-                qs.annotate(_period=trunc(dimension))
+                qs.annotate(_period=truncated)
                 .values("_period")
                 .annotate(_value=value_expr)
                 .order_by("-_period")[:limit]

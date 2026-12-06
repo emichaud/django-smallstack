@@ -277,6 +277,12 @@ def _build_form_input_schema(view_cls, *, include_pk: bool = False) -> dict[str,
 # ---------------------------------------------------------------------------
 
 
+def _shown(view_cls, request, data: dict) -> dict:
+    """The row as the caller may see it (a CRUDView's ``api_row_for``; REST's ``_shown``)."""
+    hook = getattr(view_cls, "api_row_for", None)
+    return hook(request, data) if hook is not None else data
+
+
 def _build_list_tool(view_cls, *, base: str):
     name = f"list_{base}"
 
@@ -336,7 +342,7 @@ def _build_list_tool(view_cls, *, base: str):
             "count": len(rows),
             "total": qs.count(),
             "limit": limit,
-            "results": [serialize(obj, fields, extra, expand) for obj in rows],
+            "results": [_shown(view_cls, request, serialize(obj, fields, extra, expand)) for obj in rows],
         }
 
     desc = _action_description(view_cls, Action.LIST)
@@ -471,7 +477,7 @@ def _build_get_tool(view_cls, *, singular: str):
         fields = view_cls._get_detail_fields() or view_cls.fields
         extra = getattr(view_cls, "api_extra_fields", [])
         expand = set(getattr(view_cls, "api_expand_fields", []) or [])
-        return serialize(obj, fields, extra, expand)
+        return _shown(view_cls, request, serialize(obj, fields, extra, expand))
 
     schema = _object_id_schema(view_cls)
     desc = _action_description(view_cls, Action.DETAIL)
@@ -511,7 +517,7 @@ def _build_create_tool(view_cls, *, singular: str):
         fields = view_cls._get_detail_fields() or view_cls.fields
         extra = getattr(view_cls, "api_extra_fields", [])
         expand = set(getattr(view_cls, "api_expand_fields", []) or [])
-        return serialize(obj, fields, extra, expand)
+        return _shown(view_cls, request, serialize(obj, fields, extra, expand))
 
     schema = _build_form_input_schema(view_cls)
     desc = _action_description(view_cls, Action.CREATE)
@@ -555,7 +561,7 @@ def _build_update_tool(view_cls, *, singular: str):
         fields = view_cls._get_detail_fields() or view_cls.fields
         extra = getattr(view_cls, "api_extra_fields", [])
         expand = set(getattr(view_cls, "api_expand_fields", []) or [])
-        return serialize(obj, fields, extra, expand)
+        return _shown(view_cls, request, serialize(obj, fields, extra, expand))
 
     schema = _build_form_input_schema(view_cls, include_pk=True)
     desc = _action_description(view_cls, Action.UPDATE)
