@@ -93,3 +93,35 @@ def test_probed_choices_are_marked_declared_ones_are_not(staff_client, people_ds
     metrics = _filters(staff_client, "t_domain_metrics")
     assert metrics["format"]["choices"][1:]  # declared on the model
     assert "probed" not in metrics["format"]
+
+
+def test_a_nullable_yes_no_or_date_has_an_empty_choice_that_filters(staff_client, people_ds):
+    """V2-14: the browse bar offered "(empty)" on text only; a nullable boolean
+    or date had no way to ask for its missing values. The choice's key is the
+    one every road reads as is-empty."""
+    from apps.datasets.core import EMPTY_CHOICE
+
+    User.objects.filter(username="flags_other").update(last_login=None)
+    User.objects.filter(username="flags_admin").update(email=None)
+    f = _filters(staff_client, "t_domain_people")
+    assert (EMPTY_CHOICE, "(empty)") in [tuple(c) for c in f["last_login"]["choices"]]
+    # Non-null columns don't get one.
+    assert EMPTY_CHOICE not in [c[0] for c in f["date_joined"]["choices"]]
+    assert EMPTY_CHOICE not in [c[0] for c in f["is_staff"]["choices"]]
+    resp = staff_client.get(reverse("datasets:rows", args=["t_domain_people"]), {"last_login": EMPTY_CHOICE})
+    assert resp.status_code == 200
+    got = sorted(r["username"] for r in resp.json()["results"])
+    assert got == sorted(User.objects.filter(last_login__isnull=True).values_list("username", flat=True))
+    assert got  # flags_other never logged in
+    html = staff_client.get(reverse("datasets:browse", args=["t_domain_people"])).content.decode()
+    assert f'<option value="{EMPTY_CHOICE}" >(empty)</option>' in html
+
+
+def test_the_schema_names_the_site_time_zone(people_ds):
+    """V2-7: a builder draws a stored instant in the zone the server reads a
+    naive value in (the current zone: the site's TIME_ZONE unless activated)."""
+    from django.utils import timezone
+
+    assert people_ds.schema()["time_zone"] == timezone.get_current_timezone_name()
+    with timezone.override("Asia/Tokyo"):
+        assert people_ds.schema()["time_zone"] == "Asia/Tokyo"

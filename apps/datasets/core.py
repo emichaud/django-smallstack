@@ -27,6 +27,7 @@ from typing import Any, Callable, Optional
 from django.db.models import Aggregate, FloatField, Model, QuerySet
 from django.db.models.functions import Cast
 from django.http import HttpRequest, QueryDict
+from django.utils import timezone
 
 from .filter_tree import FilterTreeError, compile_filter_tree, is_empty, ops_for_type
 from .registry import DatasetDef, all_defs, get_def
@@ -299,6 +300,12 @@ def _domain_flags(model: type[Model], name: str, meta: dict[str, Any]) -> None:
         field = None
     if field is not None and getattr(field, "concrete", False):
         meta["nullable"] = bool(field.null)
+        # A nullable yes/no or date gets the "(empty)" choice a text column has
+        # (the flat key __empty__ is isnull on any column, as_tree_leaf).
+        choices = meta.get("choices")
+        empty_kind = meta.get("type") == "boolean" or meta.get("is_date")
+        if field.null and empty_kind and choices and all(c[0] != EMPTY_CHOICE for c in choices):
+            meta["choices"] = [*choices, (EMPTY_CHOICE, "(empty)")]
     declared = bool(getattr(field, "choices", None))
     if meta.get("type") == "choice" and not meta.get("is_date") and not declared and meta.get("column_type") != "fk":
         meta["probed"] = True
@@ -812,6 +819,9 @@ class Dataset:
             # How a filter value is written: whole days, relative days, HH:MM…
             "value_grammar": FILTER_GRAMMAR_DOC,
         }
+        # The site's zone: a naive date-and-time in a filter is read in it, so a
+        # builder draws and saves datetimes in it, not in the browser's zone.
+        out["time_zone"] = timezone.get_current_timezone_name()
         out["capabilities"] = sorted(capabilities(out))
         return out
 

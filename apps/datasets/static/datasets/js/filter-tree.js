@@ -72,8 +72,14 @@
         if (node.not) throw new Error("not");
         return { kind: "leaf", field: node.field || "", op: node.op || "=", value: node.value, value2: node.value2 };
     }
-    // "is any of" with nothing picked: not a condition yet (as one with no field).
-    function unfinished(node) { return node.op === "in" && Array.isArray(node.value) && !node.value.length; }
+    // A condition with a field but no value yet (an empty "is any of", a day
+    // not picked, one end of a between): not a condition yet, as one with no
+    // field. It's left out of the JSON, and a guarded form won't save it.
+    function blank(v) { return v === "" || v == null || (Array.isArray(v) && !v.length); }
+    function unfinished(node) {
+        if (!node.field || node.op === "isnull") return false;
+        return blank(node.value) || (node.op === "between" && blank(node.value2));
+    }
     function toJSON(node, top) {
         if (node.kind === "leaf") {
             if (!node.field || unfinished(node)) return null;  // a condition still being picked
@@ -134,17 +140,32 @@
         "+d": "day from now", "+w": "week from now", "+m": "month from now", "+y": "year from now" };
     var DEFAULT_COUNT = { d: 30, w: 1, m: 1, y: 1 };
     // An instant with a zone (…Z, …+02:00), as an agent or the API writes it.
+    // The site's time zone, from the schema (setSchema keeps it here).
+    var ZONE = { name: null };
     var ZONED = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i;
 
     function pad(n) { return (n < 10 ? "0" : "") + n; }
-    // A stored date-and-time as a datetime-local input takes it: local, "T", no zone.
-    function localInput(text) {
+    // A stored date-and-time as a datetime-local input takes it: "T", no zone,
+    // and an instant with a zone as the wall time in the SITE's zone
+    // (schema()["time_zone"]), since that's how the server reads the naive
+    // value the box saves. The browser's own zone plays no part.
+    function wallTime(d, zone) {
+        try {
+            var parts = {};
+            new Intl.DateTimeFormat("en-CA", { timeZone: zone || undefined, hourCycle: "h23",
+                year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+                .formatToParts(d).forEach(function (p) { parts[p.type] = p.value; });
+            var s = parts.year + "-" + parts.month + "-" + parts.day + "T" + parts.hour + ":" + parts.minute;
+            return parts.second !== "00" ? s + ":" + parts.second : s;
+        } catch (e) {
+            return null;  // an unknown zone name: leave the stored text as it is
+        }
+    }
+    function localInput(text, zone) {
         if (ZONED.test(text)) {
             var d = new Date(text.replace(" ", "T"));
-            if (!isNaN(d.getTime())) {
-                var s = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
-                return d.getSeconds() ? s + ":" + pad(d.getSeconds()) : s;
-            }
+            var w = isNaN(d.getTime()) ? null : wallTime(d, zone);
+            if (w) return w;
         }
         return text.replace(" ", "T").replace(/(\.\d+)$/, "");
     }
@@ -163,7 +184,7 @@
             else now.setFullYear(now.getFullYear() + k);
             return now;
         }
-        var d = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(text + "T00:00") : new Date(localInput(text));
+        var d = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(text + "T00:00") : new Date(localInput(text, ZONE.name));
         return isNaN(d.getTime()) ? null : d;
     }
 
@@ -181,7 +202,7 @@
         // A stored instant keeps its time; a day is picked as a day (it means the whole day).
         var precise = !rel && t === "datetime" && /\d[T ]\d/.test(text);
         var day = el("input", { type: precise ? "datetime-local" : "date", class: "vTextField", "aria-label": name + ": date", "data-ft-role": "day" });
-        day.value = rel ? "" : (precise ? localInput(text) : text);
+        day.value = rel ? "" : (precise ? localInput(text, ZONE.name) : text);
         // No theme stepper: a one- or two-digit count beside a dropdown has no room for one.
         var n = el("input", { type: "number", min: "1", step: "1", class: "vTextField ft-count", "aria-label": name + ": how many", "data-no-stepper": "", "data-ft-role": "count" });
         n.value = count;
@@ -292,6 +313,22 @@
         return set;
     }
 
+    // Any of a longer known set (a link to up to 100 named rows, 20 carriers):
+    // a list to pick several from, by name. A stored stranger stays, marked.
+    function multiSelect(f, choices, value, onChange, name) {
+        var picked = (Array.isArray(value) ? value : (blank(value) ? [] : [value])).map(String);
+        var known = choices.map(function (c) { return String(c[0]); });
+        var sel = el("select", { class: "vTextField ft-multi", multiple: "", size: String(Math.min(6, choices.length + 1)),
+            "aria-label": name + " (pick one or more: Ctrl or Cmd to add)", "data-ft-role": "value" });
+        choices.concat(picked.filter(function (v) { return known.indexOf(v) < 0; }).map(function (v) { return [v, strayLabel(f, v)]; }))
+            .forEach(function (c) { opt(sel, c[0], c[1], picked.indexOf(String(c[0])) >= 0); });
+        sel.addEventListener("change", function () {
+            onChange(Array.prototype.filter.call(sel.options, function (o) { return o.selected; })
+                .map(function (o) { return coerce(f, o.value); }));
+        });
+        return sel;
+    }
+
     function valueControl(f, op, value, onChange, name, redraw) {
         var t = f ? f.column_type : "string";
         if (op === "isnull") return el("span", { class: "ft-none" });  // the operator says it all
@@ -310,6 +347,7 @@
             return segmented(f, choices, value, onChange, name);
         }
         if (op === "in" && choices.length && choices.length <= CHIP_MAX) return chipSet(f, choices, value, onChange, name, redraw);
+        if (op === "in" && choices.length) return multiSelect(f, choices, value, onChange, name);
         if (t === "boolean" || (choices.length && (op === "=" || op === "!="))) {
             var c = el("select", { class: "vTextField", "aria-label": name, "data-ft-role": "value" });
             var key = keyOf(f, value);
@@ -351,10 +389,18 @@
     // [text, tone, action] for a leaf, or null.
     function hintFor(f, node) {
         if (!node.field) return null;
-        if (unfinished(node)) return ["Pick at least one value: until then this condition is left out.", ""];
         var t = f && f.column_type;
+        var later = " Until then this condition is left out.";
+        // A link to a table too big to list: say what to type, before anything else.
         if (t === "fk" && !(f.choices || []).some(function (c) { return c[0] !== ""; }) && node.op !== "isnull") {
-            return [labelOf(f) + " links to another table: enter the linked row's id (its number), not its name.", ""];
+            return [labelOf(f) + " links to another table: enter the linked row's id (its number), not its name." +
+                (unfinished(node) ? later : ""), ""];
+        }
+        if (unfinished(node)) {
+            var what = node.op === "in" ? "Pick at least one value"
+                : (t === "date" || t === "datetime") ? (node.op === "between" ? "Pick both days" : "Pick a day")
+                : node.op === "between" ? "Fill in both ends" : "Give it a value";
+            return [what + ":" + later.replace(" Until", " until"), ""];
         }
         if (node.op !== "between") return null;
         if (t === "time") {
@@ -615,8 +661,16 @@
             }
             return null;
         }
+        // Enter in a field, operator or value box would submit the enclosing
+        // form with the condition half built (implicit submission): it doesn't.
+        mount.addEventListener("keydown", function (e) {
+            if (e.key === "Enter" && e.target.matches && e.target.matches("select, input")) e.preventDefault();
+        });
         var form = opts.guardSubmit && mount.closest ? mount.closest("form") : null;
         if (form) {
+            form.addEventListener("keydown", function (e) {
+                if (e.key === "Enter" && e.target.tagName === "SELECT") e.preventDefault();
+            });
             form.addEventListener("submit", function (e) {
                 if (!schema || !tree) return;
                 var path = firstUnfinished(tree, "r");
@@ -625,7 +679,7 @@
                 e.stopImmediatePropagation();
                 var row = mount.querySelector('[data-ft-path="' + path + '"]');
                 if (row && row.ftShowHint) row.ftShowHint(true);
-                var target = row && (row.querySelector(".ft-chips button") || row.querySelector("[data-ft-role]"));
+                var target = row && (row.querySelector(".ft-values [data-ft-role]:not([hidden])") || row.querySelector("[data-ft-role]"));
                 if (target) { target.focus(); target.scrollIntoView({ block: "center" }); }
             }, true);
         }
@@ -637,6 +691,7 @@
             // conditions being edited stay, less those the new one can't hold.
             setSchema: function (s, how) {
                 var next = {};
+                ZONE.name = (s && s.time_zone) || null;
                 ((s && s.filters) || []).forEach(function (f) { next[f.name] = f; });
                 notice = "";
                 if (how && how.carry && s && schema && tree) {
