@@ -678,6 +678,43 @@ def normalize_layout(raw: Any, *, owner_id: Any = None) -> tuple[list[dict[str, 
     return out, problems
 
 
+_INDEX_RE = re.compile(r"^layout\[(\d+)\]")
+
+
+def problems_by_cell(raw: Any, problems: list[str], *, keep_original: bool = False) -> Any:
+    """*problems* from :func:`normalize_layout` over *raw*, keyed by the card
+    they're about: ``{(cell id, text without its index)}``, or with
+    *keep_original* a list of ``(cell id, text, problem)``. A problem of the
+    whole layout (an overlap) has cell id ``None``."""
+    cells = raw if isinstance(raw, list) else []
+    found: list[tuple[Any, str, str]] = []
+    for problem in problems:
+        match = _INDEX_RE.match(problem)
+        cell_id = None
+        text = problem
+        if match:
+            n = int(match.group(1))
+            cell = cells[n] if n < len(cells) else None
+            cell_id = cell.get("id") if isinstance(cell, dict) else None
+            text = "card" + problem[match.end() :]
+        found.append((cell_id, text, problem))
+    if keep_original:
+        return found
+    return {(cell_id, text) for cell_id, text, _problem in found}
+
+
+def layout_problems(layout: Any, owner_id: Any = None) -> dict[str, list[str]]:
+    """``{cell id: [problems]}`` for the cards of a stored layout that no longer
+    validate (a filter the dataset's rules now refuse, a metric since deleted):
+    what the snapshot shows on each such card, so it can be fixed on its own."""
+    _normalized, problems = normalize_layout(layout, owner_id=owner_id)
+    out: dict[str, list[str]] = {}
+    for cell_id, text, _problem in problems_by_cell(layout, problems, keep_original=True):
+        if cell_id is not None:
+            out.setdefault(str(cell_id), []).append(text)
+    return out
+
+
 def _overlap_problems(cells: list[dict[str, Any]]) -> list[str]:
     """Two cards on the same squares: one hides the other wherever the layout is
     drawn as a grid (``{% dashboard %}``, a playlist). The editor can't make this;

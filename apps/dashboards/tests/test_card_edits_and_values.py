@@ -266,6 +266,15 @@ def test_snapshot_gives_a_trends_series_and_a_tables_rows(call, board):
     assert tb["rows"][0][method_col] == "DELETE"
 
 
+def test_trend_bounds_are_one_format_with_rows_or_without(call, board):
+    # V3-4: a bucket with rows gave the database's datetime bound, an empty one a date.
+    _e, added = call("dashboard_add_card", dashboard="edit-me", type="trend", **SOURCE, options={"grain": "day"})
+    cells = call("dashboard_snapshot", dashboard="edit-me", period="last_7")[1]["cells"]
+    series = next(c for c in cells if c["id"] == added["cell"]["id"])["series"]
+    assert any(p["value"] for p in series) and any(not p["value"] for p in series), series
+    assert all(len(p["lo"]) == 10 and len(p["hi"]) == 10 for p in series), series
+
+
 def test_snapshot_gives_a_calendar_cards_events(call, board):
     today = timezone.localdate()
     Event.objects.create(title="Patch night", start_date=today + timedelta(days=2), all_day=True)

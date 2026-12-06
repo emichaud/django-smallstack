@@ -32,7 +32,7 @@ from apps.smallstack.mixins import StaffRequiredMixin
 from apps.smallstack.pagination import PAGE_SIZE_CHOICES, paginate_queryset
 from apps.smallstack.sorting import build_sort_headers
 
-from .core import Dataset, _lookups_for, get_dataset, list_datasets, schema_choice_labels
+from .core import Dataset, get_dataset, list_datasets, schema_choice_labels
 from .filter_tree import and_trees, is_empty
 from .framework import is_framework_dataset
 from .registry import get_def, user_may_view_model
@@ -155,7 +155,7 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
         columns: list[dict[str, Any]] = [c for c in schema["columns"] if not c.get("computed")]
         declared = [c for c in schema["columns"] if c.get("computed")]
 
-        filters, refused = self._active_filters(request, ds, schema)
+        filters, refused, ignored = self._active_filters(request, ds, schema)
         tree, tree_error = self._tree(request, ds)
         # A bound that won't parse (a typed "2026-13-45") is shown, not dropped:
         # dropping it would list more rows than the filters on screen say. So is
@@ -191,6 +191,9 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
                 "tree_json": json.dumps(tree, separators=(",", ":")) if tree is not None else "",
                 "tree_error": tree_error,
                 "filter_error": filter_error,
+                # Keys in the address that aren't columns at all (utm_source, a
+                # stale param): the rows still show, and the page says so.
+                "ignored_params": ignored,
                 "blocked": blocked,
                 "tree_reading": (
                     ds.describe(tree, value_labels) if tree is not None and not tree_error else ""
@@ -397,31 +400,42 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
         return tree, ""
 
     @staticmethod
-    def _active_filters(request: HttpRequest, ds: Dataset, schema: dict[str, Any]) -> tuple[dict[str, str], list[str]]:
+    def _active_filters(
+        request: HttpRequest, ds: Dataset, schema: dict[str, Any]
+    ) -> tuple[dict[str, str], list[str], list[str]]:
         """The non-empty query params that are real dataset filters: a
         column's bare key, or ``<col>__<lookup>`` for any lookup its type takes
         (``__gte`` ``__gt`` ``__lte`` ``__lt`` ``__period`` ``__ne``
         ``__icontains``), so a REST address pasted here shows the rows REST
-        does. Second, the problems: a lookup the column doesn't take is
-        refused, not dropped (the page would show every row). A name that
-        isn't a column at all is somebody else's parameter and is left alone."""
+        does. Second, the problems on a real column (a lookup it doesn't take,
+        a value its choices can't hold), refused rather than dropped: the page
+        would show every row, or a silent 0. Third, the keys that name no
+        column, ignored (the page says so)."""
         types = ds.filter_column_types()
         out: dict[str, str] = {}
-        refused: list[str] = []
         for name, raw in request.GET.items():
             value = str(raw).strip()
             if not value or name in _PAGE_PARAMS:
                 continue
             base, sep, lookup = name.partition("__")
-            if name in types:
+            if name in types or (sep and base in types and lookup in ds.column_lookups(base)):
                 out[name] = value
-            elif sep and base in types:
-                if lookup in _lookups_for(types[base]):
-                    out[name] = value
-                else:
-                    takes = ", ".join(f"{base}__{x}" for x in _lookups_for(types[base])) or "no lookups"
-                    refused.append(f"{name}: {base!r} doesn't take {lookup!r} (it takes {takes})")
-        return out, refused
+        # The rest of the address is said. On a real column, a lookup it doesn't
+        # take or a value its choices can't hold would show a wrong number, so
+        # it is refused (no rows). A key that names no column at all (a link's
+        # utm_source, fbclid, a stale param) can't change the rows: it is
+        # ignored, visibly, and the rows show.
+        refused: list[str] = []
+        ignored: list[str] = []
+        for name, raw in request.GET.items():
+            value = str(raw).strip()
+            if not value or name in _PAGE_PARAMS:
+                continue
+            if name.partition("__")[0] in types:
+                refused.extend(ds.unknown_filter_problems({name: value}, options=sorted(_PAGE_PARAMS)))
+            else:
+                ignored.append(name)
+        return out, refused, ignored
 
     @staticmethod
     def _extra_filters(

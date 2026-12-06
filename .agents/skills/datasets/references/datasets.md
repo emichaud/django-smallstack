@@ -123,7 +123,7 @@ call carries it in a query string:
 | `date`, `datetime` | `__period` | a period key (`mtd`, `last_30`, … — see Filter trees below), resolved at query time |
 | `integer`, `float`, `decimal` | `__gte` `__gt` `__lte` `__lt` | a number (an integer column takes whole numbers only) |
 | `time` | `__gte` `__gt` `__lte` `__lt` | a time of day, `H:MM`, `HH:MM` or `HH:MM:SS` (`18` and `9am` are refused) |
-| `string` | `__ne` (is not; rows without a value are kept), `__icontains` | text |
+| `string` | `__ne` (is not; rows without a value are kept), `__icontains` (not on a duration) | the column's value, coerced as the bare key's is (a UUID, a duration); `__ne=__empty__` is "has a value" |
 
 ```python
 ds.rows(filters={"created_at__gte": "2026-07-01", "created_at__lt": "2026-07-08"})  # one week
@@ -145,13 +145,19 @@ relative day (`today-3d`, any case), any period key (`mtd`, `last_30`) or the le
 that won't is a ValueError naming the key (a 400, an MCP error, the browse page's notice), never a
 500 and never every row. A text column's bare key keeps its widget's meaning: a dropdown's value
 exactly, a text box's substring. The value `__empty__` (a dropdown's **(empty)** choice) means
-"has no value" on any column: NULL, or `""` on text.
+"has no value" on any column: NULL, or `""` on text. It is a flat value only: in a filter tree
+"has no value" is `{"op": "isnull"}`, and a leaf comparing with `__empty__` is refused.
 
 **Unknown keys.** In-process, a key that isn't a filter is ignored. An API caller (a Bearer token,
 or `Accept: application/json`) gets a 400 naming it instead, and a value a choices column can never
-hold (`status=opne`), as does the MCP tool. Known keys are each filterable column's bare key and
-`<col>__<lookup>` for a lookup in its `lookups`; reserved parameters (`limit`, `ordering`,
-`format`, …) aren't filters. `schema()`'s filter entry lists each column's
+hold (`status=opne`), as does the MCP tool. The browse page, reached by links, shows no rows and a
+notice for what would show a wrong number (a lookup a real column doesn't take, a value its choices
+can't hold, a value that won't parse) and ignores a key that names no column (`utm_source`), with
+an "Ignored: …" line over the rows. Known keys are each filterable column's bare key and `<col>__<lookup>` for a
+lookup in its `lookups`; the REST routes' options aren't filters: `ordering`, `limit`, `offset`,
+`format`, `expand`, `dimension`, `dimension2`, `sort`, `grain` (a date series' period), `measure`,
+`agg`, `buckets`, `auto`, `auto_limit`, `label_field`, `bucket`, `filter_tree` and `_` (a
+cache-buster). The 400 for anything else lists both. `schema()`'s filter entry lists each column's
 `lookups`, and a date column also carries `"range": true` for a range picker.
 
 ### Filter trees — nested AND/OR, stored
@@ -193,7 +199,10 @@ compares at that instant, and keeps its time when the filter is read back:
 `> 2026-01-31` reads "> 2026-01-31" (from Feb 1), `> 2026-01-31T00:00` reads
 "> 2026-01-31 00:00" (from the first instant after midnight). The flat lookups
 (`<col>__gte` / `__gt` / `__lte` / `__lt`) follow the same rule. A time-of-day
-column takes `HH:MM` or `HH:MM:SS`.
+column takes `HH:MM` or `HH:MM:SS`. An instant past either end of the calendar
+once it's stored as UTC (`9999-12-31T23:59` in a zone west of UTC,
+`0001-01-01` east of it) is clamped: `<=` it is every row with a value, `>` it
+none, never an overflow.
 
 **`between`** refuses ends in the wrong order (`10` and `2`, `today` and
 `today-30d`): the window would hold nothing. A fixed date against a relative

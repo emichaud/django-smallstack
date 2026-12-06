@@ -144,6 +144,31 @@ page in a real browser to confirm order and that focus never disappears or gets
 trapped behind a modal. Chrome DevTools' Lighthouse and the accessibility tree
 inspector catch missing names and contrast issues.
 
+### Browser tests in the repo (`make ui-test`)
+
+Keyboard focus, contrast and layout are behaviour: a test that reads the
+source can't hold them. `apps/datasets/tests/test_filter_tree_browser.py` is
+the pattern: pytest + Playwright against `live_server`, marked `ui`, opt-in.
+
+```bash
+uv run --with playwright playwright install chromium   # once per machine
+make ui-test                                            # SMALLSTACK_UI_TESTS=1, every `ui` test
+make ui-test ARGS="-k toggles"                          # some of them
+```
+
+`make test` skips the module (no env var, or no Playwright), so the suite needs
+no browser and stays fast. To add one for your page: copy the module's
+header (the `SMALLSTACK_UI_TESTS` skip, `importorskip("playwright.sync_api")`,
+`DJANGO_ALLOW_ASYNC_UNSAFE`, `pytestmark = [pytest.mark.ui,
+pytest.mark.django_db(transaction=True)]`) and its `UI` helper (a logged-in
+context from `force_login`'s session cookie). Assert what a person meets:
+`document.activeElement` after a redraw, a measured contrast ratio
+(`COLOR_JS`), a control's width against its own content (`SQUEEZE_JS`), no
+POST after a held Save. Reach a control with the keyboard (`Tab`) when the
+check is about `:focus-visible`. Switch palettes server-side
+(`user.profile.color_palette` / `theme_preference`) and parametrize over all
+of them: a state colour that passes on one palette fails on another.
+
 ## Anti-patterns (the regressions to avoid)
 
 1. **`outline: none` on `:focus`** with no `:focus-visible` replacement — invisible keyboard focus. (Rule 3.)

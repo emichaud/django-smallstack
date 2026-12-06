@@ -106,6 +106,11 @@ _CMP_LOOKUP = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte"}
 _DATE_TYPES = frozenset({"date", "datetime"})
 _NUMBER_TYPES = frozenset({"integer", "float", "decimal"})
 
+#: A filter dropdown's "(empty)" choice as a flat value (``?note=__empty__``).
+#: In a tree "has no value" is the ``isnull`` op, so this literal is refused
+#: there rather than compared with (it would match nothing, a clean 0).
+EMPTY_VALUE = "__empty__"
+
 #: Guard rails: a stored tree is user/agent input.
 MAX_DEPTH = 8
 MAX_LEAVES = 100
@@ -150,7 +155,7 @@ def ops_for_type(col_type: str) -> list[str]:
 #: ``today-3m``, ``today-1y`` (days, weeks, months, years). A space where the
 #: sign goes (``today 2w``) is a ``+`` a query string decoded: unencoded, ``+``
 #: arrives as a space, so it's read as one.
-_RELATIVE_DAY = re.compile(r"^\s*today\s*(?:(?:([+-])|\s)\s*(\d{1,5})\s*([dwmy]))?\s*$", re.IGNORECASE)
+_RELATIVE_DAY = re.compile(r"^\s*today\s*(?:(?:([+-])|\s)\s*(\d{1,12})\s*([dwmy]))?\s*$", re.IGNORECASE)
 _UNIT_WORDS = {"d": "day", "w": "week", "m": "month", "y": "year"}
 
 
@@ -468,6 +473,11 @@ class _Compiler:
             raise _Bad(f"{value!r} isn't a value {field!r} can hold ({reason})") from None
 
     def condition(self, field: str, col_type: str, op: str, value: Any, value2: Any) -> Q:
+        if op != "isnull" and EMPTY_VALUE in (value if isinstance(value, list) else [value, value2]):
+            raise _Bad(
+                f"{EMPTY_VALUE!r} is a dropdown's (empty) choice, not a value; "
+                "say 'has no value' with op 'isnull' (value false for 'has a value')"
+            )
         if op == "isnull":
             flag = True if value is None else _coerce_bool(value)
             if field in self.text_columns:
@@ -514,19 +524,17 @@ class _Compiler:
             # pass each other as the days go by, and are then simply empty.
             if is_relative_day(value) == is_relative_day(value2) and high.below(start):
                 raise _Bad(_reversed(value, value2))
-            return Q(**{f"{field}__gte": start}) & high.upper(field)
+            return _cmp(field, "gte", start) & high.upper(field)
         if op in ("=", "!="):
-            same = Q(**{f"{field}__gte": start}) & end.upper(field) if end.is_day else Q(**{field: start})
+            same = _cmp(field, "gte", start) & end.upper(field) if end.is_day else _cmp(field, "exact", start)
             return same if op == "=" else ~same
         if op == ">=":
-            return Q(**{f"{field}__gte": start})
+            return _cmp(field, "gte", start)
         if op == "<":
-            return Q(**{f"{field}__lt": start})
+            return _cmp(field, "lt", start)
         if op == ">":
-            if end.value is None:  # after the calendar's last day: nothing
-                return Q(**{f"{field}__in": []})
             # After a day on a datetime column: from the next midnight.
-            return Q(**{f"{field}__gte": end.value}) if not end.inclusive else Q(**{f"{field}__gt": start})
+            return _cmp(field, "gte", end.value) if not end.inclusive else _cmp(field, "gt", start)
         return end.upper(field)  # "<="
 
     def bounds(self, value: Any, col_type: str) -> tuple[Any, _Upper]:
@@ -550,14 +558,10 @@ class _Compiler:
         if day is not None:
             from .dateranges import _local_midnight
 
-            try:
-                start = _local_midnight(day)
-            except OverflowError:
-                raise _Bad(f"{value!r} is outside the calendar") from None
             # The calendar's last day has no next midnight: it runs to the end.
-            following = _local_midnight(day + timedelta(days=1)) if day < date.max else None
-            return start, _Upper(following, inclusive=False, is_day=True)
-        instant = _coerce_date(value, col_type)
+            following: Any = _EDGE_MAX if day >= date.max else _clamp(_local_midnight(day + timedelta(days=1)))
+            return _clamp(_local_midnight(day)), _Upper(following, inclusive=False, is_day=True)
+        instant = _clamp(_coerce_date(value, col_type))
         return instant, _Upper(instant, inclusive=True, is_day=False)
 
 
@@ -570,18 +574,68 @@ class _Upper:
         self.is_day = is_day
 
     def upper(self, field: str) -> Q:
-        if self.value is None:  # through the calendar's last day: any value
-            return Q(**{f"{field}__isnull": False})
-        return Q(**{f"{field}__{'lte' if self.inclusive else 'lt'}": self.value})
+        return _cmp(field, "lte" if self.inclusive else "lt", self.value)
 
     def below(self, start: Any) -> bool:
         """Whether this top lies under *start*, so nothing is between them."""
-        if self.value is None:
-            return False
         try:
             return bool(start > self.value if self.inclusive else start >= self.value)
         except TypeError:  # a date against a datetime: not comparable, not refused
             return False
+
+
+class _Edge:
+    """An end of the calendar a stored instant can't reach: a datetime whose
+    UTC form falls outside year 1..9999 (9999-12-31T23:59 in a zone west of
+    UTC, 0001-01-01 east of it). Compared with it, every value is before
+    ``_EDGE_MAX`` and after ``_EDGE_MIN``, so a filter on it is clamped to
+    "every row with a value" or "none", never an overflow in the database."""
+
+    def __init__(self, rank: int) -> None:
+        self.rank = rank
+
+    def __lt__(self, other: Any) -> bool:
+        return self.rank < (other.rank if isinstance(other, _Edge) else 0)
+
+    def __gt__(self, other: Any) -> bool:
+        return self.rank > (other.rank if isinstance(other, _Edge) else 0)
+
+    def __le__(self, other: Any) -> bool:
+        return not self > other
+
+    def __ge__(self, other: Any) -> bool:
+        return not self < other
+
+    def __repr__(self) -> str:
+        return "the end of the calendar" if self.rank > 0 else "the start of the calendar"
+
+
+_EDGE_MIN = _Edge(-1)
+_EDGE_MAX = _Edge(1)
+
+
+def _clamp(value: Any) -> Any:
+    """*value*, or the calendar edge it lies past once stored (as UTC)."""
+    if isinstance(value, _Edge) or not isinstance(value, datetime) or value.tzinfo is None:
+        return value
+    from datetime import timezone as dt_timezone
+
+    try:
+        value.astimezone(dt_timezone.utc)
+    except OverflowError:
+        return _EDGE_MAX if value.year > 5000 else _EDGE_MIN
+    return value
+
+
+def _cmp(field: str, lookup: str, value: Any) -> Q:
+    """``field <lookup> value``, with a calendar edge read as ±infinity."""
+    if isinstance(value, _Edge):
+        upward = lookup in ("gt", "gte")
+        everything = (value.rank < 0) == upward if lookup != "exact" else False
+        return Q(**{f"{field}__isnull": False}) if everything else Q(**{f"{field}__in": []})
+    if lookup == "exact":
+        return Q(**{field: value})
+    return Q(**{f"{field}__{lookup}": value})
 
 
 def _reversed(value: Any, value2: Any) -> str:

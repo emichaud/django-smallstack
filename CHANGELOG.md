@@ -14,7 +14,6 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **"Today" and a day's start and end are the site's (`TIME_ZONE`) in every stored filter**, whoever reads it, and so are a trend chart's days and weeks and the period a goal-list capture files under. A browser session used the viewer's profile zone and a token the site's, so one shared card could show two numbers; a viewer whose profile zone differs from the site's may see a card's number, a chart's buckets or a capture's day move to the ones everyone else sees.
 - **Some stored filters 0.34.1 accepted are now refused**: a reversed `between`, a time that isn't `HH:MM` (`18`), a value the column can't hold (a bad UUID, `1.5` on an integer). Their card shows the problem instead of a number, the metric or card can't be saved again until it's fixed, and `dashboards_filter_changes` lists each as `can't be applied`. See `UPGRADING.md` for the fix order.
 - **`manage.py check` may list `datasets.W002`** for a `@dataset` column declared with a type outside the vocabulary (`("team_name", "str")`, or a case variant like `"Integer"`). Use the name it suggests (`string`, `integer`, `boolean`…): until you do, the column is read as text, so its text filters apply (`team_name__icontains`) and a number or date comparison on it (`<col>__gte`, a period) is refused. **`datasets.W003`** lists a declared type that contradicts the field it reads (`("est_cost", "date")` over a float); declare the field's type.
-- Any `@calendar_dataset(access="authenticated")` now opens its dataset to every signed-in user through metrics and dashboards, as it already was on the calendar. If its function narrows rows by `request.user`, each person's live cards count their own rows, but check shared goal lists over it: their captures are taken as one user. To keep the dataset staff-only, add `dataset_access="staff"`.
 - `agg: "count"` (or `distinct`, `median`, …) on a `source: "manual"` metric is now a 400 (REST) or a tool error (MCP) instead of quietly becoming `latest`. Send a value from latest, sum, avg, min or max, or leave agg out.
 - `list_dashboards` and `GET /smallstack/api/dashboards/boards/` rows now include `layout`, so a list response can be larger.
 - A bare date filter that used to return every row (an ISO date, `mtd`, `last_30`, `today-3d`, `Today`) now narrows; one that doesn't parse is now a 400. A boolean filter other than true/false/1/0/yes/no is a 400. Check saved links and stored flat filters (`?due_on=…`) that leaned on the old "ignored" behaviour.
@@ -27,6 +26,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
   unfinished) and call `setSchema(schema, { carry: true })` when the person picks another dataset.
 - A template that uses an htmx trigger filter (`hx-trigger="change[…]"`), `hx-on` or `js:` in `hx-vals` now fails
   `apps/smallstack/tests/test_htmx_csp.py`: each needs `unsafe-eval`, which the CSP forbids.
+- `@calendar_dataset(access="authenticated")` now opens the dataset to signed-in users for metrics and dashboards only when the decorated function takes no `request`. Those calendars show everyone the same rows, so nothing new becomes visible. A function that takes `request` keeps its dataset staff, as before; add `dataset_access="auth"` to open it, knowing that a shared goal list's history shows its maker's count.
+- Cards whose stored filter the new value rules refuse stay on the dashboard as stored, and `dashboard_snapshot` / `GET …/values/` list their `problems`. Fix them one at a time with `dashboard_update_card` or Edit card.
+- `--pressed-border` is now a darker (light themes) or lighter (dark themes) mix of the accent. Pages that used it for a border keep working, with more contrast.
 
 ### Added
 - **Relative days in filters**: `today`, `today-30d`, `today+2w`, `today-3m`, `today-1y` wherever a date goes (a stored filter tree, `<col>__lt=today-30d`, REST, MCP), worked out each time the filter applies, so an "older than 30 days" or "overdue" metric never goes stale. The condition builder offers them: a date's value is *on a date*, *today*, or *N days / weeks / months / years ago or from now*. Filter descriptions read them as words that can't be turned around: `< today-30d` reads "Created more than 30 days ago", `>= today-7d` "7 days ago or later".
@@ -46,9 +48,15 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - The condition builder keeps the conditions you've made when you pick another dataset, where it has the same
   columns, and says which it removed. A column whose choices come from the data has an "other…" box for a value with
   no rows yet.
+- `POST dashboards/api/boards/<slug>/cells/` adds one card and `DELETE …/cells/<id>/` removes one: the REST side of `dashboard_add_card` / `dashboard_remove_card`. The OpenAPI schema now describes the body of each card write.
+- A CRUDView may define `api_row_for(request, data)` to change what a REST or MCP read returns for that person (output only).
+- `make ui-test`: browser tests of the condition builder (Playwright against a live server, marker `ui`), opt-in so `make test` stays browser-free. The pattern for other pages is in `docs/skills/accessibility.md`.
+- `schema()` names the site's `time_zone`; a nullable yes/no or date filter has an "(empty)" choice.
 
 ### Changed
 - **Datasets REST: unknown filter keys are refused for API callers.** A Bearer caller, or one sending `Accept: application/json`, gets a 400 naming a filter key the dataset doesn't take (`notes__isnull`, `status__in`, a typo) or a value its choices column can never hold; MCP refuses the latter too. A browser following a link is still tolerated.
+- **Datasets REST:** `series/` honours `grain=` (day/week/month/quarter/year) on a date dimension, and `_` (a cache-buster) is accepted. An API caller's 400 for anything else now says it is neither a filter nor an option of the route and lists both.
+- **Filter trees refuse `__empty__` as a value**: say "has no value" with `{"op": "isnull"}` (the flat `?col=__empty__` is unchanged).
 
 ### Fixed
 - **A filter's reading keeps a time of midnight** (`> 2026-01-31 00:00`), and shows a choice's label (*Priority in High, Low*) and a related row's name (*Team = Harbor*, not *Team = 2*), on cards, REST and MCP summaries, the browse page's *Also applied* chips and the Make-a-metric modal. Since a date alone means the whole day, two filters with different counts read the same. `Dataset.describe(tree)` gives that reading.
@@ -65,7 +73,6 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **`between` on dates no longer cuts off its dates.** Two days, each with its *on a date* picker, squeezed the inputs to `01/01/20`; the high end now wraps onto its own line, starting with *and*.
 - **The condition builder offers *years from now*** beside days, weeks and months, as `today+1y` already worked when typed.
 - **An explicit lookup on a computed column no longer breaks the dataset browser.** `?<col>__gte=` (or `__icontains`) on an annotated column was checked against the bare model, which raised `FieldError` (a 500).
-- `@calendar_dataset(access="authenticated")` now opens the dataset to signed-in users for metrics and dashboards, not only the calendar.
 - On the first sync, app defaults could not apply a goals card that names the same bundle's goal list. Goal lists now sync before dashboards.
 - A hand-entered metric created or changed with `agg: "count"` (or any agg it can't take) used to be saved as `latest` without a word. It is now refused, and the message names the aggs it takes. `metric_preview` reports the same problem.
 - A table card, the rows window and its CSV now show choice labels, matching the grouped card.
@@ -94,6 +101,22 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
   missing. A link to a big table says it wants the row's id.
 - The Make-a-metric modal no longer trips the CSP (`unsafe-eval`) on every change, and Tab moves on from Name.
 - The dataset browser's "Reads as" line follows each live apply.
+- A dashboard page left open no longer undoes an agent's card edit or deletes the cards it added. The page's Save sends the layout's version, and a dashboard that has changed since gets a message and a Reload button instead of a silent overwrite. The card menu's Remove now removes just that card.
+- After the stricter filter values, a dashboard holding cards whose stored filter is now refused can be edited again. Each card can be fixed on its own, healthy cards can be edited, and the board can be renamed. The snapshot names each such card's `problems`. A saved card whose design is unchanged can be renamed.
+- `@calendar_dataset(access="authenticated")` over a function that takes `request` (rows scoped per person) keeps its dataset staff. A shared goal list's history, captured as its maker, could otherwise show a member the maker's count. Pass `dataset_access="auth"` to open such a dataset deliberately.
+- A card over data its viewer can't read no longer reveals its filter values through the snapshot, `get_dashboard` or list rows. It shows its placement, type and title, marked `restricted`, as on the page.
+- A trend card's snapshot `series` gives every bucket's `lo`/`hi` as a date.
+- **Datasets: instants at the calendar's ends.** A datetime that falls outside the calendar once it's stored as UTC (`9999-12-31T23:59` in a zone west of UTC, `0001-01-01` east of it) no longer overflows into a 500 or an MCP error: it is clamped, so `<=` it is every row with a value and `>` it none, on REST, MCP, the browse page and a saved metric.
+- **Datasets: `<col>__ne` is coerced like the column**, so `dur__ne=01:30:00` and `uid__ne=<uuid>` work and a bad value is a 400 naming the key (it was a 500). A duration column no longer offers `__icontains`, which matched stored microseconds. `__ne=__empty__` means "has a value".
+- **Datasets: `today-740000d`** says "outside the calendar" on every road.
+- **Datasets MCP:** `query_dataset_<key>`'s bare date argument says it takes an ISO day or datetime, a relative day and a period key as well as the presets; every bare argument explains `__empty__`.
+- **Dataset browser:** a key in the address that names no column (`utm_source`, `fbclid`, a stale param) is ignored and said ("Ignored: utm_source — not a filter on this dataset."), and the rows still show; a value a choices column can't hold, a value that won't parse and a lookup the column doesn't take show a notice and no rows, never a wrong number.
+- The condition builder holds Save on any unfinished condition (no day, one end of a *between*, no value), not only an empty *is any of*, and says what's missing; Enter on one of its controls no longer submits the form half built.
+- A stored date-and-time with a zone reopens in the site's time zone, as "Reads as" and the server read it, whatever the browser's zone.
+- *Is any of* on a link (or any column with more than 12 known values) is a list of names to pick from.
+- A stray value's label is readable in every light theme; a pressed segment or ALL/ANY has a 3:1 mark on Orange and Gold light, and a ✓; the ✓ isn't read out as part of the chip's name.
+- In the Edit card dialog on a phone, a datetime three groups deep is no longer cut off.
+- The metric builder no longer says "All rows" beside a filter it couldn't read.
 
 ## [0.34.1] - 2026-12-05
 

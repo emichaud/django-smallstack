@@ -602,3 +602,173 @@ def test_the_crud_list_pipeline_takes_the_empty_choice_too(rows):
 
     qs = _apply_list_filters(E49Probe.objects.all(), _fake_request(None, f"label={EMPTY_FILTER_VALUE}"), _Config())
     assert qs.count() == 3
+
+
+# -- follow-up pass (gate V1, V2) ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "params, expected",
+    [
+        ({"at__lte": "9999-12-31T23:59"}, 31),
+        ({"at": "9999-12-31T23:59"}, 0),
+        ({"at__gt": "9999-12-31T23:59"}, 0),
+        ({"at__lt": "9999-12-31T23:59"}, 31),
+        ({"filter_tree": json.dumps({"field": "at", "op": "<=", "value": "9999-12-31T23:59"})}, 31),
+        (
+            {
+                "filter_tree": json.dumps(
+                    {"field": "at", "op": "between", "value": "2000-01-01", "value2": "9999-12-31T23:59"}
+                )
+            },
+            31,
+        ),
+    ],
+)
+def test_a_datetime_past_the_calendar_end_west_of_utc_is_clamped(rows, rest, browser, params, expected):
+    # V1-1: the site is America/New_York (UTC-5), so 9999-12-31T23:59 is past year 9999 in UTC.
+    resp = _scalar(rest, **params)
+    assert resp.status_code == 200, resp.content
+    assert resp.json()["value"] == expected
+    page = _browse(browser, "&".join(f"{k}={v}" for k, v in params.items()))
+    assert page.status_code == 200 and page.context["page_obj"].paginator.count == expected
+
+
+@pytest.mark.parametrize(
+    "filters, expected",
+    [
+        ({"at": "0001-01-01"}, 0),
+        ({"at__gte": "0001-01-01"}, 31),
+        ({"at__lt": "0001-01-01T05:00"}, 0),
+        ({"at__gt": "0001-01-01T05:00"}, 31),
+    ],
+)
+def test_a_datetime_at_the_calendar_start_east_of_utc_is_clamped(rows, settings, filters, expected):
+    # V1-1: in Tokyo (UTC+9) the first day's midnight is before year 1 in UTC.
+    settings.TIME_ZONE = "Asia/Tokyo"
+    ds = get_dataset(KEY)
+    assert ds.count(filters=filters) == expected
+    name, _, lookup = next(iter(filters)).partition("__")
+    op = {"": "=", "gte": ">=", "lt": "<", "gt": ">"}[lookup]
+    assert ds.count(filter_tree={"field": name, "op": op, "value": next(iter(filters.values()))}) == expected
+
+
+def test_a_metric_past_the_calendar_end_saves_and_evaluates(rows, staff):
+    from apps.dashboards.metrics import evaluate, request_for
+    from apps.dashboards.models import Metric
+
+    metric = Metric(
+        key="e49_edge", name="Edge", dataset=KEY, filter_tree={"field": "at", "op": "<=", "value": "9999-12-31T23:59"}
+    )
+    metric.full_clean()
+    metric.save()
+    result = evaluate(metric, request_for(staff))
+    assert getattr(result, "error", None) in (None, "") and getattr(result, "value", None) == 31
+
+
+def test_ne_on_a_duration_or_uuid_is_coerced(rows, rest, mcp, browser):
+    # V1-2: __ne was compared raw (a 500 for a valid duration, a 500 for a bad uuid).
+    assert _scalar(rest, dur__ne="01:30:00").json()["value"] == 30
+    assert _scalar(rest, uid__ne=str(UID)).json()["value"] == 30
+    assert mcp(f"query_dataset_{KEY}", scalar=True, dur__ne="01:30:00")[1]["value"] == 30
+    assert _browse(browser, "dur__ne=01:30:00").context["page_obj"].paginator.count == 30
+    for name, value in (("uid__ne", "nope"), ("dur__ne", "soon"), ("qty__gte", "lots")):
+        resp = _scalar(rest, **{name: value})
+        assert resp.status_code == 400 and resp.json()["error"].startswith(name)
+        is_error, out = mcp(f"query_dataset_{KEY}", scalar=True, **{name: value})
+        assert is_error is True and name in out["error"]
+        page = _browse(browser, f"{name}={value}")
+        assert page.status_code == 200 and page.context["blocked"]
+
+
+def test_a_duration_takes_no_icontains(rows, rest):
+    assert "icontains" not in _widget("dur")["lookups"] and "ne" in _widget("dur")["lookups"]
+    assert "icontains" in _widget("uid")["lookups"]
+    assert _scalar(rest, dur__icontains="1:30").status_code == 400
+
+
+def test_ne_empty_means_has_a_value(rows, rest):
+    assert _scalar(rest, label__ne=EMPTY_CHOICE).json()["value"] == 28
+
+
+@pytest.mark.parametrize(
+    "leaf",
+    [
+        {"field": "label", "op": "=", "value": EMPTY_CHOICE},
+        {"field": "label", "op": "!=", "value": EMPTY_CHOICE},
+        {"field": "label", "op": "in", "value": [EMPTY_CHOICE, "Alpha"]},
+        {"field": "qty", "op": "=", "value": EMPTY_CHOICE},
+    ],
+)
+def test_the_empty_sentinel_is_refused_inside_a_tree(rows, rest, leaf):
+    # V2-8: in a tree "no value" is isnull; the literal would count a clean 0.
+    problems = get_dataset(KEY).validate_filter_tree(leaf)
+    assert problems and "isnull" in problems[0]
+    resp = _scalar(rest, filter_tree=json.dumps(leaf))
+    assert resp.status_code == 400 and "isnull" in resp.json()["error"]
+
+
+def test_the_mcp_bare_date_description_says_what_it_takes(token):
+    # V1-7
+    client = Client(headers={"authorization": f"Bearer {token}"})
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    tools = client.post("/mcp", json.dumps(body), content_type="application/json").json()["result"]["tools"]
+    props = next(t for t in tools if t["name"] == f"query_dataset_{KEY}")["inputSchema"]["properties"]
+    day = props["day"]["description"]
+    assert "today-3d" in day and "mtd" in day and "2026-01-31" in day and "__empty__" in day
+    assert "isnull" in props["label"]["description"]
+
+
+def test_route_options_are_accepted_and_the_rest_named_accurately(rows, rest):
+    # V1-8: grain is a series option (now honoured), _ a cache-buster.
+    series = rest.get(reverse("datasets:series", args=[KEY]), {"dimension": "day", "grain": "month"})
+    assert series.status_code == 200 and sum(p["value"] for p in series.json()["series"]) == 31
+    assert (
+        rest.get(reverse("datasets:series", args=[KEY]), {"dimension": "day", "grain": "fortnight"}).status_code == 400
+    )
+    assert rest.get(reverse("datasets:rows", args=[KEY]), {"_": "12345"}).status_code == 200
+    resp = rest.get(reverse("datasets:rows", args=[KEY]), {"page": "2"})
+    error = resp.json()["error"]
+    assert (
+        resp.status_code == 400 and "neither a filter" in error and "limit and offset" in error and "options:" in error
+    )
+
+
+@pytest.mark.parametrize(
+    "query, names",
+    [
+        ("status=opne", "opne"),  # a value its choices can't hold
+        ("label__isnull=true", "label__isnull"),  # a lookup the column doesn't take
+        ("qty=lots", "qty"),  # a value that won't parse
+    ],
+)
+def test_the_browse_page_refuses_what_would_show_a_wrong_number(rows, browser, query, names):
+    # V1-9: no rows and a notice, never every row or a silent 0.
+    resp = _browse(browser, query)
+    assert resp.context["blocked"] and names in resp.context["filter_error"]
+    assert "These filters can&#x27;t be applied" in resp.content.decode()
+    assert resp.context["page_obj"].paginator.count == 0
+
+
+@pytest.mark.parametrize(
+    "query, names", [("utm_source=news", "utm_source"), ("bogus__gte=5&fbclid=x", "bogus__gte, fbclid")]
+)
+def test_the_browse_page_ignores_a_key_that_names_no_column_and_says_so(rows, browser, query, names):
+    # V1-9 (lead): a link's utm_source must not blank the page.
+    resp = _browse(browser, query + "&status=open")
+    assert not resp.context["blocked"] and not resp.context["filter_error"]
+    assert resp.context["page_obj"].paginator.count == E49Probe.objects.filter(status="open").count()
+    assert f"Ignored: {names} — not a filter on this dataset." in resp.content.decode()
+    assert resp.context["metric_url"]  # still keepable
+
+
+def test_a_long_relative_day_is_outside_the_calendar_on_every_road(rows, rest):
+    # G3-5 (rest): six digits.
+    for params in (
+        {"day__gte": "today-740000d"},
+        {"day": "today-740000d"},
+        {"at__gte": "today-740000d"},
+        {"filter_tree": json.dumps({"field": "day", "op": ">=", "value": "today-740000d"})},
+    ):
+        resp = _scalar(rest, **params)
+        assert resp.status_code == 400 and "outside the calendar" in resp.json()["error"], (params, resp.content)

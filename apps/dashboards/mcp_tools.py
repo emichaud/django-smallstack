@@ -188,9 +188,7 @@ def _link_warnings(layout: Any) -> dict[str, Any]:
 
 
 def _add_card(args: dict[str, Any]) -> dict[str, Any]:
-    from django.core.exceptions import ValidationError
-
-    from .components import SOURCE_KEYS, get_component_type, next_position
+    from .boards import add_card
 
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
@@ -198,72 +196,19 @@ def _add_card(args: dict[str, Any]) -> dict[str, Any]:
         return {"error": f"no dashboard {args.get('dashboard')!r} — use list_dashboards"}
     if not dashboard.can_edit(user):
         return {"error": "you may not edit this dashboard"}
-    component = None
-    if args.get("component"):
-        from .models import Component
-
-        component = Component.objects.filter(key=str(args["component"])).first()
-        if component is None or not component.can_view(user):
-            return {"error": f"no saved card {args.get('component')!r} — use list_components"}
-    if component is None and not args.get("type"):
-        return {"error": "give component (a saved card's key) or type (list_dashboard_components lists them)"}
-    ct = get_component_type(component.type if component else str(args.get("type") or ""))
-    if ct is None:
-        return {"error": f"unknown type {args.get('type')!r} — use list_dashboard_components"}
-    sizes = {}
-    for name in ("w", "h", "x", "y"):
-        sizes[name], problem = _integer(args.get(name), name)
-        if problem:
-            return problem
-    w = sizes["w"] or ct.default_size[0]
-    h = sizes["h"] or ct.default_size[1]
-    x, y = next_position(dashboard.layout, w)
-    cell: dict[str, Any] = {
-        "x": sizes["x"] if sizes["x"] is not None else x,
-        "y": sizes["y"] if sizes["y"] is not None else y,
-        "w": w,
-        "h": h,
-    }
-    if component is not None:
-        cell["component"] = component.key  # its type, metric and options come from the saved card
-        placed_keys: tuple[str, ...] = ("title", "id")
-    else:
-        cell["type"] = ct.key
-        placed_keys = ("metric", *SOURCE_KEYS, "title", "options", "id")
-    for key in placed_keys:
-        if args.get(key) not in (None, ""):
-            cell[key] = args[key]
-    if args.get("use_period") is False:
-        cell["use_period"] = False
-    before = {c.get("id") for c in dashboard.layout}
-    dashboard.layout = [*dashboard.layout, cell]
-    try:
-        dashboard.save()
-    except ValidationError as exc:
-        return {"error": "the card was not added", "problems": exc.message_dict.get("layout", exc.messages)}
-    added = next(c for c in dashboard.layout if c.get("id") not in before)
-    return {
-        "ok": True,
-        "cell": added,
-        "url": dashboard.get_absolute_url(),
-        "cells": len(dashboard.layout),
-        **_link_warnings(dashboard.layout),
-    }
+    return add_card(dashboard, {k: v for k, v in args.items() if k != "dashboard"}, user)
 
 
 def _remove_card(args: dict[str, Any]) -> dict[str, Any]:
+    from .boards import remove_card
+
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
         return {"error": f"no dashboard {args.get('dashboard')!r} — use list_dashboards"}
     if not dashboard.can_edit(user):
         return {"error": "you may not edit this dashboard"}
-    cell_id = str(args.get("cell_id") or "")
-    if dashboard.cell(cell_id) is None:
-        return {"error": f"no cell {cell_id!r} on this dashboard"}
-    dashboard.layout = [c for c in dashboard.layout if c.get("id") != cell_id]
-    dashboard.save()
-    return {"ok": True, "cells": len(dashboard.layout)}
+    return remove_card(dashboard, str(args.get("cell_id") or ""))
 
 
 def _update_card(args: dict[str, Any]) -> dict[str, Any]:
