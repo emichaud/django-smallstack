@@ -140,3 +140,5 @@ def test_captured_hand_entered_values_follow_the_metrics_own_sharing():
     hers = _history(alice, "y13-goals")
     assert "4097" not in hers and "4006" not in hers
     assert '"value": 91' in hers  # a shared hand-entered metric's history is still hers to read
+    # Z1-8: she can open "All entries", so she isn't told she can't; it's captured as someone else.
+    assert "Captured as someone else" in hers and "a metric you can't open" not in hers
