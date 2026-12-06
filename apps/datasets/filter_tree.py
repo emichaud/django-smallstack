@@ -847,7 +847,9 @@ def describe_filter_tree(
         if op == "between":
             return f"{name} between {_fmt_value(value, choices)} and {_fmt_value(node.get('value2'), choices)}"
         if op is None:
-            return f"{name} ? {_fmt_value(value, choices)}"
+            raw = node.get("op")
+            said = "no operator" if raw in (None, "") else f"operator {raw!r} isn't one"
+            return f"{name} ({said})" + ("" if value is None else f" {_fmt_value(value, choices)}")
         if is_relative_day(value):
             words = _relative_comparison(op, str(value))
             if words is not None:

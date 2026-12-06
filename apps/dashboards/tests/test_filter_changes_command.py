@@ -162,6 +162,32 @@ def test_a_malformed_tree_reads_as_what_is_stored(seeded):
     assert "? ? None" not in line and '(not a condition: {"weird": 1})' in line
 
 
+def test_a_filter_0341_could_not_count_reads_as_a_change_not_as_a_problem(seeded, monkeypatch):
+    # X1-5 / W1-7: a value 0.34.1 couldn't coerce (a duration as text) made its
+    # card an error then and counts now. That is a change, listed with the new
+    # count, never "can't be evaluated" (which UPGRADING says to fix, forever).
+    # The 0.34.1 reading is made to raise here as it does for such a value.
+    from apps.dashboards.management.commands import dashboards_filter_changes as cmd
+
+    stored = {"field": "cost", "op": "isnull", "value": False}  # counts fine today
+    monkeypatch.setattr(cmd, "legacy_tree", lambda tree, types: {"field": "cost", "op": ">", "value": "2026-01-01"})
+    Metric.objects.bulk_create(
+        [Metric(key="was_error", name="E", dataset=KEY_MISMATCH, agg="count", filter_tree=stored)]
+    )
+    out = _run()
+    line = next(x for x in out.splitlines() if x.startswith("metric was_error "))
+    assert "an error (TypeError" in line and line.endswith("→ 5 rows")
+    assert "can't be evaluated" not in out and "can't be applied" not in out
+
+
+def test_a_condition_with_no_operator_says_so(seeded):
+    Metric.objects.bulk_create(
+        [Metric(key="no_op", name="N", dataset=KEY, agg="count", filter_tree={"and": [{"field": "path"}]})]
+    )
+    line = next(x for x in _run().splitlines() if x.startswith("metric no_op "))
+    assert "Path (no operator): can't be applied" in line and "? None" not in line
+
+
 # -- T1-8: sc new metric without --user says what's missing ----------------------------------------
 
 
