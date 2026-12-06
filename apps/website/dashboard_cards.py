@@ -376,7 +376,14 @@ def build_table(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
         page = 1
     try:
         drill = drill_rows(
-            metric, ctx.request, period=ctx.period, spec=spec, order=order, limit=per_page, offset=(page - 1) * per_page
+            metric,
+            ctx.request,
+            period=ctx.period,
+            spec=spec,
+            order=order,
+            limit=per_page,
+            offset=(page - 1) * per_page,
+            labels=True,
         )
     except (FilterTreeError, ValueError) as exc:
         return {**context, "error": str(exc)}
@@ -385,7 +392,14 @@ def build_table(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
     if page > pages:  # past the end (rows went away): the last page, not an empty one
         page = pages
         drill = drill_rows(
-            metric, ctx.request, period=ctx.period, spec=spec, order=order, limit=per_page, offset=(page - 1) * per_page
+            metric,
+            ctx.request,
+            period=ctx.period,
+            spec=spec,
+            order=order,
+            limit=per_page,
+            offset=(page - 1) * per_page,
+            labels=True,
         )
     # In place only where the cell has a URL of its own (on a dashboard; not the builder's preview).
     pageable = ctx.dashboard is not None and ctx.dashboard.pk is not None and bool(cell.get("id"))

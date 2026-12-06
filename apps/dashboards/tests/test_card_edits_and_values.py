@@ -323,3 +323,25 @@ def test_the_add_card_dialog_has_no_dead_group_by_fields(board, staff):
     assert 'id="dash-add-dimension"' not in html and 'name="limit"' not in html
     js = (Path(settings.BASE_DIR) / "apps/dashboards/static/dashboards/js/dashboard.js").read_text()
     assert "dash-add-dimension" not in js and "loadDimensions" not in js
+
+
+# -- T1-13: a table card shows choice labels, as the grouped card does ---------------
+
+
+def test_a_table_card_shows_choice_labels_like_the_grouped_card(call, staff):
+    from datetime import date
+
+    Event.objects.create(title="Quiet", start_date=date(2026, 12, 1), visibility="private")
+    events = {"dataset": "smallstack_events", "filter_tree": {}, "agg": "count", "period_field": "start_date"}
+    layout = [
+        {"id": "tb", "type": "table", **events, "options": {"drilldown": {"columns": ["title", "visibility"]}}},
+        {"id": "gr", "type": "metric_group", **events, "options": {"dimension": "visibility"}, "x": 6, "y": 0},
+    ]
+    Dashboard(name="Labels", slug="labels", layout=layout).save()
+    client = Client()
+    client.force_login(staff)
+    html = client.get("/smallstack/dashboards/d/labels/cells/tb/?period=all").content.decode()
+    assert "Only me (and staff)" in html and ">private<" not in html
+    cells = {c["id"]: c for c in call("dashboard_snapshot", dashboard="labels", period="all")[1]["cells"]}
+    assert cells["tb"]["rows"] == [["Quiet", "Only me (and staff)"]]
+    assert [g["label"] for g in cells["gr"]["groups"]] == ["Only me (and staff)"]

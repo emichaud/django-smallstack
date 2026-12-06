@@ -1060,7 +1060,7 @@ class MetricDetailView(LoginRequiredMixin, TemplateView):
             try:
                 # The same header sorting as the rows modal (?order=, validated).
                 order = MetricRowsView.drill_order(request, metric)
-                drill = drill_rows(metric, request, period=period, limit=20, order=order)
+                drill = drill_rows(metric, request, period=period, limit=20, order=order, labels=True)
                 MetricRowsView.sort_links(request, drill)
             except (FilterTreeError, ValueError) as exc:
                 drill_error = str(exc)
@@ -1212,7 +1212,7 @@ class MetricRowsView(LoginRequiredMixin, View):
         if request.GET.get("format") == "csv":
             return self.export(request, metric, period, narrow, spec, order)
         try:
-            drill = drill_rows(metric, request, period=period, extra_tree=narrow, spec=spec, order=order)
+            drill = drill_rows(metric, request, period=period, extra_tree=narrow, spec=spec, order=order, labels=True)
         except (FilterTreeError, ValueError) as exc:
             return render(request, "dashboards/partials/drill_error.html", {"message": str(exc)}, status=400)
         self.sort_links(request, drill)
@@ -1380,7 +1380,9 @@ class MetricPreviewRowsView(LoginRequiredMixin, View):
             return render(request, "dashboards/partials/drill_error.html", {"message": problem}, status=400)
         try:
             order = MetricRowsView.valid_order(raw_order, metric)
-            drill = drill_rows(metric, request, period=period, extra_tree=narrow or None, spec=spec, order=order)
+            drill = drill_rows(
+                metric, request, period=period, extra_tree=narrow or None, spec=spec, order=order, labels=True
+            )
             MetricRowsView.sort_links(request, drill)
         except (FilterTreeError, ValueError) as exc:
             return render(request, "dashboards/partials/drill_error.html", {"message": str(exc)}, status=400)
