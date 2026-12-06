@@ -61,7 +61,7 @@ from django.views import View
 from django.views.generic import DeleteView, TemplateView
 
 from apps.datasets.core import SafeCsvWriter, get_dataset, schema_choice_labels
-from apps.datasets.dateranges import RELATIVE_PERIODS
+from apps.datasets.dateranges import RELATIVE_PERIODS, site_today
 from apps.datasets.filter_tree import FILTER_TREE_TOOL_DOC, FilterTreeError, describe_filter_tree
 from apps.datasets.registry import all_defs
 from apps.smallstack.crud import Action, CRUDView
@@ -1154,8 +1154,8 @@ class MetricDetailView(LoginRequiredMixin, TemplateView):
             "editing": editing,
             # 5.5, as it was typed, not the column's 5.5000.
             "editing_value": format(editing.value.normalize(), "f") if editing else "",
-            "entry_date": editing.date if editing else timezone.localdate(),
-            "entry_max_date": timezone.localdate(),
+            "entry_date": editing.date if editing else site_today(),
+            "entry_max_date": site_today(),
         }
 
 
