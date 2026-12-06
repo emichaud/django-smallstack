@@ -1038,10 +1038,14 @@ class Dataset:
                     hit |= Q(**{f"{f}__icontains": word})
                 return hit
 
+            # Each word narrows the rows the words before it matched, not the
+            # whole table: "v3" of "Guide (v3)" is decoration among the Guide
+            # rows even when another row's title says "v3" (Q2). Substring
+            # matching also covers a last word still being typed ("Guide (v").
             words = [w for w in re.findall(r"\w+", q) if w][:8]
             narrow = Q()
             for w in words:
-                if found.filter(any_field(w)).exists():
+                if found.filter(narrow & any_field(w)).exists():
                     narrow &= any_field(w)
             if exact_pk is not None:
                 found = found.filter((narrow if narrow else Q(pk__in=[])) | Q(pk=exact_pk))
