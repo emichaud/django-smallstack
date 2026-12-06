@@ -21,6 +21,7 @@ from __future__ import annotations
 import csv
 import inspect
 import logging
+import re
 import warnings
 from typing import Any, Callable, Optional
 
@@ -1026,12 +1027,26 @@ class Dataset:
             exact_pk = None
         if label_fields:
             # A database query on the label's own fields: reaches every row.
+            # A label shown from several fields ("Deploy key (ab12…) — ann")
+            # is typed as one text, so each word of it must be in one of the
+            # fields (AND over words, OR over fields). A word no row has in
+            # any field is the label's own decoration ("v3" of "Guide (v3)"):
+            # it can't narrow, and the recheck below still requires it.
+            def any_field(word: str) -> Q:
+                hit = Q()
+                for f in label_fields:
+                    hit |= Q(**{f"{f}__icontains": word})
+                return hit
+
+            words = [w for w in re.findall(r"\w+", q) if w][:8]
             narrow = Q()
-            for f in label_fields:
-                narrow |= Q(**{f"{f}__icontains": q})
+            for w in words:
+                if found.filter(any_field(w)).exists():
+                    narrow &= any_field(w)
             if exact_pk is not None:
-                narrow |= Q(pk=exact_pk)
-            found = found.filter(narrow)
+                found = found.filter((narrow if narrow else Q(pk__in=[])) | Q(pk=exact_pk))
+            else:
+                found = found.filter(narrow) if narrow else found.none()
         needle = q.casefold()
         out: list[dict[str, str]] = []
         partial = False

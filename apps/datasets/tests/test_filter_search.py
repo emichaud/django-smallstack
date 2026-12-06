@@ -241,3 +241,42 @@ def test_every_shipped_link_column_knows_its_label_fields(db):
             for f in fields:
                 related._default_manager.filter(**{f"{f}__icontains": "x"}).exists()  # a real lookup
     assert not missing, missing
+
+
+def test_a_label_built_from_several_fields_is_found_as_shown(client, db):
+    """Q1-4: an API token reads "<name> (<prefix>…) — <user>". Typed exactly as
+    shown it found nothing (no one field holds all of it), though each part
+    did. Each word must be in one of the label's fields; the decoration ("(",
+    "…", "—") narrows nothing; the label recheck stands, so a hidden field (the
+    description, the key's hash) still never matches."""
+    from apps.smallstack.models import APIToken
+
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    owner = User.objects.create_user("ann_w", password="pw")
+    token = APIToken.objects.create(
+        name="Deploy key", prefix="ab12cd34", hashed_key="f" * 64, user=owner, description="quixotic hidden note"
+    )
+    other = APIToken.objects.create(name="Deploy bot", prefix="zz99yy88", hashed_key="e" * 64, user=admin)
+    for t in (token, other):
+        RequestLog.objects.create(path="/x", method="GET", status_code=200, api_token=t, response_time_ms=1)
+
+    @dataset(KEY, filterable=["api_token"])
+    def _ds(request=None):
+        return RequestLog.objects.all()
+
+    try:
+        client.force_login(admin)
+        shown = str(token)
+        assert shown == "Deploy key (ab12cd34…) — ann_w"
+        for typed in (shown, shown.upper(), "Deploy key (ab12", "key (ab12cd34…) — ann"):
+            got = _search(client, field="api_token", q=typed).json()["results"]
+            assert [r["value"] for r in got] == [str(token.pk)], typed
+        # Each part alone still works; a part of two tokens finds both.
+        assert len(_search(client, field="api_token", q="Deploy").json()["results"]) == 2
+        # Never a field the label doesn't show.
+        for hidden in ("quixotic", "hidden note", "ffffffff"):
+            assert _search(client, field="api_token", q=hidden).json()["results"] == [], hidden
+        # Words in the label but not in that order or not together aren't the label.
+        assert _search(client, field="api_token", q="ann_w Deploy").json()["results"] == []
+    finally:
+        unregister(KEY)
