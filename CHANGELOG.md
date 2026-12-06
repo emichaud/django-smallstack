@@ -70,6 +70,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - A filter on a link to more than 100 rows can be found by name. In the condition builder and on the dataset browser, type part of a name and pick it from the list (keyboard: ↓/↑, Enter, Escape); the stored filter keeps the row's id, and reopening it shows the name. *Is any of* collects several as removable chips.
 - `schema()["filters"][…]["search"]` for such a column: `GET /smallstack/datasets/browse/<key>/search/<column>/?q=…` (or `?id=3,7`) answers `{"results": [{"value", "label"}], "partial": bool}`, at most 20, only rows the viewer's rows link to, for anyone who may read the dataset in the builder. It matches the label it returns and the id, never another column of the linked row.
 - `@dataset(search_labels={"column": ["field", ...]})`: the fields a linked row's label is made of, to narrow that search in the database on a large table.
+- A model can declare `label_fields = ("name",)`, the fields its `__str__` shows, so every dataset filter linking to it searches names in the database. SmallStack's own linked models are declared. `@dataset(search_labels=…)` still overrides per column. `schema()["filters"][…]["search_by"]` is `"name"` or `"id"`.
 
 ### Changed
 - **Datasets REST: unknown filter keys are refused for API callers.** A Bearer caller, or one sending `Accept: application/json`, gets a 400 naming a filter key the dataset doesn't take (`notes__isnull`, `status__in`, a typo) or a value its choices column can never hold; MCP refuses the latter too. A browser following a link is still tolerated.
@@ -160,6 +161,11 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - A shared goal list's saved history no longer shows a hand-entered metric's values to someone who can't open that metric, or a sum over hand-entered values to anyone but the person it was captured as.
 - The dashboard settings page no longer undoes a layout change made while it saves, and a save that loses a race is a form error with a reload link, not a server error.
 - **Filter trees: a missing value is said in the operator's words**: `between` without `value2` is "filter.value2: between needs a second value", and `in`, `contains`, `period` and the comparisons each say what they need, instead of "a value is required (to match empty values use op 'isnull')".
+- A dashboard layout change made at the same moment as a settings change (name, visibility) no longer undoes it, and the reverse also holds: each write saves only what it changed.
+- The dashboard settings page shows the error when it is saved against a layout that changed since it was opened, with a reload link.
+- `sc get` / `sc ls --json` with `--user` show what that user may see: a definition over data they can't open is hidden, as on REST and MCP.
+- A goal list's history no longer tells someone who can open a metric that they can't; a value captured as someone else says so.
+- Finding a linked row by name reaches every row the viewer may pick, not only the first 5,000. Where names can't be searched (a linked model that doesn't say which fields its name is made of, with more than 5,000 rows), the box says so and takes the row's id instead of asking you to type more.
 
 ## [0.34.1] - 2026-12-05
 
