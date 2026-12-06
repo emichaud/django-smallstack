@@ -182,6 +182,8 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - Settings conflicts name fields as the page does ("Address", "Refresh every (seconds)").
 - The dashboard settings page can no longer share a board whose cards show a personal metric. It is refused with the reason, as the API and MCP refuse it.
 - Deleting a metric while a dashboard that shows it is being deleted no longer fails.
+- Reports, goal lists and saved cards write only what changed. A report renamed while one of its metrics is deleted no longer gets the deleted metric's row back, and a goal added while a goal list is renamed is kept.
+- A report, goal-list or saved-card edit page (and a saved card's Edit dialog) left open no longer undoes changes made since it was opened. Fields you didn't touch keep their current values, and a field you and someone else both changed is refused with a reload link.
 
 ## [0.34.1] - 2026-12-05
 
