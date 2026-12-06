@@ -179,13 +179,11 @@ def guard_unreadable(stored: Any, incoming: Any, user: Any) -> tuple[Any, list[s
     and size sent. Sending it changed in any other way — a different filter,
     type, title or options — is refused with a problem naming it; leaving it
     out removes it, as for any card. ``(layout, problems)``."""
-    if not isinstance(stored, list) or not isinstance(incoming, list) or user is None:
+    if not isinstance(incoming, list) or user is None:
         return incoming, []
-    hidden = {
-        c["id"]: c for c in stored if isinstance(c, dict) and c.get("id") is not None and cell_unreadable(c, user)
-    }
-    if not hidden:
-        return incoming, []
+    stored_list = stored if isinstance(stored, list) else []
+    stored_cells = {c["id"]: c for c in stored_list if isinstance(c, dict) and c.get("id") is not None}
+    hidden = {cell_id: c for cell_id, c in stored_cells.items() if cell_unreadable(c, user)}
     out: list[Any] = []
     problems: list[str] = []
 
@@ -195,15 +193,33 @@ def guard_unreadable(stored: Any, incoming: Any, user: Any) -> tuple[Any, list[s
     for cell in incoming:
         cell_id = cell.get("id") if isinstance(cell, dict) else None
         if cell_id not in hidden:
+            before = stored_cells.get(cell_id)
+            changed_here = before is None or bare(before) != bare(cell)
+            if isinstance(cell, dict) and changed_here and cell_unreadable(cell, user):
+                # A new or re-sourced card over data the writer can't read: refused,
+                # as a metric over it is (X1-8).
+                problems.append(source_problem(cell))
             out.append(cell)
             continue
         kept = hidden[cell_id]
         sent = bare(cell)
-        if sent not in (bare(readable_cell(kept, user)), bare(kept)):
-            changed = sorted(k for k in set(sent) | set(bare(kept)) if sent.get(k) != kept.get(k))
+        shown = bare(readable_cell(kept, user))
+        if sent not in (shown, bare(kept)):
+            # Name what they changed of what they were shown (X1-6), unless they
+            # sent keys only the full definition has.
+            base = bare(kept) if set(sent) - set(shown) else shown
+            changed = sorted(k for k in set(sent) | set(base) if sent.get(k) != base.get(k))
             problems.append(unreadable_problem(kept, changed))
         out.append({**kept, **{k: cell[k] for k in _PLACEMENT_KEYS if k in cell}})
     return out, problems
+
+
+def source_problem(cell: dict[str, Any]) -> str:
+    name = f"{cell.get('id')!r}" if cell.get("id") else "the new card"
+    return (
+        f"card {name} would draw data you can't open: pick a dataset or metric you can read "
+        "(someone who can read it can add this card)."
+    )
 
 
 def cell_definition(cell: dict[str, Any]) -> dict[str, Any]:
@@ -264,6 +280,9 @@ def board_values(
         elif metric is not None and (cell.get("type") == "metric" or ct.single_value):
             # Any one-number design (a gauge too) has its number to check.
             entry["result"] = evaluate(metric, request, period=when).as_dict()
+            if entry["result"].get("problems") and "problems" not in entry:
+                # Why it has no number, where every other card says it (X1-9).
+                entry["problems"] = list(entry["result"]["problems"])
         elif metric is not None and cell.get("type") == "metric_group":
             if not may_read(metric, request.user):
                 entry["restricted"] = True
@@ -379,6 +398,9 @@ def update_card(dashboard: Dashboard, cell_id: str, changes: Any, user: Any = No
                 cell.pop(key, None)
         if changes.get("dataset") not in (None, ""):
             cell.pop("metric", None)
+        resourced = any(k in changes for k in ("type", "metric", *SOURCE_KEYS))
+        if user is not None and resourced and cell_unreadable(cell, user):
+            return {"error": source_problem(cell)}  # X1-8
         fresh.layout = [*layout[:index], cell, *layout[index + 1 :]]
         try:
             fresh.save()
@@ -407,6 +429,21 @@ def layout_version(layout: Any) -> str:
 
     text = json.dumps(layout if isinstance(layout, list) else [], sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def same_design(stored: dict[str, Any], posted: dict[str, Any]) -> bool:
+    """Whether *posted* (the Edit card dialog's card) draws what *stored* does:
+    the same type, source and options, blanks and defaults read alike."""
+
+    def norm(value: Any) -> Any:
+        return None if value in (None, "", {}, []) else value
+
+    keys = ("type", "metric", *SOURCE_KEYS, "options")
+    if any(norm(stored.get(k)) != norm(posted.get(k)) for k in keys if k != "agg"):
+        return False
+    return (stored.get("agg") or "count") == (posted.get("agg") or "count") or not (
+        stored.get("dataset") or posted.get("dataset")
+    )
 
 
 def card_version(cell: Any) -> str:
@@ -442,7 +479,7 @@ def add_card(dashboard: Dashboard, args: dict[str, Any], user: Any) -> dict[str,
     if ct is None:
         return {
             "error": f"unknown type {args.get('type')!r} "
-            "(GET dashboards/api/components/, or list_dashboard_components, lists them)"
+            "(GET /smallstack/dashboards/api/components/, or list_dashboard_components, lists them)"
         }
     sizes: dict[str, Optional[int]] = {}
     for name in ("w", "h", "x", "y"):
@@ -480,6 +517,8 @@ def add_card(dashboard: Dashboard, args: dict[str, Any], user: Any) -> dict[str,
                 cell[key] = args[key]
         if args.get("use_period") is False:
             cell["use_period"] = False
+        if user is not None and cell_unreadable(cell, user):
+            return {"error": source_problem(cell)}  # X1-8
         before = {c.get("id") for c in layout if isinstance(c, dict)}
         fresh.layout = [*layout, cell]
         try:

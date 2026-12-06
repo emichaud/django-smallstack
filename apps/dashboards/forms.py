@@ -373,14 +373,15 @@ class DashboardForm(_OwnedForm):
             from .models import Dashboard
 
             stored = Dashboard.objects.filter(pk=self.instance.pk).values_list("layout", flat=True).first()
+            # Checked again inside the write's transaction (Dashboard.save): this
+            # early check only answers fast; two writers can both pass it (X1-1).
+            self.instance.expected_version = version
             if version != layout_version(stored):
                 #: Read by the REST and MCP writes: a 409 / a "conflict" refusal.
                 self.conflict = True
-                self.add_error(
-                    "version",
-                    "This dashboard changed since you read it, so nothing was saved: read it again "
-                    "(get_dashboard), make your change on what is there now, and send the new version.",
-                )
+                from .models import STALE_LAYOUT_MESSAGE
+
+                self.add_error("version", STALE_LAYOUT_MESSAGE)
         if self.instance.system_key:
             # A page is built on it (/smallstack/): it stays shared, whatever was posted.
             self.instance.owner = None

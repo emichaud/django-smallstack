@@ -42,3 +42,18 @@ class Refusal(PermissionDenied):
     Everything else about it is ``PermissionDenied``: REST, MCP and middleware
     treat it the same.
     """
+
+
+class Conflict(Exception):
+    """The row changed since the caller read it, so the write was not made
+    (→ ``409 Conflict`` on REST, a ``conflict`` refusal over MCP).
+
+    Raised from a form's ``save()`` (or the model's) when a compare-and-set
+    fails *inside* the write's transaction: a check in ``clean()`` alone can't
+    stop two writers that both read the same version (Test Lab X1-1).
+    ``str(exc)`` is the client-visible message; ``field`` names the input the
+    caller should refresh (``version``)."""
+
+    def __init__(self, message: str, field: str = "version") -> None:
+        super().__init__(message)
+        self.field = field

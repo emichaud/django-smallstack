@@ -37,7 +37,7 @@ is refused on every surface — the form, REST, MCP, the shell.
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Optional
 
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
@@ -740,7 +740,33 @@ class Dashboard(OwnedModel):
     def __str__(self) -> str:
         return self.name
 
+    #: Set by a write that read the layout at a known version (DashboardForm's
+    #: ``version``): :meth:`save` writes only if the stored layout is still at it,
+    #: checked inside the write's own transaction, so two writers holding the
+    #: same version can't both get through (X1-1). Not a field.
+    expected_version: Optional[str] = None
+
     def save(self, *args: Any, **kwargs: Any) -> None:
+        expected, self.expected_version = self.expected_version, None
+        if expected and self.pk:
+            from django.db import transaction
+
+            from apps.smallstack.exceptions import Conflict
+
+            from .boards import layout_version
+
+            with transaction.atomic():
+                # The row lock (SQLite: the write lock a transaction takes) is held
+                # from this read to the write, so the second writer reads the first's
+                # layout here and is refused.
+                stored = type(self).objects.select_for_update().filter(pk=self.pk).values_list("layout", flat=True)
+                if layout_version(stored.first()) != expected:
+                    raise Conflict(STALE_LAYOUT_MESSAGE)
+                self._save(*args, **kwargs)
+            return
+        self._save(*args, **kwargs)
+
+    def _save(self, *args: Any, **kwargs: Any) -> None:
         # Sharing is the owner's choice: a dashboard changing hands (made
         # shared, or taken personal by someone) starts unshared, rather than
         # bringing back a list a past owner chose.
@@ -869,8 +895,9 @@ class Dashboard(OwnedModel):
             cell_id = cell.get("id") if isinstance(cell, dict) else None
             if cell_id in kept:
                 # As stored, where the write put it.
-                placed = {k: cell[k] for k in _PLACEMENT if k in cell}
-                out.append({**before_cells[cell_id], **placed})
+                placed = {k: cell[k] for k in _FORGIVEN if k in cell}
+                kept_cell = {k: v for k, v in before_cells[cell_id].items() if k != "title"}
+                out.append({**kept_cell, **placed})
                 if pending and pending[0].get("id") == cell_id:
                     pending.pop(0)  # its partly-normalised copy
             elif pending:
@@ -888,11 +915,19 @@ class Dashboard(OwnedModel):
 
 
 _PLACEMENT = ("x", "y", "w", "h")
+#: What a card stored with a problem may still change without the problem
+#: blocking the write: where it sits, and its title (X2-9).
+_FORGIVEN = (*_PLACEMENT, "title")
+
+STALE_LAYOUT_MESSAGE = (
+    "This dashboard changed since you read it, so nothing was saved: read it again (get_dashboard, or GET "
+    "the board), make your change on what is there now, and send the new version."
+)
 
 
 def _unplaced(cell: Any) -> Any:
-    """*cell* without where it sits: what a card is, whatever its place."""
-    return {k: v for k, v in cell.items() if k not in _PLACEMENT} if isinstance(cell, dict) else cell
+    """*cell* without where it sits and what it's called: what a card draws."""
+    return {k: v for k, v in cell.items() if k not in _FORGIVEN} if isinstance(cell, dict) else cell
 
 
 def _raw_cell(raw: list[Any], cell_id: Any) -> Any:

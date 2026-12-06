@@ -85,8 +85,8 @@ class DatasetDef:
     wider_than_view: bool = False
     # Whether the rows depend on who asks (the fn scopes them by request.user).
     # A number captured as one person (a shared goal list's history, taken as
-    # its maker) is then never shown to another. None = guessed: an "auth"
-    # dataset whose fn takes the request (see :func:`rows_per_user`).
+    # its maker) is then never shown to another. None = guessed: any dataset
+    # whose fn takes the request (see :func:`rows_per_user`).
     per_user: Optional[bool] = None
 
     def __post_init__(self) -> None:
@@ -167,9 +167,9 @@ def dataset(
     rows per user via the ``request`` arg). See :func:`user_may_read`.
 
     ``per_user=`` says whether the rows depend on who asks (the fn scopes by
-    ``request.user``); unset, it is guessed true for an ``"auth"`` dataset whose
-    fn takes the request (:func:`rows_per_user`). A number captured as one
-    person over it is never shown to another.
+    ``request.user``); unset, it is guessed true for any dataset whose fn
+    takes the request (:func:`rows_per_user`). A number captured as one person
+    over it is never shown to another.
 
     ``units=`` names a column's semantic unit (``"seconds"``, ``"minutes"``,
     ``"currency"``, ``"percent"``, …), shown as the schema column's ``unit``.
@@ -224,14 +224,14 @@ def dataset(
 
 def rows_per_user(dfn: "DatasetDef") -> bool:
     """Whether *dfn*'s rows can differ by who asks: its ``per_user``, or when
-    unset, an ``"auth"`` dataset whose function takes the request (a staff
-    dataset is read by staff, who see the same rows). A number computed as one
-    person over such a dataset is theirs alone (``apps.dashboards`` masks a
-    capture of it for anyone else)."""
+    unset, whether its function takes the request at all, whatever the tier
+    (X1-3: a staff dataset can narrow rows between staff members too, e.g. an
+    approval kind's view permission). A number computed as one person over such
+    a dataset is theirs alone (``apps.dashboards`` masks a capture of it for
+    anyone else); declare ``per_user=False`` when the request is taken but the
+    rows are the same for everyone who may read them."""
     if dfn.per_user is not None:
         return dfn.per_user
-    if dfn.access != "auth":
-        return False
     import inspect
 
     try:

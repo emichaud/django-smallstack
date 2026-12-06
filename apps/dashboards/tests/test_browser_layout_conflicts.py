@@ -127,3 +127,63 @@ def test_add_card_after_an_agents_change_adds_it_and_keeps_theirs(browser_page):
     assert cells["c2"]["title"] == "AGENT"
     assert any((c.get("options") or {}).get("markdown") == "the person's note" for c in cells.values())
     assert errors == []
+
+
+def _open_edit_card(page, quiet, cell_id):
+    page.click(f'[data-cell-menu="{cell_id}"]')
+    page.click('#dash-card-menu [data-card-action="edit"]')
+    page.wait_for_selector("#dash-card-dialog #cb-form")
+    quiet.settle()  # the builder's own previews are in
+
+
+def test_edit_card_conflict_keeps_what_was_typed_and_save_again_works(browser_page, live_server):
+    # X2-8 (and X2-1, X2-4): a dataset card with a filter; an agent changes it while
+    # the dialog is open; Save is refused, what the person typed stays, Save again saves it.
+    page, quiet, errors = browser_page
+    board = Dashboard.objects.get(slug="race-ui")
+    mine = {"field": "status_code", "op": ">=", "value": 400}
+    source = {"dataset": "smallstack_requests", "agg": "count", "period_field": "timestamp"}
+    assert add_card(board, {"type": "metric", "id": "d1", "x": 0, "y": 2, **source, "filter_tree": mine}, None)["ok"]
+    page.goto(f"{live_server.url}/smallstack/dashboards/d/race-ui/")
+    quiet.settle()
+    _open_edit_card(page, quiet, "d1")
+    assert update_card(board, "d1", {"filter_tree": {"field": "status_code", "op": ">=", "value": 500}})["ok"]
+    page.fill('#cb-form [name="name"]', "Mine")
+    page.click("#cb-form .cb-dialog-actions button[type=submit]")
+    page.wait_for_selector("#cb-form .crud-form-errors")
+    quiet.settle()
+    assert "changed while you edited it" in page.inner_text("#cb-form .crud-form-errors")
+    kept = page.evaluate("""() => {
+        const f = document.querySelector("#cb-form");
+        return {
+            name: f.querySelector('[name="name"]').value,
+            dataset: f.querySelector('[name="dataset"]').value,
+            tree: f.querySelector('[name="filter_tree"]').value,
+            focusInDialog: !!document.activeElement.closest("#dash-card-dialog"),
+        };
+    }""")
+    assert kept["name"] == "Mine" and kept["dataset"] == "smallstack_requests", kept
+    assert '"value": 400' in kept["tree"].replace("'", '"') or ": 400" in kept["tree"], kept
+    assert kept["focusInDialog"], kept
+    with page.expect_navigation():
+        page.click("#cb-form .cb-dialog-actions button[type=submit]")
+    quiet.settle()
+    saved = _cells()["d1"]
+    assert saved["title"] == "Mine" and saved["filter_tree"]["value"] == 400
+    assert errors == []
+
+
+def test_a_card_removed_while_its_dialog_is_open_says_so(browser_page):
+    # X2-3: it said "Check your connection".
+    page, quiet, errors = browser_page
+    _open_edit_card(page, quiet, "c2")
+    board = Dashboard.objects.get(slug="race-ui")
+    from apps.dashboards.boards import remove_card
+
+    assert remove_card(board, "c2")["ok"]
+    page.fill('#cb-form [name="name"]', "Mine")
+    page.click("#cb-form .cb-dialog-actions button[type=submit]")
+    page.wait_for_selector(".cb-dialog-failed")
+    quiet.settle()
+    assert "removed from the dashboard" in page.inner_text(".cb-dialog-failed")
+    assert errors == []

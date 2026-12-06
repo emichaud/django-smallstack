@@ -47,8 +47,8 @@ dataset*, never a number. The reason is in `problems`: per card in `dashboard_sn
 `GET …/boards/<slug>/values/` (REST), in `metric_value` / `metric_preview`, and on each
 `can't be applied: <reason>` line of `dashboards_filter_changes` (`can't be evaluated: <reason>` when
 counting it fails). A **metric** with such a filter can't be saved at all, a rename included,
-until its filter is fixed. A **saved card** can still be renamed or retitled; changing its filter
-is refused until the new filter is valid.
+until its filter is fixed. A **card** (a dashboard's own card or a saved card) can still be moved,
+resized, renamed or retitled; changing its filter is refused until the new filter is valid.
 
 **Migration.**
 
