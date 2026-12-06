@@ -135,10 +135,13 @@ def test_trend_over_rest_and_mcp(client, staff, history):
     assert "error" in _call("metric_trend", {"key": "nope"}, staff)
 
 
-def test_iso_datetimes_read_as_dates_in_a_filter_description():
+def test_iso_datetimes_read_in_the_site_zone_and_keep_their_time(settings):
+    # A date alone means the whole day, so a midnight keeps its 00:00 (T3-5),
+    # and the reading is in the site's zone, not the viewer's (G3-3).
+    settings.TIME_ZONE = "UTC"
     tree = {"and": [{"field": "ts", "op": ">=", "value": "2026-10-19T00:00:00+00:00"}]}
-    with timezone.override("UTC"):
-        assert describe_filter_tree(tree, {"ts": "Timestamp"}) == "Timestamp ≥ 2026-10-19"
+    with timezone.override("Asia/Tokyo"):
+        assert describe_filter_tree(tree, {"ts": "Timestamp"}) == "Timestamp ≥ 2026-10-19 00:00"
 
 
 def test_rows_for_a_time_bucket_have_no_period_links(client, staff, history):

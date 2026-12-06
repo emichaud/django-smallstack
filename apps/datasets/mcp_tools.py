@@ -17,6 +17,7 @@ from typing import Any
 
 from django.http import HttpRequest, QueryDict
 
+from .filter_tree import FILTER_TREE_TOOL_DOC
 from .registry import DatasetDef, all_defs
 
 logger = logging.getLogger(__name__)
@@ -69,17 +70,52 @@ def _bucket_dimension(field: str, args: dict) -> dict | None:
     return dim
 
 
-#: Tool-argument help for each explicit lookup suffix (``core._LOOKUPS_BY_TYPE``).
+#: Tool-argument help for each explicit lookup suffix (``core._LOOKUPS_BY_TYPE``),
+#: by the column's type: a date, a time of day and a number take different values.
+_DATE_VALUE = "a date YYYY-MM-DD (the whole day), a datetime YYYY-MM-DDTHH:MM, or a relative day like today-30d"
+_LOOKUP_HELP_DATE = {
+    "gte": "{name} on or after this (" + _DATE_VALUE + "): >= today-7d is 7 days ago or later.",
+    "gt": "{name} after this (" + _DATE_VALUE + "); after a day means from the next day.",
+    "lte": "{name} on or before this (" + _DATE_VALUE + "); a day runs through its end.",
+    "lt": "{name} before this (" + _DATE_VALUE + "): < today-30d is more than 30 days ago.",
+    "period": "{name} within a relative period: today, yesterday, wtd, mtd, pmtd, qtd, ytd, last_<N> "
+    "(N days ending today), … (describe_dataset lists them with their dates).",
+}
+_LOOKUP_HELP_TIME = {
+    "gte": "{name} at or after this time of day, HH:MM (09:30).",
+    "gt": "{name} after this time of day, HH:MM.",
+    "lte": "{name} at or before this time of day, HH:MM.",
+    "lt": "{name} before this time of day, HH:MM.",
+}
 _LOOKUP_HELP = {
-    "gte": "{name} at or above this value (dates: ISO or a relative day like today-30d; a day includes all of it).",
-    "gt": "{name} above this value (dates: after that whole day).",
-    "lte": "{name} at or below this value (dates: through the end of that day).",
-    "lt": "{name} below this value (dates: before that day starts).",
-    "period": "{name} within a relative period: today, yesterday, wtd, mtd, qtd, ytd, last_<N>, … "
-    "(describe_dataset lists them).",
+    "gte": "{name} at or above this number.",
+    "gt": "{name} above this number.",
+    "lte": "{name} at or below this number.",
+    "lt": "{name} below this number.",
     "ne": "{name} is not this value (rows without one are kept).",
     "icontains": "{name} contains this text (case-insensitive).",
 }
+
+
+def _lookup_help(col_type: str, lookup: str, name: str) -> str:
+    """The description of ``<name>__<lookup>`` for a column of *col_type*."""
+    table = _LOOKUP_HELP_DATE if col_type in ("date", "datetime") else _LOOKUP_HELP_TIME if col_type == "time" else {}
+    text = table.get(lookup) or _LOOKUP_HELP[lookup]
+    return text.format(name=name)
+
+
+def _bare_help(col_type: str, name: str) -> str:
+    """The description of the bare ``<name>`` filter arg for a column of *col_type*."""
+    if col_type in ("date", "datetime"):
+        return (
+            f"Filter by {name}: one of today, yesterday, week (the 7 days ending today), month, year. "
+            f"For a day, a range or a relative day use {name}__gte / {name}__lte / {name}__period."
+        )
+    if col_type == "time":
+        return f"Filter by {name}: exactly this time of day, HH:MM. Ranges: {name}__gte / {name}__lt."
+    if col_type == "boolean":
+        return f"Filter by {name}: true or false."
+    return f"Filter by {name} (exact value)."
 
 
 def _input_schema(dfn: DatasetDef) -> dict[str, Any]:
@@ -92,13 +128,13 @@ def _input_schema(dfn: DatasetDef) -> dict[str, Any]:
         ds = Dataset(dfn)
         types = ds.filter_column_types()
         for fname in ds.filter_field_names():
-            props[fname] = {"type": "string", "description": f"Filter by {fname}."}
+            props[fname] = {"type": "string", "description": _bare_help(types.get(fname, ""), fname)}
         # The explicit lookups each column's type takes, alongside its bare key.
         for fname in ds.filter_field_names():
             for lookup in _LOOKUPS_BY_TYPE.get(types.get(fname, ""), ()):
                 props[f"{fname}__{lookup}"] = {
                     "type": "string",
-                    "description": _LOOKUP_HELP[lookup].format(name=fname),
+                    "description": _lookup_help(types.get(fname, ""), lookup, fname),
                 }
         declared_measures = list(ds.declared_measures())
     except Exception:
@@ -108,15 +144,7 @@ def _input_schema(dfn: DatasetDef) -> dict[str, Any]:
 
     props["filter_tree"] = {
         "type": "object",
-        "description": (
-            "Nested AND/OR filter, AND-ed with the flat filter args: "
-            '{"and": [{"field": "status", "op": "=", "value": "open"}, '
-            '{"or": [...]}, {"field": "created_at", "op": "period", "value": "mtd"}]}. '
-            "Ops: = != > >= < <= between(value,value2, both included) in(list) contains isnull period. "
-            "Dates: a day (2026-01-31) means that whole day; a relative day is today, today-30d, "
-            "today+2w, today-3m, today-1y (worked out when applied). "
-            "Call describe_dataset for each field's ops and the period keys."
-        ),
+        "description": "AND-ed with the flat filter args. " + FILTER_TREE_TOOL_DOC,
     }
     props["group_by"] = {
         "type": "string",
@@ -384,8 +412,10 @@ def register_dataset_tools(only_def: DatasetDef | None = None) -> int:
             (
                 "Describe one dataset before querying it or building a metric on it: typed "
                 "columns (dimension vs measure), every filterable field with the filter_tree "
-                "ops it accepts (and the relative period keys for date fields), the "
-                "aggregations, and its capabilities. Input: {key}."
+                "ops it accepts (and the relative period keys for date fields, each with "
+                "what it covers and its dates now), the aggregations, its capabilities, and "
+                "value_grammar: how to write a filter value (whole days, today-30d, HH:MM). "
+                "Input: {key}."
             ),
             {
                 "type": "object",
