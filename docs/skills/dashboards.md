@@ -811,6 +811,21 @@ The evaluation tools are custom:
 Everything runs as the token's user: ownership and dataset access apply
 exactly as on the pages.
 
+**Filter values.** Every tool that takes a `filter_tree` (`metric_preview`, `create_metric` /
+`update_metric`, `create_component` / `update_component`, `dashboard_add_card`, `card_preview`,
+`query_dataset_<key>`) carries the value grammar in its argument description, and
+`describe_dataset` returns it as `value_grammar` (one constant, `apps.datasets.filter_tree.FILTER_GRAMMAR_DOC`).
+In short: a date `2026-01-31` is that whole day; a datetime `2026-01-31T14:00` is that instant;
+a **relative day** (`today`, `today-30d`, `today+2w`, `today-3m`, `today-1y`) is worked out every
+time the card is read, so prefer it to a fixed date for "older than", "overdue", "due within";
+`between` includes both ends; a time of day is `HH:MM`; `isnull` on a text column also counts `""`.
+"Today" is the site's (`TIME_ZONE`), so a shared card is one number for everyone. The full rules
+are in [`datasets.md`](datasets.md#filter-trees--nested-andor-stored).
+
+**From the shell.** `sc new metric --name=… --key=… --dataset=… --agg=count --filter_tree='{…}' --user <username>`
+creates the same row as `create_metric` ([`sc-cli.md`](sc-cli.md)). `--user` is required: a metric
+is owned, and its form checks the owner can read the dataset.
+
 **Writing over REST: what replaces, what's final.**
 - **A `layout` write replaces the whole list.** `PATCH …/boards/<id>/ {"layout": [...]}` keeps only
   the cells sent, so send every cell (read the board first, change it, send it all back). To change

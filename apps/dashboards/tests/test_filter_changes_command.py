@@ -121,7 +121,15 @@ def test_sc_new_metric_without_user_says_to_pass_user(seeded, django_user_model)
     django_user_model.objects.create_superuser(username="fc_admin", email="fc@example.com", password="x")
     out = StringIO()
     call_command(
-        "sc", "new", "metric", "--name=X", "--key=fc_x", f"--dataset={KEY}", "--agg=count", "--user", "fc_admin",
+        "sc",
+        "new",
+        "metric",
+        "--name=X",
+        "--key=fc_x",
+        f"--dataset={KEY}",
+        "--agg=count",
+        "--user",
+        "fc_admin",
         stdout=out,
     )
     assert Metric.objects.filter(key="fc_x").exists()

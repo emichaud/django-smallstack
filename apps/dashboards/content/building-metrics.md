@@ -54,12 +54,29 @@ Conditions decide which rows count. Each is *field · operator · value*:
 | Operator | Means |
 |---|---|
 | is / is not | equal / not equal |
-| > ≥ < ≤ | comparisons (numbers, dates) |
-| between | from the first value up to the second |
-| is any of | one of a list (`GET, POST`) |
+| > ≥ < ≤ | comparisons (numbers, dates, times of day) |
+| between | from the first value to the second, both included |
+| is any of | one of the values (buttons when there are only a few) |
 | contains | text contains, ignoring case |
-| is empty? | the field has no value (or has one) |
-| in period | a relative period: Today, Month to date, Previous quarter, Last 30 days… |
+| is empty / is not empty | the field has no value: empty text counts as empty |
+| in period | a relative period: Today, Month to date, Previous month (all of it), Last 30 days… |
+
+**Dates.** A date means that **whole day**: *is 31 Jan* is any time that day,
+*after 31 Jan* starts on 1 Feb, *between 1 Jan and 31 Jan* includes the 31st.
+Besides *on a date*, a date's value can be **today** or **N days, weeks, months
+or years ago or from now**. These move with the calendar: *Created more than 30
+days ago* is still right next month, where a fixed date would go stale. Use
+them for "older than", "overdue" and "due within"; use a period for a closed
+window like this month. *Last 7 days* is 7 days with today; *7 days ago or
+later* is 8. "Today" is the site's date (its time zone), the same for everyone
+who reads the card.
+
+**Times of day** (a shift start, an opening hour) compare like numbers:
+*after 09:00*. A *between* whose start is later than its end runs past
+midnight (*between 22:00 and 06:00*).
+
+The **Reads as** line under the conditions is the filter in words. Two
+filters that read the same count the same rows.
 
 **Match ALL / ANY** decides whether every condition must hold or any one.
 **+ group** nests a block with the opposite rule, e.g. *status is open* AND

@@ -42,7 +42,7 @@ A well-behaved agent will:
 
 | Tool | Does |
 |---|---|
-| `list_datasets`, `describe_dataset` | what can be measured, and how it can be filtered |
+| `list_datasets`, `describe_dataset` | what can be measured, and how it can be filtered (`value_grammar`: whole days, `today-30d`, `HH:MM`) |
 | `metric_preview` | evaluate an unsaved metric (dry run) |
 | `list_metrics`, `get_metric`, `create_metric`, `update_metric`, `delete_metric` | metric CRUD. The CRUD families here share these verbs |
 | `metric_value` | a saved metric's value, optionally for a period, with the change from the previous period |
@@ -121,6 +121,9 @@ All of them are in the OpenAPI schema (`/api/schema/openapi.json`, browsable at 
 - A non-staff account's agent can't share; only a staff account's can mark something shared.
 - A metric can only use datasets its user may read. A card on a shared
   dashboard shows *restricted* to anyone whose account can't read its data.
+- Filter dates can be relative (`today-30d`, `today+2w`), worked out in the site's time zone
+  each time the card is read, so a stored "older than 30 days" never goes stale. Every tool
+  that takes a `filter_tree` says so in its description.
 - A bad filter is refused with a precise reason. It is never applied as
   "no filter". So is a misspelt argument, period or week.
 - `delete_metric` also removes the metric's cards, report rows, goals and saved cards in
