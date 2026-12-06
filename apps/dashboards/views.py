@@ -2017,6 +2017,17 @@ class MetricCRUDView(_OwnedCRUD):
     link_field = "name"
     field_transforms = {"owner": _owner_cell, "updated_at": "localtime"}
     url_base = "dashboards/metrics"
+
+    @classmethod
+    def api_row_for(cls, request: HttpRequest, data: dict[str, Any]) -> dict[str, Any]:
+        """A metric over data the reader can't open reads without its filter (its
+        values spell out that data: X1-7), marked restricted, as a dashboard's
+        restricted card does. Output only."""
+        metric = Metric.objects.filter(key=data.get("key") or "").first()
+        if metric is not None and not may_read(metric, getattr(request, "user", None)):
+            data.pop("filter_tree", None)
+            data["restricted"] = True
+        return data
     # A list row carries the definition too, so an agent or a frontend can draw
     # (or check) metrics without one detail read each (C3-4).
     api_extra_fields = [
@@ -3227,6 +3238,20 @@ class ComponentCRUDView(_OwnedCRUD):
     search_fields = ["name", "key", "description", "metric", "dataset", "type", "tags"]
     ordering_fields = ["name", "type", "metric", "dataset", "updated_at"]
     api_extra_fields = ["key", "visibility", "owner", "created_by", "created_at", "updated_at", "provided_by"]
+
+    @classmethod
+    def api_row_for(cls, request: HttpRequest, data: dict[str, Any]) -> dict[str, Any]:
+        """A saved card over data the reader can't open reads like a restricted
+        card: no filter, no options (X1-7). Output only."""
+        from .boards import cell_unreadable
+
+        component = Component.objects.filter(key=data.get("key") or "").first()
+        if component is not None and cell_unreadable(component.as_cell(), getattr(request, "user", None)):
+            data.pop("filter_tree", None)
+            data.pop("options", None)
+            data["restricted"] = True
+        return data
+
     mcp_singular = "component"
     mcp_plural = "components"
     mcp_lookup_field = "key"

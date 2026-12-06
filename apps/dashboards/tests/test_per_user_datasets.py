@@ -38,7 +38,8 @@ def test_every_shipped_dataset_taking_the_request_has_a_decision():
             takes = len(inspect.signature(dfn.fn).parameters) >= 1
         except (TypeError, ValueError):
             takes = True
-        if takes and not dfn.key.startswith(("t_", "ui_", "w3", "w35")):
+        shipped = dfn.fn.__module__.startswith("apps.") and ".tests" not in dfn.fn.__module__
+        if takes and shipped:
             taking.add(dfn.key)
             assert dfn.per_user is not None, f"{dfn.key} takes request: declare per_user"
     assert taking == set(AUDITED)
