@@ -12,6 +12,7 @@ personal (or back).
 from __future__ import annotations
 
 import copy
+import json
 from typing import Any, cast
 
 from django import forms
@@ -306,6 +307,13 @@ class DashboardForm(_OwnedForm):
         help_text="The layout's version as you read it (get_dashboard's version). Send it with a layout: if the "
         "dashboard has changed since, the write is refused (409) rather than undoing that change.",
     )
+    # Not stored: the settings as the page showed them when it was opened (Q1-1).
+    # A field the person didn't change keeps whatever is stored now; one they
+    # changed that someone else changed too is refused. Agents don't send it.
+    opened = forms.CharField(required=False, widget=forms.HiddenInput)
+
+    #: What the settings page edits (and ``opened`` records).
+    SETTINGS = ("name", "description", "cover_alt", "default_period", "refresh_seconds", "visibility", "tags", "slug")
 
     class Meta:
         model = Dashboard
@@ -337,6 +345,11 @@ class DashboardForm(_OwnedForm):
             self._loaded = {
                 f.name: copy.deepcopy(_column(f, self.instance)) for f in self.instance._meta.concrete_fields
             }
+        if self.instance.pk and not self.is_bound:
+            # What the page shows now, sent back with the save (Q1-1).
+            self.fields["opened"].initial = json.dumps(
+                {f: _shown(self[f].value()) for f in self.SETTINGS if f in self.fields}
+            )
         if self.instance.pk and not self.is_bound:
             # The settings page carries the version it opened on (Y1-1).
             from .boards import layout_version
@@ -378,8 +391,63 @@ class DashboardForm(_OwnedForm):
             raise forms.ValidationError(problems)
         return layout
 
+    def _merge_opened(self, cleaned: dict[str, Any]) -> None:
+        """The settings page's save against what changed since it was opened
+        (Q1-1): a field the person left as they saw it keeps the stored value
+        (someone else's change stays); a field they changed that someone else
+        changed too is a conflict, so neither change is lost silently."""
+        try:
+            opened = json.loads(self.data.get("opened") or "")
+        except ValueError:
+            return
+        if not isinstance(opened, dict) or not self.instance.pk:
+            return
+        loaded = getattr(self, "_loaded", {})
+        moved: list[str] = []
+        self._person_changed: list[str] = []
+        for name in self.SETTINGS:
+            if name not in opened or name not in self.fields:
+                continue
+            was = _shown(opened[name])
+            posted = _shown(self.data.get(name))
+            now = _shown(self.get_initial_for_field(self.fields[name], name))
+            if posted == was:
+                if now != was:  # someone else's change: keep it
+                    if name == "visibility":
+                        self.instance.owner_id = loaded.get("owner")
+                    elif name in loaded:
+                        cleaned[name] = loaded[name]
+            else:
+                self._person_changed.append(name)
+                if now != was:
+                    moved.append(str(self.fields[name].label or name).lower())
+        if moved:
+            from .models import STALE_SETTINGS_MESSAGE
+
+            self.conflict = True
+            self.add_error("version", STALE_SETTINGS_MESSAGE.format(fields=", ".join(moved)))
+
+    def _recheck_settings(self, obj: Any) -> None:
+        """Inside the write: the settings this page changed are still as this
+        request read them, or the save is a Conflict (a second page or an agent
+        saved the same field in the meantime; Q1-1)."""
+        changed = getattr(self, "_person_changed", [])
+        if not changed:
+            return
+        from apps.smallstack.exceptions import Conflict
+
+        from .models import STALE_SETTINGS_MESSAGE, Dashboard
+
+        columns = ["owner" if name == "visibility" else name for name in changed]
+        current = Dashboard.objects.select_for_update().filter(pk=obj.pk).values(*columns).first() or {}
+        loaded = getattr(self, "_loaded", {})
+        moved = [name for name, column in zip(changed, columns) if current.get(column) != loaded.get(column)]
+        if moved:
+            raise Conflict(STALE_SETTINGS_MESSAGE.format(fields=", ".join(moved)))
+
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean()
+        self._merge_opened(cleaned)
         version = (cleaned.get("version") or "").strip()
         # Checked only for a write that sends the layout: a save that doesn't edit
         # it (the settings page) leaves it alone instead (see save).
@@ -424,9 +492,19 @@ class DashboardForm(_OwnedForm):
                 changed.append("shared_with_everyone")  # set by the save when a dashboard changes hands
             if "updated_at" not in changed:
                 changed.append("updated_at")
-            obj.save(update_fields=changed)
+            from django.db import transaction
+
+            with transaction.atomic():
+                self._recheck_settings(obj)
+                obj.save(update_fields=changed)
         self._save_m2m()  # type: ignore[attr-defined]  # ModelForm's own, after save(commit=False)
         return obj
+
+
+def _shown(value: Any) -> str:
+    """A form value as the page shows it, for comparing what was opened with
+    what is posted and what is stored."""
+    return "" if value is None else str(value).strip()
 
 
 def _column(field: Any, obj: Any) -> Any:

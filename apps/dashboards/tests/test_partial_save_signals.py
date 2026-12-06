@@ -127,3 +127,18 @@ def test_a_picture_upload_writes_only_the_picture(board):
     stored = Dashboard.objects.get(pk=board.pk)
     assert (stored.name, stored.description, stored.cover_alt) == ("Renamed meanwhile", "desc meanwhile", "alt text")
     assert stored.cover_image.name and os.path.exists(stored.cover_image.path)
+
+
+def test_make_a_unique_copy_writes_only_its_card(board):
+    # Q1-3: the copy read the row and wrote all of it, undoing a layout or settings
+    # change made meanwhile. It now reads the row under the lock and writes only the layout.
+    from apps.dashboards.boards import make_card_unique
+
+    stale = Dashboard.objects.get(pk=board.pk)
+    Dashboard.objects.filter(pk=board.pk).update(
+        name="Renamed meanwhile",
+        layout=[{**c, "title": "AGENT"} if c["id"] == "c1" else c for c in stale.layout],
+    )
+    make_card_unique(stale, "c2", None)
+    stored = Dashboard.objects.get(pk=board.pk)
+    assert stored.name == "Renamed meanwhile" and stored.cell("c1")["title"] == "AGENT"

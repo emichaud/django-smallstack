@@ -950,6 +950,10 @@ HIDDEN_READING = "Its filter isn't shown: you can't open this data"
 #: blocking the write: where it sits, and its title (X2-9).
 _FORGIVEN = (*_PLACEMENT, "title")
 
+STALE_SETTINGS_MESSAGE = (
+    "Someone changed this dashboard's {fields} since you opened this page, so nothing was saved."
+)
+
 STALE_LAYOUT_MESSAGE = (
     "This dashboard changed since you read it, so nothing was saved: read it again (get_dashboard, or GET "
     "the board), make your change on what is there now, and send the new version."
