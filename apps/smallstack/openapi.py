@@ -89,6 +89,10 @@ def _build_crud_schema(crud_config) -> dict:
 
     # Append api_extra_fields as read-only
     for name in getattr(crud_config, "api_extra_fields", []):
+        if name in properties:
+            # Already a form field: writable, with its own description. Listing it
+            # as an extra only puts it on list rows too; it isn't read-only.
+            continue
         st = _model_field_type(crud_config.model, name)
         prop = dict(_TYPE_MAP.get(st, {"type": "string"}))
         prop["readOnly"] = True

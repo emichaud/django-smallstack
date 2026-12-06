@@ -1928,6 +1928,17 @@ class MetricCRUDView(_OwnedCRUD):
     link_field = "name"
     field_transforms = {"owner": _owner_cell, "updated_at": "localtime"}
     url_base = "dashboards/metrics"
+    # A list row carries the definition too, so an agent or a frontend can draw
+    # (or check) metrics without one detail read each (C3-4).
+    api_extra_fields = [
+        *_OwnedCRUD.api_extra_fields,
+        "description",
+        "filter_tree",
+        "measure",
+        "period_field",
+        "numerator",
+        "denominator",
+    ]
     view_mixins = {Action.CREATE: [MetricCreateMixin], Action.DELETE: [MetricDeleteMixin]}
     displays = [MetricLibraryDisplay, TableDisplay]
     search_fields = ["name", "key", "description", "dataset", "tags"]
@@ -2102,7 +2113,9 @@ class DashboardCRUDView(_OwnedCRUD):
     link_field = "name"
     field_transforms = {"owner": _owner_cell, "updated_at": "localtime"}
     url_base = "dashboards/boards"
-    api_extra_fields = [*_OwnedCRUD.api_extra_fields, "sharing"]  # who a personal dashboard is shared with
+    # sharing: who a personal dashboard is shared with. description and layout: a
+    # list row is enough to draw the dashboard without a detail read each (C3-4).
+    api_extra_fields = [*_OwnedCRUD.api_extra_fields, "sharing", "description", "layout"]
     view_mixins = {Action.CREATE: [DashboardDuplicateMixin], Action.DELETE: [DashboardDeleteMixin]}
     displays = [DashboardLibraryDisplay, TableDisplay]
     search_fields = ["name", "slug", "description", "tags"]

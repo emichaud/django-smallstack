@@ -289,3 +289,20 @@ def test_snapshot_never_shows_a_chart_its_viewer_may_not_read(board):
     cells = client.get("/smallstack/dashboards/api/boards/edit-me/values/").json()["cells"]
     bars = next(c for c in cells if c["id"] == "b")
     assert bars.get("restricted") is True and "groups" not in bars
+
+
+# -- C3-4: a list row is enough to draw from ----------------------------------
+
+
+def test_rest_and_mcp_list_rows_carry_the_definition(rest, call, board):
+    Metric.objects.filter(key="edit_all").update(description="Every request")
+    metrics = rest.get("/smallstack/api/dashboards/metrics/").json()["results"]
+    row = next(m for m in metrics if m["key"] == "edit_all")
+    assert row["description"] == "Every request" and row["filter_tree"] == {} and row["period_field"] == "timestamp"
+    assert "measure" in row
+    boards = rest.get("/smallstack/api/dashboards/boards/").json()["results"]
+    row = next(b for b in boards if b["slug"] == "edit-me")
+    assert [c["id"] for c in row["layout"]] == ["n", "b", "t"] and "description" in row
+    _e, listed = call("list_dashboards")
+    rows = listed.get("results", listed)
+    assert next(b for b in rows if b["slug"] == "edit-me")["layout"][1]["type"] == "bars"
