@@ -684,19 +684,32 @@ def test_an_unreadable_filter_does_not_read_as_all_rows(ui):
 # -- T2-6, T2-11: the browse page and Make a metric -----------------------------
 
 
+IDLE_JS = "() => !document.querySelector('.htmx-request, .htmx-swapping, .htmx-settling')"
+
+
 def test_make_a_metric_redraws_without_eval_and_tab_leaves_name(ui):
+    """T2-6, and the intermittent half of it: the name had `autofocus`, which
+    htmx applies in its settle step, a beat after the form is on the page. A
+    Tab in that beat was pulled back to Name. Now the name is focused as the
+    body arrives, and Tab out of it stays out. Every wait is on htmx being
+    idle (no request, swap or settle in flight), not on a clock."""
     u = ui()
     u.go("/smallstack/datasets/browse/ui_shipments/?status=open")
     u.page.get_by_role("button", name="Make a metric").first.click()
-    u.page.locator("#mq-name").wait_for()
+    name = u.page.locator("#mq-name")
+    name.wait_for()
+    # Focused the moment it's there (before htmx settles), so typing goes in.
+    assert u.page.evaluate("() => document.activeElement.id") == "mq-name"
     gets: list[str] = []
     u.page.on("request", lambda r: gets.append(r.url) if "/metrics/quick" in r.url and r.method == "GET" else None)
-    u.page.locator("#mq-name").fill("UI modal")
+    u.page.keyboard.press("ControlOrMeta+a")  # the suggested name, replaced by typing
+    u.page.keyboard.type("UI modal")
     u.page.keyboard.press("Tab")
-    u.page.wait_for_timeout(500)
+    u.page.wait_for_function(IDLE_JS)
     assert u.page.evaluate("() => document.activeElement.id") == "mq-agg" and not gets
-    u.page.locator("#mq-agg").select_option("distinct")
-    u.page.wait_for_timeout(800)
+    with u.page.expect_response(lambda r: "/metrics/quick" in r.url and r.request.method == "GET"):
+        u.page.locator("#mq-agg").select_option("distinct")
+    u.page.wait_for_function(IDLE_JS)
     assert len(gets) == 1
     assert u.page.evaluate("() => [document.activeElement.id, document.querySelector('#mq-name').value]") == [
         "mq-agg",
