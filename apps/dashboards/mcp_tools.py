@@ -962,7 +962,10 @@ def register_dashboard_tools() -> int:
                     "type": {"type": "string", "description": "A card type (list_dashboard_components)."},
                     "metric": {"type": ["string", "null"], "description": "A saved metric (one-number designs)."},
                     "dataset": {"type": ["string", "null"], "description": "The card's own source: a dataset key."},
-                    "filter_tree": {"type": ["object", "null"], "description": "The card's own filter."},
+                    "filter_tree": {
+                        "type": ["object", "null"],
+                        "description": "The card's own filter. " + _FILTER_TREE_DOC,
+                    },
                     "agg": {"type": ["string", "null"]},
                     "measure": {"type": ["string", "null"]},
                     "period_field": {"type": ["string", "null"]},
