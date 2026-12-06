@@ -8,7 +8,7 @@ listed, no downstream migration is required.
 
 ---
 
-## Unreleased (0.35) — stored date filters count whole days
+## v0.35.0 — stored date filters count whole days
 
 **Who is affected:** a project with saved metrics, saved cards or dashboard cards whose filter
 compares a date column, or asks whether a text column is empty; goals built on those metrics.
@@ -79,6 +79,9 @@ resized, renamed or retitled; changing its filter is refused until the new filte
    already taken keep their values.
 5. `manage.py check` may list `datasets.W002` / `W003` for a `@dataset` column's declared type
    (see the CHANGELOG).
+6. **`SMALLSTACK_API_SESSION_CSRF`** (the 0.33.0 escape hatch) is still honoured in this release
+   and goes in 0.36.0; it was due in 0.35.0. If you set it to `False`, fix the callers the log
+   names now.
 
 ---
 

@@ -106,7 +106,7 @@ def check_api_session_csrf_switch(app_configs: Any, **kwargs: Any) -> list[Check
             hint=(
                 "Temporary, for the release that introduced the check. Find the callers in the log "
                 "(\"allowed because SMALLSTACK_API_SESSION_CSRF=False\"), make them send X-CSRFToken (the "
-                "csrftoken cookie) or use an API token, then remove the setting. It is removed in 0.35.0."
+                "csrftoken cookie) or use an API token, then remove the setting. It is removed in 0.36.0."
             ),
             id="smallstack.W002",
         )

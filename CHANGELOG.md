@@ -9,6 +9,8 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-06
+
 ### Upgrading from 0.34.1
 - **Stored date filters count whole days, so some saved numbers change.** Run `manage.py dashboards_filter_changes` after you merge: it lists every saved metric, saved card and dashboard card whose filter now counts differently, with the row count before and after, and changes nothing. What moved: a date without a time now means that whole day, so on a datetime column `= <date>` matches the whole day (it matched only midnight), `!= <date>` excludes the whole day, `> <date>` starts the next day and `<= <date>` runs to its end; the flat `<col>__lte=` / `__gt=` with a date do the same. **`between` now includes its high end on every date column, with or without a time**: `between 2026-01-01 and 2026-01-31` includes the 31st, and `between …T00:00 and 2026-01-31T00:00` now includes a row at exactly that midnight (both stopped before it). `is empty` on a text column now also counts `""`, so `is not empty` stops counting `""`. Goals on these metrics, and cards with a filter of their own, change with them. See `UPGRADING.md`.
 - **"Today" and a day's start and end are the site's (`TIME_ZONE`) in every stored filter**, whoever reads it, and so are a trend chart's days and weeks, the period a goal-list capture files under, and the latest day a hand-entered value may be for. A browser session used the viewer's profile zone and a token the site's, so one shared card could show two numbers; a viewer whose profile zone differs from the site's may see a card's number, a chart's buckets or a capture's day move to the ones everyone else sees.
@@ -34,6 +36,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - A goal list's saved history over an `access="auth"` dataset whose function takes `request` now hides values from everyone except the list's maker (or owner). Declare `@dataset(per_user=False)` if the rows are the same for everyone who may read them.
 - A shared goal list's saved history over `smallstack_approval_requests`, or over any dataset of yours whose function takes `request`, now hides values from everyone except the person it was captured as. Declare `per_user=False` on a dataset whose rows are the same for everyone who may read it.
 - A model `TextField` in a dataset's `filterable` is now always a text box (substring match) rather than a dropdown when it has few values, and its bare key matches a substring rather than exactly. `smallstack_events.location` is now a text box.
+- `SMALLSTACK_API_SESSION_CSRF=False` still works in this release; it is now removed in 0.36.0 (it was due in 0.35.0). Fix the callers the log names.
 
 ### Added
 - **Relative days in filters**: `today`, `today-30d`, `today+2w`, `today-3m`, `today-1y` wherever a date goes (a stored filter tree, `<col>__lt=today-30d`, REST, MCP), worked out each time the filter applies, so an "older than 30 days" or "overdue" metric never goes stale. The condition builder offers them: a date's value is *on a date*, *today*, or *N days / weeks / months / years ago or from now*. Filter descriptions read them as words that can't be turned around: `< today-30d` reads "Created more than 30 days ago", `>= today-7d` "7 days ago or later".
@@ -3895,7 +3898,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.34.1...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/emichaud/django-smallstack/compare/v0.34.1...v0.35.0
 [0.34.1]: https://github.com/emichaud/django-smallstack/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/emichaud/django-smallstack/compare/v0.33.4...v0.34.0
 [0.33.4]: https://github.com/emichaud/django-smallstack/compare/v0.33.3...v0.33.4

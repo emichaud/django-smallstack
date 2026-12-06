@@ -440,10 +440,10 @@ def authenticate_api_request(
             if check.process_view(request, None, (), {}) is not None:  # type: ignore[arg-type]
                 if not getattr(dj_settings, "SMALLSTACK_API_SESSION_CSRF", True):
                     # The one-release escape hatch: let it through, and say
-                    # which caller to fix (removed in 0.35.0).
+                    # which caller to fix (removed in 0.36.0).
                     logger.warning(
                         "api: %s %s on a session without a valid CSRF token (%s) was allowed because "
-                        "SMALLSTACK_API_SESSION_CSRF=False; send X-CSRFToken before 0.35.0 refuses it",
+                        "SMALLSTACK_API_SESSION_CSRF=False; send X-CSRFToken before 0.36.0 refuses it",
                         request.method,
                         request.path,
                         check.reason,
