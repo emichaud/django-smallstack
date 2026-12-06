@@ -120,3 +120,7 @@ a.ds-tile:hover, .ds-tile:focus-visible { border-color: var(--primary); backgrou
 .ds-start select { width: auto; flex: 0 1 22rem; min-width: 12rem; max-width: 100%; }
 .ds-start-note { flex: 1 1 18rem; margin: 0; font-size: 0.85rem; color: var(--body-quiet-color); }
 .ds-start-note a { color: var(--link-color); }
+/* Conditions from the address that no control shows (?status__ne=open): said as chips. */
+.ds-extra-label { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--body-quiet-color); }
+.ds-extra { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ds-extra-chip { border: 1px solid var(--card-border); background: var(--card-bg); color: var(--body-fg); padding: 2px 8px; border-radius: 999px; font-size: 0.8rem; }
