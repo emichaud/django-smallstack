@@ -179,6 +179,8 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - Editing a saved card while a dashboard that shows it is being deleted no longer fails.
 - Saving a dashboard's settings while one of its metrics is being deleted no longer fails.
 - Settings conflicts name fields as the page does ("Address", "Refresh every (seconds)").
+- The dashboard settings page can no longer share a board whose cards show a personal metric. It is refused with the reason, as the API and MCP refuse it.
+- Deleting a metric while a dashboard that shows it is being deleted no longer fails.
 
 ## [0.34.1] - 2026-12-05
 
