@@ -1,0 +1,144 @@
+"""A partial dashboard save (a form writing only the columns it changed: Z1-1)
+and the dashboard's save signals (Q1-2). The signals assumed every save wrote
+the whole row: a settings save racing a picture upload deleted the new picture's
+file while the row still named it, and a layout write racing an address change
+pointed playlists back at the old, gone address. The other write lands between
+the form's checks and its save, deterministically (Q1's det_signals.py)."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+
+import pytest
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client
+
+from apps.dashboards import forms as dashboard_forms
+from apps.dashboards.boards import set_picture
+from apps.dashboards.models import Dashboard, Playlist
+from apps.smallstack.models import APIToken
+
+pytestmark = pytest.mark.django_db
+
+User = get_user_model()
+
+
+def _png() -> bytes:
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (4, 4), (10, 120, 200)).save(out, format="PNG")
+    return out.getvalue()
+
+
+@pytest.fixture
+def board(settings, tmp_path):
+    settings.MEDIA_ROOT = str(tmp_path)
+    layout = [
+        {"id": "c1", "type": "text", "options": {"markdown": "one"}, "x": 0, "y": 0, "w": 3, "h": 2},
+        {"id": "c2", "type": "text", "options": {"markdown": "two"}, "x": 3, "y": 0, "w": 3, "h": 2},
+    ]
+    d = Dashboard(name="Q1 race", slug="q1-race", layout=layout)
+    d.save()
+    return d
+
+
+@pytest.fixture
+def admin():
+    return User.objects.create_user("q1-admin", password="x", is_staff=True, is_superuser=True)
+
+
+def _meanwhile(monkeypatch, action):
+    original = dashboard_forms.DashboardForm.clean
+    done = {"once": False}
+
+    def clean(self):
+        cleaned = original(self)
+        if not done["once"]:
+            done["once"] = True
+            action()
+        return cleaned
+
+    monkeypatch.setattr(dashboard_forms.DashboardForm, "clean", clean)
+
+
+def test_a_settings_save_racing_a_picture_upload_keeps_the_new_picture_and_its_file(
+    board, admin, monkeypatch, django_capture_on_commit_callbacks
+):
+    def upload():
+        out = set_picture(Dashboard.objects.get(pk=board.pk), SimpleUploadedFile("q1.png", _png()), "a picture")
+        assert "error" not in out, out
+
+    _meanwhile(monkeypatch, upload)
+    page = Client()
+    page.force_login(admin)
+    data = {
+        "name": "Q1 race",
+        "description": "desc after pic",
+        "cover_alt": "",
+        "default_period": "",
+        "refresh_seconds": "",
+        "visibility": "shared",
+        "tags": "",
+    }
+    # The file deletion waits for the commit: run what the commit would run.
+    with django_capture_on_commit_callbacks(execute=True):
+        resp = page.post(f"/smallstack/dashboards/boards/{board.pk}/edit/", data)
+    assert resp.status_code in (200, 302)
+    stored = Dashboard.objects.get(pk=board.pk)
+    assert stored.description == "desc after pic"
+    assert stored.cover_image.name and os.path.exists(stored.cover_image.path), stored.cover_image.name
+
+
+def test_a_layout_write_racing_an_address_change_leaves_playlists_at_the_new_address(board, admin, monkeypatch):
+    Playlist.objects.create(name="Q1 pl", slug="q1-pl", items=[{"dashboard": "q1-race"}])
+
+    def move():
+        moved = Dashboard.objects.get(pk=board.pk)
+        moved.slug = "q1-moved"
+        moved.save()  # a whole-row save: playlists follow it to q1-moved
+
+    _meanwhile(monkeypatch, move)
+    raw = APIToken.create_token(user=admin, name="t", access_level="staff")[1]
+    rest = Client(headers={"authorization": f"Bearer {raw}"})
+    read = rest.get(f"/smallstack/api/dashboards/boards/{board.pk}/").json()
+    layout = [{**c, "title": "AGENT"} if c["id"] == "c2" else c for c in read["layout"]]
+    resp = rest.patch(
+        f"/smallstack/api/dashboards/boards/{board.pk}/",
+        json.dumps({"layout": layout, "version": read["version"]}),
+        "application/json",
+    )
+    assert resp.status_code == 200, resp.json()
+    stored = Dashboard.objects.get(pk=board.pk)
+    assert stored.slug == "q1-moved" and stored.cell("c2")["title"] == "AGENT"
+    assert Playlist.objects.get(slug="q1-pl").items == [{"dashboard": "q1-moved"}]
+
+
+def test_a_picture_upload_writes_only_the_picture(board):
+    # The picture route read the row, then wrote all of it: a settings change that
+    # landed in between was undone (Q1's SPIC/SDPIC pairs). It writes only its columns.
+    stale = Dashboard.objects.get(pk=board.pk)
+    Dashboard.objects.filter(pk=board.pk).update(name="Renamed meanwhile", description="desc meanwhile")
+    out = set_picture(stale, SimpleUploadedFile("q1.png", _png()), "alt text")
+    assert "error" not in out, out
+    stored = Dashboard.objects.get(pk=board.pk)
+    assert (stored.name, stored.description, stored.cover_alt) == ("Renamed meanwhile", "desc meanwhile", "alt text")
+    assert stored.cover_image.name and os.path.exists(stored.cover_image.path)
+
+
+def test_make_a_unique_copy_writes_only_its_card(board):
+    # Q1-3: the copy read the row and wrote all of it, undoing a layout or settings
+    # change made meanwhile. It now reads the row under the lock and writes only the layout.
+    from apps.dashboards.boards import make_card_unique
+
+    stale = Dashboard.objects.get(pk=board.pk)
+    Dashboard.objects.filter(pk=board.pk).update(
+        name="Renamed meanwhile",
+        layout=[{**c, "title": "AGENT"} if c["id"] == "c1" else c for c in stale.layout],
+    )
+    make_card_unique(stale, "c2", None)
+    stored = Dashboard.objects.get(pk=board.pk)
+    assert stored.name == "Renamed meanwhile" and stored.cell("c1")["title"] == "AGENT"

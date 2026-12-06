@@ -29,6 +29,7 @@
 <form method="POST" class="crud-form" id="df-form" enctype="multipart/form-data" novalidate data-creating="{% if object %}0{% else %}1{% endif %}"{% if object %} data-values-url="{% url 'dashboards_api_board_values' object.slug %}" data-rows-url="{% url 'dashboards_metric_rows' 'METRIC' %}"{% endif %}>
     {% csrf_token %}
     {% if form.version %}{{ form.version }}{% endif %}
+    {% if form.opened %}{{ form.opened }}{% endif %}
     {% comment %}A stale version is refused on the hidden field: say so where it's seen, with the way on (Z1-2).{% endcomment %}
     {% if form.version.errors %}<div class="crud-form-errors" role="alert">{% for e in form.version.errors %}<p class="crud-error">{{ e }} <a href="{{ request.path }}">Reload this page</a> to see it as it is now.</p>{% endfor %}</div>{% endif %}
     {% if form.non_field_errors %}<div class="crud-form-errors" role="alert">{% for e in form.non_field_errors %}<p class="crud-error">{{ e }}</p>{% endfor %}</div>{% endif %}
