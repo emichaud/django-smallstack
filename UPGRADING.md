@@ -8,6 +8,50 @@ listed, no downstream migration is required.
 
 ---
 
+## Unreleased (0.35) — stored date filters count whole days
+
+**Who is affected:** a project with saved metrics, saved cards or dashboard cards whose filter
+compares a date column, or asks whether a text column is empty; goals built on those metrics.
+
+**What changed.** A date without a time now means that whole day on every comparison, `between`
+includes its high end on every date column, and "is empty" on a text column also counts `""`:
+
+| Stored filter | 0.34.1 | Now |
+|---|---|---|
+| `between 2026-01-01 and 2026-01-31` (date or datetime column) | stopped before the 31st | includes the 31st |
+| `between …T00:00 and 2026-01-31T00:00` (a time at the high end) | stopped before that instant | includes it |
+| `= 2026-01-31` on a datetime column | only midnight | the whole day |
+| `!= 2026-01-31` on a datetime column | excluded only midnight | excludes the whole day |
+| `> 2026-01-31` on a datetime column | after midnight | from Feb 1 |
+| `<= 2026-01-31` on a datetime column | up to midnight | through the end of the 31st |
+| `<col>__lte=2026-01-31` / `__gt=` (flat) | as `<=` / `>` above | as `<=` / `>` above |
+| `is empty` / `is not empty` on a text column | NULL only | NULL or `""` |
+
+`>=` and `<` with a date, and any comparison with a time other than `between`'s high end, are
+unchanged. "Today", relative days (`today-30d`) and day boundaries are now worked out in the site's
+`TIME_ZONE` for every reader; a browser session used the viewer's profile zone.
+
+**Migration.**
+
+1. After merging (no migrations), run:
+   ```bash
+   uv run python manage.py dashboards_filter_changes
+   ```
+   It prints each saved metric, saved card and dashboard card whose filter counts differently,
+   with the rows before and after, and changes nothing (`--all` lists the unchanged too):
+   ```
+   metric jan_orders (orders): Placed between 2026-01-01 and 2026-01-31: 41 → 44 rows
+   ```
+2. For each one, decide which is meant. The new count is usually what the filter said; to keep the
+   old one, write the time: `between 2026-01-01 and 2026-01-30` (or `< 2026-01-31`),
+   `= 2026-01-31T00:00`, `> 2026-01-31T00:00`, `<= 2026-01-31T00:00`.
+3. Goal lists judge these metrics, so a goal may move between on target and missed. Captures
+   already taken keep their values.
+4. `manage.py check` may list `datasets.W002` / `W003` for a `@dataset` column's declared type
+   (see the CHANGELOG).
+
+---
+
 ## v0.34.0 — directory sign-in, View as, one gate per model, superuser-only backups
 
 **Who is affected:** every project (four migrations); projects with directory sign-in; projects whose

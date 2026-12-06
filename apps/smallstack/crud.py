@@ -2143,6 +2143,10 @@ class CRUDView:
     # Default is f"<verb> {mcp_description or model._meta.verbose_name}".
     # Example: {Action.CREATE: "File a brand-new support ticket."}
     mcp_descriptions: dict | None = None
+    # Per-field descriptions for the create_/update_ tools' input schema, where a
+    # field takes a grammar the type alone doesn't say (a JSON filter, a cron
+    # expression). {field name: description}.
+    mcp_field_descriptions: dict | None = None
     # Override the noun used in MCP tool names. Defaults keep upstream
     # behaviour: list_<url_base or verbose_name_plural>, get_/create_/
     # update_/delete_<verbose_name>. Set both for a consistent, custom

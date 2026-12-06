@@ -179,7 +179,7 @@ ds.scalar(filter_tree={"and": [
 |---|---|---|
 | `=` `!=` | one value (`!=` keeps NULLs) | all |
 | `>` `>=` `<` `<=` | number / ISO date / relative day / time of day (`09:30`) | numbers, dates, times |
-| `between` | `value` + `value2`, both included; reversed ends are refused | numbers, dates, times (low after high wraps midnight) |
+| `between` | `value` + `value2`, both included; reversed ends are refused (times: a start later than the end runs past midnight, `22:00`–`06:00`) | numbers, dates, times |
 | `in` | non-empty list | text, numbers, times, FKs |
 | `contains` | substring, case-insensitive | text |
 | `isnull` | `true` (default) / `false`; on a text column `""` counts as empty | all |
@@ -189,8 +189,11 @@ ds.scalar(filter_tree={"and": [
 date or a datetime column alike: `= 2026-01-05` is any time that day, `>` it
 starts the next day, `<=` it runs to the end of it, and `between 2026-01-01 and
 2026-01-31` includes the 31st. A value with a time (`2026-01-05T14:00`)
-compares at that instant. The flat lookups (`<col>__gte` / `__gt` / `__lte` /
-`__lt`) follow the same rule.
+compares at that instant, and keeps its time when the filter is read back:
+`> 2026-01-31` reads "> 2026-01-31" (from Feb 1), `> 2026-01-31T00:00` reads
+"> 2026-01-31 00:00" (from the first instant after midnight). The flat lookups
+(`<col>__gte` / `__gt` / `__lte` / `__lt`) follow the same rule. A time-of-day
+column takes `HH:MM` or `HH:MM:SS`.
 
 **`between`** refuses ends in the wrong order (`10` and `2`, `today` and
 `today-30d`): the window would hold nothing. A fixed date against a relative
@@ -201,7 +204,7 @@ day isn't refused, since the two pass each other as the days go by. On a
 **Relative days** stand anywhere a date does, in a tree or a flat lookup:
 `today`, `today-30d`, `today+2w`, `today-3m`, `today-1y` (days, weeks,
 months, years; a month step keeps the day where it can, Mar 31 - 1m is Feb 28).
-They're worked out from the local date each time the filter applies, so a
+They're worked out from today's date each time the filter applies, so a
 stored "older than 30 days" (`{"field": "created_at", "op": "<", "value":
 "today-30d"}`) never goes stale; a fixed date would. Use them for open-ended
 conditions (overdue, older than, due within); use a `period` for a closed
@@ -209,14 +212,52 @@ window (this month, last quarter). The condition builder offers both: a date
 field's value is *on a date*, *today*, or *N days / weeks / months / years ago
 or from now*.
 
+A comparison with a relative day reads in words that can't be turned around:
+`< today-30d` is "more than 30 days ago", `> today-30d` "less than 30 days ago",
+`<= today-1y` "1 year ago or earlier", `>= today-7d` "7 days ago or later",
+`<= today+2w` "2 weeks from now or earlier".
+
+**`last_7` is not `>= today-7d`.** A period `last_<N>` is N days *with today*
+(`last_7` = `>= today-6d`); `>= today-7d` reaches back one day more (8 days,
+and it has no upper end, so rows dated in the future count too). Pick the
+period for a rolling window, the relative day for "since". Each period in
+`schema()["filters"][*]["periods"]` carries a `description` and the `from` /
+`to` dates (inclusive) it covers right now.
+
+**One time zone: the site's.** "Today" and the start and end of a day are
+worked out in `settings.TIME_ZONE` on every road: a browser session (which
+otherwise runs in the viewer's profile zone), an API token, MCP and the
+scheduler. So a stored filter, and the shared card or goal built on it, is
+one number whoever reads it. `dateranges.filter_timezone()` names the zone,
+`site_today()` the date. (The flat bare-date presets of the CRUD list
+pipeline, `?<col>=today|week|month`, still follow the active zone; use
+`<col>__period=` for a stored link.)
+
+**Daylight saving.** A day boundary on a DST day is that day's real local
+midnight, so a whole day is 23 or 25 hours when it must be. A local *time*
+that doesn't exist (02:30 on the day clocks go forward) is read with the
+offset before the change, so it lands at 03:30 after it; one that happens
+twice (01:30 on the day clocks go back) is its first occurrence. Write the
+UTC offset (`2026-11-01T01:30-05:00`) to mean the other one.
+
+**For an agent.** `schema()["value_grammar"]` (and `describe_dataset` over MCP)
+carries all of the above as one paragraph, `filter_tree.FILTER_GRAMMAR_DOC`;
+every MCP tool that takes a `filter_tree` quotes it in the argument's
+description.
+
 Word aliases are accepted (`eq`, `ne`, `is`, `is not`, `gt`, `gte`, `lt`,
 `lte`, `before`, `after`, `icontains`, `relative`). `schema()["filters"][*]`
 carries each field's `ops` and `column_type`, and date fields their `periods`.
+A model field's filter also says `nullable` (the column can hold NULL: the
+condition builder offers *is empty* only then, or on text, where `""` counts),
+and a filter whose `choices` were found in the data rather than declared says
+`probed: true` (another value is legitimate, it just has no rows yet).
 
 **Periods** (`apps/datasets/dateranges.py`) resolve *at query time*, so a saved
 "Month to date" stays current: `today`, `yesterday`, `wtd`, `pwtd`, `mtd`,
-`pmtd`, `qtd`, `pqtr`, `ytd`, `prev_year`, and generic `last_<N>` / `next_<N>`
-(days, today inclusive). Bounds are local midnights, half-open; "to date"
+`pmtd` (the whole previous month, not last month up to today's date), `qtd`,
+`pqtr`, `ytd`, `prev_year`, and generic `last_<N>` / `next_<N>`
+(days, today inclusive). Bounds are midnights in the site's zone, half-open; "to date"
 periods run through the end of today. A key an earlier vocabulary used still
 resolves through `PERIOD_ALIASES` (`previous` → `yesterday`) but isn't offered.
 The module docstring lists how each period differs from the call_stats original
@@ -228,9 +269,11 @@ raises `FilterTreeError` (a `ValueError` → REST 400) listing **every** problem
 with its path (`and[1].or[0].op: …`). It never drops a condition, because a
 dropped condition on a stored KPI makes the number silently *bigger*.
 Validate before saving with `ds.validate_filter_tree(tree)` (→ list of
-problems); `describe_filter_tree(tree, labels)` gives the one-line reading
-("Status = open AND (Priority in high, urgent OR Age > 30) AND Created: Month
-to date"); `and_trees(...)` combines trees without nesting.
+problems); `describe_filter_tree(tree, labels, value_labels)` gives the one-line reading
+("Status = open AND (Priority in High, Urgent OR Age > 30) AND Created: Month
+to date"; `ds.column_labels()` and `ds.choice_labels()` supply the labels). Two
+trees that read the same select the same rows (a test holds that), so a
+reading is safe to check a card by. `and_trees(...)` combines trees without nesting.
 
 **The editor.** One visual editor draws a tree for people, shared by every
 page that filters a dataset: `datasets/js/filter-tree.js` +
@@ -369,11 +412,16 @@ Don't infer widgets. `schema()["filters"]` already tells you the control to rend
 | `choice` (with `choices`) | dropdown / segmented control | The related rows present (up to 100; `schema(request)` scopes them to that viewer's rows), `choices=`, or ≤30 distinct values. `choices` is `[[value, label], …]`; the first is `["", "All"]`, and blanks/NULLs are one `["__empty__", "(empty)"]` |
 | `choice` + `is_date: true` | date-range preset dropdown | Values are `today` / `yesterday` / `week` / `month` / `year` |
 | `boolean` | toggle (All / Yes / No) | |
-| `number` | number input, exact | A number column past 30 values; an FK past 100 related rows (its key, `placeholder: "id…"`) |
-| `time` | time input (`HH:MM`), exact | A time-of-day column past 30 values |
-| `text` | free-text input | Matched with `icontains` server-side; a UUID or duration column's box (`placeholder: "equals…"`) compares exactly |
+| `text` | free-text input | A model text field: matched with `icontains`; a UUID or duration column's box (`placeholder: "equals…"`) compares exactly. A computed string column: its `param` is `<col>__icontains` (the bare key is exact) |
+| `number` | number input, exact | A number column past 30 values (model or computed); an FK past 100 related rows (its key, `placeholder: "id…"`) |
+| `time` | time input (`HH:MM`), exact | A time-of-day column past 30 values; compare with `<col>__gte` / `__lt` |
 
-Each filter's `name` is the query key you send back to `rows()` — round-trips exactly.
+**Send back each filter's `param`**, not its `name`: `param` is the key its
+control submits. It is the column name for every model field, and
+`<col>__icontains` for a computed text column's box (sending `team_name=harbor`
+there is an exact match and finds nothing; `team_name__icontains=harbor` is
+what the box means). `column_type` and `ops` say what a condition builder may
+offer, and `lookups` the explicit suffixes (`__gte`, `__period`, …).
 
 ### Trick 3 — map `type` to formatting
 
@@ -393,7 +441,7 @@ Unknown or non-FK names in `expand=` are ignored. For **charts**, `series()` res
 
 ### Trick 4 — the round-trip is stable, and filters apply everywhere
 
-Every `name` from `schema()` is the same key you pass back — and **`rows()`, `series()` and `scalar()` share one filter contract**. Pass the *same* `filters` dict to all three and the table, the chart, and the KPI tile all reflect the active filters. This is essential for a filter builder: change a filter once, everything updates together.
+Every `param` from `schema()` is the same key you pass back (see Trick 2) — and **`rows()`, `series()` and `scalar()` share one filter contract**. Pass the *same* `filters` dict to all three and the table, the chart, and the KPI tile all reflect the active filters. This is essential for a filter builder: change a filter once, everything updates together.
 
 ```python
 flt = {"status": "open", "created_at": "week"}
@@ -404,7 +452,13 @@ ds.scalar(measure="hours_spent", agg="sum", filters=flt)               # filtere
 
 Over REST the contract is the same: any non-reserved query param on the rows, `series`, **or** `scalar` route is a filter. So `GET /<key>/series/?dimension=priority&status=open` groups by priority *within* the open rows, and `GET /<key>/scalar/?agg=count&status=open` counts only the open rows. An unknown filter key is a 400 naming it for an API caller (Bearer, or `Accept: application/json`) and is ignored otherwise; it is never a 500.
 
-So a builder can be fully data-driven: read schema → collect user choices keyed by `name` → post the same filter set to whichever endpoint the widget needs. No translation layer.
+**Where the REST routes are.** The dataset routes live under `/smallstack/datasets/`
+(`<key>/`, `<key>/schema/`, `series/`, `scalar/`, `cells/`), not under `/api/`, and
+aren't in the OpenAPI document at `/api/schema/` (which covers the CRUDView routes;
+`/api/` itself is not an index). Discover datasets with `GET /smallstack/datasets/`
+or the `list_datasets` / `describe_dataset` MCP tools.
+
+So a builder can be fully data-driven: read schema → collect user choices keyed by each filter's `param` → post the same filter set to whichever endpoint the widget needs. No translation layer.
 
 **The flat-filter invariant (stable across releases).** A `filters` dict is always a **flat, string-keyed `{name: scalar}` mapping** — the serializable query-param shape. This is deliberate and guaranteed: stored slice descriptors, saved dashboard links, and agent calls all round-trip through `urlencode`, so the contract can't quietly become nested. Richer filtering arrives only as **new param spellings** (e.g. a future `created_at__gte=`), never as nested objects replacing existing keys.
 
@@ -434,7 +488,13 @@ The type is one of `string`, `integer`, `float`, `decimal`, `boolean`, `date`,
 `datetime`, `time`, `fk` (what a model field resolves to). Anything else
 (`"str"`, `"int"`) is read as text, by the filter tree and the flat lookups
 alike (`<col>__icontains` and `<col>__ne` apply; `<col>__gte` is an unknown
-key). `manage.py check` warns (`datasets.W002`) and names the type you meant.
+key). `manage.py check` warns (`datasets.W002`) and names the type you meant,
+also for a case or whitespace variant (`"Integer"`,
+`"float "`) and for `"number"` (the annotation's own `float`/`decimal`/`integer`).
+A real type that contradicts the field it reads (`("est_cost", "date")` over a
+`FloatField` annotation, `("team_name", "integer")` over a `CharField`) is
+`datasets.W003`: the type rules follow the declaration, so a filter on it misreads.
+Numbers may be declared as each other, and an FK as `integer`.
 
 Every operation works on a computed dataset: `list_datasets()`, `schema()`, `series()`, `scalar()`, and `rows()`.
 

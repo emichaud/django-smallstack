@@ -284,6 +284,26 @@ def _label_for(model: type[Model], name: str) -> str:
     return " ".join(_LABEL_ACRONYMS.get(word.lower(), word) for word in label.split(" "))
 
 
+def _domain_flags(model: type[Model], name: str, meta: dict[str, Any]) -> None:
+    """Two facts about a filter's values that a condition builder needs.
+
+    ``nullable`` (model fields only): whether the column can hold NULL, so a
+    builder can leave *is empty* / *is not empty* off a column that never is
+    (a text column still can be: ``""`` counts as empty). ``probed``: the
+    choices are the values found in the data, not a declared list, so another
+    value is legitimate (it has no rows yet) and a builder can let one be typed.
+    """
+    try:
+        field = model._meta.get_field(name)
+    except Exception:  # noqa: BLE001 — a computed column: neither is known
+        field = None
+    if field is not None and getattr(field, "concrete", False):
+        meta["nullable"] = bool(field.null)
+    declared = bool(getattr(field, "choices", None))
+    if meta.get("type") == "choice" and not meta.get("is_date") and not declared and meta.get("column_type") != "fk":
+        meta["probed"] = True
+
+
 def _series_label(value: Any) -> str:
     if value is None:
         return "—"
@@ -447,6 +467,25 @@ class Dataset:
         except Exception:  # noqa: BLE001 — labels are cosmetic
             logger.debug("Couldn't label the columns of dataset %s", self.key, exc_info=True)
             return {}
+
+    def choice_labels(self) -> dict[str, dict[str, str]]:
+        """``{column: {stored value: label}}`` for each filterable model field
+        with ``choices``, so a filter's reading says "Priority in High, Low",
+        not the stored "high, low". DB-free (no distinct-value probe)."""
+        out: dict[str, dict[str, str]] = {}
+        try:
+            model = self.model
+            for name in self.filter_field_names():
+                try:
+                    field = model._meta.get_field(name)
+                except Exception:  # noqa: BLE001 — a computed column has no field
+                    continue
+                flat = getattr(field, "flatchoices", None)
+                if flat:
+                    out[name] = {str(value): str(label) for value, label in flat}
+        except Exception:  # noqa: BLE001 — labels are cosmetic
+            logger.debug("Couldn't read the choice labels of dataset %s", self.key, exc_info=True)
+        return out
 
     def filter_column_types(self) -> dict[str, str]:
         """``{name: type}`` for every filterable name — the vocabulary a filter
@@ -660,10 +699,13 @@ class Dataset:
         choices, a short column's values) to the rows this dataset gives that
         viewer; without one, the dataset's rows as its function returns them
         with no request."""
+        from datetime import timedelta
+
         from apps.smallstack.crud import _build_filter_meta
 
         from .capabilities import capabilities
-        from .dateranges import RELATIVE_PERIODS
+        from .dateranges import RELATIVE_PERIODS, period_description, relative_dates
+        from .filter_tree import FILTER_GRAMMAR_DOC
 
         model = self.model
         cols = self.columns()
@@ -694,6 +736,21 @@ class Dataset:
                 }
             )
         date_types = {"date", "datetime"}
+        # Each period with what it covers in words and the days it is right now
+        # (inclusive, in the site's zone), so "last_7" and ">= today-7d" can't
+        # be mistaken for each other.
+        periods = []
+        for k, lbl in RELATIVE_PERIODS:
+            span = relative_dates(k)
+            periods.append(
+                {
+                    "key": k,
+                    "label": lbl,
+                    "description": period_description(k),
+                    "from": span[0].isoformat() if span else None,
+                    "to": (span[1] - timedelta(days=1)).isoformat() if span else None,
+                }
+            )
         col_types = dict(cols)
         filter_names = set(self.filter_field_names())
         try:
@@ -731,7 +788,7 @@ class Dataset:
                 # picker alongside the preset dropdown.
                 if col_types.get(name) in date_types:
                     meta["range"] = True
-                    meta["periods"] = [{"key": k, "label": lbl} for k, lbl in RELATIVE_PERIODS]
+                    meta["periods"] = periods
                 # The filter-tree operators this column accepts (a builder's
                 # op dropdown) and its schema type (value coercion).
                 meta["column_type"] = col_types.get(name, "string")
@@ -741,6 +798,7 @@ class Dataset:
                 meta["ops"] = ops_for_type(col_types.get(name, "string"))
                 # The flat-key suffixes it accepts (<col>__gt=…, <col>__period=mtd).
                 meta["lookups"] = list(_lookups_for(col_types.get(name, "string")))
+                _domain_flags(model, name, meta)
                 filters.append(meta)
         out = {
             "key": self.key,
@@ -751,6 +809,8 @@ class Dataset:
             "aggs": [a for a in _AGG_NAMES if a != "median" or median_supported(self._queryset().db)],
             # Rows carry a ``url`` key pointing at the object's page.
             "links": self.has_links(),
+            # How a filter value is written: whole days, relative days, HH:MM…
+            "value_grammar": FILTER_GRAMMAR_DOC,
         }
         out["capabilities"] = sorted(capabilities(out))
         return out

@@ -29,12 +29,14 @@ from django.utils.safestring import SafeString, mark_safe
 from apps.datasets.filter_tree import FilterTreeError, and_trees
 
 from .components import (
+    SOURCE_KEYS,
     CellContext,
     cell_source,
     cell_title,
     get_component_type,
     inline_source,
     is_inline,
+    link_warnings,
     listened_narrow,
     source_rows_url,
 )
@@ -123,13 +125,39 @@ def _groups(metric: Metric, cell: dict[str, Any], request: HttpRequest, period: 
     )
 
 
-def board_values(dashboard: Dashboard, request: HttpRequest, period: Optional[str]) -> list[dict[str, Any]]:
-    """Every cell, evaluated: its placement plus ``result`` (a metric card),
-    ``groups`` (a grouped card), ``markdown`` (a note), ``restricted`` or
-    ``error``. What an agent reads to check the dashboard it built."""
+def cell_definition(cell: dict[str, Any]) -> dict[str, Any]:
+    """What a cell *is*, as stored: placement, type, title, its options, and its
+    source (a saved metric's key, or the dataset definition an inline card
+    keeps); a saved card's key and name when it places one. The first half of a
+    snapshot entry, so an agent can check a card's design without reading the
+    whole layout (or scraping its HTML)."""
+    entry: dict[str, Any] = {k: cell.get(k) for k in ("id", "type", "metric", "title", "x", "y", "w", "h")}
+    entry["options"] = cell.get("options") or {}
+    if cell.get("use_period") is False:
+        entry["use_period"] = False
+    if cell.get("component"):
+        entry["component"] = cell["component"]
+        entry["name"] = cell.get("name", "")
+    if cell.get("dataset"):
+        for key in SOURCE_KEYS:
+            entry[key] = cell.get(key)
+    return entry
+
+
+def board_values(
+    dashboard: Dashboard, request: HttpRequest, period: Optional[str], *, only: Optional[str] = None
+) -> list[dict[str, Any]]:
+    """Every cell (or the one whose id is *only*), defined and evaluated: its
+    :func:`cell_definition` plus ``result`` (a one-number card), ``groups`` (a
+    grouped card), ``goals``, ``markdown`` (a note), whatever its type's
+    ``values`` hook gives (a chart's groups or series, a table's rows, a
+    calendar's events), ``restricted`` or ``error``. What an agent reads to
+    check the dashboard it built."""
     out = []
     for cell in dashboard.layout:
-        entry: dict[str, Any] = {k: cell.get(k) for k in ("id", "type", "metric", "title", "x", "y", "w", "h")}
+        if not isinstance(cell, dict) or (only is not None and cell.get("id") != only):
+            continue
+        entry = cell_definition(cell)
         ct = get_component_type(str(cell.get("type", "")))
         metric = cell_source(cell)
         if metric is not None and is_inline(metric):
@@ -137,6 +165,8 @@ def board_values(dashboard: Dashboard, request: HttpRequest, period: Optional[st
         when = cell_period(cell, period)
         if ct is None:
             entry["error"] = "unknown component type"
+        elif ct.visible_to is not None and not ct.visible_to(request.user):
+            entry["restricted"] = True
         elif ct.needs_metric and metric is None:
             entry["error"] = "metric no longer exists" if cell.get("metric") else "no source"
         elif metric is not None and (cell.get("type") == "metric" or ct.single_value):
@@ -167,8 +197,98 @@ def board_values(dashboard: Dashboard, request: HttpRequest, period: Optional[st
                 entry["goals"] = goal_values(goal_list, request, period=when or "")
         elif cell.get("type") == "text":
             entry["markdown"] = (cell.get("options") or {}).get("markdown", "")
+        elif ct.values is not None:
+            if metric is not None and not may_read(metric, request.user):
+                entry["restricted"] = True
+            else:
+                ctx = CellContext(request=request, dashboard=dashboard, metric=metric, period=when)
+                try:
+                    entry.update(ct.values(cell, ctx))
+                except Exception:  # noqa: BLE001 — one card's bug must not take the snapshot down
+                    logger.exception("dashboard %s cell %s: values failed", dashboard.slug, cell.get("id"))
+                    entry["error"] = "This card could not be evaluated."
         out.append(entry)
     return json.loads(json.dumps(out, default=str))
+
+
+#: What one card's edit may change (``update_card``). Placement moves and
+#: resizes it; the rest is its design, which a saved card's placement takes
+#: from the saved card instead.
+CARD_PLACEMENT_CHANGES = ("x", "y", "w", "h", "title", "use_period")
+CARD_CHANGES = (*CARD_PLACEMENT_CHANGES, "type", "metric", *SOURCE_KEYS, "options")
+
+
+def update_card(dashboard: Dashboard, cell_id: str, changes: Any) -> dict[str, Any]:
+    """Edit one card in place: the keys in *changes* replace the card's own
+    (``null`` removes one), ``options`` merges key by key (an option set to
+    ``null`` is removed), and the result is validated as a whole layout write
+    is — so a move onto another card, an option the type doesn't take or a bad
+    source is refused with the same problems. Giving ``metric`` drops the card's
+    own dataset source and giving ``dataset`` drops its metric. The rest of the
+    layout is read and written under a row lock, so a card moved on the page
+    meanwhile isn't put back. ``{ok, cell, url}`` or ``{error, problems?}``.
+    The caller checks the person may edit the dashboard."""
+    from django.core.exceptions import ValidationError
+    from django.db import transaction
+
+    if not isinstance(changes, dict) or not changes:
+        return {"error": f"send at least one change: {', '.join(CARD_CHANGES)}"}
+    unknown = sorted(k for k in changes if k not in CARD_CHANGES)
+    if unknown:
+        return {"error": f"a card has no {', '.join(map(repr, unknown))}; it takes {', '.join(CARD_CHANGES)}"}
+    if changes.get("metric") not in (None, "") and changes.get("dataset") not in (None, ""):
+        return {"error": "give metric (a saved metric) or dataset (the card's own source), not both"}
+    options = changes.get("options")
+    if "options" in changes and options is not None and not isinstance(options, dict):
+        return {"error": "options must be an object; an option set to null is removed"}
+    with transaction.atomic():
+        fresh = Dashboard.objects.select_for_update().get(pk=dashboard.pk)
+        layout = fresh.layout if isinstance(fresh.layout, list) else []
+        index = next((i for i, c in enumerate(layout) if isinstance(c, dict) and c.get("id") == cell_id), None)
+        if index is None:
+            return {"error": f"no cell {cell_id!r} on this dashboard — dashboard_snapshot lists them"}
+        cell = copy.deepcopy(layout[index])
+        if cell.get("component"):
+            design = [k for k in changes if k not in CARD_PLACEMENT_CHANGES]
+            if design:
+                return {
+                    "error": f"this card places the saved card {cell['component']!r}, so its "
+                    f"{', '.join(design)} come from that card: edit it with update_component (every dashboard "
+                    "placing it follows), or remove this card and add one of its own"
+                }
+        for key, value in changes.items():
+            if key == "options":
+                merged = {} if value is None else dict(cell.get("options") or {})
+                for name, option in (value or {}).items():
+                    if option is None:
+                        merged.pop(name, None)
+                    else:
+                        merged[name] = option
+                cell["options"] = merged
+            elif value is None or (key in ("title", "metric", "dataset") and value == ""):
+                cell.pop(key, None)
+            else:
+                cell[key] = value
+        if changes.get("metric") not in (None, ""):
+            for key in SOURCE_KEYS:
+                cell.pop(key, None)
+        if changes.get("dataset") not in (None, ""):
+            cell.pop("metric", None)
+        fresh.layout = [*layout[:index], cell, *layout[index + 1 :]]
+        try:
+            fresh.save()
+        except ValidationError as exc:
+            problems = exc.message_dict.get("layout", exc.messages) if hasattr(exc, "error_dict") else exc.messages
+            return {
+                "error": "the card was not changed",
+                "problems": [str(p).replace(f"layout[{index}]", "card") for p in problems],
+            }
+    return {
+        "ok": True,
+        "cell": fresh.cell(cell_id),
+        "url": fresh.get_absolute_url(),
+        **({"warnings": warnings} if (warnings := link_warnings(fresh.layout)) else {}),
+    }
 
 
 def board_attention(dashboard: Dashboard, request: HttpRequest, period: Optional[str]) -> dict[str, Any]:

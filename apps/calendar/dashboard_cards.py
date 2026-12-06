@@ -79,6 +79,49 @@ def build_calendar_card(cell: dict[str, Any], ctx: Any) -> dict[str, Any]:
     return {"label": label, "embed": embed, "restricted": False}
 
 
+def calendar_card_values(cell: dict[str, Any], ctx: Any) -> dict[str, Any]:
+    """The card's events as data, for an agent checking a dashboard: ``{mode,
+    calendars, start, end, total, events: [...]}`` over the window the card
+    draws (the next ``days`` for upcoming and board, this month for month),
+    each event as ``calendar_events`` gives it; upcoming lists at most
+    ``limit``, like the card. Only the calendars the viewer may see."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from .core import collect_events, month_bounds, resolve_keys
+
+    user = getattr(ctx.request, "user", None)
+    if user is None or not getattr(user, "is_authenticated", False):
+        return {"restricted": True}
+    opts = cell.get("options") or {}
+    cals, _rejected = resolve_keys(split_keys(opts.get("calendars")), user)
+    if not cals:
+        return {"restricted": True}
+    mode = str(opts.get("mode") or "upcoming")
+    today = timezone.localdate()
+    if mode == "month":
+        lower, upper = month_bounds(today)
+    else:
+        days = clamp_int(opts.get("days"), UPCOMING_DAYS if mode == "upcoming" else 30, 1, MAX_UPCOMING_DAYS)
+        lower, upper = today, today + timedelta(days=days)
+    events, _counts, capped = collect_events(cals, lower, upper, ctx.request)
+    shown = events
+    if mode == "upcoming":
+        shown = events[: clamp_int(opts.get("limit"), UPCOMING_LIMIT, 1, MAX_UPCOMING_LIMIT)]
+    out: dict[str, Any] = {
+        "mode": mode,
+        "calendars": [c.key for c in cals],
+        "start": lower.isoformat(),
+        "end": upper.isoformat(),
+        "total": len(events),
+        "events": [ev.as_dict() for ev in shown],
+    }
+    if capped:
+        out["capped"] = sorted(capped)
+    return out
+
+
 def register() -> None:
     """Register the card type. A no-op when the dashboards app is absent."""
     try:
@@ -95,6 +138,7 @@ def register() -> None:
             media={"css": ["calendar/css/calendar.css"]},
             template="calendar/cells/calendar.html",
             build=build_calendar_card,
+            values=calendar_card_values,
             default_size=(4, 4),
             # Its days can narrow other cards (options.publish): a day click sends
             # that day on a "date" field, which a listener maps to its own date column.

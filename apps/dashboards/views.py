@@ -62,7 +62,7 @@ from django.views.generic import DeleteView, TemplateView
 
 from apps.datasets.core import SafeCsvWriter, get_dataset
 from apps.datasets.dateranges import RELATIVE_PERIODS
-from apps.datasets.filter_tree import FilterTreeError, describe_filter_tree
+from apps.datasets.filter_tree import FILTER_TREE_TOOL_DOC, FilterTreeError, describe_filter_tree
 from apps.datasets.registry import all_defs
 from apps.smallstack.crud import Action, CRUDView
 from apps.smallstack.displays import TableDisplay
@@ -1060,7 +1060,7 @@ class MetricDetailView(LoginRequiredMixin, TemplateView):
             try:
                 # The same header sorting as the rows modal (?order=, validated).
                 order = MetricRowsView.drill_order(request, metric)
-                drill = drill_rows(metric, request, period=period, limit=20, order=order)
+                drill = drill_rows(metric, request, period=period, limit=20, order=order, labels=True)
                 MetricRowsView.sort_links(request, drill)
             except (FilterTreeError, ValueError) as exc:
                 drill_error = str(exc)
@@ -1212,7 +1212,7 @@ class MetricRowsView(LoginRequiredMixin, View):
         if request.GET.get("format") == "csv":
             return self.export(request, metric, period, narrow, spec, order)
         try:
-            drill = drill_rows(metric, request, period=period, extra_tree=narrow, spec=spec, order=order)
+            drill = drill_rows(metric, request, period=period, extra_tree=narrow, spec=spec, order=order, labels=True)
         except (FilterTreeError, ValueError) as exc:
             return render(request, "dashboards/partials/drill_error.html", {"message": str(exc)}, status=400)
         self.sort_links(request, drill)
@@ -1380,7 +1380,9 @@ class MetricPreviewRowsView(LoginRequiredMixin, View):
             return render(request, "dashboards/partials/drill_error.html", {"message": problem}, status=400)
         try:
             order = MetricRowsView.valid_order(raw_order, metric)
-            drill = drill_rows(metric, request, period=period, extra_tree=narrow or None, spec=spec, order=order)
+            drill = drill_rows(
+                metric, request, period=period, extra_tree=narrow or None, spec=spec, order=order, labels=True
+            )
             MetricRowsView.sort_links(request, drill)
         except (FilterTreeError, ValueError) as exc:
             return render(request, "dashboards/partials/drill_error.html", {"message": str(exc)}, status=400)
@@ -1928,6 +1930,17 @@ class MetricCRUDView(_OwnedCRUD):
     link_field = "name"
     field_transforms = {"owner": _owner_cell, "updated_at": "localtime"}
     url_base = "dashboards/metrics"
+    # A list row carries the definition too, so an agent or a frontend can draw
+    # (or check) metrics without one detail read each (C3-4).
+    api_extra_fields = [
+        *_OwnedCRUD.api_extra_fields,
+        "description",
+        "filter_tree",
+        "measure",
+        "period_field",
+        "numerator",
+        "denominator",
+    ]
     view_mixins = {Action.CREATE: [MetricCreateMixin], Action.DELETE: [MetricDeleteMixin]}
     displays = [MetricLibraryDisplay, TableDisplay]
     search_fields = ["name", "key", "description", "dataset", "tags"]
@@ -1936,10 +1949,11 @@ class MetricCRUDView(_OwnedCRUD):
     mcp_singular = "metric"
     mcp_plural = "metrics"
     mcp_lookup_field = "key"
+    mcp_field_descriptions = {"filter_tree": FILTER_TREE_TOOL_DOC}
     mcp_description = (
         "a metric: one named number (KPI). source says where it comes from: dataset (default: a stored filter "
         "over a dataset, rolled up), manual (values entered by hand with metric_record_value; agg is "
-        "latest|sum|avg|min|max, anything else reads as latest, and dataset, measure, filter_tree and period_field "
+        "latest|sum|avg|min|max, default latest, any other is refused; dataset, measure, filter_tree and period_field "
         "are set for you) or rate (numerator and denominator are metric keys, divided over the same period; the "
         "percent format multiplies by 100, so a goal's target on it is in percent: 2% is 2). Fields: key (stable "
         "slug), name, source, numerator, denominator, "
@@ -2102,7 +2116,9 @@ class DashboardCRUDView(_OwnedCRUD):
     link_field = "name"
     field_transforms = {"owner": _owner_cell, "updated_at": "localtime"}
     url_base = "dashboards/boards"
-    api_extra_fields = [*_OwnedCRUD.api_extra_fields, "sharing"]  # who a personal dashboard is shared with
+    # sharing: who a personal dashboard is shared with. description and layout: a
+    # list row is enough to draw the dashboard without a detail read each (C3-4).
+    api_extra_fields = [*_OwnedCRUD.api_extra_fields, "sharing", "description", "layout"]
     view_mixins = {Action.CREATE: [DashboardDuplicateMixin], Action.DELETE: [DashboardDeleteMixin]}
     displays = [DashboardLibraryDisplay, TableDisplay]
     search_fields = ["name", "slug", "description", "tags"]
@@ -3101,6 +3117,7 @@ class ComponentCRUDView(_OwnedCRUD):
     mcp_singular = "component"
     mcp_plural = "components"
     mcp_lookup_field = "key"
+    mcp_field_descriptions = {"filter_tree": "The card's own filter over its dataset. " + FILTER_TREE_TOOL_DOC}
     mcp_description = (
         "a saved dashboard card: type = a card type from list_dashboard_components (metric = single stat, "
         "metric_group = grouped stat with options.dimension, widget = info card, text = note, or an app's chart "

@@ -172,6 +172,12 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
         for header, col in zip(headers, columns):
             header["type"] = col["type"]
         labels = {c["name"]: c["label"] for c in schema["columns"]}
+        # A choice's label in the reading ("Priority in High, Low"); date presets aren't values.
+        value_labels = {
+            f["name"]: {str(v): str(lbl) for v, lbl in (f.get("choices") or []) if v != ""}
+            for f in schema["filters"]
+            if f.get("choices") and not f.get("is_date")
+        }
 
         context.update(
             {
@@ -190,7 +196,9 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
                 "tree_error": tree_error,
                 "filter_error": filter_error,
                 "blocked": blocked,
-                "tree_reading": describe_filter_tree(tree, labels) if tree is not None and not tree_error else "",
+                "tree_reading": (
+                    describe_filter_tree(tree, labels, value_labels) if tree is not None and not tree_error else ""
+                ),
                 "page_obj": page_obj,
                 "per_page": per_page,
                 "page_sizes": PAGE_SIZES,

@@ -97,6 +97,7 @@ access-checked, and drawn in previews, embeds and playlists.
 | `drillable` | bool | Its numbers open rows, so it takes a drill-down design (`options.drilldown`: columns, headings, formats, sort, limit). The builder shows a **Drill-down** step; the build must pass every rows URL through `rows_url(ctx, **drill_params(cell))` or `with_drill(url, cell)`. |
 | `publishes` | bool | Its clicks can narrow other cards (`options.publish`) though it draws no data itself: the calendar. An element with `data-day="YYYY-MM-DD"` (and `data-day-label`) sends that day on the field `date`; a listener maps it to its own date column, its period column by default. |
 | `shows_rows` | bool | Draws the rows itself (the table), so the drill-down design **is** its columns: the builder calls the step **Columns**, hides the design's row limit (it applies to the window *All rows* opens) and words the summary as pages. |
+| `values` | `(cell, ctx) -> dict` | What the card shows, as data, for an agent checking a dashboard: merged into the cell's entry in `dashboard_snapshot` / `GET dashboards/api/boards/<slug>/values/`. JSON-able, e.g. `{"groups": [...]}`, `{"series": [...]}`, `{"rows": [...]}`, `{"events": [...]}`. Called only when the viewer may read the card's source; read the same `build` the drawing does so the two can't disagree (the website's bars, pie, ranked, trend and table, and the calendar card, are the references). `None` = the entry carries the card's definition only (a one-number design gets `result` anyway). |
 
 ## What `build` gets and returns
 
