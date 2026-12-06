@@ -37,8 +37,42 @@ which failed every transaction=True teardown on Postgres and leaked rows
 into later tests. test_testonly_tables.py pins this.
 """
 
+import threading
+
 import pytest
+from django.core.servers.basehttp import ThreadedWSGIServer
 from django.db import connection
+from django.test.testcases import LiveServerThread
+
+
+class _OneRequestAtATime(ThreadedWSGIServer):
+    """``live_server`` that runs one request's view at a time.
+
+    The test database is SQLite in memory, so Django hands every request thread
+    the test thread's own connection (``connections_override``). A page loading
+    its lazy cards sends several requests at once, and their queries then
+    interleave on that one connection: an ``UPDATE`` beside another thread's
+    unfinished ``SELECT`` is "database table is locked", and a request can read
+    the session row as missing and be sent to the login page. That made the
+    browser tests (``-m ui``) fail now and then, in setup and teardown alike.
+    Requests still arrive on their own threads (a browser's idle keep-alive
+    connection blocks nothing); only the application call is serialised. The
+    test's own database work waits for the page to go quiet (see
+    ``apps/dashboards/tests/test_browser_layout_conflicts.py``, ``Quiet``).
+    """
+
+    def set_app(self, application):  # noqa: ANN001, ANN201 — wsgiref's signature
+        lock = threading.Lock()
+
+        def one_at_a_time(environ, start_response):  # noqa: ANN001, ANN202
+            with lock:
+                return application(environ, start_response)
+
+        super().set_app(one_at_a_time)
+
+
+# Before any live_server starts (pytest-django builds it from this class).
+LiveServerThread.server_class = _OneRequestAtATime
 
 
 @pytest.fixture(scope="session")

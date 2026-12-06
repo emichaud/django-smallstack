@@ -139,3 +139,22 @@ def test_a_saved_card_with_a_stale_filter_can_be_renamed(call):
     assert Component.objects.get(pk=comp.pk).name == "Renamed card"
     is_error, out = call("update_component", key="stale-card", filter_tree=BAD_TIME)
     assert is_error is True  # a change to its design is still checked
+
+
+def test_the_page_save_keeps_a_broken_card_the_grid_moved(staff, board):
+    # W1-2 / W3-4: Arrange closes gaps, so a broken card's y changes on Save.
+    client = Client()
+    client.force_login(staff)
+    layout = Dashboard.objects.get(slug="upgraded").layout
+    shifted = [{**c, "y": c["y"] + 2} for c in layout]
+    resp = client.post("/smallstack/dashboards/d/upgraded/layout/", json.dumps({"layout": shifted}), "application/json")
+    assert resp.status_code == 200, resp.json()
+    cells = _cells()
+    assert cells["rev"]["y"] == 2 and cells["rev"]["filter_tree"] == REVERSED and cells["tod"]["y"] == 2
+
+
+def test_a_broken_card_can_be_moved_on_its_own(call, board):
+    is_error, out = call("dashboard_update_card", dashboard="upgraded", cell_id="tod", x=0, y=4, w=4)
+    assert is_error is False, out
+    cell = _cells()["tod"]
+    assert (cell["x"], cell["y"], cell["w"]) == (0, 4, 4) and cell["filter_tree"] == BAD_TIME

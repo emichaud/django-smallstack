@@ -4,7 +4,19 @@ A browser test (marker ``ui``): opt-in with ``make ui-test``, which sets
 ``SMALLSTACK_UI_TESTS=1``; without it, or without Playwright, the module skips,
 so ``make test`` stays fast and needs no browser. Drives the page in headless Chromium
 against ``live_server``: the card menu's Remove keeps the agent's changes, and a
-stale Save says so with a Reload button instead of undoing them."""
+stale Save says so with a Reload button instead of undoing them.
+
+**One rule keeps it deterministic: the test thread touches the database only
+while the page is quiet** (``Quiet.settle``). Under ``live_server`` the test
+database is SQLite in memory, and Django hands the server's request threads the
+test thread's own connection. A request still running when the test writes (an
+``UPDATE`` beside the ``SELECT`` a lazy card's load is iterating) is "database
+table is locked"; one still running when the test ends races the flush, and the
+next test's page met a half-flushed session and was sent to the login page.
+That is what made these tests fail now and then, in setup or teardown, more
+often under ``-n 4``. Settling waits for the condition itself (every request
+the page made has its whole response, the page is loaded, no card still says
+"Loading…"), never for a fixed time."""
 
 from __future__ import annotations
 
@@ -30,6 +42,48 @@ def _note(cid, x):
     return {"id": cid, "type": "text", "options": {"markdown": f"note {cid}"}, "x": x, "y": 0, "w": 3, "h": 2}
 
 
+#: Counts the page's own requests (htmx's XHRs, dashboard.js's fetches) until
+#: each one's response has fully arrived, so ``settle`` knows the server is idle.
+_COUNT_REQUESTS = """
+(() => {
+  window.__inflight = 0;
+  const done = () => { window.__inflight -= 1; };
+  const send = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function (...args) {
+    window.__inflight += 1;
+    this.addEventListener("loadend", done, { once: true });
+    return send.apply(this, args);
+  };
+  const realFetch = window.fetch;
+  window.fetch = function (...args) {
+    window.__inflight += 1;
+    return realFetch.apply(this, args).then(
+      (resp) => resp.clone().arrayBuffer().then(() => { done(); return resp; }, () => { done(); return resp; }),
+      (err) => { done(); throw err; },
+    );
+  };
+})();
+"""
+
+_QUIET = """() => document.readyState === "complete"
+    && window.__inflight === 0
+    && !document.querySelector(".dash-cell-loading")"""
+
+
+class Quiet:
+    """The page, and a way to wait until it has stopped talking to the server."""
+
+    def __init__(self, page):
+        self.page = page
+
+    def settle(self) -> None:
+        """Return once the page is loaded, every request it made has its whole
+        response (so the live server is running no view for it) and every card
+        has drawn. Only then may the test thread read or write the database."""
+        self.page.wait_for_load_state("load")
+        self.page.wait_for_function(_QUIET)
+
+
 @pytest.fixture
 def browser_page(live_server, monkeypatch):
     # Playwright's sync API runs an event loop in this thread; the ORM calls the
@@ -43,15 +97,23 @@ def browser_page(live_server, monkeypatch):
     with sync_api.sync_playwright() as pw:
         browser = pw.chromium.launch()
         context = browser.new_context(viewport={"width": 1280, "height": 900})
-        host = live_server.url.split("//", 1)[1].split(":")[0]
-        context.add_cookies([{"name": "sessionid", "value": session, "domain": host, "path": "/"}])
+        context.add_init_script(_COUNT_REQUESTS)
+        # The cookie for the exact origin the page is served from.
+        context.add_cookies([{"name": "sessionid", "value": session, "url": live_server.url}])
         page = context.new_page()
         errors: list[str] = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto(f"{live_server.url}/smallstack/dashboards/d/race-ui/")
-        page.wait_for_selector("#dash-grid")
-        yield page, errors
-        browser.close()
+        quiet = Quiet(page)
+        quiet.settle()  # the lazy cards and the theme sync are in before the test writes
+        try:
+            yield page, quiet, errors
+        finally:
+            # Nothing may still be running on the server when the database is
+            # flushed after this test, or the next test meets the remains.
+            quiet.settle()
+            context.close()
+            browser.close()
 
 
 def _cells():
@@ -59,7 +121,7 @@ def _cells():
 
 
 def test_remove_from_the_card_menu_keeps_what_an_agent_changed(browser_page):
-    page, errors = browser_page
+    page, quiet, errors = browser_page
     board = Dashboard.objects.get(slug="race-ui")
     assert update_card(board, "c2", {"title": "AGENT"})["ok"]
     assert add_card(board, {"type": "text", "id": "agentnote", "options": {"markdown": "a"}}, None)["ok"]
@@ -67,13 +129,14 @@ def test_remove_from_the_card_menu_keeps_what_an_agent_changed(browser_page):
         page.click('[data-cell-menu="c3"]')
         page.click('#dash-card-menu [data-card-action="remove"]')
         page.click('#dash-card-menu [data-card-action="yes"]')
+    quiet.settle()  # the reloaded page's cards are in
     cells = _cells()
     assert "c3" not in cells and cells["c2"]["title"] == "AGENT" and "agentnote" in cells
     assert errors == []
 
 
 def test_a_stale_save_says_so_and_offers_a_reload(browser_page):
-    page, errors = browser_page
+    page, quiet, errors = browser_page
     board = Dashboard.objects.get(slug="race-ui")
     assert update_card(board, "c2", {"title": "AGENT"})["ok"]
     page.click("#dash-edit")
@@ -82,5 +145,25 @@ def test_a_stale_save_says_so_and_offers_a_reload(browser_page):
     text = page.inner_text("#dash-errors")
     assert "changed since you opened it" in text
     assert page.get_by_role("button", name="Reload the dashboard").is_visible()
+    quiet.settle()
     assert _cells()["c2"]["title"] == "AGENT"
+    assert errors == []
+
+
+def test_add_card_after_an_agents_change_adds_it_and_keeps_theirs(browser_page):
+    # W3-9: the page's Add card used the whole-layout save with the version the
+    # page loaded: a 409, and the card the person built was gone.
+    page, quiet, errors = browser_page
+    board = Dashboard.objects.get(slug="race-ui")
+    assert update_card(board, "c2", {"title": "AGENT"})["ok"]
+    page.click("#dash-edit")
+    page.click("#dash-add")
+    page.select_option("#dash-add-type", "text")
+    page.fill('#dash-add-form textarea[name="markdown"]', "the person's note")
+    with page.expect_navigation():
+        page.click('#dash-add-form button[type="submit"]')
+    quiet.settle()
+    cells = _cells()
+    assert cells["c2"]["title"] == "AGENT"
+    assert any((c.get("options") or {}).get("markdown") == "the person's note" for c in cells.values())
     assert errors == []

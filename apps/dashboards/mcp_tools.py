@@ -221,7 +221,7 @@ def _update_card(args: dict[str, Any]) -> dict[str, Any]:
     if not dashboard.can_edit(user):
         return {"error": "you may not edit this dashboard"}
     changes = {k: v for k, v in args.items() if k not in ("dashboard", "cell_id")}
-    return update_card(dashboard, str(args.get("cell_id") or ""), changes)
+    return update_card(dashboard, str(args.get("cell_id") or ""), changes, user)
 
 
 def _share(args: dict[str, Any]) -> dict[str, Any]:
