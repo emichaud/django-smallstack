@@ -64,7 +64,9 @@ until its filter is fixed. `dashboards_filter_changes` lists each one as `can't 
 3. Fix each `can't be applied` line: swap a reversed `between`, write a time as `18:00`, correct the
    value. Fix saved cards and metrics first (each on its own page, or `update_component` /
    `update_metric`), then the cards a dashboard holds itself (`dashboard_update_card` or the card's
-   Edit). Run the command again until it lists none.
+   Edit), one at a time: a dashboard with several such cards stays editable, its other cards and its
+   name included, and `dashboard_snapshot` lists each card's `problems`. Run the command again until
+   it lists none.
 4. Goal lists judge these metrics, so a goal may move between on target and missed. Captures
    already taken keep their values.
 5. `manage.py check` may list `datasets.W002` / `W003` for a `@dataset` column's declared type
