@@ -436,21 +436,30 @@ def _per_user(dataset: str, cache: dict[str, bool]) -> bool:
     return cache[key]
 
 
-def _entries_closed(row: dict[str, Any], user: Any, same_person: bool, sources: list[str]) -> bool:
+ENTRIES_CANT_OPEN = "Values entered by hand on a metric you can't open: not shown to you."
+ENTRIES_PER_PERSON = (
+    "Captured as someone else, over values entered by hand that differ by who reads them: their number "
+    "isn't shown to you. The live value is yours."
+)
+
+
+def _entries_closed(row: dict[str, Any], user: Any, same_person: bool, sources: list[str]) -> str:
     """A captured value over hand-entered values (``metric_entries``) follows the
     metric's own sharing (Y1-3): a hand-entered metric the viewer can't open
     shows no captured value (someone's personal CSAT on a shared list), and a
     metric that sums the entries dataset itself (whose rows are the entries of
     the metrics each reader can see) is shown only to whom it was captured as.
     A shared hand-entered metric's history stays visible to everyone who can
-    open it."""
+    open it. Returns why it's hidden (the row's message), or "" (Z1-8: the two
+    reasons are worded apart, so someone who can open the metric isn't told
+    they can't)."""
     from .models import MANUAL_DATASET, Metric
 
     if MANUAL_DATASET not in sources:
-        return False
+        return ""
     metric = Metric.objects.filter(key=row.get("metric_key") or row.get("metric") or "").first()
     if metric is None:
-        return not same_person
+        return "" if same_person else ENTRIES_PER_PERSON
     parts = (
         list(Metric.objects.filter(key__in=[metric.numerator, metric.denominator])) if metric.is_rate else [metric]
     )
@@ -459,10 +468,10 @@ def _entries_closed(row: dict[str, Any], user: Any, same_person: bool, sources: 
             continue
         if part.is_manual:
             if not part.can_view(user):
-                return True
+                return ENTRIES_CANT_OPEN
         elif not same_person:
-            return True
-    return False
+            return ENTRIES_PER_PERSON
+    return ""
 
 
 def _masked(rows: list[dict[str, Any]], user: Any, captured_as: Any = None) -> list[dict[str, Any]]:
@@ -486,9 +495,9 @@ def _masked(rows: list[dict[str, Any]], user: Any, captured_as: Any = None) -> l
         if not all(_viewer_may_read(dataset, user, cache) for dataset in sources):
             row.update(value=None, display="—", status="none", status_label="No data", state="muted", gap_text="")
             row["error"], row["restricted"] = "You don't have access to this metric's data.", True
-        elif _entries_closed(row, user, same_person, sources):
+        elif closed := _entries_closed(row, user, same_person, sources):
             row.update(value=None, display="—", status="none", status_label="No data", state="muted", gap_text="")
-            row["error"] = "Values entered by hand on a metric you can't open: not shown to you."
+            row["error"] = closed
             row["restricted"] = True
         elif not same_person and any(_per_user(dataset, cache) for dataset in sources):
             row.update(value=None, display="—", status="none", status_label="No data", state="muted", gap_text="")

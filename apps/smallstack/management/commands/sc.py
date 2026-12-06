@@ -111,6 +111,17 @@ class Command(BaseCommand):
             raise CommandError(f"user {username!r} is deactivated; sc won't act as an inactive account")
         return user
 
+    @staticmethod
+    def _shown(view, actor, request, data: dict) -> dict:
+        """With ``--user``, a row as that user may see it: the view's
+        ``api_row_for`` hook, as REST and MCP apply it (e.g. a dashboard card's
+        filter over data they can't open is left out). Without ``--user`` the CLI
+        is the local admin and shows everything."""
+        hook = getattr(view, "api_row_for", None)
+        if actor is None or hook is None:
+            return data
+        return hook(request, data)
+
     def _fake_request(self, actor) -> HttpRequest:
         """Minimal HttpRequest so ``get_list_queryset(qs, request)`` sees the acting user."""
         req = HttpRequest()
@@ -313,7 +324,7 @@ class Command(BaseCommand):
         rows_objs = list(qs[:limit])
 
         if opts.json:
-            self.stdout.write(json_dump([serialize(o, fields) for o in rows_objs]))
+            self.stdout.write(json_dump([self._shown(view, actor, req, serialize(o, fields)) for o in rows_objs]))
             return
         if not rows_objs:
             self.stdout.write("(no rows)")
@@ -385,7 +396,7 @@ class Command(BaseCommand):
         if obj is None:
             raise CommandError(f"{self._canonical_token(view.model)} {opts.pk!r} not found")
 
-        result = serialize(obj, self._display_fields(view, view._get_detail_fields()))
+        result = self._shown(view, actor, req, serialize(obj, self._display_fields(view, view._get_detail_fields())))
         if opts.json:
             self.stdout.write(json_dump(result))
             return

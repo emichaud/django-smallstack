@@ -11,9 +11,11 @@ personal (or back).
 
 from __future__ import annotations
 
+import copy
 from typing import Any, cast
 
 from django import forms
+from django.db import models
 from django.urls import reverse
 from django.utils import timezone
 
@@ -330,6 +332,11 @@ class DashboardForm(_OwnedForm):
     def __init__(self, *args: Any, user: Any = None, **kwargs: Any) -> None:
         super().__init__(*args, user=user, **kwargs)
         cast(forms.ChoiceField, self.fields["default_period"]).choices = [("", "All time"), *RELATIVE_PERIODS]
+        if self.instance.pk:
+            # The row as this writer read it: save writes only what differs (Z1-1).
+            self._loaded = {
+                f.name: copy.deepcopy(_column(f, self.instance)) for f in self.instance._meta.concrete_fields
+            }
         if self.instance.pk and not self.is_bound:
             # The settings page carries the version it opened on (Y1-1).
             from .boards import layout_version
@@ -397,17 +404,35 @@ class DashboardForm(_OwnedForm):
         return cleaned
 
     def save(self, commit: bool = True) -> Any:
-        """A form without the layout (the settings page) never writes it: every
-        other column is saved, so a layout an agent or the page changed meanwhile
-        stays as it is (Y1-1). A write with a layout goes through as usual, its
-        ``version`` compared and set inside the save (Dashboard.save)."""
-        if "layout" in self.fields or not self.instance.pk or not commit:
+        """Write only the columns this form changed, measured against the row as
+        the writer read it. The settings page then never writes the layout (Y1-1),
+        and a layout write never writes back the name, visibility or anything
+        else it merely carried along from an earlier read (Z1-1): two writes at
+        the same moment each keep the other's change. A layout write still
+        compares its ``version`` inside the save (Dashboard.save)."""
+        if not self.instance.pk or not commit:
             return super().save(commit)
         obj = super().save(commit=False)
-        keep = [f.name for f in obj._meta.concrete_fields if f.name not in ("id", "layout")]
-        obj.save(update_fields=keep)
+        loaded = getattr(self, "_loaded", None)
+        if loaded is None:  # not read through __init__ (never in practice): write it all
+            obj.save()
+        else:
+            changed = [
+                f.name for f in obj._meta.concrete_fields if f.name != "id" and _column(f, obj) != loaded.get(f.name)
+            ]
+            if "owner" in changed:
+                changed.append("shared_with_everyone")  # set by the save when a dashboard changes hands
+            if "updated_at" not in changed:
+                changed.append("updated_at")
+            obj.save(update_fields=changed)
         self._save_m2m()  # type: ignore[attr-defined]  # ModelForm's own, after save(commit=False)
         return obj
+
+
+def _column(field: Any, obj: Any) -> Any:
+    """A column's value for comparing (a file by its name)."""
+    value = field.value_from_object(obj)
+    return getattr(value, "name", value) if isinstance(field, models.FileField) else value
 
 
 class DashboardPictureForm(forms.ModelForm):
