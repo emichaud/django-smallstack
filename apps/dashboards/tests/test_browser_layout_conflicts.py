@@ -7,7 +7,8 @@ against ``live_server``: the card menu's Remove keeps the agent's changes, and a
 stale Save says so with a Reload button instead of undoing them.
 
 **One rule keeps it deterministic: the test thread touches the database only
-while the page is quiet** (``Quiet.settle``). Under ``live_server`` the test
+while the page is quiet** (``Quiet.settle``, ``apps/smallstack/tests/browser_support.py``).
+Under ``live_server`` the test
 database is SQLite in memory, and Django hands the server's request threads the
 test thread's own connection. A request still running when the test writes (an
 ``UPDATE`` beside the ``SELECT`` a lazy card's load is iterating) is "database
@@ -28,6 +29,7 @@ from django.test import Client
 
 from apps.dashboards.boards import add_card, update_card
 from apps.dashboards.models import Dashboard
+from apps.smallstack.tests.browser_support import COUNT_REQUESTS, Quiet
 
 if not os.environ.get("SMALLSTACK_UI_TESTS"):
     pytest.skip("browser tests are opt-in: `make ui-test`", allow_module_level=True)
@@ -40,48 +42,6 @@ User = get_user_model()
 
 def _note(cid, x):
     return {"id": cid, "type": "text", "options": {"markdown": f"note {cid}"}, "x": x, "y": 0, "w": 3, "h": 2}
-
-
-#: Counts the page's own requests (htmx's XHRs, dashboard.js's fetches) until
-#: each one's response has fully arrived, so ``settle`` knows the server is idle.
-_COUNT_REQUESTS = """
-(() => {
-  window.__inflight = 0;
-  const done = () => { window.__inflight -= 1; };
-  const send = XMLHttpRequest.prototype.send;
-  XMLHttpRequest.prototype.send = function (...args) {
-    window.__inflight += 1;
-    this.addEventListener("loadend", done, { once: true });
-    return send.apply(this, args);
-  };
-  const realFetch = window.fetch;
-  window.fetch = function (...args) {
-    window.__inflight += 1;
-    return realFetch.apply(this, args).then(
-      (resp) => resp.clone().arrayBuffer().then(() => { done(); return resp; }, () => { done(); return resp; }),
-      (err) => { done(); throw err; },
-    );
-  };
-})();
-"""
-
-_QUIET = """() => document.readyState === "complete"
-    && window.__inflight === 0
-    && !document.querySelector(".dash-cell-loading")"""
-
-
-class Quiet:
-    """The page, and a way to wait until it has stopped talking to the server."""
-
-    def __init__(self, page):
-        self.page = page
-
-    def settle(self) -> None:
-        """Return once the page is loaded, every request it made has its whole
-        response (so the live server is running no view for it) and every card
-        has drawn. Only then may the test thread read or write the database."""
-        self.page.wait_for_load_state("load")
-        self.page.wait_for_function(_QUIET)
 
 
 @pytest.fixture
@@ -97,14 +57,14 @@ def browser_page(live_server, monkeypatch):
     with sync_api.sync_playwright() as pw:
         browser = pw.chromium.launch()
         context = browser.new_context(viewport={"width": 1280, "height": 900})
-        context.add_init_script(_COUNT_REQUESTS)
+        context.add_init_script(COUNT_REQUESTS)
         # The cookie for the exact origin the page is served from.
         context.add_cookies([{"name": "sessionid", "value": session, "url": live_server.url}])
         page = context.new_page()
         errors: list[str] = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto(f"{live_server.url}/smallstack/dashboards/d/race-ui/")
-        quiet = Quiet(page)
+        quiet = Quiet(page, busy=".dash-cell-loading")
         quiet.settle()  # the lazy cards and the theme sync are in before the test writes
         try:
             yield page, quiet, errors
