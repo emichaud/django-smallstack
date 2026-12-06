@@ -876,7 +876,14 @@ class Dashboard(OwnedModel):
             errors["owner"] = ["A dashboard a page is built on is shared — it can't be personal."]
         if self.default_period and not is_period(self.default_period):
             errors["default_period"] = [f"{self.default_period!r} is not a known period."]
-        if getattr(self, "layout_unwritten", False) and self.pk:
+        stored_owner = (
+            type(self).objects.filter(pk=self.pk).values_list("owner_id", flat=True).first() if self.pk else None
+        )
+        # Skipped only when this save writes neither the layout nor what the
+        # layout's validity depends on: a change of owner (shared <-> personal)
+        # still checks it, so a board showing a personal metric can't be shared
+        # from the settings page either (Q4-1).
+        if getattr(self, "layout_unwritten", False) and self.pk and self.owner_id == stored_owner:
             # A save that doesn't write the layout (the settings page; a picture) has
             # no layout to check: the stored one can change under it (a metric's
             # cards removed as it is deleted) and isn't this save's to refuse.
@@ -885,7 +892,13 @@ class Dashboard(OwnedModel):
             layout, problems = normalize_layout(self.layout, owner_id=self.owner_id)
         if problems and self.pk:
             layout, problems = self._kept_problems(layout, problems)
-        if problems:
+        if problems and getattr(self, "layout_unwritten", False):
+            # The layout isn't this save's (the settings page has no layout field):
+            # say what blocks the change it does make, as a form-wide error (Q4-1).
+            from django.core.exceptions import NON_FIELD_ERRORS
+
+            errors[NON_FIELD_ERRORS] = [f"Its cards don't allow that: {p}" for p in problems]
+        elif problems:
             errors["layout"] = problems
         else:
             self.layout = layout
@@ -1542,7 +1555,9 @@ def detach_metric(metric: Metric, user: Any) -> tuple[int, int]:
         from django.db import transaction
 
         with transaction.atomic():
-            d = Dashboard.objects.select_for_update().get(pk=pk)
+            d = Dashboard.objects.select_for_update().filter(pk=pk).first()
+            if d is None:
+                continue  # deleted partway through: nothing to detach from (Q3-2)
             kept = [c for c in d.layout if not (isinstance(c, dict) and c.get("metric") == metric.key)]
             if len(kept) != len(d.layout):
                 cards += len(d.layout) - len(kept)

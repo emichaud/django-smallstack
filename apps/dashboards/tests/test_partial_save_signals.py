@@ -255,3 +255,33 @@ def test_a_save_that_doesnt_write_the_layout_doesnt_check_it(board, monkeypatch)
     stale.save(update_fields=["name", "updated_at"])
     stored = Dashboard.objects.get(pk=board.pk)
     assert stored.name == "Renamed" and stored.cell("g1") is None
+
+
+def test_deleting_a_metric_while_a_board_showing_it_is_deleted_is_not_a_500(board, admin):
+    # Q3-2 (rest): detach_metric re-read each board by pk; one deleted partway was a 500.
+    from django.db.models.signals import pre_save
+
+    from apps.dashboards.models import Metric
+
+    m = Metric(key="q32-metric", name="Q32", dataset="smallstack_requests", agg="count")
+    m.save()
+    card = {"id": "m1", "type": "metric", "metric": "q32-metric", "x": 6, "y": 0, "w": 3, "h": 2}
+    first = Dashboard.objects.get(pk=board.pk)
+    first.layout = [*first.layout, card]
+    first.save()
+    second = Dashboard(name="Second", slug="q32-second", layout=[card])
+    second.save()
+
+    def delete_the_second(sender, instance, **kwargs):
+        if instance.pk == first.pk:
+            Dashboard.objects.filter(pk=second.pk).delete()
+
+    pre_save.connect(delete_the_second, sender=Dashboard, dispatch_uid="q32b")
+    try:
+        raw = APIToken.create_token(user=admin, name="t", access_level="staff")[1]
+        rest = Client(headers={"authorization": f"Bearer {raw}"})
+        resp = rest.delete(f"/smallstack/api/dashboards/metrics/{m.pk}/")
+    finally:
+        pre_save.disconnect(dispatch_uid="q32b", sender=Dashboard)
+    assert resp.status_code in (200, 204), resp.content[:300]
+    assert Dashboard.objects.get(pk=board.pk).cell("m1") is None
