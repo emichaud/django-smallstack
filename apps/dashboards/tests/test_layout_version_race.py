@@ -106,3 +106,17 @@ def test_a_write_without_version_still_replaces_the_layout(board, agent):
     )
     assert resp.status_code == 200 and _cells()["c1"]["title"] == "MINE"
     assert resp.json()["version"] == layout_version(Dashboard.objects.get(slug="x1-race").layout)
+
+
+def test_agents_are_told_to_send_version_where_they_look(agent, client):
+    # X1-2: the MCP tool list and the OpenAPI for PATCH/PUT boards/<id>/.
+    rest, _call = agent
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    tools = {t["name"]: t for t in rest.post("/mcp", json.dumps(body), "application/json").json()["result"]["tools"]}
+    update = tools["update_dashboard"]
+    assert "version" in update["description"] and "conflict" in update["description"]
+    assert "get_dashboard" in update["inputSchema"]["properties"]["version"].get("description", "")
+    spec = client.get("/api/schema/openapi.json").json()
+    board = next(v for k, v in spec["paths"].items() if k.endswith("/dashboards/boards/{id}/"))
+    assert "409" in board["patch"]["responses"] and "409" in board["put"]["responses"]
+    assert "409" in spec["components"]["schemas"]["Dashboard"]["properties"]["version"]["description"]

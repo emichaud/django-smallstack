@@ -2236,8 +2236,19 @@ class DashboardCRUDView(_OwnedCRUD):
         "list_dashboard_components (metric_group needs options.dimension, text options.markdown, widget "
         "options.widget). default_period = a period key or blank; visibility = personal|shared. "
         "cover_image is the dashboard's picture: read-only here (its URL), uploaded as multipart over REST. "
-        "dashboard_add_card appends one card without rewriting the layout"
+        "A layout write replaces the whole list: send version = what get_dashboard returned, and a dashboard "
+        "changed since you read it is refused (conflict; REST 409) instead of undoing that change — read it "
+        "again and reapply (version is ignored on create). To change one card use dashboard_update_card; "
+        "dashboard_add_card / dashboard_remove_card add or remove one without rewriting the layout"
     )
+    mcp_field_descriptions = {
+        "version": "The version get_dashboard returned. Send it with layout: if the dashboard changed since, "
+        "the write is refused (conflict) rather than undoing that change. Ignored on create."
+    }
+    # The refusal a stale `version` gets on PUT/PATCH (OpenAPI; X1-2).
+    api_update_responses = {
+        "409": "The dashboard changed since the version you sent; nothing was saved. Read it again and reapply."
+    }
 
 
 class ReportCRUDView(_OwnedCRUD):
