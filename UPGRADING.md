@@ -28,8 +28,24 @@ includes its high end on every date column, and "is empty" on a text column also
 | `is empty` / `is not empty` on a text column | NULL only | NULL or `""` |
 
 `>=` and `<` with a date, and any comparison with a time other than `between`'s high end, are
-unchanged. "Today", relative days (`today-30d`) and day boundaries are now worked out in the site's
-`TIME_ZONE` for every reader; a browser session used the viewer's profile zone.
+unchanged. "Today", relative days (`today-30d`), day boundaries, a trend chart's days and weeks,
+and the period a goal-list capture files under are now worked out in the site's `TIME_ZONE` for
+every reader; a browser session used the viewer's profile zone.
+
+**Values the new rules refuse.** A stored value is now proven against its column when the filter is
+saved and when it is read. These saved on 0.34.1 and are refused now:
+
+| Stored filter | 0.34.1 | Now |
+|---|---|---|
+| `between` with its ends reversed on a number or date (`between 2026-01-31 and 2026-01-01`) | counted 0 | refused: "swap them" |
+| a time of day that isn't `H:MM` / `HH:MM` / `HH:MM:SS` (`= 18`, `9am`) | counted 0 | refused |
+| a value its column can't hold: a malformed UUID, a duration that doesn't parse, `1.5` on an integer, a related-row key that isn't one | a 500, or compared loosely | refused |
+| a flat bare date that didn't parse (`?due_on=soon`) | every row | a 400 |
+
+What you see: the card shows *This metric's filter no longer applies to its dataset* and the reason
+(`problems` over REST and MCP), and never a number. Saving that metric or card again is refused
+until its filter is fixed. `dashboards_filter_changes` lists each one as `can't be applied: <reason>`
+(or `can't be evaluated: <reason>` when counting it fails), after the changed counts.
 
 **Migration.**
 
@@ -42,12 +58,18 @@ unchanged. "Today", relative days (`today-30d`) and day boundaries are now worke
    ```
    metric jan_orders (orders): Placed between 2026-01-01 and 2026-01-31: 41 → 44 rows
    ```
-2. For each one, decide which is meant. The new count is usually what the filter said; to keep the
+2. For each changed count, decide which is meant. The new count is usually what the filter said; to keep the
    old one, write the time: `between 2026-01-01 and 2026-01-30` (or `< 2026-01-31`),
    `= 2026-01-31T00:00`, `> 2026-01-31T00:00`, `<= 2026-01-31T00:00`.
-3. Goal lists judge these metrics, so a goal may move between on target and missed. Captures
+3. Fix each `can't be applied` line: swap a reversed `between`, write a time as `18:00`, correct the
+   value. Fix saved cards and metrics first (each on its own page, or `update_component` /
+   `update_metric`), then the cards a dashboard holds itself (`dashboard_update_card` or the card's
+   Edit), one at a time: a dashboard with several such cards stays editable, its other cards and its
+   name included, and `dashboard_snapshot` lists each card's `problems`. Run the command again until
+   it lists none.
+4. Goal lists judge these metrics, so a goal may move between on target and missed. Captures
    already taken keep their values.
-4. `manage.py check` may list `datasets.W002` / `W003` for a `@dataset` column's declared type
+5. `manage.py check` may list `datasets.W002` / `W003` for a `@dataset` column's declared type
    (see the CHANGELOG).
 
 ---

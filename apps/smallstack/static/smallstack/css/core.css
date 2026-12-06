@@ -58,7 +58,7 @@
        resting border that reads against the surface (>= 3:1). */
     --pressed-bg: color-mix(in srgb, var(--primary) 22%, var(--input-bg));
     --pressed-fg: var(--body-fg);
-    --pressed-border: var(--primary);
+    --pressed-border: color-mix(in srgb, var(--primary) 70%, var(--body-fg));
     --toggle-border: color-mix(in srgb, var(--body-fg) 60%, var(--input-bg));
 
     /* Message colors */

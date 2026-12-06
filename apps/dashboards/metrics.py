@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from django.http import HttpRequest, QueryDict
 
 from apps.datasets.dateranges import is_period, period_label
-from apps.datasets.filter_tree import FilterTreeError, and_trees, describe_filter_tree
+from apps.datasets.filter_tree import FilterTreeError, and_trees
 
 if TYPE_CHECKING:
     from apps.datasets.core import Dataset
@@ -354,7 +354,7 @@ def evaluate(
     result.summary = (
         metric.filter_summary
         if metric.is_manual
-        else describe_filter_tree(effective_tree(metric, applied, extra_tree), ds.column_labels(), ds.choice_labels())
+        else ds.describe(effective_tree(metric, applied, extra_tree))
     )
     if not may_read(metric, getattr(request, "user", None)):
         result.restricted = True

@@ -1,8 +1,8 @@
 """The page's real JavaScript against a dashboard an agent changed meanwhile (V3-1).
 
-Runs only where Playwright is importable (``uv run --with playwright pytest -m
-browser apps/dashboards/tests/test_browser_layout_conflicts.py``), so ``make
-test`` stays fast and needs no browser. Drives the page in headless Chromium
+A browser test (marker ``ui``): opt-in with ``make ui-test``, which sets
+``SMALLSTACK_UI_TESTS=1``; without it, or without Playwright, the module skips,
+so ``make test`` stays fast and needs no browser. Drives the page in headless Chromium
 against ``live_server``: the card menu's Remove keeps the agent's changes, and a
 stale Save says so with a Reload button instead of undoing them."""
 
@@ -17,9 +17,11 @@ from django.test import Client
 from apps.dashboards.boards import add_card, update_card
 from apps.dashboards.models import Dashboard
 
+if not os.environ.get("SMALLSTACK_UI_TESTS"):
+    pytest.skip("browser tests are opt-in: `make ui-test`", allow_module_level=True)
 sync_api = pytest.importorskip("playwright.sync_api")
 
-pytestmark = [pytest.mark.browser, pytest.mark.django_db(transaction=True)]
+pytestmark = [pytest.mark.ui, pytest.mark.django_db(transaction=True)]
 
 User = get_user_model()
 

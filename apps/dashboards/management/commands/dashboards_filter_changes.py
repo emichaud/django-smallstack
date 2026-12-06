@@ -76,8 +76,11 @@ def stored_filters() -> Iterator[tuple[str, str, str, Any]]:
                 yield "dashboard cell", f"{d.slug}#{cell.get('id', '?')}", str(cell["dataset"]), cell.get("filter_tree")
 
 
-def counts(dataset: str, tree: Any) -> tuple[int, int] | str:
-    """``(old, new)`` row counts for *tree* over *dataset*, or why it can't be counted."""
+def counts(dataset: str, tree: Any) -> tuple[int | str, int | str] | str:
+    """``(old, new)`` row counts for *tree* over *dataset*, or why it can't be
+    counted at all. Either count may instead be the reason it can't be
+    evaluated (a value past the calendar, a database error): one bad filter is
+    reported on its own line and never stops the listing."""
     from apps.datasets.core import get_dataset
     from apps.datasets.filter_tree import FilterTreeError, compile_filter_tree, is_empty
 
@@ -86,14 +89,19 @@ def counts(dataset: str, tree: Any) -> tuple[int, int] | str:
         return f"no dataset {dataset!r}"
     if is_empty(tree):
         return 0, 0
-    types = ds.filter_column_types()
     try:
-        new = ds.queryset(None, filter_tree=tree).count()
-        old_q = compile_filter_tree(legacy_tree(tree, types), columns=types, filterable=set(types), text_columns=set())
-        base = ds._queryset(None)
-        old = (base.filter(old_q) if old_q is not None else base).count()
+        types = ds.filter_column_types()
+        new: int | str = ds.queryset(None, filter_tree=tree).count()
     except (FilterTreeError, ValueError) as exc:
         return f"can't be applied: {exc}"
+    except Exception as exc:  # noqa: BLE001 — name it, keep listing the rest
+        return f"can't be evaluated: {type(exc).__name__}: {exc}"
+    try:
+        old_q = compile_filter_tree(legacy_tree(tree, types), columns=types, filterable=set(types), text_columns=set())
+        base = ds._queryset(None)
+        old: int | str = (base.filter(old_q) if old_q is not None else base).count()
+    except Exception as exc:  # noqa: BLE001 — the 0.34.1 reading may not be expressible now
+        old = f"? (the 0.34.1 count can't be evaluated: {type(exc).__name__}: {exc})"
     return old, new
 
 
@@ -107,14 +115,18 @@ class Command(BaseCommand):
         from apps.datasets.core import get_dataset
         from apps.datasets.filter_tree import describe_filter_tree
 
-        checked = changed = 0
+        checked = changed = refused = 0
         for kind, name, dataset, tree in stored_filters():
             checked += 1
             result = counts(dataset, tree)
-            ds = get_dataset(dataset)
-            reading = describe_filter_tree(tree, ds.column_labels() if ds else {})
+            try:
+                ds = get_dataset(dataset)
+                reading = describe_filter_tree(tree, ds.column_labels() if ds else {})
+            except Exception:  # noqa: BLE001 — the reading is cosmetic here
+                reading = "(unreadable filter)"
             head = f"{kind} {name} ({dataset}): {reading}"
             if isinstance(result, str):
+                refused += 1
                 self.stdout.write(f"{head}: {result}")
                 continue
             old, new = result
@@ -123,4 +135,7 @@ class Command(BaseCommand):
                 self.stdout.write(f"{head}: {old} → {new} rows")
             elif options["all"]:
                 self.stdout.write(f"{head}: {new} rows, unchanged")
-        self.stdout.write(f"{checked} stored filter(s) checked, {changed} count differently under the 0.35 rules.")
+        self.stdout.write(
+            f"{checked} stored filter(s) checked, {changed} count differently under the 0.35 rules, "
+            f"{refused} can't be applied or evaluated (their cards show the problem; fix the filter)."
+        )

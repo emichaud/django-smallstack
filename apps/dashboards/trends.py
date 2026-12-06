@@ -28,7 +28,7 @@ from django.http import HttpRequest
 from django.utils import timezone
 
 from apps.datasets.core import GRAINS, grain_label, grain_next
-from apps.datasets.dateranges import period_label, relative_dates
+from apps.datasets.dateranges import filter_timezone, period_label, relative_dates
 from apps.datasets.filter_tree import FilterTreeError
 
 from .metrics import (
@@ -87,7 +87,7 @@ def data_span(metric: "Metric", request: HttpRequest, tree: Any) -> tuple[Option
 
     def day(value: Any) -> Optional[date]:
         if isinstance(value, datetime):
-            return (timezone.localtime(value) if timezone.is_aware(value) else value).date()
+            return (timezone.localtime(value, filter_timezone()) if timezone.is_aware(value) else value).date()
         return value if isinstance(value, date) else None
 
     return day(bounds.get("lo")), day(bounds.get("hi"))
@@ -212,7 +212,7 @@ def metric_trend(
         and (metric.agg or "count") in _ADDITIVE
         and metric.measure not in ds.declared_measures()
     )
-    now = timezone.localtime() if timezone.is_aware(timezone.now()) else datetime.now()
+    now = timezone.localtime(timezone.now(), filter_timezone()) if timezone.is_aware(timezone.now()) else datetime.now()
     today = now.date()
     for start in starts:
         row = by_start.get(start.isoformat())

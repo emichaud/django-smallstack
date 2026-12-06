@@ -60,7 +60,7 @@ from django.utils import timezone
 from django.views import View
 from django.views.generic import DeleteView, TemplateView
 
-from apps.datasets.core import SafeCsvWriter, get_dataset
+from apps.datasets.core import SafeCsvWriter, get_dataset, schema_choice_labels
 from apps.datasets.dateranges import RELATIVE_PERIODS
 from apps.datasets.filter_tree import FILTER_TREE_TOOL_DOC, FilterTreeError, describe_filter_tree
 from apps.datasets.registry import all_defs
@@ -1209,7 +1209,7 @@ def drill_context(
     rows and an unsaved one's, so the modal reads the same either way."""
     ds = get_dataset(metric.dataset)
     applied = period if (period and metric.period_field) else None
-    narrowed = plain_reading(describe_filter_tree(narrow, ds.column_labels() if ds else {})) if narrow else ""
+    narrowed = (plain_reading(ds.describe(narrow) if ds else describe_filter_tree(narrow))) if narrow else ""
     return {
         "drill": drill,
         "metric": metric,
@@ -1706,9 +1706,8 @@ def browse_prefill(params: Any, user: Any) -> dict[str, Any]:
         initial["measure"] = measure
     name = params.get("name", "").strip()
     if not name:
-        labels = {c["name"]: c["label"] for c in ds.schema()["columns"]}
         kept = initial.get("filter_tree")
-        reading = describe_filter_tree(kept, labels) if kept else ""
+        reading = ds.describe(kept) if kept else ""
         name = f"{dfn.label}: {reading}" if reading and len(dfn.label) + len(reading) + 2 <= 120 else dfn.label
     initial["name"] = name[:120]
     return initial
@@ -1896,7 +1895,6 @@ class MetricQuickView(LoginRequiredMixin, View):
         ds = get_dataset(values["dataset"])
         assert ds is not None
         schema = ds.schema()
-        labels = {c["name"]: c["label"] for c in schema["columns"]}
         tree = values.get("filter_tree") or {}
         then = card_handoff(params)
         # The metric's own fields, without the copy's source (not a form value).
@@ -1913,7 +1911,7 @@ class MetricQuickView(LoginRequiredMixin, View):
         return {
             "values": values,
             "tree_json": json.dumps(tree, separators=(",", ":")) if tree else "",
-            "reading": describe_filter_tree(tree, labels) if tree else "",
+            "reading": ds.describe(tree, schema_choice_labels(schema)) if tree else "",
             "dataset_label": schema.get("label") or values["dataset"],
             "aggs": aggs_available(),
             "formats": FORMATS,
