@@ -145,6 +145,11 @@ urlpatterns = [
         name="dashboards_api_board_values",
     ),
     path(
+        "dashboards/api/boards/<slug:slug>/cells/<str:cell_id>/",
+        api.BoardCellApiView.as_view(),
+        name="dashboards_api_board_cell",
+    ),
+    path(
         "dashboards/api/boards/<slug:slug>/picture/",
         api.BoardPictureApiView.as_view(),
         name="dashboards_api_board_picture",
