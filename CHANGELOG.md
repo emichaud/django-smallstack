@@ -166,6 +166,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - `sc get` / `sc ls --json` with `--user` show what that user may see: a definition over data they can't open is hidden, as on REST and MCP.
 - A goal list's history no longer tells someone who can open a metric that they can't; a value captured as someone else says so.
 - Finding a linked row by name reaches every row the viewer may pick, not only the first 5,000. Where names can't be searched (a linked model that doesn't say which fields its name is made of, with more than 5,000 rows), the box says so and takes the row's id instead of asking you to type more.
+- A dashboard save that writes only some columns (the settings page, a layout write, a picture upload) no longer confuses what reacts to it: a picture uploaded at the same moment keeps its file, playlists follow an address change made meanwhile, and a picture upload no longer undoes a settings or layout change made while it was uploading.
+- A dashboard settings page left open no longer undoes settings changed after it was opened, by another page, an agent or the API. Fields you didn't touch keep their current values, and a field you and someone else both changed is refused with a reload link. - Uploading a dashboard picture and "Make a unique copy" write only what they change, so a settings or layout change made at the same moment is kept.
+- A linked row whose name is built from several fields (an API token's "name (prefix…) — owner", a runbook document's "title (v2)") is found when you type its name as shown, not only one part of it.
 
 ## [0.34.1] - 2026-12-05
 
