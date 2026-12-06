@@ -84,7 +84,7 @@ _LOOKUP_HELP = {
 
 def _input_schema(dfn: DatasetDef) -> dict[str, Any]:
     """JSON Schema for a dataset tool. Filter field names are derived DB-free."""
-    from .core import _AGG_NAMES, _LOOKUPS_BY_TYPE, Dataset
+    from .core import _AGG_NAMES, Dataset, _lookups_for
 
     props: dict[str, Any] = {}
     declared_measures: list[str] = []
@@ -95,7 +95,7 @@ def _input_schema(dfn: DatasetDef) -> dict[str, Any]:
             props[fname] = {"type": "string", "description": f"Filter by {fname}."}
         # The explicit lookups each column's type takes, alongside its bare key.
         for fname in ds.filter_field_names():
-            for lookup in _LOOKUPS_BY_TYPE.get(types.get(fname, ""), ()):
+            for lookup in _lookups_for(types.get(fname, "string")):
                 props[f"{fname}__{lookup}"] = {
                     "type": "string",
                     "description": _LOOKUP_HELP[lookup].format(name=fname),
@@ -221,6 +221,11 @@ def _build_query_tool(tool: Any, dfn: DatasetDef) -> None:
         # Non-reserved args are filters — applied identically across rows,
         # series and scalar so the same filter contract holds in every mode.
         filters = {k: v for k, v in args.items() if k not in _RESERVED and v not in (None, "")}
+        # The input schema refuses an unknown argument; a value a choices
+        # column can never hold is refused here (it would read as a clean 0).
+        problems = ds.unknown_filter_problems(filters)
+        if problems:
+            return {"error": "; ".join(problems)}
 
         filter_tree = args.get("filter_tree") or None
         group_by = (args.get("group_by") or "").strip()
@@ -435,7 +440,10 @@ def _describe_dataset_handler(args: dict) -> dict[str, Any]:
     ds = get_dataset(key) if dfn is not None and _caller_may_read(dfn) else None
     if ds is None:
         return {"error": f"unknown dataset {key!r} — use list_datasets"}
-    return ds.schema()
+    from apps.mcp.server import current_context
+
+    # The caller's view of the rows bounds what a dropdown's choices list.
+    return ds.schema(_fake_context_request(getattr(current_context(), "user", None)))
 
 
 def _list_datasets_handler(args: dict) -> dict[str, Any]:

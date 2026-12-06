@@ -114,8 +114,10 @@ def test_real_model_field_filters_unchanged(computed_ds, people):
     assert computed_ds.count(filters={"username": "staff_a"}) == 1
 
 
-def test_unparseable_boolean_narrows_nothing_rather_than_raising(computed_ds, people):
-    assert computed_ds.count(filters={"answered": "maybe"}) == 3
+def test_unparseable_boolean_is_refused_not_every_row(computed_ds, people):
+    # It used to narrow nothing: every row, the fail-open shape (eval 49 G1-2).
+    with pytest.raises(ValueError, match="answered"):
+        computed_ds.count(filters={"answered": "maybe"})
 
 
 def test_filter_applies_across_rows_series_and_scalar(computed_ds, people):

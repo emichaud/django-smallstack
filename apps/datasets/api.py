@@ -54,6 +54,26 @@ _RESERVED = {
 }
 
 
+def _wants_json(request: HttpRequest) -> bool:
+    """A caller that reads the answer as data: a Bearer token, or one that
+    asks for JSON. It is told about a filter key the dataset doesn't take
+    rather than handed every row; a browser following a link isn't."""
+    auth = request.META.get("HTTP_AUTHORIZATION", "")
+    return auth[:7].lower() == "bearer " or "application/json" in request.META.get("HTTP_ACCEPT", "")
+
+
+def _filters(request: HttpRequest, ds: Dataset) -> dict[str, Any]:
+    """The query params that are filters (everything not reserved). For an
+    API caller (:func:`_wants_json`), a key the dataset doesn't take, or a
+    value its choices column can't hold, is a ValueError (→ 400) naming it."""
+    filters = {k: v for k, v in request.GET.items() if k not in _RESERVED}
+    if _wants_json(request):
+        problems = ds.unknown_filter_problems(filters)
+        if problems:
+            raise ValueError("; ".join(problems))
+    return filters
+
+
 def _parse_filter_tree(request: HttpRequest) -> Any:
     """``?filter_tree=<json>`` → the tree (``None`` when absent). Raises
     ValueError on bad JSON (→ 400); the tree itself is validated by the
@@ -219,13 +239,12 @@ class DatasetListView(_DatasetApiView):
 class DatasetSchemaView(_DatasetApiView):
     def get(self, request: HttpRequest, key: str) -> JsonResponse:
         ds = _require_api_dataset(key, self.api_user)
-        return JsonResponse(ds.schema())
+        return JsonResponse(ds.schema(request))
 
 
 class DatasetRowsView(_DatasetApiView):
     def get(self, request: HttpRequest, key: str) -> HttpResponse:
         ds = _require_api_dataset(key, self.api_user)
-        filters = {k: v for k, v in request.GET.items() if k not in _RESERVED}
         is_csv = request.GET.get("format") == "csv"
         # CSV is the whole filtered set (an export), ignoring paging unless the
         # caller explicitly passes limit/offset; JSON pages (default limit 50).
@@ -244,6 +263,7 @@ class DatasetRowsView(_DatasetApiView):
         # rows to one bucket — the rows behind a clicked chart segment.
         bucket = request.GET.get("bucket") or None
         try:
+            filters = _filters(request, ds)
             filter_tree = _parse_filter_tree(request)
             dimension = _parse_dimension(request, request.GET.get("dimension", "").strip() or None)
             rows = ds.rows(
@@ -293,10 +313,10 @@ class DatasetSeriesView(_DatasetApiView):
         # A blank/omitted dimension collapses to a single ungrouped aggregate
         # (the KPI/scalar path) instead of erroring.
         field = request.GET.get("dimension", "").strip() or None
-        # Non-reserved query params are filters — same contract as the rows view,
-        # so the chart reflects the builder's active filters.
-        filters = {k: v for k, v in request.GET.items() if k not in _RESERVED}
         try:
+            # Non-reserved query params are filters — same contract as the rows
+            # view, so the chart reflects the builder's active filters.
+            filters = _filters(request, ds)
             # ?buckets=<json> / ?auto=true turn the field into a bucketed
             # dimension; otherwise it's raw-value grouping.
             bucketed = _parse_dimension(request, field)
@@ -324,8 +344,8 @@ class DatasetCellsView(_DatasetApiView):
         ds = _require_api_dataset(key, self.api_user)
         x = request.GET.get("dimension", "").strip()
         y = request.GET.get("dimension2", "").strip()
-        filters = {k: v for k, v in request.GET.items() if k not in _RESERVED}
         try:
+            filters = _filters(request, ds)
             if not x or not y:
                 raise ValueError("cells needs dimension and dimension2")
             cells = ds.cells(
@@ -349,10 +369,10 @@ class DatasetScalarView(_DatasetApiView):
         ds = _require_api_dataset(key, self.api_user)
         agg = request.GET.get("agg", "count")
         measure = request.GET.get("measure") or None
-        # Non-reserved query params are filters — same contract as the rows view,
-        # so the KPI reflects the builder's active filters.
-        filters = {k: v for k, v in request.GET.items() if k not in _RESERVED}
         try:
+            # Non-reserved query params are filters — same contract as the rows
+            # view, so the KPI reflects the builder's active filters.
+            filters = _filters(request, ds)
             value = ds.scalar(
                 measure=measure, agg=agg, filters=filters, request=request, filter_tree=_parse_filter_tree(request)
             )
