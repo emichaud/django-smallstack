@@ -32,6 +32,9 @@ def visible_entries(user: Any) -> QuerySet[MetricEntry]:
     columns=["date", "value", "note", "entered_by", "metric"],
     filterable=["metric", "date", "entered_by"],
     access="auth",
+    # Scoped to the metrics you can see, not to you: a shared metric's entries
+    # are the same for everyone who can see it, so its captured values are too.
+    per_user=False,
     link=False,
 )
 def metric_entries(request: HttpRequest | None = None) -> QuerySet[MetricEntry]:

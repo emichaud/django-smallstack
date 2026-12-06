@@ -117,6 +117,30 @@
             return out;
         }
 
+        // Has the person moved or resized anything since the page loaded?
+        function arranged() {
+            var pos = positions();
+            return layout.some(function (cell) {
+                var p = pos[cell.id];
+                return removed[cell.id] || (p && (p.x !== cell.x || p.y !== cell.y || p.w !== cell.w || p.h !== cell.h));
+            });
+        }
+
+        // One new card, on its own (POST .../cells/): it lands after the cards as
+        // they are now, whatever changed since the page loaded (W3-9).
+        function addOne(cell) {
+            var body = Object.assign({}, cell);
+            delete body.x; delete body.y;
+            return fetch(page.dataset.addUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+                body: JSON.stringify(body),
+                credentials: "same-origin",
+            }).then(function (resp) {
+                return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
+            });
+        }
+
         function save(extra) {
             showErrors([]);
             return fetch(page.dataset.layoutUrl, {
@@ -129,6 +153,17 @@
                 return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
             }).then(function (r) {
                 if (r.ok) { window.location.reload(); return true; }
+                if (r.data.conflict && extra) {
+                    // The arrangement is stale, but the card the person built isn't
+                    // lost: it goes in on its own, and the page says so (W3-9).
+                    return addOne(extra).then(function (added) {
+                        var note = added.ok
+                            ? "Your new card was added; your other changes to the layout weren't saved."
+                            : "Your new card wasn't added either: " + (added.data.problems || [added.data.error]).join(" ");
+                        showErrors([].concat(r.data.errors || [], [note]), true);
+                        return false;
+                    });
+                }
                 showErrors(r.data.errors || ["Unknown error"], !!r.data.conflict);
                 return false;
             }).catch(function () { showErrors(["Network error — try again."]); return false; });
@@ -464,7 +499,7 @@
                 var placed = { component: saved.key, x: 0, y: bottom, w: size.w, h: size.h };
                 if (data.get("title")) placed.title = data.get("title");
                 dialog.close();
-                save(placed);
+                place(placed);
                 return;
             }
             var cell = { type: t.type, x: 0, y: bottom, w: t.default_size.w, h: t.default_size.h, options: {} };
@@ -478,8 +513,20 @@
             if (t.type === "text") cell.options.markdown = data.get("markdown") || "";
             readOptions(cell);
             dialog.close();
-            save(cell);
+            place(cell);
         });
+
+        // Nothing rearranged: add just the card. Rearranged too: save the layout
+        // with it (a stale layout still keeps the card: see save).
+        function place(cell) {
+            if (arranged()) return save(cell);
+            showErrors([]);
+            return addOne(cell).then(function (r) {
+                if (r.ok) { window.location.reload(); return true; }
+                showErrors(r.data.problems || [r.data.error || "The card wasn't added."]);
+                return false;
+            }).catch(function () { showErrors(["Network error — try again."]); return false; });
+        }
     }
 
     // -- Edit card: the component builder, for one card, in a dialog ---------
@@ -497,13 +544,22 @@
             p.textContent = text;
             body.replaceChildren(p);
         }
-        function mount(html) {
+        function mount(html, refused) {
             body.innerHTML = html;  // our own template, from our own server
             body.scrollTop = 0;
             var start = window.SmallStackDashboards && window.SmallStackDashboards.startComponentBuilder;
             if (start) start();
             var form = body.querySelector("#cb-form");
             if (!form) return;
+            if (refused) {
+                // Back with why it wasn't saved: keyboard focus goes to the reason, not
+                // to the page behind the dialog (X2-4).
+                var reason = form.querySelector(".crud-form-errors") || form.querySelector("input, select, textarea");
+                if (reason) {
+                    if (!reason.matches("input, select, textarea")) reason.setAttribute("tabindex", "-1");
+                    reason.focus();
+                }
+            }
             body.querySelectorAll("[data-card-cancel]").forEach(function (b) {
                 b.addEventListener("click", function () { dialog.close(); });
             });
@@ -519,14 +575,21 @@
                 }).then(function (resp) {
                     var json = (resp.headers.get("Content-Type") || "").indexOf("json") >= 0;
                     if (resp.ok && json) { window.location.reload(); return null; }
-                    if (resp.status === 422) return resp.text().then(mount);
-                    throw new Error("not saved");
-                }).catch(function () {
+                    // 422: what was wrong; 409: the card changed meanwhile (W3-3). Either way the
+                    // dialog comes back with what was typed and the reason.
+                    if (resp.status === 422 || resp.status === 409) {
+                        return resp.text().then(function (html) { mount(html, true); });
+                    }
+                    // 404: the card itself went away while the dialog was open (X2-3).
+                    throw new Error(resp.status === 404 ? "removed" : "not saved");
+                }).catch(function (err) {
                     if (saveBtn) saveBtn.disabled = false;
                     var line = form.querySelector(".cb-dialog-failed") || document.createElement("p");
                     line.className = "crud-error cb-dialog-failed";
                     line.setAttribute("role", "alert");
-                    line.textContent = "The card wasn't saved. Check your connection and try again.";
+                    line.textContent = err && err.message === "removed"
+                        ? "This card was removed from the dashboard while you edited it, so there is nothing to save it to. Close this and reload the dashboard."
+                        : "The card wasn't saved. Check your connection and try again.";
                     var actions = form.querySelector(".cb-dialog-actions");
                     if (actions) actions.appendChild(line);
                 });

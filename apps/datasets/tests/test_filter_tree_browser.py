@@ -38,6 +38,7 @@ from django.utils import timezone  # noqa: E402
 
 from apps.dashboards.models import Dashboard, Metric  # noqa: E402
 from apps.datasets.registry import dataset, unregister  # noqa: E402
+from apps.smallstack.tests.browser_support import COUNT_REQUESTS, Quiet  # noqa: E402
 
 pytestmark = [pytest.mark.ui, pytest.mark.django_db(transaction=True)]
 
@@ -182,8 +183,12 @@ class UI:
                 }
             ]
         )
+        # The test touches the database only while the page is quiet (X2-7):
+        # browser_support.Quiet, and the root conftest's one-view-at-a-time server.
+        self.ctx.add_init_script(COUNT_REQUESTS)
         self.page = self.ctx.new_page()
-        self.page.set_default_timeout(8000)
+        self.page.set_default_timeout(15000)  # a ceiling on waits for conditions; a loaded machine is slow
+        self.quiet = Quiet(self.page)
         self.errors: list[str] = []
         self.posts: list[str] = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
@@ -203,6 +208,12 @@ class UI:
     def go(self, url: str) -> None:
         self.page.goto(url)
         self.page.wait_for_load_state("networkidle")
+        self.quiet.settle()
+
+    def db(self) -> None:
+        """Before the test thread reads or writes the database: the page is quiet."""
+        if self.page.url != "about:blank":
+            self.quiet.settle()
 
     def open(self, place: str, key: str = "ui_shipments") -> str:
         m = self.MOUNTS[place]
@@ -218,6 +229,7 @@ class UI:
         return m
 
     def edit_metric(self, tree: dict) -> str:
+        self.db()
         m = Metric.objects.create(
             key=f"ui_{Metric.objects.count()}", name="UI", dataset="ui_shipments", source="dataset"
         )
@@ -248,6 +260,9 @@ class UI:
             return {tag: a.tagName, role: a.getAttribute('data-ft-role'), path: box && box.getAttribute('data-ft-path')}; }""")
 
     def close(self) -> None:
+        # Nothing may start or still run on the server when the database is
+        # flushed after the test (a debounced live apply, a preview).
+        self.quiet.stop()
         self.ctx.close()
 
 
@@ -397,7 +412,8 @@ MEASURE_JS = """(e) => { const g = window.__c, s = getComputedStyle(e), own = g.
   return {text: g.cr(g.parse(s.color), own), fv: e.matches(':focus-visible'),
     edge: bar ? g.cr(g.parse(getComputedStyle(bar).borderTopColor), sur) : g.cr(g.parse(s.borderTopColor), sur),
     ring: s.outlineStyle === 'none' ? 0 : g.cr(g.parse(s.outlineColor), parseFloat(s.outlineOffset) >= 0 ? sur : own),
-    cue: shadow ? g.cr(g.parse(shadow[0]), own) : null}; }"""
+    cue: shadow ? g.cr(g.parse(shadow[0]), own) : null,
+    deco: s.textDecorationLine.includes('underline') ? g.cr(g.parse(s.textDecorationColor), own) : null}; }"""
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
@@ -448,6 +464,8 @@ def test_toggles_read_and_show_focus_in_every_palette(ui, admin, palette, theme)
         r = u.page.locator(f"{mm} {sel}").evaluate(MEASURE_JS)
         if r["text"] < 4.5:
             bad.append(f"stray {sel}: text {r['text']}")
+        if r["deco"] is not None and r["deco"] < 3:
+            bad.append(f"stray {sel}: underline {r['deco']}")  # X2-6
     assert not bad, bad
 
 
@@ -586,6 +604,7 @@ def test_a_link_is_picked_by_name_when_names_are_known(ui):
     u.add(m)
     box = u.set(m, 0, "region", "in").locator("select.ft-multi")
     assert box.locator("option", has_text="Region 7").count() == 1
+    u.db()
     region7 = UiRegion.objects.get(name="Region 7").pk
     region9 = UiRegion.objects.get(name="Region 9").pk
     box.select_option(label=["Region 7", "Region 9"])
@@ -658,18 +677,50 @@ def test_stored_values_reopen_as_they_were(ui):
     assert not u.errors, u.errors
 
 
-def test_a_zoned_datetime_shows_and_saves_in_the_site_zone(ui):
-    """G2-4, V2-7: …Z reopened in the browser's zone while "Reads as" used the
-    site's, and an edit saved a naive value hours off. The box is the site's
-    wall time whatever the browser's zone."""
-    zone = timezone.get_current_timezone()
-    u = ui(tz="Asia/Tokyo" if str(zone) != "Asia/Tokyo" else "America/Los_Angeles")
-    m = u.edit_metric({"field": "created_at", "op": ">", "value": "2026-11-20T14:30:00Z"})
-    shown = u.leaf(m, 0).locator('input[type="datetime-local"]').input_value()
-    expected = datetime(2026, 11, 20, 14, 30, tzinfo=timezone.UTC).astimezone(zone).strftime("%Y-%m-%dT%H:%M")
-    assert shown == expected
+@pytest.mark.parametrize(
+    "profile_zone,browser_zone",
+    [
+        (None, "Asia/Tokyo"),  # G2-4, V2-7: the browser's zone isn't the site's
+        ("Asia/Tokyo", "Europe/London"),  # W1-1: nor is the viewer's profile zone (the active zone)
+    ],
+)
+def test_a_zoned_datetime_shows_and_saves_in_the_site_zone(ui, admin, settings, profile_zone, browser_zone):
+    """…Z reopened in the browser's zone while "Reads as" used the site's, and
+    an edit saved a naive value hours off (V2-7). Then the schema named the
+    ACTIVE zone, which a browser session sets to the viewer's profile, so with a
+    Tokyo profile the box showed 02:00 the next day and saving it moved the
+    filter 14 hours (W1-1). The box is the site's wall time, whatever the
+    browser's or the profile's zone, and saving it back keeps the instant."""
+    import zoneinfo
+
+    site = zoneinfo.ZoneInfo(settings.TIME_ZONE)
+    assert settings.TIME_ZONE not in (profile_zone, browser_zone) and profile_zone != browser_zone
+    if profile_zone:
+        admin.profile.timezone = profile_zone
+        admin.profile.save()
+    stored = "2026-12-05T17:00:00Z"
+    instant = datetime(2026, 12, 5, 17, 0, tzinfo=timezone.UTC)
+    u = ui(tz=browser_zone)
+    m = u.edit_metric({"field": "created_at", "op": ">", "value": stored})
+    box = u.leaf(m, 0).locator('input[type="datetime-local"]')
+    expected = instant.astimezone(site).strftime("%Y-%m-%dT%H:%M")
+    assert box.input_value() == expected
     u.page.locator("#mb-tree-summary").filter(has_text="Reads as").wait_for()
     assert expected.replace("T", " ") in u.page.locator("#mb-tree-summary").inner_text()
+    # Edit it (the same wall time typed back) and save: the instant must not move.
+    box.fill(expected)
+    saved = u.tree()["value"]
+    assert datetime.fromisoformat(saved).replace(tzinfo=site) == instant, saved
+    u.db()
+    metric = Metric.objects.latest("pk")
+    with u.page.expect_navigation():
+        u.page.locator("#mb-form button[type=submit]").first.click()
+    u.db()
+    metric.refresh_from_db()
+    value = metric.filter_tree["value"]
+    assert value != stored, "the edit wasn't saved"
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    assert (parsed if parsed.tzinfo else parsed.replace(tzinfo=site)) == instant, value
 
 
 def test_an_unreadable_filter_does_not_read_as_all_rows(ui):
@@ -716,6 +767,32 @@ def test_make_a_metric_redraws_without_eval_and_tab_leaves_name(ui):
         "UI modal",
     ]
     assert not u.errors, u.errors
+
+
+def test_reopening_make_a_metric_never_shows_the_abandoned_form(ui):
+    """X2-2: reopened on the same page, the modal showed the previous, abandoned
+    form for 25-50ms until the new one swapped in; a quick fill and Tab went
+    into the old one and the typing was lost (9 of 10). The body is emptied to
+    "Loading…" before the request, and only the fresh form takes focus."""
+    u = ui()
+    u.go("/smallstack/datasets/browse/ui_shipments/?status=open")
+    opener = u.page.get_by_role("button", name="Make a metric").first
+    for i in range(4):
+        opener.click()
+        # At once, before the response can land: last time's form isn't on show.
+        shown = u.page.locator("#stat-modal-body #mq-name").evaluate_all("es => es.map(e => e.value)")
+        assert f"typed {i - 1}" not in shown, shown
+        u.page.locator("#mq-name").wait_for()
+        u.page.keyboard.press("ControlOrMeta+a")
+        u.page.keyboard.type(f"typed {i}")
+        u.page.keyboard.press("Tab")
+        u.quiet.settle()
+        assert u.page.evaluate(
+            "() => [document.activeElement.id, document.querySelector('#mq-name').value,"
+            " document.querySelectorAll('#mq-name').length]"
+        ) == ["mq-agg", f"typed {i}", 1], f"opening {i + 1}"
+        u.page.keyboard.press("Escape")
+        u.page.wait_for_function("() => !document.querySelector('#stat-modal').classList.contains('open')")
 
 
 def test_browse_reads_as_follows_the_live_apply(ui):

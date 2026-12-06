@@ -37,8 +37,63 @@ which failed every transaction=True teardown on Postgres and leaked rows
 into later tests. test_testonly_tables.py pins this.
 """
 
+import threading
+
 import pytest
+from django.core.servers.basehttp import ThreadedWSGIServer
 from django.db import connection
+from django.test.testcases import LiveServerThread, TransactionTestCase
+
+
+class _OneRequestAtATime(ThreadedWSGIServer):
+    """``live_server`` that runs one request's view at a time.
+
+    The test database is SQLite in memory, so Django hands every request thread
+    the test thread's own connection (``connections_override``). A page loading
+    its lazy cards sends several requests at once, and their queries then
+    interleave on that one connection: an ``UPDATE`` beside another thread's
+    unfinished ``SELECT`` is "database table is locked", and a request can read
+    the session row as missing and be sent to the login page. That made the
+    browser tests (``-m ui``) fail now and then, in setup and teardown alike.
+    Requests still arrive on their own threads (a browser's idle keep-alive
+    connection blocks nothing); only the application call is serialised. The
+    test's own database work waits for the page to go quiet (see
+    ``apps/smallstack/tests/browser_support.py``, ``Quiet``).
+    """
+
+    def set_app(self, application):  # noqa: ANN001, ANN201 — wsgiref's signature
+        def one_at_a_time(environ, start_response):  # noqa: ANN001, ANN202
+            with _LIVE_DB_LOCK:
+                return application(environ, start_response)
+
+        super().set_app(one_at_a_time)
+
+
+#: Held by a live-server request while its view runs, and by a transactional
+#: test's database setup and flush: a browser request still running when a test
+#: ends (a lazy card, a fetch the page fired as it closed) used to meet the flush
+#: on the shared connection ("database table is locked"), leaving rows behind for
+#: the next test's setup (a UNIQUE failure) — seen in the condition-builder
+#: browser module under `make ui-test -n 4`.
+_LIVE_DB_LOCK = threading.Lock()
+
+
+def _with_live_db_lock(name: str) -> None:
+    """Wrap TransactionTestCase.<name> (a classmethod or a method) in the lock."""
+    raw = TransactionTestCase.__dict__[name]
+    inner = raw.__func__ if isinstance(raw, classmethod) else raw
+
+    def locked(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        with _LIVE_DB_LOCK:
+            return inner(*args, **kwargs)
+
+    setattr(TransactionTestCase, name, classmethod(locked) if isinstance(raw, classmethod) else locked)
+
+
+# Before any live_server starts (pytest-django builds it from this class).
+LiveServerThread.server_class = _OneRequestAtATime
+_with_live_db_lock("_fixture_setup")
+_with_live_db_lock("_fixture_teardown")
 
 
 @pytest.fixture(scope="session")

@@ -295,6 +295,14 @@ class CoverInput(forms.ClearableFileInput):
 
 class DashboardForm(_OwnedForm):
     default_period = forms.ChoiceField(required=False)
+    # Not stored: the layout's fingerprint as the writer read it (``version`` on
+    # get_dashboard / the board's REST read). Sent, a dashboard changed since is a
+    # conflict (409) instead of a silent undo of someone else's change (W3-2).
+    version = forms.CharField(
+        required=False,
+        help_text="The layout's version as you read it (get_dashboard's version). Send it with a layout: if the "
+        "dashboard has changed since, the write is refused (409) rather than undoing that change.",
+    )
 
     class Meta:
         model = Dashboard
@@ -348,10 +356,32 @@ class DashboardForm(_OwnedForm):
         if layout is None and self.data.get("layout") in (None, "null") and self.instance.layout:
             # PATCH {"layout": null} answered 200 and removed every card.
             raise forms.ValidationError("layout: null would remove every card; send [] to empty the dashboard.")
-        return layout or []
+        from .boards import guard_unreadable
+
+        # A card whose data this writer can't read was shown to them without its
+        # definition: it is written back as stored, never erased (W3-1).
+        layout, problems = guard_unreadable(self.instance.layout if self.instance.pk else [], layout or [], self.user)
+        if problems:
+            raise forms.ValidationError(problems)
+        return layout
 
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean()
+        version = (cleaned.get("version") or "").strip()
+        if version and self.instance.pk:
+            from .boards import layout_version
+            from .models import Dashboard
+
+            stored = Dashboard.objects.filter(pk=self.instance.pk).values_list("layout", flat=True).first()
+            # Checked again inside the write's transaction (Dashboard.save): this
+            # early check only answers fast; two writers can both pass it (X1-1).
+            self.instance.expected_version = version
+            if version != layout_version(stored):
+                #: Read by the REST and MCP writes: a 409 / a "conflict" refusal.
+                self.conflict = True
+                from .models import STALE_LAYOUT_MESSAGE
+
+                self.add_error("version", STALE_LAYOUT_MESSAGE)
         if self.instance.system_key:
             # A page is built on it (/smallstack/): it stays shared, whatever was posted.
             self.instance.owner = None

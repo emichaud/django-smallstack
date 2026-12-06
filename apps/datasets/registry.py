@@ -83,6 +83,11 @@ class DatasetDef:
     # its model's CRUDView refuses (a staff-wide total over restricted rows).
     # Silences ``datasets.W001``; says so in the code instead of by omission.
     wider_than_view: bool = False
+    # Whether the rows depend on who asks (the fn scopes them by request.user).
+    # A number captured as one person (a shared goal list's history, taken as
+    # its maker) is then never shown to another. None = guessed: any dataset
+    # whose fn takes the request (see :func:`rows_per_user`).
+    per_user: Optional[bool] = None
 
     def __post_init__(self) -> None:
         if not self.label:
@@ -131,6 +136,7 @@ def dataset(
     units: Optional[dict] = None,
     required_permission: PermissionGate | None = None,
     wider_than_view: bool = False,
+    per_user: Optional[bool] = None,
 ) -> Callable[[Callable], Callable]:
     """Decorator: register a function returning a QuerySet as a named dataset.
 
@@ -159,6 +165,11 @@ def dataset(
     ``access=`` says who may read the dataset through metrics, dashboards and
     reports: ``"staff"`` (default) or ``"auth"`` (any signed-in user — scope
     rows per user via the ``request`` arg). See :func:`user_may_read`.
+
+    ``per_user=`` says whether the rows depend on who asks (the fn scopes by
+    ``request.user``); unset, it is guessed true for any dataset whose fn
+    takes the request (:func:`rows_per_user`). A number captured as one person
+    over it is never shown to another.
 
     ``units=`` names a column's semantic unit (``"seconds"``, ``"minutes"``,
     ``"currency"``, ``"percent"``, …), shown as the schema column's ``unit``.
@@ -203,11 +214,30 @@ def dataset(
                 units=units,
                 required_permission=required_permission,
                 wider_than_view=wider_than_view,
+                per_user=per_user,
             )
         )
         return fn
 
     return decorator
+
+
+def rows_per_user(dfn: "DatasetDef") -> bool:
+    """Whether *dfn*'s rows can differ by who asks: its ``per_user``, or when
+    unset, whether its function takes the request at all, whatever the tier
+    (X1-3: a staff dataset can narrow rows between staff members too, e.g. an
+    approval kind's view permission). A number computed as one person over such
+    a dataset is theirs alone (``apps.dashboards`` masks a capture of it for
+    anyone else); declare ``per_user=False`` when the request is taken but the
+    rows are the same for everyone who may read them."""
+    if dfn.per_user is not None:
+        return dfn.per_user
+    import inspect
+
+    try:
+        return len(inspect.signature(dfn.fn).parameters) >= 1
+    except (TypeError, ValueError):
+        return True
 
 
 #: The in-app read tiers a dataset may declare (see ``DatasetDef.access``).

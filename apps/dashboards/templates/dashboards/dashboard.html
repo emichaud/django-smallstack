@@ -36,7 +36,7 @@
 {% endblock %}
 
 {% block content %}
-<div id="dash-page" data-layout-url="{% url 'dashboards_layout' dashboard.slug %}" data-remove-url="{% url 'dashboards_cell_remove' dashboard.slug 'CELL' %}" data-schema-url="{% url 'dashboards_api_dataset_schema' 'DATASET' %}">
+<div id="dash-page" data-layout-url="{% url 'dashboards_layout' dashboard.slug %}" data-remove-url="{% url 'dashboards_cell_remove' dashboard.slug 'CELL' %}" data-add-url="{% url 'dashboards_api_board_cells' dashboard.slug %}" data-schema-url="{% url 'dashboards_api_dataset_schema' 'DATASET' %}">
     {% csrf_token %}
     {% comment %}Above the cards: only the period they're read over. The dashboard's other controls are in the page header (includes/dashboard_controls.html).{% endcomment %}
     {% if has_period_cells %}{# no card reads a period (widgets, notes): no period bar #}

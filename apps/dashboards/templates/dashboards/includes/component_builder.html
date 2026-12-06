@@ -22,6 +22,7 @@ modal underneath.
       data-preview-rows-url="{% url 'dashboards_preview_rows' %}"
       data-api-preview-rows-url="{% url 'dashboards_api_preview_rows' %}">
     {% csrf_token %}
+    {% if card_version %}<input type="hidden" name="card_version" value="{{ card_version }}">{% endif %}
     {% if form.non_field_errors %}<div class="crud-form-errors" role="alert">{% for e in form.non_field_errors %}<p class="crud-error">{{ e }}</p>{% endfor %}</div>{% endif %}
     {% if cell_errors %}<div class="crud-form-errors" role="alert">{% for e in cell_errors %}<p class="crud-error">{{ e }}</p>{% endfor %}</div>{% endif %}
     {{ form.options }}

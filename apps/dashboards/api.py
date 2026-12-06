@@ -47,6 +47,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
 from apps.datasets.core import GRAINS
+from apps.datasets.filter_tree import FILTER_TREE_TOOL_DOC
 from apps.smallstack.api import authenticate_api_request
 
 from .boards import CARD_ADD_KEYS, add_card, board_values, clear_picture, remove_card, set_picture, update_card
@@ -429,7 +430,7 @@ class BoardCellApiView(_ApiView):
             return JsonResponse({"error": "body must be JSON"}, status=400)
         if dashboard.cell(cell_id) is None:
             return JsonResponse({"error": f"no cell {cell_id!r} on this dashboard"}, status=404)
-        out = update_card(dashboard, cell_id, changes)
+        out = update_card(dashboard, cell_id, changes, request.user)
         return JsonResponse(out, status=400 if "error" in out else 200)
 
     def delete(self, request: HttpRequest, slug: str, cell_id: str) -> JsonResponse:
@@ -680,6 +681,7 @@ def register_openapi_paths() -> None:
         ("PATCH", "boards/{slug}/cells/{cell_id}/"): _json_body(card_schema(adding=False)),
         ("POST", "boards/{slug}/cells/"): _json_body(card_schema(adding=True)),
     }
+    card_responses = _card_responses()
     for method, subpath, summary, parameters in routes:
         request_body = card_bodies.get((method, subpath))
         if request_body is None and subpath.endswith("preview/"):
@@ -692,7 +694,50 @@ def register_openapi_paths() -> None:
             tags=["Dashboards"],
             parameters=parameters,
             request_body=request_body,
+            responses=card_responses.get((method, subpath)),
         )
+
+
+def _card_responses() -> dict[tuple[str, str], dict[str, Any]]:
+    """What the card routes answer (W3-7): the success, and each refusal's shape."""
+    card = {"type": "object", "description": "The card as stored (placement, type, source, options)."}
+    ok = {
+        "type": "object",
+        "properties": {
+            "ok": {"type": "boolean"},
+            "cell": card,
+            "url": {"type": "string"},
+            "version": {"type": "string", "description": "The layout's new version."},
+            "warnings": {"type": "array", "items": {"type": "string"}},
+        },
+    }
+    refused = {
+        "type": "object",
+        "properties": {
+            "error": {"type": "string"},
+            "problems": {"type": "array", "items": {"type": "string"}, "description": "Each problem, card.<key>: …"},
+        },
+    }
+
+    def answer(description: str, schema: dict[str, Any]) -> dict[str, Any]:
+        return {"description": description, "content": {"application/json": {"schema": schema}}}
+
+    common = {
+        "400": answer("Refused: error and problems say what to fix; nothing was saved.", refused),
+        "401": answer("No token or session.", refused),
+        "403": answer("You may not edit this dashboard, or the token is read-only.", refused),
+        "404": answer("No such dashboard (or card) for you.", refused),
+    }
+    one = "boards/{slug}/cells/{cell_id}/"
+    return {
+        ("POST", "boards/{slug}/cells/"): {"201": answer("The card was added.", ok), **common},
+        ("PATCH", one): {"200": answer("The card was changed.", ok), **common},
+        ("DELETE", one): {
+            "200": answer("The card was removed.", {"type": "object", "properties": {"ok": {"type": "boolean"}}}),
+            **common,
+        },
+        ("GET", one): {"200": answer("The card, evaluated, as boards/{slug}/values/ gives it.", card), **common},
+    }
 
 
 def _json_body(schema: dict[str, Any]) -> dict[str, Any]:
@@ -715,7 +760,11 @@ def card_schema(*, adding: bool) -> dict[str, Any]:
         "type": {"type": "string", "description": "A card type (GET dashboards/api/components/)."},
         "metric": {**nullable_text, "description": "A saved metric's key (one-number designs)."},
         "dataset": {**nullable_text, "description": "The card's own source: a dataset key."},
-        "filter_tree": {"type": "object", "nullable": True, "description": "The card's own filter over its dataset."},
+        "filter_tree": {
+            "type": "object",
+            "nullable": True,
+            "description": f"The card's own filter over its dataset. {FILTER_TREE_TOOL_DOC}",
+        },
         "agg": nullable_text,
         "measure": nullable_text,
         "period_field": nullable_text,

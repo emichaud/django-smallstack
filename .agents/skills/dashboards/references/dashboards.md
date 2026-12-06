@@ -790,7 +790,7 @@ The evaluation tools are custom:
 | `metric_record_value` / `metric_delete_value` | `GET`/`POST dashboards/api/metrics/<key>/entries/` (removing one is MCP or the page) | a hand-entered metric's value for a date |
 | `list_dashboard_components` | `GET dashboards/api/components/` | card types, options, default sizes, periods (+ widgets for staff: the `widget` type, "Info card", places one published `DashboardWidget`) |
 | `dashboard_add_card` / `dashboard_remove_card` | `POST dashboards/api/boards/<slug>/cells/` / `DELETE …/cells/<id>/` | add or remove one card without rewriting the layout (each reply carries the layout's new `version`) |
-| `dashboard_update_card {dashboard, cell_id, …}` | `PATCH dashboards/api/boards/<slug>/cells/<id>/` (`GET` reads the one card as `values/` does) | change one card in place: move it (`x`, `y`), resize (`w`, `h`), retitle, change its `type`, source or `options`. Only the keys sent change; `null` removes one; `options` merges key by key (`{"limit": 8}`; `{"listen": null}` removes it; `options: null` clears them). `metric` replaces the card's own dataset source and `dataset` replaces its metric. Validated as a layout write (a move onto another card, an option the type doesn't take, a bad source come back in `problems`, nothing saved), under a row lock. Only what the write changes is checked: a card stored before a rule tightened stays as stored (the snapshot lists its `problems`) and can be fixed on its own. A page left open can't undo it: the page's save carries the layout's `version` and a stale one is a 409 asking the person to reload. A placed saved card (`component`) takes only placement and title: its design is the saved card's (`update_component`). Read-only tokens get 403; a session sends `X-CSRFToken` |
+| `dashboard_update_card {dashboard, cell_id, …}` | `PATCH dashboards/api/boards/<slug>/cells/<id>/` (`GET` reads the one card as `values/` does) | change one card in place: move it (`x`, `y`), resize (`w`, `h`), retitle, change its `type`, source or `options`. Only the keys sent change; `null` removes one; `options` merges key by key (`{"limit": 8}`; `{"listen": null}` removes it; `options: null` clears them). `metric` replaces the card's own dataset source and `dataset` replaces its metric. Validated as a layout write (a move onto another card, an option the type doesn't take, a bad source come back in `problems`, nothing saved), under a row lock. Only what the write changes is checked: a card stored before a rule tightened stays as stored (the snapshot lists its `problems`), can still be moved, resized or retitled, and can be fixed on its own. A page left open can't undo it: the page's save carries the layout's `version` and a stale one is a 409 asking the person to reload. A placed saved card (`component`) takes only placement and title: its design is the saved card's (`update_component`). Read-only tokens get 403; a session sends `X-CSRFToken` |
 | `card_preview` | `POST dashboards/api/card-preview/` | dry-run an unsaved card: draw it and list every problem |
 | `metric_usage` | — | where a metric is used, before an edit or delete |
 | `goal_list_add_goal` | — | append one goal to a section of a goal list |
@@ -834,6 +834,21 @@ is owned, and its form checks the owner can read the dataset.
   the cells sent, so send every cell (read the board first, change it, send it all back). To change
   one card, use `dashboard_update_card` / `PATCH dashboards/api/boards/<slug>/cells/<id>/` (or
   `dashboard_add_card` / `dashboard_remove_card`). `{"layout": null}` is refused.
+- **Send `version` with a layout.** `get_dashboard` and the REST read carry the layout's `version`;
+  `update_dashboard {slug, layout, version}` / `PATCH …/boards/<id>/ {"layout": …, "version": …}` is
+  refused (MCP `conflict`, REST 409) when the dashboard changed since, instead of undoing that change.
+  Read again and reapply. (Without `version` the write is taken as the whole layout, as before.) The
+  page's Save, Remove, Add card and Edit card are guarded the same way.
+- **A card whose data you can't open** reads as placement, type, title and source name with
+  `restricted: true`. Writing the layout back keeps it exactly as stored (you may move, resize or leave
+  it out to remove it); sending it changed in any other way is refused, and so is `dashboard_update_card`
+  on anything but its `x`/`y`/`w`/`h`. Its Edit card dialog is refused for you.
+- **Goal history over per-person data.** A shared goal list is captured as its maker. A value over a
+  dataset whose rows differ by who asks (`@dataset(per_user=True)`, or any dataset whose function takes
+  `request` and doesn't declare `per_user=False`) is shown only to that person; everyone else sees
+  "captured as someone else" (their live value is their own). Shipped: `smallstack_approval_requests`
+  is per-person (a kind's view permission narrows rows between staff); `smallstack_events` and
+  `metric_entries` declare `per_user=False`.
 - **Archive with `"archived": true`** (`false` restores) on any metric, card, dashboard, report,
   playlist or goal list: `PATCH …/boards/<id>/ {"archived": true}` or the `update_*` MCP tool. An
   archived row leaves lists and pickers and is still drawn wherever it's used; `archived_at` reads

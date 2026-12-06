@@ -56,7 +56,9 @@ thirty of its own, covering requests, logs, health checks, scheduled jobs,
 webhooks, approvals and more. All of those are **staff-only**, except `metric_entries` (the values typed
 into hand-entered metrics), which is open to everyone signed in but shows
 each person only the metrics they can see. A dataset
-declared with `access="auth"` is open to everyone signed in.
+declared with `access="auth"` is open to everyone signed in. When a dataset shows each person their own rows (any dataset whose code reads who is asking), a shared goal list's
+saved history (captured as the person who made the list) shows its numbers only to that
+person; everyone else sees "captured as someone else" and their own live value.
 
 You don't create or edit a dataset in the browser. What you make in the
 browser is what sits on top of one.

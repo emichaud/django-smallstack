@@ -61,7 +61,7 @@ from django.views import View
 from django.views.generic import DeleteView, TemplateView
 
 from apps.datasets.core import SafeCsvWriter, get_dataset, schema_choice_labels
-from apps.datasets.dateranges import RELATIVE_PERIODS
+from apps.datasets.dateranges import RELATIVE_PERIODS, site_today
 from apps.datasets.filter_tree import FILTER_TREE_TOOL_DOC, FilterTreeError, describe_filter_tree
 from apps.datasets.registry import all_defs
 from apps.smallstack.crud import Action, CRUDView
@@ -72,15 +72,21 @@ from .boards import (
     METRIC_COPIED,
     board_attention,
     board_cards,
+    card_version,
+    cell_unreadable,
     cell_value,
+    guard_unreadable,
     keep_hidden_cells,
     layout_version,
     make_card_unique,
     placement_counts,
+    readable_layout,
     render_cell,
+    same_design,
     set_sharing,
     share_payload,
     system_dashboard,
+    unreadable_problem,
     visible_layout,
 )
 from .comparison import compare_with_previous
@@ -678,8 +684,13 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
                     "label": cell.get("title") or cell.get("name") or type_label,
                     # A saved card is edited where it's placed only by someone who may
                     # edit the card itself; any other card belongs to this dashboard.
+                    # Not one whose data they can't open: they may move or remove it,
+                    # not edit what it draws, so the menu doesn't offer it (X2-5).
                     "edit_url": reverse("dashboards_card_edit", kwargs=where)
-                    if can_edit and cell.get("id") and (not saved or (card is not None and card.can_edit(user)))
+                    if can_edit
+                    and cell.get("id")
+                    and (not saved or (card is not None and card.can_edit(user)))
+                    and not cell_unreadable(cell, user)
                     else "",
                     "metric_url": reverse("dashboards_metric_detail", kwargs={"key": cell["metric"]})
                     if metric is not None and metric.can_view(user)
@@ -729,7 +740,8 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
         return {
             # Cards the page leaves out for this viewer stay out of edit mode too;
             # the save keeps them where they were (G3-1).
-            "layout": visible_layout(dashboard, user),
+            # ...and a card whose data they can't read comes without its definition (W3-6).
+            "layout": readable_layout(visible_layout(dashboard, user), user),
             # The stored layout's fingerprint: the save sends it back, and a 409
             # says the dashboard changed meanwhile (V3-1).
             "version": layout_version(dashboard.layout),
@@ -811,12 +823,23 @@ class DashboardLayoutView(LoginRequiredMixin, View):
             version = payload.get("version")
             if version not in (None, "") and version != layout_version(dashboard.layout):
                 return JsonResponse({"errors": [STALE_LAYOUT], "conflict": True}, status=409)
+            # Cards whose data this editor can't read reach the page without their
+            # definition; they go back as stored (W3-1).
+            layout, hidden_problems = guard_unreadable(dashboard.layout, layout, request.user)
+            if hidden_problems:
+                return JsonResponse({"errors": hidden_problems}, status=400)
             dashboard.layout = keep_hidden_cells(dashboard, layout, request.user)
             try:
                 dashboard.save()
             except ValidationError as exc:
                 return JsonResponse({"errors": exc.message_dict.get("layout", exc.messages)}, status=400)
-        return JsonResponse({"ok": True, "layout": dashboard.layout, "version": layout_version(dashboard.layout)})
+        return JsonResponse(
+            {
+                "ok": True,
+                "layout": readable_layout(dashboard.layout, request.user),
+                "version": layout_version(dashboard.layout),
+            }
+        )
 
 
 class DashboardCellRemoveView(LoginRequiredMixin, View):
@@ -863,6 +886,9 @@ class DashboardCardEditView(LoginRequiredMixin, View):
         cell = dashboard.cell(cell_id)
         if cell is None:
             raise Http404("This dashboard has no such card.")
+        if cell_unreadable(cell, request.user):
+            # Editing it would show its definition (W3-6) and could rewrite what it draws (W3-1).
+            raise PermissionDenied(unreadable_problem(cell))
         saved = Component.objects.filter(key=cell.get("component") or "").first() if cell.get("component") else None
         if saved is not None and not saved.can_edit(request.user):
             raise PermissionDenied
@@ -879,6 +905,9 @@ class DashboardCardEditView(LoginRequiredMixin, View):
             "cb_action": reverse("dashboards_card_edit", kwargs={"slug": dashboard.slug, "cell_id": cell["id"]}),
             "cb_visibility": "shared" if dashboard.is_shared else "personal",
             "cell_errors": getattr(form, "cell_errors", []),
+            # What the dialog opened on: a POST against a card changed since is
+            # refused rather than putting the old one back (W3-3).
+            "card_version": card_version(cell) if saved is None else "",
         }
         return render(request, self.template_name, context, status=status)
 
@@ -953,21 +982,64 @@ class DashboardCardEditView(LoginRequiredMixin, View):
                 )
         if title:
             fresh["title"] = title
+        conflict = False
         if not problems:
-            before = dashboard.layout
-            dashboard.layout = [fresh if c.get("id") == cell_id else c for c in before]
-            try:
-                dashboard.save()
-            except ValidationError as exc:
-                dashboard.layout = before
-                found = exc.message_dict.get("layout", exc.messages) if hasattr(exc, "message_dict") else exc.messages
-                # "layout[2].options: …" names a position the person never saw.
-                problems = [re.sub(r"^layout\[\d+\]\.?:?\s*", "", str(m)) for m in found]
+            from django.db import transaction
+
+            with transaction.atomic():
+                dashboard = Dashboard.objects.select_for_update().get(pk=dashboard.pk)
+                current = dashboard.cell(cell_id)
+                sent_version = posted.get("card_version", "")
+                if current is None:
+                    problems = ["This card was removed while you edited it. Close this and reload the dashboard."]
+                elif sent_version and sent_version != card_version(current):
+                    # Someone (an agent, another tab) changed it since the dialog
+                    # opened: saving would put their change back without a word.
+                    conflict = True
+                    cell = current
+                    problems = [
+                        "This card was changed while you edited it (by someone else or an agent), so your change "
+                        "wasn't saved. Save again to replace their version with yours, or close this and reload "
+                        "the dashboard to see theirs."
+                    ]
+                else:
+                    fresh.update({k: current[k] for k in ("x", "y", "w", "h") if k in current})
+                    if same_design(current, fresh):
+                        # Only the title changed: keep the stored design byte for byte, so a
+                        # card stored before a rule tightened can still be renamed (X2-9).
+                        fresh = {
+                            **{k: v for k, v in current.items() if k != "title"},
+                            **({"title": fresh["title"]} if fresh.get("title") else {}),
+                        }
+                    before = dashboard.layout
+                    dashboard.layout = [fresh if c.get("id") == cell_id else c for c in before]
+                    try:
+                        dashboard.save()
+                    except ValidationError as exc:
+                        dashboard.layout = before
+                        found = exc.messages
+                        if hasattr(exc, "message_dict"):
+                            found = exc.message_dict.get("layout", exc.messages)
+                        # "layout[2].options: …" names a position the person never saw.
+                        problems = [re.sub(r"^layout\[\d+\]\.?:?\s*", "", str(m)) for m in found]
+                    else:
+                        return JsonResponse({"ok": True})
+        # Everything the person typed comes back, the card's own source too, so
+        # "Save again" after a conflict saves what they built (X2-1).
+        typed: dict[str, Any] = {"name": title, "type": kind, "metric": metric, "options": options}
+        for key in SOURCE_KEYS:
+            if key == "filter_tree":
+                try:
+                    tree_typed = json.loads(posted.get("filter_tree") or "{}")
+                except ValueError:
+                    tree_typed = {}
+                typed[key] = tree_typed if isinstance(tree_typed, dict) else {}
             else:
-                return JsonResponse({"ok": True})
-        form = self._cell_form(request, dashboard, {"name": title, "type": kind, "metric": metric, "options": options})
+                typed[key] = posted.get(key, "").strip()
+        form = self._cell_form(request, dashboard, typed)
         form.cell_errors = problems
-        return self._render(request, dashboard, cell, None, form, status=422)
+        # A conflict re-opens on the card as it is now (its new version), keeping what was typed.
+        return self._render(request, dashboard, cell, None, form, status=409 if conflict else 422)
 
 
 class DashboardShareView(LoginRequiredMixin, View):
@@ -1154,8 +1226,8 @@ class MetricDetailView(LoginRequiredMixin, TemplateView):
             "editing": editing,
             # 5.5, as it was typed, not the column's 5.5000.
             "editing_value": format(editing.value.normalize(), "f") if editing else "",
-            "entry_date": editing.date if editing else timezone.localdate(),
-            "entry_max_date": timezone.localdate(),
+            "entry_date": editing.date if editing else site_today(),
+            "entry_max_date": site_today(),
         }
 
 
@@ -1970,6 +2042,17 @@ class MetricCRUDView(_OwnedCRUD):
     link_field = "name"
     field_transforms = {"owner": _owner_cell, "updated_at": "localtime"}
     url_base = "dashboards/metrics"
+
+    @classmethod
+    def api_row_for(cls, request: HttpRequest, data: dict[str, Any]) -> dict[str, Any]:
+        """A metric over data the reader can't open reads without its filter (its
+        values spell out that data: X1-7), marked restricted, as a dashboard's
+        restricted card does. Output only."""
+        metric = Metric.objects.filter(key=data.get("key") or "").first()
+        if metric is not None and not may_read(metric, getattr(request, "user", None)):
+            data.pop("filter_tree", None)
+            data["restricted"] = True
+        return data
     # A list row carries the definition too, so an agent or a frontend can draw
     # (or check) metrics without one detail read each (C3-4).
     api_extra_fields = [
@@ -2167,6 +2250,11 @@ class DashboardCRUDView(_OwnedCRUD):
         from .boards import readable_layout
 
         if "layout" in data:
+            from .boards import layout_version
+
+            # What a whole-layout write sends back as `version` (W3-2): of the
+            # stored layout, before any card is hidden from this reader.
+            data["version"] = layout_version(data["layout"])
             data["layout"] = readable_layout(data["layout"], getattr(request, "user", None))
         return data
     view_mixins = {Action.CREATE: [DashboardDuplicateMixin], Action.DELETE: [DashboardDeleteMixin]}
@@ -2184,8 +2272,19 @@ class DashboardCRUDView(_OwnedCRUD):
         "list_dashboard_components (metric_group needs options.dimension, text options.markdown, widget "
         "options.widget). default_period = a period key or blank; visibility = personal|shared. "
         "cover_image is the dashboard's picture: read-only here (its URL), uploaded as multipart over REST. "
-        "dashboard_add_card appends one card without rewriting the layout"
+        "A layout write replaces the whole list: send version = what get_dashboard returned, and a dashboard "
+        "changed since you read it is refused (conflict; REST 409) instead of undoing that change — read it "
+        "again and reapply (version is ignored on create). To change one card use dashboard_update_card; "
+        "dashboard_add_card / dashboard_remove_card add or remove one without rewriting the layout"
     )
+    mcp_field_descriptions = {
+        "version": "The version get_dashboard returned. Send it with layout: if the dashboard changed since, "
+        "the write is refused (conflict) rather than undoing that change. Ignored on create."
+    }
+    # The refusal a stale `version` gets on PUT/PATCH (OpenAPI; X1-2).
+    api_update_responses = {
+        "409": "The dashboard changed since the version you sent; nothing was saved. Read it again and reapply."
+    }
 
 
 class ReportCRUDView(_OwnedCRUD):
@@ -2370,7 +2469,7 @@ class GoalListPrintView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         from .snapshots import Period
-        from .weeks import _masked, _sections, parse_week, week_page
+        from .weeks import _masked, _sections, parse_week, snapshot_user, week_page
 
         context = super().get_context_data(**kwargs)
         request = self.request
@@ -2380,7 +2479,7 @@ class GoalListPrintView(LoginRequiredMixin, TemplateView):
         wanted = request.GET.get("snapshot", "")
         capture = goal_list.snapshots.filter(pk=wanted).first() if wanted.isdigit() else None
         if capture is not None:
-            rows = _masked(capture.rows, request.user)
+            rows = _masked(capture.rows, request.user, snapshot_user(goal_list))
             captured = Period(capture.cadence, capture.period_start, capture.period_end)
             data: dict[str, Any] = {
                 "sections": _sections(rows),
@@ -2555,7 +2654,7 @@ class GoalHistoryView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         from .snapshots import MAX_FILL, captures_of, history_grid, parse_period, tracked_cadences
-        from .weeks import _masked, _sections, grid_order, grid_sort_links, sort_grid
+        from .weeks import _masked, _sections, grid_order, grid_sort_links, snapshot_user, sort_grid
 
         context = super().get_context_data(**kwargs)
         request = self.request
@@ -2593,7 +2692,7 @@ class GoalHistoryView(LoginRequiredMixin, TemplateView):
             if chosen is not None:
                 rows = [
                     r | {"comparison": None, "drill": None}
-                    for r in _masked(chosen.rows, request.user)
+                    for r in _masked(chosen.rows, request.user, snapshot_user(goal_list))
                 ]
             summary = summarize(rows)
             context.update(
@@ -3164,6 +3263,20 @@ class ComponentCRUDView(_OwnedCRUD):
     search_fields = ["name", "key", "description", "metric", "dataset", "type", "tags"]
     ordering_fields = ["name", "type", "metric", "dataset", "updated_at"]
     api_extra_fields = ["key", "visibility", "owner", "created_by", "created_at", "updated_at", "provided_by"]
+
+    @classmethod
+    def api_row_for(cls, request: HttpRequest, data: dict[str, Any]) -> dict[str, Any]:
+        """A saved card over data the reader can't open reads like a restricted
+        card: no filter, no options (X1-7). Output only."""
+        from .boards import cell_unreadable
+
+        component = Component.objects.filter(key=data.get("key") or "").first()
+        if component is not None and cell_unreadable(component.as_cell(), getattr(request, "user", None)):
+            data.pop("filter_tree", None)
+            data.pop("options", None)
+            data["restricted"] = True
+        return data
+
     mcp_singular = "component"
     mcp_plural = "components"
     mcp_lookup_field = "key"
