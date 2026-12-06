@@ -150,8 +150,10 @@ exactly, a text box's substring. The value `__empty__` (a dropdown's **(empty)**
 
 **Unknown keys.** In-process, a key that isn't a filter is ignored. An API caller (a Bearer token,
 or `Accept: application/json`) gets a 400 naming it instead, and a value a choices column can never
-hold (`status=opne`), as does the MCP tool; the browse page refuses all three the same way (a
-notice and no rows). Known keys are each filterable column's bare key and `<col>__<lookup>` for a
+hold (`status=opne`), as does the MCP tool. The browse page, reached by links, shows no rows and a
+notice for what would show a wrong number (a lookup a real column doesn't take, a value its choices
+can't hold, a value that won't parse) and ignores a key that names no column (`utm_source`), with
+an "Ignored: …" line over the rows. Known keys are each filterable column's bare key and `<col>__<lookup>` for a
 lookup in its `lookups`; the REST routes' options aren't filters: `ordering`, `limit`, `offset`,
 `format`, `expand`, `dimension`, `dimension2`, `sort`, `grain` (a date series' period), `measure`,
 `agg`, `buckets`, `auto`, `auto_limit`, `label_field`, `bucket`, `filter_tree` and `_` (a

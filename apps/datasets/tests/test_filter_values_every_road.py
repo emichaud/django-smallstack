@@ -735,14 +735,31 @@ def test_route_options_are_accepted_and_the_rest_named_accurately(rows, rest):
 
 
 @pytest.mark.parametrize(
-    "query, names", [("bogus__gte=5", "bogus__gte"), ("status=opne", "opne"), ("label__isnull=true", "label__isnull")]
+    "query, names",
+    [
+        ("status=opne", "opne"),  # a value its choices can't hold
+        ("label__isnull=true", "label__isnull"),  # a lookup the column doesn't take
+        ("qty=lots", "qty"),  # a value that won't parse
+    ],
 )
-def test_the_browse_page_says_every_refused_key_the_same_way(rows, browser, query, names):
-    # V1-9: an unknown key, an impossible choice and an unsupported lookup alike.
+def test_the_browse_page_refuses_what_would_show_a_wrong_number(rows, browser, query, names):
+    # V1-9: no rows and a notice, never every row or a silent 0.
     resp = _browse(browser, query)
     assert resp.context["blocked"] and names in resp.context["filter_error"]
     assert "These filters can&#x27;t be applied" in resp.content.decode()
     assert resp.context["page_obj"].paginator.count == 0
+
+
+@pytest.mark.parametrize(
+    "query, names", [("utm_source=news", "utm_source"), ("bogus__gte=5&fbclid=x", "bogus__gte, fbclid")]
+)
+def test_the_browse_page_ignores_a_key_that_names_no_column_and_says_so(rows, browser, query, names):
+    # V1-9 (lead): a link's utm_source must not blank the page.
+    resp = _browse(browser, query + "&status=open")
+    assert not resp.context["blocked"] and not resp.context["filter_error"]
+    assert resp.context["page_obj"].paginator.count == E49Probe.objects.filter(status="open").count()
+    assert f"Ignored: {names} — not a filter on this dataset." in resp.content.decode()
+    assert resp.context["metric_url"]  # still keepable
 
 
 def test_a_long_relative_day_is_outside_the_calendar_on_every_road(rows, rest):
