@@ -270,15 +270,29 @@ and a filter whose `choices` were found in the data rather than declared says
 A foreign key past the dropdown ceiling (more than 100 linked rows in the data)
 has no `choices`; its filter says `search` instead: a URL
 (`/smallstack/datasets/browse/<key>/search/<column>/?q=…`, or `?id=3,7` to read
-names back) answering `{"results": [{"value", "label"}], "partial": bool}`, at
-most 20, listing only rows this viewer's rows link to. It matches the label it
-returns (`str()` of the linked row) and the id, never another column, so typing
-can't confirm a hidden value. It reads up to 5,000 linked rows to compare
-labels (`partial` past that); on a big table declare the fields the label is
-made of to narrow it in the database:
-`@dataset(..., search_labels={"depot": ["name"]})`. The condition builder and
-the browse box use it as a type-to-find combobox; the stored value stays the
-row's id.
+names back) answering `{"results": [{"value", "label"}], "by": "name"|"id",
+"partial": bool}`, at most 20, listing only rows this viewer's rows link to. It
+matches the label it returns (`str()` of the linked row) and the id, never
+another column, so typing can't confirm a hidden value.
+
+To reach every row by name, the search needs the fields the label is made of,
+so it can be a database query (each hit is still checked against its label).
+Say them once on the linked model and every dataset linking to it inherits
+them:
+
+```python
+class Depot(models.Model):
+    label_fields = ("name",)          # what __str__ shows
+    def __str__(self): return self.name
+```
+
+or per column, `@dataset(..., search_labels={"depot": ["name"]})`. SmallStack's
+own linked models (the user model, metrics, blogs, runbooks, webhooks, API
+tokens, scheduled jobs) are declared in `apps/datasets/labels.py`. Without
+label fields the search reads up to 5,000 labels. Past that, names can't be
+searched for that column: the schema says `search_by: "id"`, and the box says so
+and takes the row's id. The condition builder and the browse box use it as a
+type-to-find combobox; the stored value stays the row's id.
 
 **Periods** (`apps/datasets/dateranges.py`) resolve *at query time*, so a saved
 "Month to date" stays current: `today`, `yesterday`, `wtd`, `pwtd`, `mtd`,
