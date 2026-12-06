@@ -351,15 +351,17 @@ def evaluate(
     if ds is None:
         result.error = f"Dataset “{metric.dataset}” is not available."
         return result
+    if not may_read(metric, getattr(request, "user", None)):
+        # No reading of the filter either: it spells out values of data the
+        # reader can't open (X1-7), as a restricted card shows no definition.
+        result.restricted = True
+        result.error = None
+        return result
     result.summary = (
         metric.filter_summary
         if metric.is_manual
         else ds.describe(effective_tree(metric, applied, extra_tree))
     )
-    if not may_read(metric, getattr(request, "user", None)):
-        result.restricted = True
-        result.error = None
-        return result
     try:
         tree = effective_tree(metric, applied, extra_tree)
         if metric.is_manual:

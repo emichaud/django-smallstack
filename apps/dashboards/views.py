@@ -82,6 +82,7 @@ from .boards import (
     placement_counts,
     readable_layout,
     render_cell,
+    same_design,
     set_sharing,
     share_payload,
     system_dashboard,
@@ -683,8 +684,13 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
                     "label": cell.get("title") or cell.get("name") or type_label,
                     # A saved card is edited where it's placed only by someone who may
                     # edit the card itself; any other card belongs to this dashboard.
+                    # Not one whose data they can't open: they may move or remove it,
+                    # not edit what it draws, so the menu doesn't offer it (X2-5).
                     "edit_url": reverse("dashboards_card_edit", kwargs=where)
-                    if can_edit and cell.get("id") and (not saved or (card is not None and card.can_edit(user)))
+                    if can_edit
+                    and cell.get("id")
+                    and (not saved or (card is not None and card.can_edit(user)))
+                    and not cell_unreadable(cell, user)
                     else "",
                     "metric_url": reverse("dashboards_metric_detail", kwargs={"key": cell["metric"]})
                     if metric is not None and metric.can_view(user)
@@ -998,6 +1004,13 @@ class DashboardCardEditView(LoginRequiredMixin, View):
                     ]
                 else:
                     fresh.update({k: current[k] for k in ("x", "y", "w", "h") if k in current})
+                    if same_design(current, fresh):
+                        # Only the title changed: keep the stored design byte for byte, so a
+                        # card stored before a rule tightened can still be renamed (X2-9).
+                        fresh = {
+                            **{k: v for k, v in current.items() if k != "title"},
+                            **({"title": fresh["title"]} if fresh.get("title") else {}),
+                        }
                     before = dashboard.layout
                     dashboard.layout = [fresh if c.get("id") == cell_id else c for c in before]
                     try:
@@ -1011,7 +1024,19 @@ class DashboardCardEditView(LoginRequiredMixin, View):
                         problems = [re.sub(r"^layout\[\d+\]\.?:?\s*", "", str(m)) for m in found]
                     else:
                         return JsonResponse({"ok": True})
-        form = self._cell_form(request, dashboard, {"name": title, "type": kind, "metric": metric, "options": options})
+        # Everything the person typed comes back, the card's own source too, so
+        # "Save again" after a conflict saves what they built (X2-1).
+        typed: dict[str, Any] = {"name": title, "type": kind, "metric": metric, "options": options}
+        for key in SOURCE_KEYS:
+            if key == "filter_tree":
+                try:
+                    tree_typed = json.loads(posted.get("filter_tree") or "{}")
+                except ValueError:
+                    tree_typed = {}
+                typed[key] = tree_typed if isinstance(tree_typed, dict) else {}
+            else:
+                typed[key] = posted.get(key, "").strip()
+        form = self._cell_form(request, dashboard, typed)
         form.cell_errors = problems
         # A conflict re-opens on the card as it is now (its new version), keeping what was typed.
         return self._render(request, dashboard, cell, None, form, status=409 if conflict else 422)
@@ -2017,6 +2042,17 @@ class MetricCRUDView(_OwnedCRUD):
     link_field = "name"
     field_transforms = {"owner": _owner_cell, "updated_at": "localtime"}
     url_base = "dashboards/metrics"
+
+    @classmethod
+    def api_row_for(cls, request: HttpRequest, data: dict[str, Any]) -> dict[str, Any]:
+        """A metric over data the reader can't open reads without its filter (its
+        values spell out that data: X1-7), marked restricted, as a dashboard's
+        restricted card does. Output only."""
+        metric = Metric.objects.filter(key=data.get("key") or "").first()
+        if metric is not None and not may_read(metric, getattr(request, "user", None)):
+            data.pop("filter_tree", None)
+            data["restricted"] = True
+        return data
     # A list row carries the definition too, so an agent or a frontend can draw
     # (or check) metrics without one detail read each (C3-4).
     api_extra_fields = [
@@ -2236,8 +2272,19 @@ class DashboardCRUDView(_OwnedCRUD):
         "list_dashboard_components (metric_group needs options.dimension, text options.markdown, widget "
         "options.widget). default_period = a period key or blank; visibility = personal|shared. "
         "cover_image is the dashboard's picture: read-only here (its URL), uploaded as multipart over REST. "
-        "dashboard_add_card appends one card without rewriting the layout"
+        "A layout write replaces the whole list: send version = what get_dashboard returned, and a dashboard "
+        "changed since you read it is refused (conflict; REST 409) instead of undoing that change — read it "
+        "again and reapply (version is ignored on create). To change one card use dashboard_update_card; "
+        "dashboard_add_card / dashboard_remove_card add or remove one without rewriting the layout"
     )
+    mcp_field_descriptions = {
+        "version": "The version get_dashboard returned. Send it with layout: if the dashboard changed since, "
+        "the write is refused (conflict) rather than undoing that change. Ignored on create."
+    }
+    # The refusal a stale `version` gets on PUT/PATCH (OpenAPI; X1-2).
+    api_update_responses = {
+        "409": "The dashboard changed since the version you sent; nothing was saved. Read it again and reapply."
+    }
 
 
 class ReportCRUDView(_OwnedCRUD):
@@ -3216,6 +3263,20 @@ class ComponentCRUDView(_OwnedCRUD):
     search_fields = ["name", "key", "description", "metric", "dataset", "type", "tags"]
     ordering_fields = ["name", "type", "metric", "dataset", "updated_at"]
     api_extra_fields = ["key", "visibility", "owner", "created_by", "created_at", "updated_at", "provided_by"]
+
+    @classmethod
+    def api_row_for(cls, request: HttpRequest, data: dict[str, Any]) -> dict[str, Any]:
+        """A saved card over data the reader can't open reads like a restricted
+        card: no filter, no options (X1-7). Output only."""
+        from .boards import cell_unreadable
+
+        component = Component.objects.filter(key=data.get("key") or "").first()
+        if component is not None and cell_unreadable(component.as_cell(), getattr(request, "user", None)):
+            data.pop("filter_tree", None)
+            data.pop("options", None)
+            data["restricted"] = True
+        return data
+
     mcp_singular = "component"
     mcp_plural = "components"
     mcp_lookup_field = "key"

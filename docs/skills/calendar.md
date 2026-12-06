@@ -116,11 +116,10 @@ Both go in an app's `datasets.py` (autodiscovered with `views.py`). Rules:
   With `@calendar_dataset`, `access` is the dataset's tier too (`authenticated`
   = the dataset's `auth`) when the function takes no `request`, so metrics and
   dashboards can use it in one declaration. A function that takes `request`
-  (row-scoped) keeps its dataset staff. Opened with `dataset_access="auth"`, its
-  rows still differ by who asks, so a shared goal list's saved history over it
-  is shown only to the person it was captured as (see `dashboards.md`, *Goal
-  history over per-person data*). `dataset_access=` sets the dataset's tier
-  explicitly either way.
+  (row-scoped) keeps its dataset staff unless `dataset_access="auth"` opens it.
+  Either way a shared goal list's saved history over it (captured as its maker)
+  shows its numbers only to the maker: the dataset counts as per-person
+  (`per_user`, guessed from the `request` argument).
 - A spec whose dataset never registered (bundled set off, typo) is simply
   absent from `iter_calendars()`; `get_calendar(key)` returns `None`.
 
