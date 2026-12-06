@@ -1243,11 +1243,12 @@ class Dataset:
                 continue
             if sep and base in types and lookup in self.column_lookups(base):
                 if lookup == "ne":
-                    problems.extend(self._bad_choice(base, raw))
+                    problems.extend(self._bad_choice(base, raw, key=key))
                 continue
             if sep and base in types:
                 takes = ", ".join(f"{base}__{x}" for x in self.column_lookups(base)) or "none"
-                problems.append(f"{key}: {base!r} ({types[base]}) has no {lookup!r} lookup; it takes {takes}")
+                kind = self._column_kind(base, types[base])
+                problems.append(f"{key}: {base!r} ({kind}) has no {lookup!r} lookup; it takes {takes}")
             else:
                 problems.append(self._not_a_filter(key, types, options))
         return problems
@@ -1273,7 +1274,24 @@ class Dataset:
             + f"; filters: {', '.join(sorted(types))} (and their lookups); options: {', '.join(options)}"
         )
 
-    def _bad_choice(self, name: str, raw: Any) -> list[str]:
+    def _column_kind(self, name: str, typ: str) -> str:
+        """What a column holds, as a person would say it: its schema type,
+        except a duration or a UUID field, which the schema types "string"."""
+        from django.db import models as _m
+
+        try:
+            field = self.model._meta.get_field(name)
+        except Exception:  # noqa: BLE001 — a computed column: its declared type
+            return typ
+        if isinstance(field, _m.DurationField):
+            return "duration"
+        if isinstance(field, _m.UUIDField):
+            return "uuid"
+        return typ
+
+    def _bad_choice(self, name: str, raw: Any, *, key: Optional[str] = None) -> list[str]:
+        """A value column *name*'s choices can't hold, reported under the key
+        the caller sent (``status__ne``, not ``status``)."""
         if raw in (None, "") or (isinstance(raw, str) and raw.strip() == EMPTY_CHOICE):
             return []
         try:
@@ -1285,7 +1303,7 @@ class Dataset:
         allowed = [str(k) for k, _label in choices]
         if str(raw).strip() in allowed:
             return []
-        return [f"{name}: {raw!r} isn't one of its values ({', '.join(allowed)})"]
+        return [f"{key or name}: {raw!r} isn't one of {name}'s values ({', '.join(allowed)})"]
 
     def column_lookups(self, name: str) -> tuple[str, ...]:
         """The flat lookup suffixes column *name* takes (``schema()``'s
