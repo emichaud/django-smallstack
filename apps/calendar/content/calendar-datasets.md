@@ -34,9 +34,10 @@ Every keyword `@dataset` accepts passes straight through (`label`,
 says who sees the calendar. For a function that takes no `request` (the same rows for
 everyone) it also says who may build metrics and dashboards on the dataset
 (`"authenticated"` is the dataset's `"auth"`). A function that takes `request` scopes rows
-per person, and a shared goal list's history is captured as one person and shown to others,
-so its dataset stays staff unless you pass `dataset_access="auth"` (and accept that a shared
-capture shows its maker's count). `dataset_access` always sets the dataset's tier apart.
+per person, so its dataset stays staff unless you pass `dataset_access="auth"`. Opened that
+way, a shared goal list's saved history over it is shown only to the person it was captured as;
+other members see "captured as someone else" and their own live value. `dataset_access`
+always sets the dataset's tier apart.
 The calendar-specific ones are:
 
 | Keyword | Meaning |

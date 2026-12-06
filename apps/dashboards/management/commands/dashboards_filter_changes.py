@@ -146,8 +146,11 @@ def counts(dataset: str, tree: Any) -> tuple[int | str, int | str] | str:
         old_q = compile_filter_tree(legacy_tree(tree, types), columns=types, filterable=set(types), text_columns=set())
         base = ds._queryset(None)
         old: int | str = (base.filter(old_q) if old_q is not None else base).count()
-    except Exception as exc:  # noqa: BLE001 — the 0.34.1 reading may not be expressible now
-        old = f"? (the 0.34.1 count can't be evaluated: {type(exc).__name__}: {exc})"
+    except Exception as exc:  # noqa: BLE001 — 0.34.1 couldn't count it either
+        # The 0.34.1 reading of a value the old rules couldn't coerce (a duration
+        # given as text, a related row by name) raises here as it did there: the
+        # card showed an error. That's a change to report, not a filter to fix.
+        old = f"an error ({type(exc).__name__}: {exc})"
     return old, new
 
 
