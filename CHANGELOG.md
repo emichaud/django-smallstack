@@ -30,7 +30,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - Cards whose stored filter the new value rules refuse stay on the dashboard as stored, and `dashboard_snapshot` / `GET …/values/` list their `problems`. Fix them one at a time with `dashboard_update_card` or Edit card.
 - `--pressed-border` is now a darker (light themes) or lighter (dark themes) mix of the accent. Pages that used it for a border keep working, with more contrast.
 - A filter tree stored with `"value": "__empty__"` (possible only on this unreleased branch) no longer saves; use `isnull`.
-- An agent that writes a whole layout should send the `version` it read; without it, the write still replaces the whole layout.
+- An agent that writes a whole layout should send the `version` it read; without it, the write still replaces the whole layout. `version` is optional in this release so existing clients keep working, and is planned to become required in the next minor release: send it now.
 - A goal list's saved history over an `access="auth"` dataset whose function takes `request` now hides values from everyone except the list's maker (or owner). Declare `@dataset(per_user=False)` if the rows are the same for everyone who may read them.
 
 ### Added
