@@ -106,3 +106,22 @@ def test_a_filter_that_cant_be_applied_is_named_not_fatal(seeded):
         [Metric(key="broken", name="B", dataset=KEY, agg="count", filter_tree={"field": "nope", "op": "=", "value": 1})]
     )
     assert "can't be applied" in _run()
+
+
+# -- T1-8: sc new metric without --user says what's missing ----------------------------------------
+
+
+def test_sc_new_metric_without_user_says_to_pass_user(seeded, django_user_model):
+    from django.core.management.base import CommandError
+
+    with pytest.raises(CommandError) as exc:
+        call_command("sc", "new", "metric", "--name=X", "--key=fc_x", f"--dataset={KEY}", "--agg=count")
+    assert "pass --user <username>" in str(exc.value)
+
+    django_user_model.objects.create_superuser(username="fc_admin", email="fc@example.com", password="x")
+    out = StringIO()
+    call_command(
+        "sc", "new", "metric", "--name=X", "--key=fc_x", f"--dataset={KEY}", "--agg=count", "--user", "fc_admin",
+        stdout=out,
+    )
+    assert Metric.objects.filter(key="fc_x").exists()
