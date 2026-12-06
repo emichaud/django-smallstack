@@ -153,11 +153,17 @@ def board_values(
     ``values`` hook gives (a chart's groups or series, a table's rows, a
     calendar's events), ``restricted`` or ``error``. What an agent reads to
     check the dashboard it built."""
+    from .components import layout_problems
+
     out = []
+    # A card stored before a rule tightened (V1-4) says what is wrong with it.
+    broken = layout_problems(dashboard.layout, owner_id=dashboard.owner_id)
     for cell in dashboard.layout:
         if not isinstance(cell, dict) or (only is not None and cell.get("id") != only):
             continue
         entry = cell_definition(cell)
+        if cell.get("id") in broken:
+            entry["problems"] = broken[cell["id"]]
         ct = get_component_type(str(cell.get("type", "")))
         metric = cell_source(cell)
         if metric is not None and is_inline(metric):
