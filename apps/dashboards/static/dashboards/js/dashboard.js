@@ -5,10 +5,11 @@
  * loads itself over htmx (hx-trigger="load[, every Ns]"), so this file has
  * nothing to do with values.
  *
- * Edit mode: the grid becomes draggable/resizable; Add/Remove mutate a local
+ * Edit mode: the grid becomes draggable/resizable; Remove mutates a local
  * copy of the layout; Save posts the WHOLE layout to d/<slug>/layout/, where
  * Dashboard.clean() validates it (one write, client state authoritative), and
- * reloads so every cell re-renders from the saved state.
+ * reloads so every cell re-renders from the saved state. Add card saves too
+ * (the server draws the new card) but reloads into edit mode (?arrange=<id>).
  *
  * A card's menu (the ⋯ at its corner) works without edit mode: Edit card opens
  * the component builder for that one card in a dialog (d/<slug>/cards/<id>/edit/)
@@ -108,8 +109,13 @@
             return out;
         }
 
+        // A new card needs the server to draw it, so adding one saves (the
+        // arrangement so far too) and reloads — back in edit mode, at the new
+        // card, so arranging goes on and ends with Save layout.
         function save(extra) {
             showErrors([]);
+            var before = {};
+            layout.forEach(function (cell) { before[cell.id] = true; });
             return fetch(page.dataset.layoutUrl, {
                 method: "POST",
                 headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
@@ -118,10 +124,36 @@
             }).then(function (resp) {
                 return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
             }).then(function (r) {
-                if (r.ok) { window.location.reload(); return true; }
+                if (r.ok) {
+                    if (extra) {
+                        var added = (r.data.layout || []).find(function (c) { return c.id && !before[c.id]; });
+                        var url = new URL(window.location.href);
+                        url.searchParams.set("arrange", added ? added.id : "1");
+                        history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+                    }
+                    window.location.reload();
+                    return true;
+                }
                 showErrors(r.data.errors || ["Unknown error"]);
                 return false;
             }).catch(function () { showErrors(["Network error — try again."]); return false; });
+        }
+
+        // Back from adding a card: edit mode on, the new card in view. The
+        // marker leaves the address at once, so Cancel or a refresh shows the
+        // dashboard as saved.
+        function resumeArranging() {
+            var url = new URL(window.location.href);
+            var added = url.searchParams.get("arrange");
+            if (added === null) return;
+            url.searchParams.delete("arrange");
+            history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+            setEditing(true);
+            var item = added && added !== "1" && gridEl().querySelector('.grid-stack-item[gs-id="' + CSS.escape(added) + '"]');
+            if (!item) return;
+            item.classList.add("dash-just-added");
+            item.scrollIntoView({ block: "center", behavior: "smooth" });
+            setTimeout(function () { item.classList.remove("dash-just-added"); }, 2400);
         }
 
         editorApi = {
@@ -147,6 +179,8 @@
         });
 
         function gridEl() { return document.getElementById("dash-grid"); }
+
+        resumeArranging();
 
         // -- Add card dialog -------------------------------------------------
         var dialog = document.getElementById("dash-add-dialog");
