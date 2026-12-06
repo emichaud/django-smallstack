@@ -175,6 +175,10 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - Editing a saved card, or deleting a metric, no longer undoes a settings change made at the same moment on the dashboards that show it.
 - A settings conflict names fields as the page does, and two people making the same change isn't a conflict.
 - Typing a linked row's name as shown finds it even when another row's name shares a part of it ("Guide (v3)" beside "Release v3 notes"), and finds it while you're still typing ("Guide (v").
+- A settings save no longer rewrites a field the person didn't touch. A multi-line description changed by someone else at the same moment is kept, and it is no longer rewritten with Windows line endings.
+- Editing a saved card while a dashboard that shows it is being deleted no longer fails.
+- Saving a dashboard's settings while one of its metrics is being deleted no longer fails.
+- Settings conflicts name fields as the page does ("Address", "Refresh every (seconds)").
 
 ## [0.34.1] - 2026-12-05
 
