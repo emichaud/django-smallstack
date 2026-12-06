@@ -109,11 +109,16 @@ def refresh_placed_copies(sender: type[Component], instance: Component, created:
         return
     from django.core.exceptions import ValidationError
 
-    for board in _boards_placing(instance.key):
+    for placing in _boards_placing(instance.key):
         try:
-            board.save()
+            with transaction.atomic():
+                # The board as stored now, locked to the write, and only its layout
+                # written (re-expanded with the card's new definition): a settings
+                # change made meanwhile stays (Q2-4).
+                board = Dashboard.objects.select_for_update().get(pk=placing.pk)
+                board.save(update_fields=["layout", "updated_at"])
         except ValidationError:
-            logger.warning("dashboard %s kept its copy of card %s: the edit doesn't fit it", board.slug, instance.key)
+            logger.warning("dashboard %s kept its copy of card %s: the edit doesn't fit it", placing.slug, instance.key)
 
 
 @receiver(post_delete, sender=Component)

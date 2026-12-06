@@ -126,3 +126,115 @@ def test_the_same_field_changed_on_two_pages_is_refused_with_a_reload_link(staff
     html = resp.content.decode()
     assert resp.status_code == 200 and "since you opened this page" in html and "Reload this page" in html
     assert Dashboard.objects.get(pk=board.pk).name == "A's name"
+
+
+# -- Q2-1: `opened` checked strictly, and kept off the agent surfaces -----------------
+
+
+@pytest.mark.parametrize("bad", [{"name": "x"}, ["a"], 5, "[" * 50000, '{"name": ["x"]}', '{"colour": "x"}'])
+def test_rest_refuses_a_malformed_opened_with_a_400_never_a_500(staff, board, bad):
+    raw = APIToken.create_token(user=staff, name="t", access_level="staff")[1]
+    rest = Client(headers={"authorization": f"Bearer {raw}"})
+    resp = rest.patch(
+        f"/smallstack/api/dashboards/boards/{board.pk}/",
+        json.dumps({"opened": bad, "description": "d"}),
+        "application/json",
+    )
+    assert resp.status_code == 400 and "opened" in json.dumps(resp.json()), resp.content[:300]
+    resp = rest.post(
+        "/smallstack/api/dashboards/boards/", json.dumps({"name": "q2", "opened": bad}), "application/json"
+    )
+    assert resp.status_code == 400, resp.content[:300]
+
+
+def test_the_settings_page_refuses_a_malformed_opened_as_a_form_error(staff, board):
+    page = Client()
+    page.force_login(staff)
+    fields = _open(page, board)
+    resp = _save(page, board, fields, opened="[" * 50000, name="x")
+    assert resp.status_code == 200 and "opened:" in resp.content.decode()
+    assert Dashboard.objects.get(pk=board.pk).name == "Q11"
+
+
+def test_opened_isnt_offered_to_agents(staff, board, client):
+    spec = client.get("/api/schema/openapi.json").json()
+    assert "opened" not in spec["components"]["schemas"]["Dashboard"]["properties"]
+    raw = APIToken.create_token(user=staff, name="t2", access_level="staff")[1]
+    rest = Client(headers={"authorization": f"Bearer {raw}"})
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    tools = {t["name"]: t for t in rest.post("/mcp", json.dumps(body), "application/json").json()["result"]["tools"]}
+    assert "opened" not in tools["update_dashboard"]["inputSchema"]["properties"]
+    assert "opened" not in tools["create_dashboard"]["inputSchema"]["properties"]
+    args = {"slug": board.slug, "description": "d", "opened": {}}
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "update_dashboard", "arguments": args},
+    }
+    out = rest.post("/mcp", json.dumps(body), "application/json").json()
+    assert "result" in out and out["result"]["isError"] is True  # refused as an unknown argument, not an internal error
+
+
+# -- Q2-3: the audit record names only what this person changed --------------------
+
+
+def test_the_audit_record_of_a_merged_save_lists_only_the_persons_change(staff, board):
+    from django.contrib.admin.models import LogEntry
+
+    page = Client()
+    page.force_login(staff)
+    opened = _open(page, board)
+    raw = APIToken.create_token(user=staff, name="t3", access_level="staff")[1]
+    rest = Client(headers={"authorization": f"Bearer {raw}"})
+    rest.patch(
+        f"/smallstack/api/dashboards/boards/{board.pk}/",
+        json.dumps({"description": "agent", "tags": "ops", "visibility": "personal"}),
+        "application/json",
+    )
+    assert _save(page, board, opened, name="Person's name").status_code in (200, 302)
+    entry = LogEntry.objects.filter(object_id=str(board.pk)).order_by("-id").first()
+    assert entry is not None
+    assert json.loads(entry.change_message) == [{"changed": {"fields": ["Name"]}}], entry.change_message
+
+
+# -- Q2-5: the recheck under the row lock is what stops a same-field race ----------
+
+
+def test_the_same_field_saved_meanwhile_is_refused_by_the_recheck_inside_the_save(staff, board, monkeypatch):
+    from apps.dashboards import forms as dashboard_forms
+
+    page = Client()
+    page.force_login(staff)
+    opened = _open(page, board)
+    original = dashboard_forms.DashboardForm.clean
+
+    def clean(self):
+        cleaned = original(self)  # the page's early check passes: nothing moved yet
+        Dashboard.objects.filter(pk=board.pk).update(name="Saved meanwhile")  # a second page's save lands
+        return cleaned
+
+    monkeypatch.setattr(dashboard_forms.DashboardForm, "clean", clean)
+    resp = _save(page, board, opened, name="Mine")
+    html = resp.content.decode()
+    assert resp.status_code == 200 and "since you opened this page" in html and "Reload this page" in html
+    assert Dashboard.objects.get(pk=board.pk).name == "Saved meanwhile"
+
+
+# -- Q2-6: the message names fields as the page does; the same choice isn't a conflict --
+
+
+def test_a_conflict_names_the_fields_label_and_the_same_choice_isnt_one(staff, board):
+    a, b = Client(), Client()
+    a.force_login(staff)
+    b.force_login(staff)
+    page_a, page_b = _open(a, board), _open(b, board)
+    _save(a, board, page_a, default_period="mtd")
+    html = _save(b, board, page_b, default_period="last_7").content.decode()
+    error = html[html.index("since you opened this page") - 120 : html.index("since you opened this page")]
+    assert "default period" in error and "default_period" not in error
+    page_c, page_d = _open(a, board), _open(b, board)
+    assert _save(a, board, page_c, visibility="personal").status_code in (200, 302)
+    resp = _save(b, board, page_d, visibility="personal")  # the same choice: not a conflict
+    assert "since you opened this page" not in resp.content.decode()
+    assert Dashboard.objects.get(pk=board.pk).owner == staff
