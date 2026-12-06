@@ -895,8 +895,9 @@ class Dashboard(OwnedModel):
             cell_id = cell.get("id") if isinstance(cell, dict) else None
             if cell_id in kept:
                 # As stored, where the write put it.
-                placed = {k: cell[k] for k in _PLACEMENT if k in cell}
-                out.append({**before_cells[cell_id], **placed})
+                placed = {k: cell[k] for k in _FORGIVEN if k in cell}
+                kept_cell = {k: v for k, v in before_cells[cell_id].items() if k != "title"}
+                out.append({**kept_cell, **placed})
                 if pending and pending[0].get("id") == cell_id:
                     pending.pop(0)  # its partly-normalised copy
             elif pending:
@@ -914,6 +915,9 @@ class Dashboard(OwnedModel):
 
 
 _PLACEMENT = ("x", "y", "w", "h")
+#: What a card stored with a problem may still change without the problem
+#: blocking the write: where it sits, and its title (X2-9).
+_FORGIVEN = (*_PLACEMENT, "title")
 
 STALE_LAYOUT_MESSAGE = (
     "This dashboard changed since you read it, so nothing was saved: read it again (get_dashboard, or GET "
@@ -922,8 +926,8 @@ STALE_LAYOUT_MESSAGE = (
 
 
 def _unplaced(cell: Any) -> Any:
-    """*cell* without where it sits: what a card is, whatever its place."""
-    return {k: v for k, v in cell.items() if k not in _PLACEMENT} if isinstance(cell, dict) else cell
+    """*cell* without where it sits and what it's called: what a card draws."""
+    return {k: v for k, v in cell.items() if k not in _FORGIVEN} if isinstance(cell, dict) else cell
 
 
 def _raw_cell(raw: list[Any], cell_id: Any) -> Any:

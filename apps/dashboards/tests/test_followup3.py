@@ -116,3 +116,88 @@ def test_a_broken_saved_metric_cards_reason_is_under_problems(admin):
     _rest, call = _agent(admin)
     cell = call("dashboard_snapshot", dashboard="x19")[1]["cells"][0]
     assert cell["problems"] and cell["problems"] == cell["result"]["problems"]
+
+
+# -- X2: the Edit card dialog's refusals keep what was typed; broken cards rename ----
+
+REQ = {"dataset": "smallstack_requests", "agg": "count", "period_field": "timestamp"}
+
+
+def test_a_conflict_reopens_the_dialog_with_the_dataset_and_filter_typed(admin):
+    # X2-1: the re-rendered form lost the card's own source, so Save again was a 422.
+    from apps.dashboards.boards import card_version
+
+    tree0 = {"field": "status_code", "op": ">=", "value": 400}
+    cell = {"id": "c1", "type": "metric", **REQ, "filter_tree": tree0, "x": 0, "y": 0, "w": 3, "h": 2}
+    Dashboard(name="X21", slug="x21", layout=[cell]).save()
+    page = Client()
+    page.force_login(admin)
+    version = card_version(Dashboard.objects.get(slug="x21").cell("c1"))
+    _rest, call = _agent(admin)
+    call(
+        "dashboard_update_card",
+        dashboard="x21",
+        cell_id="c1",
+        filter_tree={"field": "status_code", "op": ">=", "value": 500},
+    )
+    typed_tree = {"field": "status_code", "op": ">=", "value": 404}
+    post = {
+        "type": "metric",
+        "name": "Mine",
+        "metric": "",
+        **REQ,
+        "filter_tree": json.dumps(typed_tree),
+        "options": "{}",
+    }
+    resp = page.post("/smallstack/dashboards/d/x21/cards/c1/edit/", {**post, "card_version": version})
+    html = resp.content.decode()
+    assert resp.status_code == 409
+    assert 'value="smallstack_requests" selected' in html or "smallstack_requests" in html
+    import re
+
+    tree_input = re.search(r'name="filter_tree"[^>]*>', html).group(0)
+    assert "404" in tree_input and "500" not in tree_input  # the filter the person built, not the agent's
+    newest = card_version(Dashboard.objects.get(slug="x21").cell("c1"))
+    assert newest in html  # Save again saves against the newest version
+    resp = page.post("/smallstack/dashboards/d/x21/cards/c1/edit/", {**post, "card_version": newest})
+    assert resp.status_code == 200, resp.content.decode()[:500]
+    saved = Dashboard.objects.get(slug="x21").cell("c1")
+    assert saved["filter_tree"] == typed_tree and saved["title"] == "Mine"
+
+
+def test_the_menu_offers_no_edit_card_on_a_card_you_cant_read(carol):
+    # X2-5
+    cell = {"id": "u1", "type": "metric", "title": "Odd", **HIDDEN_SOURCE, "x": 0, "y": 0, "w": 3, "h": 2}
+    Dashboard(
+        name="X25",
+        slug="x25",
+        layout=[cell, {"id": "n1", "type": "text", "options": {"markdown": "hi"}, "x": 3, "y": 0, "w": 3, "h": 2}],
+    ).save()
+    page = Client()
+    page.force_login(carol)
+    html = page.get("/smallstack/dashboards/d/x25/").content.decode()
+    assert "/cards/n1/edit/" in html and "/cards/u1/edit/" not in html
+
+
+def test_a_broken_card_can_be_renamed_on_every_road(admin):
+    # X2-9: its own card with a refused filter could be moved, not retitled.
+    bad = {"field": "start_time", "op": "=", "value": "25:00"}
+    d = Dashboard(name="X29", slug="x29", layout=[])
+    d.save()
+    ev = {"dataset": "smallstack_events", "agg": "count", "measure": "", "period_field": "start_date"}
+    cell = {"id": "b3", "type": "metric", **ev, "filter_tree": bad, "options": {}, "x": 0, "y": 0, "w": 3, "h": 2}
+    Dashboard.objects.filter(pk=d.pk).update(layout=[cell])
+    rest, call = _agent(admin)
+    resp = rest.patch(
+        "/smallstack/dashboards/api/boards/x29/cells/b3/", json.dumps({"title": "Late"}), "application/json"
+    )
+    assert resp.status_code == 200, resp.json()
+    is_error, out = call("dashboard_update_card", dashboard="x29", cell_id="b3", title="Later")
+    assert is_error is False, out
+    page = Client()
+    page.force_login(admin)
+    post = {"type": "metric", "name": "Latest", "metric": "", **ev, "filter_tree": json.dumps(bad), "options": "{}"}
+    resp = page.post("/smallstack/dashboards/d/x29/cards/b3/edit/", post)
+    assert resp.status_code == 200, resp.content.decode()[:400]
+    stored = Dashboard.objects.get(slug="x29").cell("b3")
+    assert stored["title"] == "Latest" and stored["filter_tree"] == bad

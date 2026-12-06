@@ -544,13 +544,22 @@
             p.textContent = text;
             body.replaceChildren(p);
         }
-        function mount(html) {
+        function mount(html, refused) {
             body.innerHTML = html;  // our own template, from our own server
             body.scrollTop = 0;
             var start = window.SmallStackDashboards && window.SmallStackDashboards.startComponentBuilder;
             if (start) start();
             var form = body.querySelector("#cb-form");
             if (!form) return;
+            if (refused) {
+                // Back with why it wasn't saved: keyboard focus goes to the reason, not
+                // to the page behind the dialog (X2-4).
+                var reason = form.querySelector(".crud-form-errors") || form.querySelector("input, select, textarea");
+                if (reason) {
+                    if (!reason.matches("input, select, textarea")) reason.setAttribute("tabindex", "-1");
+                    reason.focus();
+                }
+            }
             body.querySelectorAll("[data-card-cancel]").forEach(function (b) {
                 b.addEventListener("click", function () { dialog.close(); });
             });
@@ -568,14 +577,19 @@
                     if (resp.ok && json) { window.location.reload(); return null; }
                     // 422: what was wrong; 409: the card changed meanwhile (W3-3). Either way the
                     // dialog comes back with what was typed and the reason.
-                    if (resp.status === 422 || resp.status === 409) return resp.text().then(mount);
-                    throw new Error("not saved");
-                }).catch(function () {
+                    if (resp.status === 422 || resp.status === 409) {
+                        return resp.text().then(function (html) { mount(html, true); });
+                    }
+                    // 404: the card itself went away while the dialog was open (X2-3).
+                    throw new Error(resp.status === 404 ? "removed" : "not saved");
+                }).catch(function (err) {
                     if (saveBtn) saveBtn.disabled = false;
                     var line = form.querySelector(".cb-dialog-failed") || document.createElement("p");
                     line.className = "crud-error cb-dialog-failed";
                     line.setAttribute("role", "alert");
-                    line.textContent = "The card wasn't saved. Check your connection and try again.";
+                    line.textContent = err && err.message === "removed"
+                        ? "This card was removed from the dashboard while you edited it, so there is nothing to save it to. Close this and reload the dashboard."
+                        : "The card wasn't saved. Check your connection and try again.";
                     var actions = form.querySelector(".cb-dialog-actions");
                     if (actions) actions.appendChild(line);
                 });

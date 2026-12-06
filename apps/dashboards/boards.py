@@ -431,6 +431,21 @@ def layout_version(layout: Any) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
+def same_design(stored: dict[str, Any], posted: dict[str, Any]) -> bool:
+    """Whether *posted* (the Edit card dialog's card) draws what *stored* does:
+    the same type, source and options, blanks and defaults read alike."""
+
+    def norm(value: Any) -> Any:
+        return None if value in (None, "", {}, []) else value
+
+    keys = ("type", "metric", *SOURCE_KEYS, "options")
+    if any(norm(stored.get(k)) != norm(posted.get(k)) for k in keys if k != "agg"):
+        return False
+    return (stored.get("agg") or "count") == (posted.get("agg") or "count") or not (
+        stored.get("dataset") or posted.get("dataset")
+    )
+
+
 def card_version(cell: Any) -> str:
     """One card's fingerprint without its place and size: what the Edit card
     dialog opened on (W3-3). Moving a card meanwhile isn't a conflict."""

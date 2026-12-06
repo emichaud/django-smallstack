@@ -82,6 +82,7 @@ from .boards import (
     placement_counts,
     readable_layout,
     render_cell,
+    same_design,
     set_sharing,
     share_payload,
     system_dashboard,
@@ -683,8 +684,13 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
                     "label": cell.get("title") or cell.get("name") or type_label,
                     # A saved card is edited where it's placed only by someone who may
                     # edit the card itself; any other card belongs to this dashboard.
+                    # Not one whose data they can't open: they may move or remove it,
+                    # not edit what it draws, so the menu doesn't offer it (X2-5).
                     "edit_url": reverse("dashboards_card_edit", kwargs=where)
-                    if can_edit and cell.get("id") and (not saved or (card is not None and card.can_edit(user)))
+                    if can_edit
+                    and cell.get("id")
+                    and (not saved or (card is not None and card.can_edit(user)))
+                    and not cell_unreadable(cell, user)
                     else "",
                     "metric_url": reverse("dashboards_metric_detail", kwargs={"key": cell["metric"]})
                     if metric is not None and metric.can_view(user)
@@ -998,6 +1004,13 @@ class DashboardCardEditView(LoginRequiredMixin, View):
                     ]
                 else:
                     fresh.update({k: current[k] for k in ("x", "y", "w", "h") if k in current})
+                    if same_design(current, fresh):
+                        # Only the title changed: keep the stored design byte for byte, so a
+                        # card stored before a rule tightened can still be renamed (X2-9).
+                        fresh = {
+                            **{k: v for k, v in current.items() if k != "title"},
+                            **({"title": fresh["title"]} if fresh.get("title") else {}),
+                        }
                     before = dashboard.layout
                     dashboard.layout = [fresh if c.get("id") == cell_id else c for c in before]
                     try:
@@ -1011,7 +1024,19 @@ class DashboardCardEditView(LoginRequiredMixin, View):
                         problems = [re.sub(r"^layout\[\d+\]\.?:?\s*", "", str(m)) for m in found]
                     else:
                         return JsonResponse({"ok": True})
-        form = self._cell_form(request, dashboard, {"name": title, "type": kind, "metric": metric, "options": options})
+        # Everything the person typed comes back, the card's own source too, so
+        # "Save again" after a conflict saves what they built (X2-1).
+        typed: dict[str, Any] = {"name": title, "type": kind, "metric": metric, "options": options}
+        for key in SOURCE_KEYS:
+            if key == "filter_tree":
+                try:
+                    tree_typed = json.loads(posted.get("filter_tree") or "{}")
+                except ValueError:
+                    tree_typed = {}
+                typed[key] = tree_typed if isinstance(tree_typed, dict) else {}
+            else:
+                typed[key] = posted.get(key, "").strip()
+        form = self._cell_form(request, dashboard, typed)
         form.cell_errors = problems
         # A conflict re-opens on the card as it is now (its new version), keeping what was typed.
         return self._render(request, dashboard, cell, None, form, status=409 if conflict else 422)
