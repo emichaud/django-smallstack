@@ -47,8 +47,8 @@ dataset*, never a number. The reason is in `problems`: per card in `dashboard_sn
 `GET …/boards/<slug>/values/` (REST), in `metric_value` / `metric_preview`, and on each
 `can't be applied: <reason>` line of `dashboards_filter_changes` (`can't be evaluated: <reason>` when
 counting it fails). A **metric** with such a filter can't be saved at all, a rename included,
-until its filter is fixed. A **saved card** can still be renamed or retitled; changing its filter
-is refused until the new filter is valid.
+until its filter is fixed. A **card** (a dashboard's own card or a saved card) can still be moved,
+resized, renamed or retitled; changing its filter is refused until the new filter is valid.
 
 **Migration.**
 
@@ -60,7 +60,10 @@ is refused until the new filter is valid.
    with the rows before and after, and changes nothing (`--all` lists the unchanged too):
    ```
    metric jan_orders (orders): Placed between 2026-01-01 and 2026-01-31: 41 → 44 rows
+   metric far_future (orders): Placed ≤ 9999-12-31 23:59: an error (OverflowError: …) → 20 rows
    ```
+   A line that starts `an error (…)` is a filter 0.34.1 couldn't count (its card showed an error)
+   that counts now: a change, like the others.
 2. For each changed count, decide which is meant. The new count is usually what the filter said; to keep the
    old one, write the time: `between 2026-01-01 and 2026-01-30` (or `< 2026-01-31`),
    `= 2026-01-31T00:00`, `> 2026-01-31T00:00`, `<= 2026-01-31T00:00`.

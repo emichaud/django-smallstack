@@ -233,6 +233,9 @@ def is_empty(tree: object) -> bool:
 # -- value coercion -----------------------------------------------------------
 
 
+# A leaf without a value: what to send instead, in the API's and the builder's words.
+_VALUE_REQUIRED = "a value is required (to match empty values use op 'isnull', \"is empty\" in the condition builder)"
+
 class _Bad(Exception):
     """Internal: a value couldn't be coerced (message is the reason)."""
 
@@ -240,7 +243,7 @@ class _Bad(Exception):
 def _coerce(value: Any, col_type: str) -> Any:
     """Coerce one leaf value to the column's Python type (raises ``_Bad``)."""
     if value is None or (isinstance(value, str) and not value.strip()):
-        raise _Bad("a value is required (use op 'isnull' to match empty)")
+        raise _Bad(_VALUE_REQUIRED)
     if col_type in _DATE_TYPES:
         return _coerce_date(value, col_type)
     if col_type == "time":
@@ -550,7 +553,7 @@ class _Compiler:
         the database needs; without it, the values as written."""
         keep: Callable[[Any], Any] = _clamp if clamp else (lambda v: v)
         if value is None or (isinstance(value, str) and not value.strip()):
-            raise _Bad("a value is required (use op 'isnull' to match empty)")
+            raise _Bad(_VALUE_REQUIRED)
         day = relative_day(value, self.today)
         if day is None and isinstance(value, date) and not isinstance(value, datetime):
             day = value
@@ -847,7 +850,9 @@ def describe_filter_tree(
         if op == "between":
             return f"{name} between {_fmt_value(value, choices)} and {_fmt_value(node.get('value2'), choices)}"
         if op is None:
-            return f"{name} ? {_fmt_value(value, choices)}"
+            raw = node.get("op")
+            said = "no operator" if raw in (None, "") else f"operator {raw!r} isn't one"
+            return f"{name} ({said})" + ("" if value is None else f" {_fmt_value(value, choices)}")
         if is_relative_day(value):
             words = _relative_comparison(op, str(value))
             if words is not None:

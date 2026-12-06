@@ -26,12 +26,13 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
   unfinished) and call `setSchema(schema, { carry: true })` when the person picks another dataset.
 - A template that uses an htmx trigger filter (`hx-trigger="change[…]"`), `hx-on` or `js:` in `hx-vals` now fails
   `apps/smallstack/tests/test_htmx_csp.py`: each needs `unsafe-eval`, which the CSP forbids.
-- `@calendar_dataset(access="authenticated")` now opens the dataset to signed-in users for metrics and dashboards only when the decorated function takes no `request`. Those calendars show everyone the same rows, so nothing new becomes visible. A function that takes `request` keeps its dataset staff, as before; add `dataset_access="auth"` to open it, knowing that a shared goal list's history shows its maker's count.
+- `@calendar_dataset(access="authenticated")` now opens the dataset to signed-in users for metrics and dashboards only when the decorated function takes no `request`. Those calendars show everyone the same rows, so nothing new becomes visible. A function that takes `request` keeps its dataset staff, as before; add `dataset_access="auth"` to open it. Either way its rows differ by who asks (`per_user`), so a shared goal list's saved history over it is shown only to the person it was captured as; everyone else sees "captured as someone else" and their own live value.
 - Cards whose stored filter the new value rules refuse stay on the dashboard as stored, and `dashboard_snapshot` / `GET …/values/` list their `problems`. Fix them one at a time with `dashboard_update_card` or Edit card.
 - `--pressed-border` is now a darker (light themes) or lighter (dark themes) mix of the accent. Pages that used it for a border keep working, with more contrast.
 - A filter tree stored with `"value": "__empty__"` (possible only on this unreleased branch) no longer saves; use `isnull`.
 - An agent that writes a whole layout should send the `version` it read; without it, the write still replaces the whole layout. `version` is optional in this release so existing clients keep working, and is planned to become required in the next minor release: send it now.
 - A goal list's saved history over an `access="auth"` dataset whose function takes `request` now hides values from everyone except the list's maker (or owner). Declare `@dataset(per_user=False)` if the rows are the same for everyone who may read them.
+- A shared goal list's saved history over `smallstack_approval_requests`, or over any dataset of yours whose function takes `request`, now hides values from everyone except the person it was captured as. Declare `per_user=False` on a dataset whose rows are the same for everyone who may read it.
 
 ### Added
 - **Relative days in filters**: `today`, `today-30d`, `today+2w`, `today-3m`, `today-1y` wherever a date goes (a stored filter tree, `<col>__lt=today-30d`, REST, MCP), worked out each time the filter applies, so an "older than 30 days" or "overdue" metric never goes stale. The condition builder offers them: a date's value is *on a date*, *today*, or *N days / weeks / months / years ago or from now*. Filter descriptions read them as words that can't be turned around: `< today-30d` reads "Created more than 30 days ago", `>= today-7d` "7 days ago or later".
@@ -56,8 +57,11 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - `make ui-test`: browser tests of the condition builder (Playwright against a live server, marker `ui`), opt-in so `make test` stays browser-free. The pattern for other pages is in `docs/skills/accessibility.md`.
 - `schema()` names the site's `time_zone`; a nullable yes/no or date filter has an "(empty)" choice.
 - `update_dashboard` and `PATCH …/boards/<id>/` take `version` (returned by `get_dashboard` and the REST read). A dashboard changed since is refused (REST 409, MCP `conflict`) instead of having that change undone.
-- `@dataset(per_user=…)`: says whether a dataset's rows depend on who asks. Unset, it is assumed for an `access="auth"` dataset whose function takes `request`.
+- `@dataset(per_user=…)`: says whether a dataset's rows depend on who asks. Unset, it is assumed for any dataset whose function takes `request`, whatever its access tier; declare `per_user=False` when the rows are the same for everyone who may read them.
 - The card routes' OpenAPI entries describe their responses and the filter grammar.
+- `apps.smallstack.exceptions.Conflict`: raised by a write whose row changed since it was read; REST answers 409 and MCP `conflict`.
+- `CRUDView.api_update_responses` adds a view's own refusals to its PUT/PATCH OpenAPI.
+- `apps/smallstack/tests/browser_support.py`: the shared "page is quiet" helper for browser tests (`COUNT_REQUESTS`, `Quiet.settle()` before the test touches the database, `Quiet.stop()` at teardown).
 
 ### Changed
 - **Datasets REST: unknown filter keys are refused for API callers.** A Bearer caller, or one sending `Accept: application/json`, gets a 400 naming a filter key the dataset doesn't take (`notes__isnull`, `status__in`, a typo) or a value its choices column can never hold; MCP refuses the latter too. A browser following a link is still tolerated.
@@ -108,8 +112,8 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - The Make-a-metric modal no longer trips the CSP (`unsafe-eval`) on every change, and Tab moves on from Name.
 - The dataset browser's "Reads as" line follows each live apply.
 - A dashboard page left open no longer undoes an agent's card edit or deletes the cards it added. The page's Save sends the layout's version, and a dashboard that has changed since gets a message and a Reload button instead of a silent overwrite. The card menu's Remove now removes just that card.
-- After the stricter filter values, a dashboard holding cards whose stored filter is now refused can be edited again. Each card can be fixed on its own, healthy cards can be edited, and the board can be renamed. The snapshot names each such card's `problems`. A saved card whose design is unchanged can be renamed.
-- `@calendar_dataset(access="authenticated")` over a function that takes `request` (rows scoped per person) keeps its dataset staff. A shared goal list's history, captured as its maker, could otherwise show a member the maker's count. Pass `dataset_access="auth"` to open such a dataset deliberately.
+- After the stricter filter values, a dashboard holding cards whose stored filter is now refused can be edited again. Each card can be fixed on its own, healthy cards can be edited, and the board can be renamed. The snapshot names each such card's `problems`. Such a card, on the dashboard or saved, can be moved, resized or retitled while its filter is still refused.
+- `@calendar_dataset(access="authenticated")` over a function that takes `request` (rows scoped per person) keeps its dataset staff. Pass `dataset_access="auth"` to open such a dataset deliberately. Either way it counts as per-person (`per_user`), so a shared goal list's saved history over it is shown only to the person it was captured as, never to the other members.
 - A card over data its viewer can't read no longer reveals its filter values through the snapshot, `get_dashboard` or list rows. It shows its placement, type and title, marked `restricted`, as on the page.
 - A trend card's snapshot `series` gives every bucket's `lo`/`hi` as a date.
 - **Datasets: instants at the calendar's ends.** A datetime that falls outside the calendar once it's stored as UTC (`9999-12-31T23:59` in a zone west of UTC, `0001-01-01` east of it) no longer overflows into a 500 or an MCP error: it is clamped, so `<=` it is every row with a value and `>` it none, on REST, MCP, the browse page and a saved metric.
@@ -133,6 +137,16 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - The page's Add card no longer loses the card when the dashboard changed since the page loaded.
 - A shared goal list's history over per-person data shows its saved numbers only to the person it was captured as.
 - Card route errors name the card's fields and the REST routes, not only MCP tools.
+- Two whole-layout writes sent with the same `version` can no longer both succeed: the version is checked again inside the write's own transaction, and the second write gets a 409 (MCP: `conflict`).
+- `update_dashboard`'s tool description and the OpenAPI for `PATCH/PUT …/boards/<id>/` now say to send `version`, and document the 409.
+- Any dataset whose function takes the request is now treated as per-person, whatever its access tier, unless it declares `per_user=False`. Shared goal history over `smallstack_approval_requests` no longer shows a staff member counts of approval kinds she can't see.
+- `get_metric`, metric list rows, the REST metric read, `get_component` and `metric_value` no longer spell out a filter over data the reader can't open; they say `restricted`.
+- On a shared dashboard, an editor can't place or re-source a card over data they can't read.
+- The Edit card dialog keeps everything typed (including a card's dataset and filter) after a conflict or a refusal, so Save again works. It moves focus to the reason, and says so when the card was removed meanwhile.
+- The card menu doesn't offer Edit card on a card whose data you can't open.
+- A dashboard's own card whose stored filter the newer rules refuse can be retitled, as well as moved or resized.
+- Reopening a modal that loads its content (Make a metric, on the dataset browser) shows "Loading…" until the new content arrives, not the form you left. Typing right away no longer goes into the old form and gets lost.
+- The wavy underline that marks a stored value the builder doesn't recognise is readable (3:1) on the high-contrast light palette.
 
 ## [0.34.1] - 2026-12-05
 
