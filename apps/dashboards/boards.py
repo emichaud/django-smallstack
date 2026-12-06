@@ -135,6 +135,13 @@ def cell_unreadable(cell: Any, user: Any) -> bool:
     or its own dataset's access tier, as the page judges it)."""
     if not isinstance(cell, dict):
         return False
+    if cell.get("component") and not (cell.get("metric") or cell.get("dataset")):
+        # A placement by saved card's key (as written, before the layout expands
+        # it): judged by the saved card's own source (Y1-5).
+        from .models import Component
+
+        saved = Component.objects.filter(key=str(cell["component"])).first()
+        return saved is not None and cell_unreadable(saved.as_cell(), user)
     source = cell_source(cell)
     return source is not None and not may_read(source, user)
 
