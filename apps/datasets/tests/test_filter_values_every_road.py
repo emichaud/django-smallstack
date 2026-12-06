@@ -772,3 +772,32 @@ def test_a_long_relative_day_is_outside_the_calendar_on_every_road(rows, rest):
     ):
         resp = _scalar(rest, **params)
         assert resp.status_code == 400 and "outside the calendar" in resp.json()["error"], (params, resp.content)
+
+
+# -- second follow-up (gate W1) -------------------------------------------------
+
+
+@pytest.mark.parametrize("zone", ["America/New_York", "Asia/Tokyo", "UTC"])
+@pytest.mark.parametrize(
+    "value, value2",
+    [("9999-12-31T23:59", "9999-12-31T20:00"), ("0001-01-01T05:00", "0001-01-01T03:00")],
+)
+def test_a_reversed_between_past_a_calendar_edge_is_refused_in_every_zone(rows, rest, settings, zone, value, value2):
+    # W1-5: reversal is judged on the values as written, before the edge clamp.
+    settings.TIME_ZONE = zone
+    leaf = {"field": "at", "op": "between", "value": value, "value2": value2}
+    resp = _scalar(rest, filter_tree=json.dumps(leaf))
+    assert resp.status_code == 400 and "swap" in resp.json()["error"], (zone, resp.content)
+    # …and the right way round it still runs (clamped, no overflow).
+    ok = _scalar(rest, filter_tree=json.dumps({**leaf, "value": value2, "value2": value}))
+    assert ok.status_code == 200 and ok.json()["value"] == 0
+
+
+def test_an_error_names_the_key_sent_and_what_the_column_holds(rows, rest):
+    # W1-8
+    error = _scalar(rest, status__ne="opne").json()["error"]
+    assert error.startswith("status__ne: 'opne'") and "status's values" in error
+    error = _scalar(rest, dur__icontains="1:30").json()["error"]
+    assert "'dur' (duration)" in error and "string" not in error
+    error = _scalar(rest, uid__gte="x").json()["error"]
+    assert "'uid' (uuid)" in error

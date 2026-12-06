@@ -831,7 +831,8 @@ class Dashboard(OwnedModel):
         self, normalized: list[dict[str, Any]], problems: list[str]
     ) -> tuple[list[dict[str, Any]], list[str]]:
         """A write is refused only for what it changes (V1-4). A card stored
-        with a problem it still has, left exactly as it was, stays as stored
+        with a problem it still has, left as it was (it may be moved or
+        resized), stays as stored
         (the card shows the problem; ``layout_problems`` names it), so each
         broken card can be fixed on its own and the rest of the dashboard —
         other cards, its name — can still be edited. A changed or new card, a
@@ -849,7 +850,11 @@ class Dashboard(OwnedModel):
         kept: set[str] = set()
         left: list[str] = []
         for cell_id, text, problem in problems_by_cell(raw, problems, keep_original=True):
-            unchanged = cell_id is not None and before_cells.get(cell_id) == _raw_cell(raw, cell_id)
+            # Moved or resized is still unchanged: the grid closes gaps on the
+            # page, and a broken card must be movable on its own (W1-2, W3-4).
+            unchanged = cell_id is not None and _unplaced(before_cells.get(cell_id)) == _unplaced(
+                _raw_cell(raw, cell_id)
+            )
             if unchanged and (cell_id, text) in before:
                 kept.add(str(cell_id))
             elif cell_id is None and (None, text) in before:
@@ -863,7 +868,9 @@ class Dashboard(OwnedModel):
         for cell in raw:
             cell_id = cell.get("id") if isinstance(cell, dict) else None
             if cell_id in kept:
-                out.append(before_cells[cell_id])
+                # As stored, where the write put it.
+                placed = {k: cell[k] for k in _PLACEMENT if k in cell}
+                out.append({**before_cells[cell_id], **placed})
                 if pending and pending[0].get("id") == cell_id:
                     pending.pop(0)  # its partly-normalised copy
             elif pending:
@@ -878,6 +885,14 @@ class Dashboard(OwnedModel):
 
     def metric_keys(self) -> set[str]:
         return {c["metric"] for c in self.layout if isinstance(c, dict) and isinstance(c.get("metric"), str)}
+
+
+_PLACEMENT = ("x", "y", "w", "h")
+
+
+def _unplaced(cell: Any) -> Any:
+    """*cell* without where it sits: what a card is, whatever its place."""
+    return {k: v for k, v in cell.items() if k not in _PLACEMENT} if isinstance(cell, dict) else cell
 
 
 def _raw_cell(raw: list[Any], cell_id: Any) -> Any:

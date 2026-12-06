@@ -7,7 +7,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from django.db import transaction
-from django.utils import timezone
+
+from apps.datasets.dateranges import site_today
 
 from .models import Metric, MetricEntry
 from .snapshots import recapture_for_value
@@ -27,7 +28,9 @@ def parse_entry(raw_date: Any, raw_value: Any) -> tuple[date | None, Decimal | N
     except ValueError:
         errors["date"] = "Enter a date as YYYY-MM-DD."
     else:
-        if day > timezone.localdate():
+        # The site's today, as for every date a metric reads (dateranges.filter_timezone):
+        # a viewer east of the site may not file tomorrow's value early.
+        if day > site_today():
             errors["date"] = "That date hasn't happened yet."
     # Thousands separators and a trailing % are how people copy these numbers.
     text = str("" if raw_value is None else raw_value).strip().replace(",", "").rstrip("%")

@@ -42,10 +42,13 @@ saved and when it is read. These saved on 0.34.1 and are refused now:
 | a value its column can't hold: a malformed UUID, a duration that doesn't parse, `1.5` on an integer, a related-row key that isn't one | a 500, or compared loosely | refused |
 | a flat bare date that didn't parse (`?due_on=soon`) | every row | a 400 |
 
-What you see: the card shows *This metric's filter no longer applies to its dataset* and the reason
-(`problems` over REST and MCP), and never a number. Saving that metric or card again is refused
-until its filter is fixed. `dashboards_filter_changes` lists each one as `can't be applied: <reason>`
-(or `can't be evaluated: <reason>` when counting it fails), after the changed counts.
+What you see: on the page the card shows only *This metric's filter no longer applies to its
+dataset*, never a number. The reason is in `problems`: per card in `dashboard_snapshot` (MCP) and
+`GET …/boards/<slug>/values/` (REST), in `metric_value` / `metric_preview`, and on each
+`can't be applied: <reason>` line of `dashboards_filter_changes` (`can't be evaluated: <reason>` when
+counting it fails). A **metric** with such a filter can't be saved at all, a rename included,
+until its filter is fixed. A **saved card** can still be renamed or retitled; changing its filter
+is refused until the new filter is valid.
 
 **Migration.**
 
@@ -57,16 +60,21 @@ until its filter is fixed. `dashboards_filter_changes` lists each one as `can't 
    with the rows before and after, and changes nothing (`--all` lists the unchanged too):
    ```
    metric jan_orders (orders): Placed between 2026-01-01 and 2026-01-31: 41 → 44 rows
+   metric far_future (orders): Placed ≤ 9999-12-31 23:59: an error (OverflowError: …) → 20 rows
    ```
+   A line that starts `an error (…)` is a filter 0.34.1 couldn't count (its card showed an error)
+   that counts now: a change, like the others.
 2. For each changed count, decide which is meant. The new count is usually what the filter said; to keep the
    old one, write the time: `between 2026-01-01 and 2026-01-30` (or `< 2026-01-31`),
    `= 2026-01-31T00:00`, `> 2026-01-31T00:00`, `<= 2026-01-31T00:00`.
 3. Fix each `can't be applied` line: swap a reversed `between`, write a time as `18:00`, correct the
    value. Fix saved cards and metrics first (each on its own page, or `update_component` /
    `update_metric`), then the cards a dashboard holds itself (`dashboard_update_card` or the card's
-   Edit), one at a time: a dashboard with several such cards stays editable, its other cards and its
-   name included, and `dashboard_snapshot` lists each card's `problems`. Run the command again until
-   it lists none.
+   Edit), one at a time: a dashboard with several such cards stays editable, its other cards, its
+   name and its layout included, and `dashboard_snapshot` lists each card's `problems`. Run the
+   command again until it lists no `can't be applied` or `can't be evaluated` line. The changed-count
+   lines stay: the command compares with what 0.34.1 counted, so they're listed for as long as the
+   filter keeps its new meaning, and they are the ones you decided to keep in step 2.
 4. Goal lists judge these metrics, so a goal may move between on target and missed. Captures
    already taken keep their values.
 5. `manage.py check` may list `datasets.W002` / `W003` for a `@dataset` column's declared type
