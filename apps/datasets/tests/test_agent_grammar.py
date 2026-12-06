@@ -360,3 +360,26 @@ def test_a_goal_capture_period_is_the_sites_day_whoever_takes_it(settings, monke
         period = current_period(DAILY)
     assert period.start.isoformat() == "2026-12-05T00:00:00-05:00"
     assert period.label == "Dec 5, 2026"
+
+
+# -- W1-6: a hand-entered value's "not in the future" is the site's day ------------------------------
+
+
+def test_a_manual_entry_for_the_sites_tomorrow_is_refused_on_every_road(admin, bearer, settings, monkeypatch):
+    from apps.dashboards.models import Metric, MetricEntry
+
+    settings.TIME_ZONE = "America/New_York"
+    session = _tokyo_session(admin)
+    metric = Metric.objects.create(key="g_manual", name="M", source="manual", agg="latest")
+    moment = datetime(2026, 12, 6, 4, 44, tzinfo=dt_timezone.utc)  # Dec 5, 23:44 in New York; Dec 6 in Tokyo
+    monkeypatch.setattr(timezone, "now", lambda: moment)
+
+    session.post(f"/smallstack/dashboards/m/{metric.key}/entries/", {"date": "2026-12-06", "value": "5"})
+    by_token = _call(bearer, "metric_record_value", {"key": metric.key, "date": "2026-12-06", "value": 5})
+    assert not MetricEntry.objects.filter(metric=metric).exists()
+    assert "hasn't happened yet" in json.dumps(by_token)
+    # The site's today is fine on both roads.
+    session.post(f"/smallstack/dashboards/m/{metric.key}/entries/", {"date": "2026-12-05", "value": "5"})
+    assert MetricEntry.objects.filter(metric=metric, date=date(2026, 12, 5)).exists()
+    page = session.get(metric.get_absolute_url()).content.decode()
+    assert 'max="2026-12-05"' in page

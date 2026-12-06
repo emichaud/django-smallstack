@@ -825,6 +825,12 @@ def describe_filter_tree(
                 return inner if top or len(children) < 2 else f"({inner})"
         if "not" in node:
             return f"NOT {render(node['not'], False)}"
+        if not isinstance(node.get("field"), str) or set(node) - {"field", "op", "value", "value2"}:
+            # Not a condition at all: show what's stored rather than "? ? None".
+            import json
+
+            text = json.dumps(node, default=str, ensure_ascii=False)
+            return f"(not a condition: {text[:80]}{'…' if len(text) > 80 else ''})"
         field = node.get("field")
         name = labels.get(field, field) if isinstance(field, str) else "?"
         choices = value_labels.get(field) if isinstance(field, str) else None
