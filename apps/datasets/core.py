@@ -906,6 +906,13 @@ class Dataset:
                     # Past the list ceiling: a builder finds a linked row by
                     # its name through this endpoint and stores its id (T2-9).
                     meta["search"] = self.related_search_url(name)
+                    # "name", or "id" where names can't be searched (no label
+                    # fields known and more rows than one search reads).
+                    try:
+                        meta["search_by"] = self.related_search_by(name, request)
+                    except Exception:  # noqa: BLE001 — the box still works by id
+                        logger.debug("Couldn't size %s.%s for search", self.key, name, exc_info=True)
+                        meta["search_by"] = "id"
                 filters.append(meta)
         out = {
             "key": self.key,
@@ -944,14 +951,39 @@ class Dataset:
 
     #: Most matches one search answers with.
     RELATED_SEARCH_MAX = 20
-    #: Most linked rows one search reads to compare labels (beyond it the
-    #: answer says ``partial``: type more, or declare ``search_labels``).
+    #: Most linked rows a search reads to compare labels when nobody has said
+    #: which fields the label is made of (labels.label_fields_for). Past it,
+    #: names can't be searched for that column, and the box says so and takes
+    #: the row's id instead.
     RELATED_SCAN_MAX = 5000
 
     def related_search_url(self, name: str) -> str:
         from django.urls import reverse
 
         return reverse("datasets:filter-search", args=[self.key, name])
+
+    def _related(self, name: str, request: HttpRequest | None) -> tuple[Any, QuerySet, tuple[str, ...]]:
+        """(linked model, the linked rows this viewer's rows reference, the
+        fields their label is made of). ``ValueError`` for a column that isn't
+        a filterable foreign key."""
+        from .labels import label_fields_for
+
+        if name not in self.fk_column_names() or name not in self.filter_field_names():
+            raise ValueError(f"{name!r} isn't a linked column you can filter on")
+        related = self.model._meta.get_field(name).related_model
+        assert related is not None
+        referenced = self._queryset(request).exclude(**{f"{name}__isnull": True}).values(name)
+        rows = related._default_manager.filter(pk__in=referenced).order_by("pk")
+        return related, rows, label_fields_for(related, (self.dfn.search_labels or {}).get(name))
+
+    def related_search_by(self, name: str, request: HttpRequest | None = None) -> str:
+        """``"name"`` when a linked row of *name* can be found by its label
+        (its label fields are known, or there are few enough rows to read
+        them all), else ``"id"``."""
+        _related, rows, fields = self._related(name, request)
+        if fields:
+            return "name"
+        return "name" if rows[: self.RELATED_SCAN_MAX + 1].count() <= self.RELATED_SCAN_MAX else "id"
 
     def related_search(
         self,
@@ -963,40 +995,37 @@ class Dataset:
         limit: int = RELATED_SEARCH_MAX,
     ) -> dict[str, Any]:
         """Rows a foreign-key column *name* links to, as
-        ``{"results": [{value, label}], "partial": bool}``: those whose label
-        (``str()``, what the viewer is shown) contains *q*, or whose id is *q*;
-        or those with the given *ids*. Only rows this dataset's rows reference
-        for the viewer (``_queryset(request)``).
+        ``{"results": [{value, label}], "by": "name"|"id", "partial": bool}``:
+        those whose label (``str()``, what the viewer is shown) contains *q*, or
+        whose id is *q*; or those with the given *ids*. Only rows this
+        dataset's rows reference for the viewer (``_queryset(request)``).
 
         **It matches what it returns and nothing else**: never a column of the
         linked row that isn't in its label (an email, a phone), which would let
-        typing confirm a hidden value. ``search_labels`` (the fields a label is
-        made of) only narrows the rows read; each is still checked against its
-        label. Without it, up to ``RELATED_SCAN_MAX`` linked rows are read; past
-        that ``partial`` is true. ``ValueError`` when *name* isn't a filterable
+        typing confirm a hidden value. Where the label's fields are known
+        (``labels.label_fields_for``) the database finds the candidates, so every
+        row can be found; each is still checked against its label. Where they
+        aren't, up to ``RELATED_SCAN_MAX`` labels are read; past that ``by`` is
+        ``"id"`` (names can't be searched; an id still finds its row) and
+        ``partial`` is true. ``ValueError`` when *name* isn't a filterable
         foreign key."""
         from django.db.models import Q
 
-        if name not in self.fk_column_names() or name not in self.filter_field_names():
-            raise ValueError(f"{name!r} isn't a linked column you can filter on")
-        field = self.model._meta.get_field(name)
-        related = field.related_model
-        assert related is not None
-        referenced = self._queryset(request).exclude(**{f"{name}__isnull": True}).values(name)
-        found = related._default_manager.filter(pk__in=referenced).order_by("pk")
+        related, found, label_fields = self._related(name, request)
         limit = max(1, min(int(limit), self.RELATED_SEARCH_MAX))
         if ids is not None:
             rows = found.filter(pk__in=[i for i in ids if i][: self.RELATED_SEARCH_MAX])
-            return {"results": [{"value": str(o.pk), "label": str(o)} for o in rows], "partial": False}
+            results = [{"value": str(o.pk), "label": str(o)} for o in rows]
+            return {"results": results, "by": "name" if label_fields else "id", "partial": False}
         q = q.strip()
         if not q:
-            return {"results": [], "partial": False}
+            return {"results": [], "by": "name" if label_fields else "id", "partial": False}
         try:
             exact_pk = str(related._meta.pk.to_python(q))
         except Exception:  # noqa: BLE001 — not an id
             exact_pk = None
-        label_fields = (self.dfn.search_labels or {}).get(name)
         if label_fields:
+            # A database query on the label's own fields: reaches every row.
             narrow = Q()
             for f in label_fields:
                 narrow |= Q(**{f"{f}__icontains": q})
@@ -1006,16 +1035,27 @@ class Dataset:
         needle = q.casefold()
         out: list[dict[str, str]] = []
         partial = False
+        if exact_pk is not None and not label_fields:
+            # An id always finds its row, however many there are.
+            hit = found.filter(pk=exact_pk).first()
+            if hit is not None:
+                out.append({"value": str(hit.pk), "label": str(hit)})
         for n, obj in enumerate(found.iterator(chunk_size=500)):
+            if len(out) >= limit:
+                break
             if n >= self.RELATED_SCAN_MAX:
                 partial = True
                 break
-            label = str(obj)
+            if any(r["value"] == str(obj.pk) for r in out):
+                continue
+            label = str(obj)  # the recheck: a row matches only by what it shows
             if needle in label.casefold() or str(obj.pk) == exact_pk:
                 out.append({"value": str(obj.pk), "label": label})
-                if len(out) >= limit:
-                    break
-        return {"results": sorted(out, key=lambda r: r["label"].casefold()), "partial": partial}
+        if label_fields:
+            by = "name"
+        else:
+            by = "name" if found[: self.RELATED_SCAN_MAX + 1].count() <= self.RELATED_SCAN_MAX else "id"
+        return {"results": sorted(out, key=lambda r: r["label"].casefold()), "by": by, "partial": partial}
 
     def _computed_filter_meta(self, name: str) -> dict | None:
         """Filter-widget metadata for a COMPUTED (annotated) column.

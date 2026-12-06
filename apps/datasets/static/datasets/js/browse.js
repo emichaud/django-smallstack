@@ -86,6 +86,7 @@
             var apply = function () { box.dispatchEvent(new Event("change", { bubbles: true })); };
             var combo = window.SmallStackFilterTree.combobox({
                 url: box.getAttribute("data-fk-search"),
+                by: box.getAttribute("data-fk-search-by") || "name",
                 label: label ? label.textContent.trim() : box.name,
                 onPick: function (v) { box.value = v; apply(); },
                 onClear: function () { if (box.value) { box.value = ""; apply(); } },

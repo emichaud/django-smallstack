@@ -342,7 +342,7 @@
             .then(function (r) { return r.ok ? r.json() : { results: [] }; })
             .then(function (d) {
                 var rows = d.results || [];
-                rows.partial = !!d.partial;  // more rows than one search reads
+                rows.by = d.by || "name";  // "id": names can't be searched for this column
                 return rows;
             }, function () { return []; });
     }
@@ -360,12 +360,21 @@
         var wrap = el("span", { class: "ft-combo" });
         var input = el("input", { type: "text", class: "vTextField", role: "combobox", "aria-autocomplete": "list",
             "aria-expanded": "false", "aria-controls": id + "-list", autocomplete: "off", "aria-label": opts.label,
-            placeholder: opts.placeholder || "type part of a name…", "data-ft-role": opts.role || "value" });
+            placeholder: "type part of a name…", "data-ft-role": opts.role || "value" });
         var list = el("ul", { class: "ft-combo-list", role: "listbox", id: id + "-list", "aria-label": opts.label + ": matches" });
         list.hidden = true;
         var status = el("span", { class: "sr-only", role: "status" });
-        var more = el("span", { class: "ft-combo-more" }, "Not every row was searched: type more of the name.");
-        more.hidden = true;
+        // Said, not hidden: where names can't be searched (too many rows to read
+        // their names, and no label fields declared) the box takes an id.
+        var more = el("span", { class: "ft-combo-more", id: id + "-note" },
+            "Names can't be searched for this column: type the row's id (its number).");
+        function byId(on) {
+            more.hidden = !on;
+            input.placeholder = on ? "row id" : "type part of a name…";
+            if (on) { input.setAttribute("inputmode", "numeric"); input.setAttribute("aria-describedby", id + "-note"); }
+            else { input.removeAttribute("inputmode"); input.removeAttribute("aria-describedby"); }
+        }
+        byId(opts.by === "id");
         var rows = [], active = -1, picked = opts.picked || "", timer = null, seq = 0;
         input.value = opts.text || "";
         function close() {
@@ -402,9 +411,8 @@
             var open = found.length > 0;
             list.hidden = !open;
             input.setAttribute("aria-expanded", String(open));
-            status.textContent = (found.length ? found.length + (found.length === 1 ? " match" : " matches") : "No matches") +
-                (found.partial ? ". Not every row was searched: type more of the name." : "");
-            more.hidden = !found.partial;
+            status.textContent = found.length ? found.length + (found.length === 1 ? " match" : " matches") : "No matches";
+            if (found.by) byId(found.by === "id");
             mark(open ? 0 : -1);
         }
         function search() {
@@ -450,7 +458,7 @@
 
     // One linked row (is / is not).
     function fkOne(f, value, onChange, name) {
-        var c = combobox({ url: f.search, label: name, onPick: function (v) { onChange(coerce(f, v)); },
+        var c = combobox({ url: f.search, by: f.search_by, label: name, onPick: function (v) { onChange(coerce(f, v)); },
             onClear: function () { onChange(""); } });
         if (value !== "" && value != null) {
             c.ftSetText("#" + value);
@@ -483,7 +491,7 @@
                 chips.appendChild(b);
             });
         }
-        var c = combobox({ url: f.search, label: name + ": add one", keepText: false, role: "value",
+        var c = combobox({ url: f.search, by: f.search_by, label: name + ": add one", keepText: false, role: "value",
             onPick: function (v, label) {
                 v = String(v);
                 labels[v] = label;
@@ -570,7 +578,8 @@
                 (unfinished(node) ? later : ""), ""];
         }
         if (unfinished(node)) {
-            var what = (t === "fk" && f.search) ? "Type part of a name and pick " + (node.op === "in" ? "at least one" : "one")
+            var what = (t === "fk" && f.search) ? (f.search_by === "id" ? "Type a row's id and pick " : "Type part of a name and pick ") +
+                (node.op === "in" ? "at least one" : "one")
                 : node.op === "in" ? "Pick at least one value"
                 : (t === "date" || t === "datetime") ? (node.op === "between" ? "Pick both days" : "Pick a day")
                 : node.op === "between" ? "Fill in both ends" : "Give it a value";
