@@ -61,7 +61,9 @@ def scheduled_jobs() -> QuerySet[ScheduledJob]:
         "One row per scheduled-job firing: the job, when it was due, when it was enqueued, its outcome and message."
     ),
     columns=["job", "status", "scheduled_for", "created_at", "message", "task_result_id"],
-    filterable=["job", "status", "scheduled_for", "created_at"],
+    # Free text (eval 49 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=["job", "status", "scheduled_for", "created_at", "message"],
+    free_text=["message"],
 )
 def scheduled_job_runs() -> QuerySet[ScheduledJobRun]:
     return ScheduledJobRun.objects.select_related("job")

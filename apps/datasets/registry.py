@@ -88,6 +88,11 @@ class DatasetDef:
     # its maker) is then never shown to another. None = guessed: any dataset
     # whose fn takes the request (see :func:`rows_per_user`).
     per_user: Optional[bool] = None
+    # Filterable text columns that hold free text (a message, a note, an
+    # error): always a "contains…" text box, never probed for a dropdown of
+    # distinct values (a probe over a log table is a full scan, and its values
+    # aren't choices). A model ``TextField`` is treated so without being listed.
+    free_text: Optional[list] = None
 
     def __post_init__(self) -> None:
         if not self.label:
@@ -137,6 +142,7 @@ def dataset(
     required_permission: PermissionGate | None = None,
     wider_than_view: bool = False,
     per_user: Optional[bool] = None,
+    free_text: Optional[list] = None,
 ) -> Callable[[Callable], Callable]:
     """Decorator: register a function returning a QuerySet as a named dataset.
 
@@ -170,6 +176,11 @@ def dataset(
     ``request.user``); unset, it is guessed true for any dataset whose fn
     takes the request (:func:`rows_per_user`). A number captured as one person
     over it is never shown to another.
+
+    ``free_text=`` lists filterable text columns that hold free text (a
+    message, a note): each is a "contains…" box and its bare key a substring
+    match, and its values are never probed for a dropdown. A model
+    ``TextField`` is free text without being listed.
 
     ``units=`` names a column's semantic unit (``"seconds"``, ``"minutes"``,
     ``"currency"``, ``"percent"``, …), shown as the schema column's ``unit``.
@@ -215,6 +226,7 @@ def dataset(
                 required_permission=required_permission,
                 wider_than_view=wider_than_view,
                 per_user=per_user,
+                free_text=list(free_text) if free_text else None,
             )
         )
         return fn

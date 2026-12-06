@@ -455,6 +455,25 @@ class Dataset:
             return resolved
         return [(f.name, _model_field_type(model, f.name)) for f in model._meta.fields if not f.primary_key]
 
+    def free_text_columns(self) -> set[str]:
+        """Filterable text columns holding free text: the declared
+        ``free_text=`` ones, and every model ``TextField``. Each is a text box
+        whose bare key is a substring match, never probed for choices."""
+        from django.db import models as _m
+
+        types = self.filter_column_types()
+        out = {name for name in (self.dfn.free_text or []) if types.get(name) == "string"}
+        for name, typ in types.items():
+            if typ != "string" or name in out:
+                continue
+            try:
+                field = self.model._meta.get_field(name)
+            except Exception:  # noqa: BLE001 — a computed column: only when declared
+                continue
+            if isinstance(field, _m.TextField):
+                out.add(name)
+        return out
+
     def _values_keys(self) -> list[str]:
         """The model fields a ``.values(...)`` queryset selects (DB-free)."""
         try:
@@ -823,7 +842,7 @@ class Dataset:
                     "to": (span[1] - timedelta(days=1)).isoformat() if span else None,
                 }
             )
-        col_types = dict(cols)
+        col_types = {**self.filter_column_types(), **dict(cols)}
         filter_names = set(self.filter_field_names())
         try:
             rows_qs: Optional[QuerySet] = self._queryset(request)
@@ -831,8 +850,14 @@ class Dataset:
             logger.debug("Dataset %s couldn't build its queryset for filter choices", self.key, exc_info=True)
             rows_qs = None
         coerced = set(self.value_coercers())
+        free_text = self.free_text_columns()
         filters = []
-        for name, typ in cols:
+        # Every filterable name, a declared column or not: a name that filters
+        # without being shown (an event's notes) is offered like the rest, as
+        # the MCP tool already offers it.
+        listed = {name for name, _ in cols}
+        hidden = [(n, t) for n, t in self.filter_column_types().items() if n not in listed]
+        for name, typ in [*cols, *hidden]:
             if name not in filter_names:
                 continue
             # _build_filter_meta needs a MODEL field, so a computed (annotated)
@@ -840,9 +865,15 @@ class Dataset:
             # UI could not offer the control even though the filter applies
             # (v0.21.11 fixed the applying half). Fall back to a synthesized
             # widget typed from the annotation.
-            meta = _build_filter_meta(
-                model, name, queryset=rows_qs, fk_ceiling=self._FK_CHOICE_MAX
-            ) or self._computed_filter_meta(name)
+            meta: Optional[dict[str, Any]]
+            if name in free_text:
+                # Free text: a box, never a distinct-value probe (a full scan
+                # of a log table, and its values aren't choices anyway).
+                meta = {"name": name, "label": _label_for(model, name), "type": "text"}
+            else:
+                meta = _build_filter_meta(
+                    model, name, queryset=rows_qs, fk_ceiling=self._FK_CHOICE_MAX
+                ) or self._computed_filter_meta(name)
             if meta:
                 # A box's type follows the column's, as a computed column's
                 # does: a time of day gets a time box, a number an exact-value
@@ -1139,6 +1170,10 @@ class Dataset:
             if is_period(word):
                 return {"field": key, "op": "period", "value": word}
             return {"field": key, "op": "=", "value": text}
+        if typ == "string" and key in self.free_text_columns():
+            # A free-text column's box is "contains…", and so is its bare key
+            # (without the CRUD pipeline's distinct-value probe to decide it).
+            return {"field": key, "op": "contains", "value": raw.strip() if isinstance(raw, str) else raw}
         if typ == "string" and (key in self.text_column_names() or key not in self.value_coercers()):
             return None
         if typ not in _KNOWN_TYPES:

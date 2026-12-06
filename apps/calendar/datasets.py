@@ -81,7 +81,11 @@ def visible_events(user: Any, qs: QuerySet[Event] | None = None) -> QuerySet[Eve
         "cancelled",
         "visibility",
         "created_by",
+        "title",
+        # Filterable, not displayed (rows stay short): "events whose notes mention…".
+        "description",
     ],
+    free_text=["title", "location", "description"],
     # Staff (the only readers: a staff dataset) see every entry, so the rows don't
     # differ between those who may read it; a private entry is narrowed only for
     # non-staff, who can't read this dataset (X1-3 audit).
