@@ -745,6 +745,18 @@
     window.openStatModal = openStatModal;
     window.closeStatModal = closeStatModal;
 
+    // The control to start on, when the modal's body arrives: the element marked
+    // data-modal-focus, focused at once (htmx:afterSwap), and only when focus
+    // isn't already in the body. Not `autofocus`: htmx honours that in its
+    // settle step, ~20ms later, and by then a quick typist (or an assistive
+    // tool) may have typed and tabbed on, and gets pulled back to the field.
+    document.addEventListener('htmx:afterSwap', function (e) {
+        var body = e.detail && e.detail.target;
+        if (!body || body.id !== 'stat-modal-body') return;
+        var start = body.querySelector('[data-modal-focus]');
+        if (start && !body.contains(document.activeElement)) start.focus();
+    });
+
     document.addEventListener('click', function (e) {
         var opener = e.target.closest && e.target.closest('[data-stat-modal]');
         if (opener) {
