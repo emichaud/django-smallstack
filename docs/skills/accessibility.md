@@ -55,6 +55,13 @@ single most common a11y regression in this codebase. If a design needs the
 native outline gone (e.g. inputs), add a `:focus-visible` replacement (a
 `box-shadow` ring — see how the input rules do it in theme.css).
 
+Don't redraw the ring on toggle buttons either. An inset ring in `--primary`
+on a button whose pressed background is `--primary` is invisible (1.00:1). The
+theme's ring sits outside the button, against the surface; keep it, and draw
+the pressed state with `--pressed-bg` / `--pressed-fg` / `--pressed-border`
+(resting edge: `--toggle-border`), as the condition builder's chips, segmented
+bars and ALL/ANY joiner do (`datasets/css/filter-tree.css`).
+
 ### 4. Real elements, real semantics
 Use `<button>` for actions and `<a href>` for navigation — never a clickable
 `<div>` (it isn't focusable or keyboard-operable, and has no role). Use
@@ -124,6 +131,31 @@ Screenshot with a control focused to confirm the ring shows (the theme skill's
 page in a real browser to confirm order and that focus never disappears or gets
 trapped behind a modal. Chrome DevTools' Lighthouse and the accessibility tree
 inspector catch missing names and contrast issues.
+
+### Browser tests in the repo (`make ui-test`)
+
+Keyboard focus, contrast and layout are behaviour: a test that reads the
+source can't hold them. `apps/datasets/tests/test_filter_tree_browser.py` is
+the pattern: pytest + Playwright against `live_server`, marked `ui`, opt-in.
+
+```bash
+uv run --with playwright playwright install chromium   # once per machine
+make ui-test                                            # SMALLSTACK_UI_TESTS=1, every `ui` test
+make ui-test ARGS="-k toggles"                          # some of them
+```
+
+`make test` skips the module (no env var, or no Playwright), so the suite needs
+no browser and stays fast. To add one for your page: copy the module's
+header (the `SMALLSTACK_UI_TESTS` skip, `importorskip("playwright.sync_api")`,
+`DJANGO_ALLOW_ASYNC_UNSAFE`, `pytestmark = [pytest.mark.ui,
+pytest.mark.django_db(transaction=True)]`) and its `UI` helper (a logged-in
+context from `force_login`'s session cookie). Assert what a person meets:
+`document.activeElement` after a redraw, a measured contrast ratio
+(`COLOR_JS`), a control's width against its own content (`SQUEEZE_JS`), no
+POST after a held Save. Reach a control with the keyboard (`Tab`) when the
+check is about `:focus-visible`. Switch palettes server-side
+(`user.profile.color_palette` / `theme_preference`) and parametrize over all
+of them: a state colour that passes on one palette fails on another.
 
 ## Anti-patterns (the regressions to avoid)
 

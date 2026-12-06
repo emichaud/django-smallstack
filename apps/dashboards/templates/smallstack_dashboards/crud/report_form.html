@@ -31,6 +31,7 @@
 {{ form.periods.value|default_if_none:""|json_script:"rf-period-order" }}
 <form method="POST" class="crud-form" id="rf-form" novalidate data-creating="{% if object %}0{% else %}1{% endif %}" data-preview-url="{% url 'dashboards_api_report_preview' %}" data-rows-url="{% url 'dashboards_metric_rows' 'METRIC' %}">
     {% csrf_token %}
+    {% include "dashboards/includes/opened_input.html" %}
     {% if form.non_field_errors %}<div class="crud-form-errors" role="alert">{% for e in form.non_field_errors %}<p class="crud-error">{{ e }}</p>{% endfor %}</div>{% endif %}
     <div class="mb-grid">
         <div>

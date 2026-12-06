@@ -48,7 +48,9 @@ def _logs_page(_window: LogCaptureWindow) -> str:
         "trace_id",
         "exc_type",
     ],
-    filterable=["ts", "level", "logger", "module", "request_id", "trace_id", "exc_type"],
+    # Free text (eval 49 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=["ts", "level", "logger", "module", "request_id", "trace_id", "exc_type", "message"],
+    free_text=["message"],
     link=_log_record_link,
 )
 def log_records() -> QuerySet[LogRecord]:
@@ -60,7 +62,9 @@ def log_records() -> QuerySet[LogRecord]:
     label="Log capture windows",
     description="Time-boxed capture windows: the level captured, who opened it, when it started and when it expires.",
     columns=["level", "started_at", "expires_at", "started_by", "note"],
-    filterable=["level", "started_at", "expires_at", "started_by"],
+    # Free text (eval 49 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=["level", "started_at", "expires_at", "started_by", "note"],
+    free_text=["note"],
     link=_logs_page,
 )
 def log_capture_windows() -> QuerySet[LogCaptureWindow]:

@@ -11,7 +11,8 @@ generated from the CRUDViews. These add what CRUD can't:
 - ``metric_record_value`` / ``metric_delete_value`` — a hand-entered metric's values
 - ``metric_rows``      — the rows behind a saved metric's number
 - ``dashboard_snapshot`` — every card on a dashboard, evaluated (check your work)
-- ``dashboard_add_card`` / ``dashboard_remove_card`` — edit one card, not the whole layout (or place a saved one)
+- ``dashboard_add_card`` / ``dashboard_update_card`` / ``dashboard_remove_card`` — add, change or move,
+  and remove one card, not the whole layout (or place a saved one)
 - ``card_preview``     — render an unsaved card (the component builder's dry run)
 - ``dashboard_share`` — who may open a personal dashboard: everyone, or people by username
 - ``dashboard_set_picture`` — the dashboard's picture, sent as base64 (or removed)
@@ -37,6 +38,8 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 from typing import Any
+
+from apps.datasets.filter_tree import FILTER_TREE_TOOL_DOC
 
 logger = logging.getLogger(__name__)
 
@@ -185,9 +188,7 @@ def _link_warnings(layout: Any) -> dict[str, Any]:
 
 
 def _add_card(args: dict[str, Any]) -> dict[str, Any]:
-    from django.core.exceptions import ValidationError
-
-    from .components import SOURCE_KEYS, get_component_type, next_position
+    from .boards import add_card
 
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
@@ -195,72 +196,32 @@ def _add_card(args: dict[str, Any]) -> dict[str, Any]:
         return {"error": f"no dashboard {args.get('dashboard')!r} — use list_dashboards"}
     if not dashboard.can_edit(user):
         return {"error": "you may not edit this dashboard"}
-    component = None
-    if args.get("component"):
-        from .models import Component
-
-        component = Component.objects.filter(key=str(args["component"])).first()
-        if component is None or not component.can_view(user):
-            return {"error": f"no saved card {args.get('component')!r} — use list_components"}
-    if component is None and not args.get("type"):
-        return {"error": "give component (a saved card's key) or type (list_dashboard_components lists them)"}
-    ct = get_component_type(component.type if component else str(args.get("type") or ""))
-    if ct is None:
-        return {"error": f"unknown type {args.get('type')!r} — use list_dashboard_components"}
-    sizes = {}
-    for name in ("w", "h", "x", "y"):
-        sizes[name], problem = _integer(args.get(name), name)
-        if problem:
-            return problem
-    w = sizes["w"] or ct.default_size[0]
-    h = sizes["h"] or ct.default_size[1]
-    x, y = next_position(dashboard.layout, w)
-    cell: dict[str, Any] = {
-        "x": sizes["x"] if sizes["x"] is not None else x,
-        "y": sizes["y"] if sizes["y"] is not None else y,
-        "w": w,
-        "h": h,
-    }
-    if component is not None:
-        cell["component"] = component.key  # its type, metric and options come from the saved card
-        placed_keys: tuple[str, ...] = ("title", "id")
-    else:
-        cell["type"] = ct.key
-        placed_keys = ("metric", *SOURCE_KEYS, "title", "options", "id")
-    for key in placed_keys:
-        if args.get(key) not in (None, ""):
-            cell[key] = args[key]
-    if args.get("use_period") is False:
-        cell["use_period"] = False
-    before = {c.get("id") for c in dashboard.layout}
-    dashboard.layout = [*dashboard.layout, cell]
-    try:
-        dashboard.save()
-    except ValidationError as exc:
-        return {"error": "the card was not added", "problems": exc.message_dict.get("layout", exc.messages)}
-    added = next(c for c in dashboard.layout if c.get("id") not in before)
-    return {
-        "ok": True,
-        "cell": added,
-        "url": dashboard.get_absolute_url(),
-        "cells": len(dashboard.layout),
-        **_link_warnings(dashboard.layout),
-    }
+    return add_card(dashboard, {k: v for k, v in args.items() if k != "dashboard"}, user)
 
 
 def _remove_card(args: dict[str, Any]) -> dict[str, Any]:
+    from .boards import remove_card
+
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
         return {"error": f"no dashboard {args.get('dashboard')!r} — use list_dashboards"}
     if not dashboard.can_edit(user):
         return {"error": "you may not edit this dashboard"}
-    cell_id = str(args.get("cell_id") or "")
-    if dashboard.cell(cell_id) is None:
-        return {"error": f"no cell {cell_id!r} on this dashboard"}
-    dashboard.layout = [c for c in dashboard.layout if c.get("id") != cell_id]
-    dashboard.save()
-    return {"ok": True, "cells": len(dashboard.layout)}
+    return remove_card(dashboard, str(args.get("cell_id") or ""))
+
+
+def _update_card(args: dict[str, Any]) -> dict[str, Any]:
+    from .boards import update_card
+
+    user = _user()
+    dashboard = _dashboard(user, args.get("dashboard"))
+    if dashboard is None:
+        return {"error": f"no dashboard {args.get('dashboard')!r} — use list_dashboards"}
+    if not dashboard.can_edit(user):
+        return {"error": "you may not edit this dashboard"}
+    changes = {k: v for k, v in args.items() if k not in ("dashboard", "cell_id")}
+    return update_card(dashboard, str(args.get("cell_id") or ""), changes, user)
 
 
 def _share(args: dict[str, Any]) -> dict[str, Any]:
@@ -617,11 +578,9 @@ def _report_values(args: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-_FILTER_TREE_DOC = (
-    'Nested AND/OR filter: {"and": [{"field": "status", "op": "=", "value": "open"}, {"or": [...]}, '
-    '{"field": "created_at", "op": "period", "value": "mtd"}]}. Ops: = != > >= < <= between(value,value2) '
-    "in(list) contains isnull period. describe_dataset lists each field's ops and the period keys."
-)
+#: The filter-tree argument's description on every dashboards tool that takes
+#: one (the CRUD create/update_metric and _component say the same, views.py).
+_FILTER_TREE_DOC = FILTER_TREE_TOOL_DOC
 
 
 def register_dashboard_tools() -> int:
@@ -840,9 +799,12 @@ def register_dashboard_tools() -> int:
         ),
         (
             "dashboard_snapshot",
-            "Every card on a dashboard with its live value, to check a dashboard you built; nothing is stored. "
-            "A chart or calendar card has no one number, so it lists with none: card_preview draws it, and "
-            "calendar_events gives the dates. Optional period (default: the dashboard's own).",
+            "Every card on a dashboard, to check a dashboard you built; nothing is stored. Each cell has its "
+            "placement, type, title, options and source (metric, or an inline card's dataset, filter_tree, agg, "
+            "measure, period_field), and what it shows: result (a one-number card), groups (a split or a chart "
+            "by a column: label, value, display), series (a trend's buckets), columns + rows + total (a table's "
+            "first page), events (a calendar card's window), goals, markdown; or restricted / error. Optional "
+            "period (default: the dashboard's own).",
             {
                 "type": obj,
                 "properties": {
@@ -883,7 +845,10 @@ def register_dashboard_tools() -> int:
                     "type": {"type": "string"},
                     "metric": {"type": "string", "description": "A saved metric's key: single-value designs only."},
                     "dataset": {"type": "string", "description": "The card's own source: a dataset key."},
-                    "filter_tree": {"type": "object", "description": "The card's own filter over its dataset."},
+                    "filter_tree": {
+                        "type": "object",
+                        "description": "The card's own filter over its dataset. " + _FILTER_TREE_DOC,
+                    },
                     "agg": {
                         "type": "string",
                         "description": "count | distinct | sum | avg | median | min | max (all but count need a "
@@ -892,6 +857,7 @@ def register_dashboard_tools() -> int:
                     "measure": {"type": "string", "description": "The column agg reads (not for count)."},
                     "period_field": {"type": "string", "description": "The date column the period narrows."},
                     "title": {"type": "string"},
+                    "id": {"type": "string", "description": "The card's id (default: the next free c<N>)."},
                     "options": {"type": "object"},
                     "w": {"type": "integer", "minimum": 1, "maximum": 12},
                     "h": {"type": "integer", "minimum": 1, "maximum": 12},
@@ -915,6 +881,49 @@ def register_dashboard_tools() -> int:
                 "additionalProperties": False,
             },
             _remove_card,
+            True,
+        ),
+        (
+            "dashboard_update_card",
+            "Change one card in place, by its cell id (dashboard_snapshot lists them, with each card's options and "
+            "source): move it (x, y), resize it (w, h), retitle it, or change its type, source or options. Only "
+            "the keys you send change; null removes one (title, use_period). options merges key by key, and an "
+            "option set to null is removed. metric replaces the card's own dataset source, dataset replaces its "
+            "metric. Validated exactly as dashboard_add_card and update_dashboard validate a layout: a card moved "
+            "onto another, an option the type doesn't take or a bad source comes back in problems and nothing "
+            "changes. A card placing a saved card (component) takes only placement and title here: its design "
+            "is the saved card's (update_component). Returns the card as stored.",
+            {
+                "type": obj,
+                "properties": {
+                    "dashboard": {"type": "string", "description": "Dashboard slug."},
+                    "cell_id": {"type": "string", "description": "The card's id on this dashboard."},
+                    "x": {"type": "integer", "minimum": 0, "maximum": 11},
+                    "y": {"type": "integer", "minimum": 0},
+                    "w": {"type": "integer", "minimum": 1, "maximum": 12},
+                    "h": {"type": "integer", "minimum": 1, "maximum": 12},
+                    "title": {"type": ["string", "null"]},
+                    "use_period": {"type": ["boolean", "null"], "description": "false = ignore the dashboard period."},
+                    "type": {"type": "string", "description": "A card type (list_dashboard_components)."},
+                    "metric": {"type": ["string", "null"], "description": "A saved metric (one-number designs)."},
+                    "dataset": {"type": ["string", "null"], "description": "The card's own source: a dataset key."},
+                    "filter_tree": {
+                        "type": ["object", "null"],
+                        "description": "The card's own filter. " + _FILTER_TREE_DOC,
+                    },
+                    "agg": {"type": ["string", "null"]},
+                    "measure": {"type": ["string", "null"]},
+                    "period_field": {"type": ["string", "null"]},
+                    "options": {
+                        "type": ["object", "null"],
+                        "description": 'Merged into the card\'s options: {"limit": 8} changes one; {"listen": null} '
+                        "removes one; options: null clears them all.",
+                    },
+                },
+                "required": ["dashboard", "cell_id"],
+                "additionalProperties": False,
+            },
+            _update_card,
             True,
         ),
         (
@@ -971,7 +980,7 @@ def register_dashboard_tools() -> int:
                     "type": {"type": "string"},
                     "metric": {"type": "string"},
                     "dataset": {"type": "string"},
-                    "filter_tree": {"type": "object"},
+                    "filter_tree": {"type": "object", "description": _FILTER_TREE_DOC},
                     "agg": {"type": "string"},
                     "measure": {"type": "string"},
                     "period_field": {"type": "string"},

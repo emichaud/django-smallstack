@@ -102,7 +102,8 @@ def blog_issues() -> QuerySet[Issue]:
         "One row per recipient per issue: delivery status, attempts, when it was sent and the last error if any."
     ),
     columns=["issue", "subscriber", "status", "attempts", "claimed_at", "sent_at", "last_error"],
-    filterable=["issue", "status", "attempts", "sent_at"],
+    # Free text (eval 49 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=["issue", "status", "attempts", "sent_at", "last_error"],
 )
 def blog_deliveries() -> QuerySet[Delivery]:
     return Delivery.objects.select_related("issue", "subscriber")

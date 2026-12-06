@@ -745,6 +745,34 @@
     window.openStatModal = openStatModal;
     window.closeStatModal = closeStatModal;
 
+    // The control to start on, when the modal's body arrives: the element marked
+    // data-modal-focus, focused at once (htmx:afterSwap), and only when focus
+    // isn't already in the body. Not `autofocus`: htmx honours that in its
+    // settle step, ~20ms later, and by then a quick typist (or an assistive
+    // tool) may have typed and tabbed on, and gets pulled back to the field.
+    // A request that will fill the modal from outside it (an opener, not a
+    // redraw or a submit inside the body) first empties the body down to a
+    // "Loading…" line: the previous, abandoned body (a form someone typed
+    // into) must not show, or take typing, while the new one is on its way.
+    document.addEventListener('htmx:beforeRequest', function (e) {
+        var body = document.getElementById('stat-modal-body');
+        var d = e.detail || {};
+        if (!body || d.target !== body || (d.elt && body.contains(d.elt))) return;
+        var p = document.createElement('p');
+        p.textContent = 'Loading\u2026';
+        p.style.padding = '24px';
+        p.style.textAlign = 'center';
+        p.style.color = 'var(--body-quiet-color)';
+        body.replaceChildren(p);
+    });
+
+    document.addEventListener('htmx:afterSwap', function (e) {
+        var body = e.detail && e.detail.target;
+        if (!body || body.id !== 'stat-modal-body') return;
+        var start = body.querySelector('[data-modal-focus]');
+        if (start && !body.contains(document.activeElement)) start.focus();
+    });
+
     document.addEventListener('click', function (e) {
         var opener = e.target.closest && e.target.closest('[data-stat-modal]');
         if (opener) {

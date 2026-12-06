@@ -160,14 +160,24 @@ def calendar_dataset(
     image: FieldRef = None,
     access: str = ACCESS_STAFF,
     color: Optional[int] = None,
+    dataset_access: Optional[str] = None,
     **dataset_kwargs: Any,
 ) -> Callable[[Callable], Callable]:
     """Decorator: ``@dataset`` plus the calendar protocol, in one declaration.
 
     Every keyword ``@dataset`` accepts (``label``, ``description``, ``columns``,
     ``filterable``, ``enable_api``, ``enable_mcp``, ``link`` …) passes through
-    unchanged; the calendar-specific ones are ``start``/``end`` (column names),
-    ``title``/``subtitle``/``status`` (per-row resolvers) and ``access``::
+    unchanged; the calendar-specific ones are ``start``/``end`` (column names)
+    and ``title``/``subtitle``/``status`` (per-row resolvers). ``access`` sets
+    who may see the calendar. For a dataset whose function takes no
+    ``request`` (the same rows for everyone) it also sets who may read the
+    dataset through metrics and dashboards (``"authenticated"`` is the
+    dataset's ``"auth"``), so one declaration opens both. A function that
+    takes ``request`` scopes rows per person, and a number over it can be
+    captured as one person (a shared goal list's history, taken as its maker)
+    and shown to another; so its dataset stays staff unless you say otherwise
+    with ``dataset_access="auth"``, and own that choice. ``dataset_access=``
+    always sets the dataset's tier apart::
 
         @calendar_dataset("ticket_due_dates", start="due_at", title="subject",
                           status="sla_status", access="authenticated",
@@ -177,10 +187,17 @@ def calendar_dataset(
     """
     from apps.datasets.registry import dataset
 
-    register_dataset = dataset(key, **dataset_kwargs)
+    # The calendar says "authenticated", a dataset "auth": the same tier.
+    shared = "auth" if access in (ACCESS_AUTHENTICATED, "auth") else access
+    calendar_access = ACCESS_AUTHENTICATED if access == "auth" else access
 
     def decorator(fn: Callable) -> Callable:
-        register_dataset(fn)
+        tier = dataset_access
+        if tier is None:
+            # Row-scoped (it reads request): a snapshot taken as one person must
+            # not reach another as a number (V3-2), so it isn't opened by default.
+            tier = ACCESS_STAFF if _takes_request(fn) else shared
+        dataset(key, access=tier, **dataset_kwargs)(fn)
         register_calendar(
             key,
             start=start,
@@ -190,12 +207,22 @@ def calendar_dataset(
             status=status,
             cancelled=cancelled,
             image=image,
-            access=access,
+            access=calendar_access,
             color=color,
         )
         return fn
 
     return decorator
+
+
+def _takes_request(fn: Callable) -> bool:
+    """Whether a dataset function takes the request (its rows may be per person)."""
+    import inspect
+
+    try:
+        return len(inspect.signature(fn).parameters) >= 1
+    except (TypeError, ValueError):
+        return True  # can't tell: treat it as scoped
 
 
 def calendar_provider(

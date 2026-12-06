@@ -32,6 +32,7 @@
 {{ editor|json_script:"glf-data" }}
 <form method="POST" class="crud-form" id="glf-form" novalidate data-creating="{% if object %}0{% else %}1{% endif %}">
     {% csrf_token %}
+    {% include "dashboards/includes/opened_input.html" %}
     {% if form.non_field_errors %}<div class="crud-form-errors" role="alert">{% for e in form.non_field_errors %}<p class="crud-error">{{ e }}</p>{% endfor %}</div>{% endif %}
     <div class="mb-grid">
         <div>

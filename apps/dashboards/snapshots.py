@@ -25,6 +25,8 @@ from django.db.models import Model, Q
 from django.http import HttpRequest
 from django.utils import timezone
 
+from apps.datasets.dateranges import filter_timezone
+
 from .goals import goal_at, goal_lookups, goal_source, rule_text, summarize
 from .metrics import evaluate, may_read, rate_parts, rate_value, request_for
 from .weeks import _cell, _goal_rows, _json_safe, _masked, goal_row, week_label, week_short
@@ -54,7 +56,7 @@ NO_PAST_VALUE = "This number doesn't depend on time, so it can't be worked out f
 
 
 def _midnight(day: date) -> datetime:
-    return timezone.make_aware(datetime.combine(day, time.min), timezone.get_current_timezone())
+    return timezone.make_aware(datetime.combine(day, time.min), filter_timezone())
 
 
 @dataclass(frozen=True)
@@ -81,7 +83,7 @@ class Period:
 
     @property
     def label(self) -> str:
-        local = timezone.localtime(self.start)
+        local = timezone.localtime(self.start, filter_timezone())
         if self.cadence == HOURLY:
             return f"{local:%b} {local.day}, {local.year}, {local:%H}:00"
         if self.cadence == DAILY:
@@ -94,7 +96,7 @@ class Period:
 
     @property
     def short(self) -> str:
-        local = timezone.localtime(self.start)
+        local = timezone.localtime(self.start, filter_timezone())
         if self.cadence == HOURLY:
             return f"{local:%H}:00" if local.hour else f"{local:%b} {local.day}"
         if self.cadence == DAILY:
@@ -110,7 +112,7 @@ class Period:
         repeat or lose one; the rest count calendar units."""
         if self.cadence == HOURLY:
             return period_at(HOURLY, self.start.astimezone(dt_timezone.utc) + timedelta(hours=steps))
-        local = timezone.localtime(self.start).date()
+        local = timezone.localtime(self.start, filter_timezone()).date()
         if self.cadence == DAILY:
             return period_at(DAILY, _midnight(local + timedelta(days=steps)))
         if self.cadence == WEEKLY:
@@ -124,7 +126,7 @@ def period_at(cadence: str, moment: datetime) -> Period:
     """The *cadence* period containing *moment*."""
     if cadence not in _CADENCE_NOUNS:
         raise ValueError(f"unknown cadence {cadence!r} — use one of {', '.join(_CADENCE_NOUNS)}")
-    local = timezone.localtime(moment)
+    local = timezone.localtime(moment, filter_timezone())
     day = local.date()
     if cadence == HOURLY:
         # In UTC: arithmetic on a local time is wall-clock, which goes wrong when the
@@ -168,8 +170,8 @@ def _span(metric: "Metric", period: Period, hourly: bool) -> dict[str, Any]:
     if hourly:
         lo, hi = period.start.isoformat(), period.end.isoformat()
     else:
-        lo = timezone.localtime(period.start).date().isoformat()
-        hi = timezone.localtime(period.end).date().isoformat()
+        lo = timezone.localtime(period.start, filter_timezone()).date().isoformat()
+        hi = timezone.localtime(period.end, filter_timezone()).date().isoformat()
     return {
         "and": [
             {"field": metric.period_field, "op": ">=", "value": lo},
@@ -486,7 +488,8 @@ def history_grid(obj: Any, request: HttpRequest, cadence: str, last: Optional[Pe
     count = GRID_PERIODS[cadence]
     periods = [newest.shifted(-i) for i in range(count)]
     found = latest_captures(obj, cadence, periods)
-    masked = {start: {r["id"]: r for r in _masked(s.rows, request.user)} for start, s in found.items()}
+    captured_as = _subject(obj).user(obj)
+    masked = {start: {r["id"]: r for r in _masked(s.rows, request.user, captured_as)} for start, s in found.items()}
     metrics, cards = goal_lookups(obj)
     order: list[tuple[str, str, str, str]] = []
     seen: set[str] = set()

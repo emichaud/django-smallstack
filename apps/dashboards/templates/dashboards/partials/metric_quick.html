@@ -26,8 +26,8 @@ another metric can be made from the same rows without leaving the page.
 <form class="mq" method="post" action="{{ quick_url }}"
       hx-post="{{ quick_url }}" hx-target="#stat-modal-body" hx-swap="innerHTML" hx-disinherit="*">
     {% csrf_token %}
-    {% comment %}Redraws the form (and so the number) when a choice changes — not the name, so typing it and tabbing on doesn't lose the field.{% endcomment %}
-    <span class="mq-refresh" hx-get="{{ quick_url }}" hx-trigger="change[target.name !== 'name'] from:closest form" hx-include="closest form" hx-params="not csrfmiddlewaretoken" hx-target="#stat-modal-body" hx-swap="innerHTML" hx-sync="closest form:abort" aria-hidden="true"></span>
+    {% comment %}Redraws the form (and so the number) when a choice changes: the controls marked .mq-redraw, not the name, so typing it and tabbing on doesn't lose the field. No [filter] in hx-trigger: htmx evaluates one as a string, which the CSP (script-src 'self', no unsafe-eval) refuses. A redraw (redraw=1) leaves focus where it was: htmx puts it back on the control by id, and the name doesn't take it. The name is focused as the modal's body arrives (data-modal-focus, theme.js), not with autofocus, which htmx applies a beat later in its settle step and so pulled a quick Tab back to Name.{% endcomment %}
+    <span class="mq-refresh" hx-get="{{ quick_url }}" hx-trigger="change from:.mq-redraw" hx-vals='{"redraw": "1"}' hx-include="closest form" hx-params="not csrfmiddlewaretoken" hx-target="#stat-modal-body" hx-swap="innerHTML" hx-sync="closest form:abort" aria-hidden="true"></span>
     <input type="hidden" name="dataset" value="{{ values.dataset }}">
     <input type="hidden" name="filter_tree" value="{{ tree_json }}">
     {% if copy_of %}<input type="hidden" name="from" value="{{ copy_of.key }}">{% endif %}
@@ -56,18 +56,18 @@ another metric can be made from the same rows without leaving the page.
     <div class="mq-fields">
         <div class="mq-field{% if errors.name or errors.key %} has-error{% endif %}">
             <label for="mq-name">Name</label>
-            <input id="mq-name" type="text" name="name" value="{{ values.name }}" class="vTextField" maxlength="120" required autofocus>
+            <input id="mq-name" type="text" name="name" value="{{ values.name }}" class="vTextField" maxlength="120" required{% if not request.GET.redraw %} data-modal-focus{% endif %}>
             {% for e in errors.name %}<p class="mq-error">{{ e }}</p>{% endfor %}{% for e in errors.key %}<p class="mq-error">{{ e }}</p>{% endfor %}
         </div>
         <div class="mq-row">
             <div class="mq-field{% if errors.agg %} has-error{% endif %}">
                 <label for="mq-agg">The rows become</label>
-                <select id="mq-agg" name="agg" class="vTextField">{% for val, label in aggs %}<option value="{{ val }}"{% if val == values.agg|default:"count" %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+                <select id="mq-agg" name="agg" class="vTextField mq-redraw">{% for val, label in aggs %}<option value="{{ val }}"{% if val == values.agg|default:"count" %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
                 {% for e in errors.agg %}<p class="mq-error">{{ e }}</p>{% endfor %}
             </div>
             <div class="mq-field{% if errors.measure %} has-error{% endif %}">
                 <label for="mq-measure">Of column</label>
-                <select id="mq-measure" name="measure" class="vTextField">
+                <select id="mq-measure" name="measure" class="vTextField mq-redraw">
                     <option value="">— none, count rows —</option>
                     {% for c in measures %}<option value="{{ c.name }}"{% if c.name == values.measure %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
                 </select>
@@ -77,7 +77,7 @@ another metric can be made from the same rows without leaving the page.
         <div class="mq-row">
             <div class="mq-field{% if errors.period_field %} has-error{% endif %}">
                 <label for="mq-period">Period column</label>
-                <select id="mq-period" name="period_field" class="vTextField">
+                <select id="mq-period" name="period_field" class="vTextField mq-redraw">
                     <option value="">— none: all time only —</option>
                     {% for c in date_columns %}<option value="{{ c.name }}"{% if c.name == values.period_field %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
                 </select>
@@ -85,15 +85,15 @@ another metric can be made from the same rows without leaving the page.
             </div>
             <div class="mq-field{% if errors.format %} has-error{% endif %}">
                 <label for="mq-format">Reads as</label>
-                <select id="mq-format" name="format" class="vTextField">{% for val, label in formats %}<option value="{{ val }}"{% if val == values.format %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+                <select id="mq-format" name="format" class="vTextField mq-redraw">{% for val, label in formats %}<option value="{{ val }}"{% if val == values.format %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
                 {% for e in errors.format %}<p class="mq-error">{{ e }}</p>{% endfor %}
             </div>
         </div>
         <p class="mq-help">A period column lets the number be read for a week or a month, on goals and week by week.</p>
         <fieldset class="mq-field mq-who{% if errors.visibility %} has-error{% endif %}">
             <legend>Who sees it</legend>
-            <label class="mq-radio"><input type="radio" name="visibility" value="shared"{% if values.visibility == "shared" %} checked{% endif %}{% if not can_share %} disabled{% endif %}> Everyone signed in</label>
-            <label class="mq-radio"><input type="radio" name="visibility" value="personal"{% if values.visibility == "personal" %} checked{% endif %}> Only me</label>
+            <label class="mq-radio"><input type="radio" class="mq-redraw" name="visibility" value="shared"{% if values.visibility == "shared" %} checked{% endif %}{% if not can_share %} disabled{% endif %}> Everyone signed in</label>
+            <label class="mq-radio"><input type="radio" class="mq-redraw" name="visibility" value="personal"{% if values.visibility == "personal" %} checked{% endif %}> Only me</label>
             {% for e in errors.visibility %}<p class="mq-error">{{ e }}</p>{% endfor %}
         </fieldset>
         {% for e in errors.all %}<p class="mq-error" role="alert">{{ e }}</p>{% endfor %}

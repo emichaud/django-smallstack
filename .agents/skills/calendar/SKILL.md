@@ -125,6 +125,13 @@ Both go in an app's `datasets.py` (autodiscovered with `views.py`). Rules:
   may not see is reported as *unknown*, not forbidden (existence doesn't leak).
   An `authenticated` calendar **must scope its rows per user** via the dataset
   function's `request` arg — every surface passes the calling user's request.
+  With `@calendar_dataset`, `access` is the dataset's tier too (`authenticated`
+  = the dataset's `auth`) when the function takes no `request`, so metrics and
+  dashboards can use it in one declaration. A function that takes `request`
+  (row-scoped) keeps its dataset staff unless `dataset_access="auth"` opens it.
+  Either way a shared goal list's saved history over it (captured as its maker)
+  shows its numbers only to the maker: the dataset counts as per-person
+  (`per_user`, guessed from the `request` argument).
 - A spec whose dataset never registered (bundled set off, typo) is simply
   absent from `iter_calendars()`; `get_calendar(key)` returns `None`.
 

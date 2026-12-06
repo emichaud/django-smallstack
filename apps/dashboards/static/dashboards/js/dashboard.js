@@ -8,8 +8,10 @@
  * Edit mode: the grid becomes draggable/resizable; Remove mutates a local
  * copy of the layout; Save posts the WHOLE layout to d/<slug>/layout/, where
  * Dashboard.clean() validates it (one write, client state authoritative), and
- * reloads so every cell re-renders from the saved state. Add card saves too
- * (the server draws the new card) but reloads into edit mode (?arrange=<id>).
+ * reloads so every cell re-renders from the saved state. Add card saves the
+ * moves made so far the same way (with the layout's version: a 409 if someone
+ * changed it), then adds the card on its own (POST .../cells/), and reloads
+ * back into edit mode at the new card (?arrange=<id>).
  *
  * A card's menu (the ⋯ at its corner) works without edit mode: Edit card opens
  * the component builder for that one card in a dialog (d/<slug>/cards/<id>/edit/)
@@ -32,7 +34,7 @@
         return el ? el.value : "";
     }
 
-    function showErrors(list) {
+    function showErrors(list, reload) {
         var box = document.getElementById("dash-errors");
         if (!box) return;
         box.textContent = "";
@@ -47,6 +49,15 @@
         });
         box.appendChild(title);
         box.appendChild(ul);
+        if (reload) {
+            // The dashboard changed since the page loaded (a 409): the way on is its current state.
+            var again = document.createElement("button");
+            again.type = "button";
+            again.className = "btn-primary btn-sm";
+            again.textContent = "Reload the dashboard";
+            again.addEventListener("click", function () { window.location.reload(); });
+            box.appendChild(again);
+        }
         box.classList.add("open");
         box.scrollIntoView({ block: "nearest" });
     }
@@ -109,32 +120,51 @@
             return out;
         }
 
-        // A new card needs the server to draw it, so adding one saves (the
-        // arrangement so far too) and reloads — back in edit mode, at the new
-        // card, so arranging goes on and ends with Save layout.
+        // Has the person moved or resized anything since the page loaded?
+        function arranged() {
+            var pos = positions();
+            return layout.some(function (cell) {
+                var p = pos[cell.id];
+                return removed[cell.id] || (p && (p.x !== cell.x || p.y !== cell.y || p.w !== cell.w || p.h !== cell.h));
+            });
+        }
+
+        // One new card, on its own (POST .../cells/): it lands after the cards as
+        // they are now, whatever changed since the page loaded (W3-9).
+        function addOne(cell) {
+            var body = Object.assign({}, cell);
+            delete body.x; delete body.y;
+            return fetch(page.dataset.addUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+                body: JSON.stringify(body),
+                credentials: "same-origin",
+            }).then(function (resp) {
+                return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
+            });
+        }
+
+        // After adding a card the page reloads back in edit mode at it
+        // (?arrange=<id>; resumeArranging), so arranging goes on until Save layout.
+        function markArrange(cellId) {
+            var url = new URL(window.location.href);
+            url.searchParams.set("arrange", cellId || "1");
+            history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+        }
+
         function save(extra) {
             showErrors([]);
-            var before = {};
-            layout.forEach(function (cell) { before[cell.id] = true; });
             return fetch(page.dataset.layoutUrl, {
                 method: "POST",
                 headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
-                body: JSON.stringify({ layout: collect(extra) }),
+                // The layout's version when the page loaded: a 409 if it changed since (V3-1).
+                body: JSON.stringify({ layout: collect(extra), version: editor.version || "" }),
                 credentials: "same-origin",
             }).then(function (resp) {
                 return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
             }).then(function (r) {
-                if (r.ok) {
-                    if (extra) {
-                        var added = (r.data.layout || []).find(function (c) { return c.id && !before[c.id]; });
-                        var url = new URL(window.location.href);
-                        url.searchParams.set("arrange", added ? added.id : "1");
-                        history.replaceState(history.state, "", url.pathname + url.search + url.hash);
-                    }
-                    window.location.reload();
-                    return true;
-                }
-                showErrors(r.data.errors || ["Unknown error"]);
+                if (r.ok) { window.location.reload(); return true; }
+                showErrors(r.data.errors || ["Unknown error"], !!r.data.conflict);
                 return false;
             }).catch(function () { showErrors(["Network error — try again."]); return false; });
         }
@@ -158,8 +188,23 @@
 
         editorApi = {
             arrange: function () { setEditing(true); },
-            // Straight from the menu: the layout as saved, minus this card.
-            removeNow: function (id) { removed[id] = true; return save(null); },
+            // Straight from the menu: take away this one card on the server and
+            // leave the rest as stored now, not as this page loaded them (V3-1).
+            removeNow: function (id) {
+                showErrors([]);
+                var url = page.dataset.removeUrl.replace("CELL", encodeURIComponent(id));
+                return fetch(url, {
+                    method: "POST",
+                    headers: { "X-CSRFToken": csrf(), "X-Requested-With": "XMLHttpRequest" },
+                    credentials: "same-origin",
+                }).then(function (resp) {
+                    return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
+                }).then(function (r) {
+                    if (r.ok) { window.location.reload(); return true; }
+                    showErrors(r.data.errors || ["The card wasn't removed."]);
+                    return false;
+                }).catch(function () { showErrors(["Network error — try again."]); return false; });
+            },
         };
 
         var editBtn = document.getElementById("dash-edit");
@@ -188,7 +233,6 @@
         if (!dialog || !form) return;
         var typeSel = document.getElementById("dash-add-type");
         var metricSel = document.getElementById("dash-add-metric");
-        var dimSel = document.getElementById("dash-add-dimension");
         var widgetSel = document.getElementById("dash-add-widget");
         var typeHelp = document.getElementById("dash-add-type-help");
         var types = {};
@@ -245,29 +289,16 @@
         function field(name) { return form.querySelectorAll('[data-for="' + name + '"]'); }
         function toggle(name, on) { field(name).forEach(function (el) { el.hidden = !on; }); }
 
-        function loadDimensions() {
-            dimSel.textContent = "";
-            var m = (editor.metrics || []).find(function (x) { return x.key === metricSel.value; });
-            if (!m) return;
-            var url = page.dataset.schemaUrl.replace("DATASET", encodeURIComponent(m.dataset));
-            fetch(url, { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (schema) {
-                var filterable = {};
-                (schema.filters || []).forEach(function (f) { filterable[f.name] = true; });
-                (schema.columns || []).forEach(function (c) {
-                    var isDate = c.type === "date" || c.type === "datetime";  // one group per instant reads as noise
-                    if (c.role === "dimension" && !c.computed && !isDate) option(dimSel, c.name, c.label + (filterable[c.name] ? "" : " (no drill-down)"));
-                });
-            });
-        }
-
         // The built-in types have hand-built fields above; any other type (one an
         // app registered) gets its fields from its options_schema:
         // [{name, label, type: choice|multichoice|integer|number|text|boolean, choices?, default?, min?, max?, help?}].
         // The dialog's own fields for the framework types' first options (the
-        // metric, the group-by, the widget, the note's markdown); any other
-        // option a type has is drawn from its schema like an app type's.
-        var BUILTIN = { metric: 1, metric_group: 1, widget: 1, text: 1, __component: 1 };
-        var OWN_FIELDS = { metric: 1, dimension: 1, limit: 1, widget: 1, markdown: 1 };
+        // metric, the widget, the note's markdown); any other option a type has
+        // is drawn from its schema like an app type's. A split by a column
+        // (metric_group) filters a dataset of its own, so it isn't offered here:
+        // the builder makes one (REF25: its group-by fields here were dead).
+        var BUILTIN = { metric: 1, widget: 1, text: 1, __component: 1 };
+        var OWN_FIELDS = { metric: 1, widget: 1, markdown: 1 };
         var optionsBox = document.getElementById("dash-add-options");
         var customValues = {};   // what a project's own option editors set (readOptions adds them)
         function renderOptions(t) {
@@ -461,15 +492,11 @@
             typeHelp.textContent = t.description || "";
             toggle("component", t.type === "__component");
             toggle("metric", !!t.needs_metric);
-            toggle("dimension", t.type === "metric_group");
-            toggle("limit", t.type === "metric_group");
             toggle("widget", t.type === "widget");
             toggle("markdown", t.type === "text");
-            if (t.type === "metric_group") loadDimensions();
         }
 
         typeSel.addEventListener("change", syncType);
-        metricSel.addEventListener("change", function () { if (typeSel.value === "metric_group") loadDimensions(); });
 
         document.getElementById("dash-add").addEventListener("click", function () {
             syncType();
@@ -491,16 +518,12 @@
                 var placed = { component: saved.key, x: 0, y: bottom, w: size.w, h: size.h };
                 if (data.get("title")) placed.title = data.get("title");
                 dialog.close();
-                save(placed);
+                place(placed);
                 return;
             }
             var cell = { type: t.type, x: 0, y: bottom, w: t.default_size.w, h: t.default_size.h, options: {} };
             if (data.get("title")) cell.title = data.get("title");
             if (t.needs_metric) cell.metric = data.get("metric");
-            if (t.type === "metric_group") {
-                cell.options.dimension = data.get("dimension");
-                cell.options.limit = parseInt(data.get("limit") || "5", 10);
-            }
             if (t.type === "widget") {
                 cell.options.widget = data.get("widget");
                 var wsize = widgetSizes[cell.options.widget];
@@ -509,8 +532,56 @@
             if (t.type === "text") cell.options.markdown = data.get("markdown") || "";
             readOptions(cell);
             dialog.close();
-            save(cell);
+            place(cell);
         });
+
+        // Nothing rearranged: add just the card. Rearranged too: save the layout
+        // with it (a stale layout still keeps the card: see save).
+        // Adding a card: any unsaved moves are saved first, with the layout's
+        // version (a stale one is a 409 and the reload message), then the card is
+        // added on its own (POST .../cells/), so it never undoes someone else's
+        // change and is never lost to a 409. The page reloads back in edit mode,
+        // at the new card (resumeArranging).
+        function place(cell) {
+            showErrors([]);
+            var first = arranged() ? saveArrangement() : Promise.resolve({ ok: true });
+            return first.then(function (moved) {
+                if (!moved.ok && !moved.conflict) {
+                    showErrors(moved.errors || ["Unknown error"]);
+                    return false;
+                }
+                return addOne(cell).then(function (r) {
+                    if (r.ok) markArrange(r.data.cell && r.data.cell.id);
+                    if (moved.conflict) {
+                        // The moves were stale; the card isn't lost, and the reload
+                        // still lands at it in edit mode.
+                        var note = r.ok
+                            ? "Your new card was added; your other changes to the layout weren't saved."
+                            : "Your new card wasn't added either: " + (r.data.problems || [r.data.error]).join(" ");
+                        showErrors([].concat(moved.errors || [], [note]), true);
+                        return false;
+                    }
+                    if (r.ok) { window.location.reload(); return true; }
+                    showErrors(r.data.problems || [r.data.error || "The card wasn't added."]);
+                    return false;
+                });
+            }).catch(function () { showErrors(["Network error — try again."]); return false; });
+        }
+
+        // The moves made so far, saved as the layout with its version: {ok} or
+        // {ok: false, conflict, errors}. No reload: the add comes next.
+        function saveArrangement() {
+            return fetch(page.dataset.layoutUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+                body: JSON.stringify({ layout: collect(null), version: editor.version || "" }),
+                credentials: "same-origin",
+            }).then(function (resp) {
+                return resp.json().then(function (data) {
+                    return { ok: resp.ok, conflict: !!data.conflict, errors: data.errors };
+                });
+            });
+        }
     }
 
     // -- Edit card: the component builder, for one card, in a dialog ---------
@@ -528,13 +599,22 @@
             p.textContent = text;
             body.replaceChildren(p);
         }
-        function mount(html) {
+        function mount(html, refused) {
             body.innerHTML = html;  // our own template, from our own server
             body.scrollTop = 0;
             var start = window.SmallStackDashboards && window.SmallStackDashboards.startComponentBuilder;
             if (start) start();
             var form = body.querySelector("#cb-form");
             if (!form) return;
+            if (refused) {
+                // Back with why it wasn't saved: keyboard focus goes to the reason, not
+                // to the page behind the dialog (X2-4).
+                var reason = form.querySelector(".crud-form-errors") || form.querySelector("input, select, textarea");
+                if (reason) {
+                    if (!reason.matches("input, select, textarea")) reason.setAttribute("tabindex", "-1");
+                    reason.focus();
+                }
+            }
             body.querySelectorAll("[data-card-cancel]").forEach(function (b) {
                 b.addEventListener("click", function () { dialog.close(); });
             });
@@ -550,14 +630,21 @@
                 }).then(function (resp) {
                     var json = (resp.headers.get("Content-Type") || "").indexOf("json") >= 0;
                     if (resp.ok && json) { window.location.reload(); return null; }
-                    if (resp.status === 422) return resp.text().then(mount);
-                    throw new Error("not saved");
-                }).catch(function () {
+                    // 422: what was wrong; 409: the card changed meanwhile (W3-3). Either way the
+                    // dialog comes back with what was typed and the reason.
+                    if (resp.status === 422 || resp.status === 409) {
+                        return resp.text().then(function (html) { mount(html, true); });
+                    }
+                    // 404: the card itself went away while the dialog was open (X2-3).
+                    throw new Error(resp.status === 404 ? "removed" : "not saved");
+                }).catch(function (err) {
                     if (saveBtn) saveBtn.disabled = false;
                     var line = form.querySelector(".cb-dialog-failed") || document.createElement("p");
                     line.className = "crud-error cb-dialog-failed";
                     line.setAttribute("role", "alert");
-                    line.textContent = "The card wasn't saved. Check your connection and try again.";
+                    line.textContent = err && err.message === "removed"
+                        ? "This card was removed from the dashboard while you edited it, so there is nothing to save it to. Close this and reload the dashboard."
+                        : "The card wasn't saved. Check your connection and try again.";
                     var actions = form.querySelector(".cb-dialog-actions");
                     if (actions) actions.appendChild(line);
                 });

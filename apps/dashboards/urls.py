@@ -24,6 +24,11 @@ urlpatterns = [
         name="dashboards_cell",
     ),
     path("dashboards/d/<slug:slug>/layout/", views.DashboardLayoutView.as_view(), name="dashboards_layout"),
+    path(
+        "dashboards/d/<slug:slug>/cells/<str:cell_id>/remove/",
+        views.DashboardCellRemoveView.as_view(),
+        name="dashboards_cell_remove",
+    ),
     path("dashboards/d/<slug:slug>/digest/", views.DashboardDigestView.as_view(), name="dashboards_digest"),
     path("dashboards/d/<slug:slug>/cards/", views.DashboardCardsView.as_view(), name="dashboards_board_cards"),
     path(
@@ -143,6 +148,16 @@ urlpatterns = [
         "dashboards/api/boards/<slug:slug>/values/",
         api.BoardValuesApiView.as_view(),
         name="dashboards_api_board_values",
+    ),
+    path(
+        "dashboards/api/boards/<slug:slug>/cells/",
+        api.BoardCellsApiView.as_view(),
+        name="dashboards_api_board_cells",
+    ),
+    path(
+        "dashboards/api/boards/<slug:slug>/cells/<str:cell_id>/",
+        api.BoardCellApiView.as_view(),
+        name="dashboards_api_board_cell",
     ),
     path(
         "dashboards/api/boards/<slug:slug>/picture/",

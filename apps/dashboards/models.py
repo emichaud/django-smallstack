@@ -37,7 +37,7 @@ is refused on every surface — the form, REST, MCP, the shell.
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Optional
 
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
@@ -261,6 +261,16 @@ class OwnedModel(models.Model):
         """Shipped by an app (``provided_by``), not made here."""
         return bool(self.provided_by)
 
+    #: Columns this write doesn't write (a partial save, or a form that didn't
+    #: change them): clean() doesn't check those, which may have changed under it
+    #: (a deleted metric's row a report still listed when this write read it).
+    #: Not a field.
+    unwritten_fields: frozenset[str] = frozenset()
+
+    def checks(self, field: str) -> bool:
+        """Whether this write checks *field* (it writes it)."""
+        return field not in self.unwritten_fields
+
     def save(self, *args: Any, **kwargs: Any) -> None:
         # The one gate: an invalid row never reaches the table, whichever
         # surface wrote it (form, REST, MCP, shell, seed command). Archiving or
@@ -268,6 +278,28 @@ class OwnedModel(models.Model):
         # because the row stopped validating since: say a metric it draws went
         # personal. The next real edit still has to fix that.
         update_fields = kwargs.get("update_fields")
+        if update_fields is not None and "owner" not in update_fields:
+            # Unwritten columns aren't checked; a change of owner checks them all
+            # (what's valid depends on whose it is).
+            self.unwritten_fields = frozenset(f.name for f in self._meta.concrete_fields) - set(update_fields)
+        else:
+            self.unwritten_fields = frozenset()
+        if update_fields is not None and self.pk:
+            from django.db import transaction
+
+            with transaction.atomic():
+                # A partial save takes the columns it doesn't write from the row as
+                # stored now, so validation and every post_save receiver see the row
+                # after the write, not this writer's older read (Q1-2, for every kind).
+                written = set(update_fields)
+                unwritten = [f for f in self._meta.concrete_fields if f.name not in written and not f.primary_key]
+                current = type(self).objects.filter(pk=self.pk).values(*[f.attname for f in unwritten]).first()
+                for f in unwritten if current is not None else []:
+                    setattr(self, f.attname, current[f.attname])
+                if not set(update_fields) <= BOOKKEEPING_FIELDS:
+                    self.full_clean()
+                super().save(*args, **kwargs)
+            return
         if update_fields is None or not set(update_fields) <= BOOKKEEPING_FIELDS:
             self.full_clean()
         super().save(*args, **kwargs)
@@ -554,19 +586,28 @@ class Metric(OwnedModel):
         ds = get_dataset(self.dataset) if self.measure else None
         return ds.column_label(self.measure).lower() if ds is not None else self.measure
 
+    #: Set (per instance, never stored) by ``boards.readable_definition`` for a
+    #: reader who can't open the data: the filter's reading and its JSON are not
+    #: shown to them on any page (X1-7 / Y1-4).
+    definition_hidden: bool = False
+
     @property
     def filter_summary(self) -> str:
         """The filter's one-line reading ("Status = open AND Created: MTD")."""
         from apps.datasets.core import get_dataset
         from apps.datasets.filter_tree import describe_filter_tree
 
+        if self.definition_hidden:
+            return HIDDEN_READING
         if self.is_manual:
             return "Entered by hand"
         if self.is_rate:
             names = dict(Metric.objects.filter(key__in=[self.numerator, self.denominator]).values_list("key", "name"))
             return f"{names.get(self.numerator, self.numerator)} ÷ {names.get(self.denominator, self.denominator)}"
         ds = get_dataset(self.dataset)
-        return describe_filter_tree(self.filter_tree, ds.column_labels() if ds else {})
+        if ds is None:
+            return describe_filter_tree(self.filter_tree)
+        return ds.describe(self.filter_tree)
 
 
 class MetricEntry(models.Model):
@@ -738,7 +779,59 @@ class Dashboard(OwnedModel):
     def __str__(self) -> str:
         return self.name
 
+    #: Set by a write that read the layout at a known version (DashboardForm's
+    #: ``version``): :meth:`save` writes only if the stored layout is still at it,
+    #: checked inside the write's own transaction, so two writers holding the
+    #: same version can't both get through (X1-1). Not a field.
+    expected_version: Optional[str] = None
+    #: Set for a save (or a form) that doesn't write the layout: clean() doesn't
+    #: check a layout it isn't writing. Not a field.
+    layout_unwritten: bool = False
+
     def save(self, *args: Any, **kwargs: Any) -> None:
+        update_fields = kwargs.get("update_fields")
+        self.layout_unwritten = update_fields is not None and "layout" not in update_fields
+        expected, self.expected_version = self.expected_version, None
+        if expected and self.pk:
+            from django.db import transaction
+
+            from apps.smallstack.exceptions import Conflict
+
+            from .boards import layout_version
+
+            with transaction.atomic():
+                # The row lock (SQLite: the write lock a transaction takes) is held
+                # from this read to the write, so the second writer reads the first's
+                # layout here and is refused.
+                stored = type(self).objects.select_for_update().filter(pk=self.pk).values_list("layout", flat=True)
+                if layout_version(stored.first()) != expected:
+                    raise Conflict(STALE_LAYOUT_MESSAGE)
+                self._save(*args, **kwargs)
+            return
+        self._save(*args, **kwargs)
+
+    def _save(self, *args: Any, **kwargs: Any) -> None:
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and self.pk:
+            from django.db import transaction
+
+            with transaction.atomic():
+                # A partial save (a form writing only what it changed: Z1-1) takes
+                # the columns it doesn't write from the row as stored now, so the
+                # instance every save signal sees is the row after the write: a
+                # picture or an address set meanwhile by someone else isn't read as
+                # this save replacing it (Q1-2: its file deleted, playlists pointed
+                # back at the old address), and search and webhooks see the row.
+                written = set(update_fields)
+                unwritten = [f for f in self._meta.concrete_fields if f.name not in written and not f.primary_key]
+                current = type(self).objects.filter(pk=self.pk).values(*[f.attname for f in unwritten]).first()
+                for f in unwritten if current is not None else []:
+                    setattr(self, f.attname, current[f.attname])
+                self._save_row(*args, **kwargs)
+            return
+        self._save_row(*args, **kwargs)
+
+    def _save_row(self, *args: Any, **kwargs: Any) -> None:
         # Sharing is the owner's choice: a dashboard changing hands (made
         # shared, or taken personal by someone) starts unshared, rather than
         # bringing back a list a past owner chose.
@@ -815,13 +908,85 @@ class Dashboard(OwnedModel):
             errors["owner"] = ["A dashboard a page is built on is shared — it can't be personal."]
         if self.default_period and not is_period(self.default_period):
             errors["default_period"] = [f"{self.default_period!r} is not a known period."]
-        layout, problems = normalize_layout(self.layout, owner_id=self.owner_id)
-        if problems:
+        stored_owner = (
+            type(self).objects.filter(pk=self.pk).values_list("owner_id", flat=True).first() if self.pk else None
+        )
+        # Skipped only when this save writes neither the layout nor what the
+        # layout's validity depends on: a change of owner (shared <-> personal)
+        # still checks it, so a board showing a personal metric can't be shared
+        # from the settings page either (Q4-1).
+        if getattr(self, "layout_unwritten", False) and self.pk and self.owner_id == stored_owner:
+            # A save that doesn't write the layout (the settings page; a picture) has
+            # no layout to check: the stored one can change under it (a metric's
+            # cards removed as it is deleted) and isn't this save's to refuse.
+            layout, problems = self.layout, list[str]()
+        else:
+            layout, problems = normalize_layout(self.layout, owner_id=self.owner_id)
+        if problems and self.pk:
+            layout, problems = self._kept_problems(layout, problems)
+        if problems and getattr(self, "layout_unwritten", False):
+            # The layout isn't this save's (the settings page has no layout field):
+            # say what blocks the change it does make, as a form-wide error (Q4-1).
+            from django.core.exceptions import NON_FIELD_ERRORS
+
+            errors[NON_FIELD_ERRORS] = [f"Its cards don't allow that: {p}" for p in problems]
+        elif problems:
             errors["layout"] = problems
         else:
             self.layout = layout
         if errors:
             raise ValidationError(errors)
+
+    def _kept_problems(
+        self, normalized: list[dict[str, Any]], problems: list[str]
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        """A write is refused only for what it changes (V1-4). A card stored
+        with a problem it still has, left as it was (it may be moved or
+        resized), stays as stored
+        (the card shows the problem; ``layout_problems`` names it), so each
+        broken card can be fixed on its own and the rest of the dashboard —
+        other cards, its name — can still be edited. A changed or new card, a
+        problem the write adds (say the owner changed and a card's metric is
+        now someone else's), or a problem of the whole layout that wasn't
+        there before is still refused. Returns ``(layout, problems left)``."""
+        from .components import normalize_layout, problems_by_cell
+
+        stored = type(self).objects.filter(pk=self.pk).values_list("layout", "owner_id").first()
+        if stored is None or not isinstance(stored[0], list):
+            return normalized, problems
+        before_cells = {c.get("id"): c for c in stored[0] if isinstance(c, dict)}
+        before = problems_by_cell(stored[0], normalize_layout(stored[0], owner_id=stored[1])[1])
+        raw = self.layout if isinstance(self.layout, list) else []
+        kept: set[str] = set()
+        left: list[str] = []
+        for cell_id, text, problem in problems_by_cell(raw, problems, keep_original=True):
+            # Moved or resized is still unchanged: the grid closes gaps on the
+            # page, and a broken card must be movable on its own (W1-2, W3-4).
+            unchanged = cell_id is not None and _unplaced(before_cells.get(cell_id)) == _unplaced(
+                _raw_cell(raw, cell_id)
+            )
+            if unchanged and (cell_id, text) in before:
+                kept.add(str(cell_id))
+            elif cell_id is None and (None, text) in before:
+                continue  # a layout-wide problem it already had
+            else:
+                left.append(problem)
+        if left:
+            return normalized, left
+        out: list[dict[str, Any]] = []
+        pending = list(normalized)
+        for cell in raw:
+            cell_id = cell.get("id") if isinstance(cell, dict) else None
+            if cell_id in kept:
+                # As stored, where the write put it.
+                placed = {k: cell[k] for k in _FORGIVEN if k in cell}
+                kept_cell = {k: v for k, v in before_cells[cell_id].items() if k != "title"}
+                out.append({**kept_cell, **placed})
+                if pending and pending[0].get("id") == cell_id:
+                    pending.pop(0)  # its partly-normalised copy
+            elif pending:
+                out.append(pending.pop(0))
+        return out, []
 
     def cell(self, cell_id: str) -> dict[str, Any] | None:
         for cell in self.layout if isinstance(self.layout, list) else []:
@@ -831,6 +996,33 @@ class Dashboard(OwnedModel):
 
     def metric_keys(self) -> set[str]:
         return {c["metric"] for c in self.layout if isinstance(c, dict) and isinstance(c.get("metric"), str)}
+
+
+_PLACEMENT = ("x", "y", "w", "h")
+
+#: What a metric's filter reads as for someone who can't open its data.
+HIDDEN_READING = "Its filter isn't shown: you can't open this data"
+#: What a card stored with a problem may still change without the problem
+#: blocking the write: where it sits, and its title (X2-9).
+_FORGIVEN = (*_PLACEMENT, "title")
+
+STALE_SETTINGS_MESSAGE = (
+    "Someone changed this dashboard's {fields} since you opened this page, so nothing was saved."
+)
+
+STALE_LAYOUT_MESSAGE = (
+    "This dashboard changed since you read it, so nothing was saved: read it again (get_dashboard, or GET "
+    "the board), make your change on what is there now, and send the new version."
+)
+
+
+def _unplaced(cell: Any) -> Any:
+    """*cell* without where it sits and what it's called: what a card draws."""
+    return {k: v for k, v in cell.items() if k not in _FORGIVEN} if isinstance(cell, dict) else cell
+
+
+def _raw_cell(raw: list[Any], cell_id: Any) -> Any:
+    return next((c for c in raw if isinstance(c, dict) and c.get("id") == cell_id), None)
 
 
 class Component(OwnedModel):
@@ -937,6 +1129,12 @@ class Component(OwnedModel):
             self.dataset, self.filter_tree, self.measure, self.period_field = "", {}, "", ""
         cell = {**self.as_cell(), "id": "c", "x": 0, "y": 0, "w": ct.default_size[0], "h": ct.default_size[1]}
         normalized, problems = normalize_layout([cell], owner_id=self.owner_id)
+        if problems and self.pk:
+            # V1-4: a saved card stored with a problem can still be renamed,
+            # described or tagged; only a change to its design is checked.
+            stored = type(self).objects.filter(pk=self.pk).first()
+            if stored is not None and stored.as_cell() == self.as_cell() and stored.owner_id == self.owner_id:
+                return
         if problems:
             errors: dict[str, list[str]] = {}
             for problem in problems:
@@ -1060,11 +1258,12 @@ class GoalList(OwnedModel):
         errors: dict[str, list[str]] = {}
         if self.default_period and not is_period(self.default_period):
             errors["default_period"] = [f"{self.default_period!r} is not a known period."]
-        sections, problems = normalize_sections(self.sections, owner_id=self.owner_id)
-        if problems:
-            errors["sections"] = problems
-        else:
-            self.sections = sections
+        if self.checks("sections"):  # not this write's: left as stored (Q3-5)
+            sections, problems = normalize_sections(self.sections, owner_id=self.owner_id)
+            if problems:
+                errors["sections"] = problems
+            else:
+                self.sections = sections
         if errors:
             raise ValidationError(errors)
 
@@ -1133,7 +1332,9 @@ class Snapshot(models.Model):
     @property
     def week_start(self) -> Any:
         """The local date the period starts: a weekly capture's Monday."""
-        return timezone.localtime(self.period_start).date()
+        from apps.datasets.dateranges import filter_timezone
+
+        return timezone.localtime(self.period_start, filter_timezone()).date()
 
 
 class SnapshotTracker(models.Model):
@@ -1202,7 +1403,9 @@ class Report(OwnedModel):
 
         errors: dict[str, list[str]] = {}
         items = self.items if self.items not in (None, "") else []
-        if not isinstance(items, list):
+        if not self.checks("items"):
+            pass  # not this write's: a rename doesn't answer for a row a delete just removed (Q3-5)
+        elif not isinstance(items, list):
             errors["items"] = ["items must be a list of {metric, label?} rows"]
         else:
             if len(items) > self.MAX_ITEMS:
@@ -1381,37 +1584,64 @@ def detach_metric(metric: Metric, user: Any) -> tuple[int, int]:
     # Their goals are on the same number, so they leave with the metric's own.
     saved_cards = Component.objects.editable_by(user).filter(metric=metric.key)
     saved_keys = set(saved_cards.values_list("key", flat=True))
-    for d in Dashboard.objects.editable_by(user):
-        kept = [c for c in d.layout if not (isinstance(c, dict) and c.get("metric") == metric.key)]
-        if len(kept) != len(d.layout):
-            cards += len(d.layout) - len(kept)
-            d.layout = kept
-            d.save()
-    for r in Report.objects.editable_by(user):
-        kept_items = [i for i in r.items if not (isinstance(i, dict) and i.get("metric") == metric.key)]
-        if len(kept_items) != len(r.items):
-            rows += len(r.items) - len(kept_items)
-            r.items = kept_items
-            r.save()
-    for g in GoalList.objects.editable_by(user):
-        before = len(g.goals())
-        g.sections = [
-            {
-                **sec,
-                "goals": [
-                    x
-                    for x in sec.get("goals", [])
-                    if x.get("metric") != metric.key and x.get("component") not in saved_keys
-                ],
-            }
-            for sec in g.sections
-            if isinstance(sec, dict)
-        ]
-        if len(g.goals()) != before:
-            rows += before - len(g.goals())
-            g.save()
+    for pk in Dashboard.objects.editable_by(user).values_list("pk", flat=True):
+        # Each board's layout as stored now, locked to the write, and only the
+        # layout written: a settings change made meanwhile stays (Q2-4).
+        from django.db import transaction
+
+        with transaction.atomic():
+            d = Dashboard.objects.select_for_update().filter(pk=pk).first()
+            if d is None:
+                continue  # deleted partway through: nothing to detach from (Q3-2)
+            kept = [c for c in d.layout if not (isinstance(c, dict) and c.get("metric") == metric.key)]
+            if len(kept) != len(d.layout):
+                cards += len(d.layout) - len(kept)
+                d.layout = kept
+                d.save(update_fields=["layout", "updated_at"])
+    from django.db import transaction
+
+    for pk in Report.objects.editable_by(user).values_list("pk", flat=True):
+        # Each report as stored now, locked to the write, and only its items
+        # written: a rename made at the same moment stays (Q3-5).
+        with transaction.atomic():
+            r = Report.objects.select_for_update().filter(pk=pk).first()
+            if r is None:
+                continue
+            kept_items = [i for i in r.items if not (isinstance(i, dict) and i.get("metric") == metric.key)]
+            if len(kept_items) != len(r.items):
+                rows += len(r.items) - len(kept_items)
+                r.items = kept_items
+                r.save(update_fields=["items", "updated_at"])
+    for gpk in GoalList.objects.editable_by(user).values_list("pk", flat=True):
+        with transaction.atomic():
+            rows += _detach_from_goal_list(gpk, metric.key, saved_keys)
     saved_cards.delete()
     return cards, rows
+
+
+def _detach_from_goal_list(pk: Any, metric_key: str, saved_keys: set[str]) -> int:
+    """A goal list without *metric_key*'s goals, written alone (sections), from
+    the row as stored now (call in a transaction): the goals it removed."""
+    g = GoalList.objects.select_for_update().filter(pk=pk).first()
+    if g is None:
+        return 0
+    before = len(g.goals())
+    g.sections = [
+        {
+            **sec,
+            "goals": [
+                x
+                for x in sec.get("goals", [])
+                if x.get("metric") != metric_key and x.get("component") not in saved_keys
+            ],
+        }
+        for sec in g.sections
+        if isinstance(sec, dict)
+    ]
+    removed = before - len(g.goals())
+    if removed:
+        g.save(update_fields=["sections", "updated_at"])
+    return removed
 
 
 class RemovedDefault(models.Model):

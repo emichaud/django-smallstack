@@ -1,6 +1,6 @@
 /* Filter tree editor (datasets/js/filter-tree.js) — theme tokens only.
-   Loaded by every page that mounts the editor: the metric builder, the
-   dataset browser. The controls themselves are .vTextField. */
+   Loaded by every page that mounts the editor: the metric builder, the card
+   builder, the dataset browser. The controls themselves are .vTextField. */
 .ft-help { font-size: 0.75rem; color: var(--text-muted); margin: 0; }
 .ft-group {
     border: 1px solid var(--card-border);
@@ -12,27 +12,71 @@
 }
 .ft-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; font-size: 0.8rem; flex-wrap: wrap; }
 .ft-head .ft-spacer { flex: 1; }
+/* On a phone a nested group gives up most of its inset, so three levels down
+   a date-and-time box still has its width (a dialog is ~280px there). */
+@media (max-width: 480px) {
+    .ft-group { padding-left: 0.45rem; padding-right: 0.35rem; }
+    .ft-group .ft-group { padding: 0.45rem 0.2rem 0.45rem 0.35rem; margin-left: -0.15rem; margin-right: -0.15rem; }
+    .ft-when > input[type="datetime-local"] { padding-left: 8px; padding-right: 6px; }
+}
+
+/* A condition: field, operator and value(s) flow left to right and wrap,
+   with ✕ kept at the top right. Nothing is squeezed below its content: a
+   value that doesn't fit beside the field and operator takes a line of its
+   own, and a between's high end takes the next one. That holds at any width
+   and in nested groups, because it follows the room the condition has, not
+   the window. */
 .ft-leaf {
     display: grid;
-    grid-template-columns: minmax(120px, 1.2fr) minmax(110px, 0.9fr) minmax(120px, 1.4fr) auto;
-    gap: 6px;
-    align-items: center;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 6px;
+    align-items: start;
     margin: 0.3rem 0;
 }
-@media (max-width: 640px) {
-    .ft-leaf { grid-template-columns: 1fr 1fr auto; }
-    /* Field, operator and ✕ on one row; the value(s) below on a row of their
-       own (a date's "when" and day, twice for between). */
-    .ft-leaf .ft-values { grid-column: 1 / -1; order: 1; }
-}
-.ft-leaf .ft-values { display: flex; gap: 6px; flex-wrap: wrap; }
-/* A date: "when" (a day, today, N days ago…) and the day or the count. */
-.ft-when { display: flex; gap: 4px; }
-.ft-leaf .ft-values > .ft-when { flex: 1 1 12rem; min-width: 0; }
-.ft-when > * { flex: 1 1 0; min-width: 0; }
-.ft-when > .ft-count { flex: 0 0 4.5rem; }
+.ft-cond { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.ft-leaf .ft-cond .vTextField { width: auto; max-width: 100%; }
+.ft-cond > .ft-field { flex: 0 1 auto; min-width: 7rem; max-width: 15rem; }
+.ft-cond > .ft-op { flex: 0 0 auto; }
+.ft-leaf > .ft-rm { align-self: start; margin-top: 0.45rem; }
+.ft-leaf > .ft-hint { grid-column: 1 / -1; }
+.ft-hint { margin: 0; font-size: 0.75rem; color: var(--text-muted); }
+.ft-hint--warn { color: var(--warning-fg); }
+.ft-hint .ft-btn { margin-left: 0.4rem; }
+
+/* The value cell: as wide as its content wants, wrapping inside when it has
+   to. Each control keeps its own width (min-width is never 0). */
+.ft-values { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.ft-values > input[type="text"],
+.ft-values > input[type="number"] { flex: 1 1 10rem; min-width: 6rem; }
+.ft-values input[type="time"] { flex: 0 0 auto; min-width: 7.75rem; }
+.ft-values > select { flex: 0 1 auto; min-width: 7rem; }
+/* Any of a longer list: a list box, no dropdown arrow. */
+.ft-leaf .ft-values > select.ft-multi { flex: 1 1 12rem; min-width: 10rem; background-image: none; padding-right: 12px; }
+/* "is empty" / "is not empty" need no value. */
+.ft-values > .ft-none { display: none; }
+
+/* A date: "when" (a day, today, N days ago…) and the day or the count. The
+   "when" select is as wide as its words; the day input takes the rest. */
+.ft-when { display: flex; flex-wrap: wrap; gap: 4px; flex: 0 1 auto; min-width: 0; }
+.ft-when > select { flex: 0 0 auto; }
+.ft-leaf .ft-when > .ft-count { flex: 0 0 4.5rem; width: 4.5rem; min-width: 0; }
+.ft-when > input[type="date"],
+.ft-when > input[type="datetime-local"] { flex: 1 0 auto; }
 .ft-when > [hidden] { display: none; }
-.ft-leaf .ft-values > * { flex: 1; min-width: 0; }
+
+/* between: "<low> and <high>"; "and" travels with the high end, so a
+   wrapped line starts with it. */
+.ft-high { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: 0 1 auto; min-width: 0; }
+.ft-high > .ft-and { flex: 0 0 auto; font-size: 0.8rem; color: var(--text-muted); }
+/* "and" keeps its date beside it: the date's own controls wrap under it instead. */
+.ft-high > .ft-when { flex: 1 1 0%; }
+/* …unless its day box wouldn't fit beside "and": then the date goes below.
+   (min-width: auto is the widest control's own width; the boxes aren't capped
+   at 100%, which would let them count as 0 wide and be squeezed.) */
+.ft-high > .ft-when { min-width: auto; }
+.ft-leaf .ft-cond .ft-when > input[type="date"],
+.ft-leaf .ft-cond .ft-when > input[type="datetime-local"] { max-width: none; }
+
 .ft-btn {
     border: 1px solid var(--card-border);
     background: var(--card-bg);
@@ -45,11 +89,17 @@
 }
 .ft-btn:hover, .ft-btn:focus-visible { color: var(--primary); border-color: var(--primary); }
 .ft-btn.ft-danger:hover, .ft-btn.ft-danger:focus-visible { color: var(--error-fg); border-color: var(--error-fg); }
+
+/* Toggle buttons: the ALL/ANY joiner, a segmented bar (one value), chips
+   (any of). Pressed is picked, drawn with the theme's shared pressed pair
+   (--pressed-bg / --pressed-fg / --pressed-border) so the label stays
+   readable in every palette. Focus is the theme's own :focus-visible ring,
+   outside the button: never redrawn here (an inset ring in the accent
+   colour vanishes on a pressed button). */
 .ft-joiner {
     display: inline-flex;
-    border: 1px solid var(--card-border);
+    border: 1px solid var(--toggle-border);
     border-radius: 6px;
-    overflow: hidden;
 }
 .ft-joiner button {
     border: 0;
@@ -61,34 +111,20 @@
     font-weight: 600;
     cursor: pointer;
 }
-.ft-joiner button[aria-pressed="true"] { background: var(--primary); color: var(--button-fg); }
+.ft-joiner button:first-child { border-radius: 5px 0 0 5px; }
+.ft-joiner button:last-child { border-radius: 0 5px 5px 0; }
 
-/* "is empty" / "is not empty" need no value: the cell stays, empty. */
-.ft-leaf .ft-values > .ft-none { flex: 0 0 0; }
-
-/* between: "<low> and <high>". Two dates (each a "when" and a day) wrap onto
-   a line each rather than squeezing the day inputs until they're cut off. */
-.ft-leaf .ft-values > .ft-high { display: flex; gap: 6px; align-items: center; }
-.ft-high > .ft-and { flex: 0 0 auto; font-size: 0.8rem; color: var(--text-muted); }
-.ft-high > :not(.ft-and) { flex: 1 1 0; min-width: 0; }
-.ft-leaf .ft-between > .ft-when,
-.ft-leaf .ft-between > .ft-high:has(.ft-when) { flex: 1 1 15rem; min-width: min(15rem, 100%); }
-.ft-when > input[type="date"],
-.ft-when > input[type="datetime-local"] { flex: 1 0 9.5rem; }
-
-/* Choices as buttons: a joined bar for one value, separate chips for any of.
-   Pressed is picked, as the ALL/ANY joiner; same height as the inputs. */
 .ft-segmented,
-.ft-chips { display: flex; flex-wrap: wrap; align-self: stretch; }
-/* As wide as its labels, not the whole cell: two words don't need 360px. */
-.ft-leaf .ft-values > .ft-segmented { flex: 0 1 auto; }
+.ft-chips { display: flex; flex-wrap: wrap; align-self: stretch; min-width: 0; }
+/* As wide as its labels, kept on one line while the cell has room. */
+.ft-values > .ft-segmented { flex: 0 1 auto; }
+.ft-values > .ft-chips { flex: 1 1 auto; }
 .ft-segmented {
-    border: 1px solid var(--input-border);
+    border: 1px solid var(--toggle-border);
     border-radius: var(--radius-sm);
-    overflow: hidden;
     background: var(--input-bg);
 }
-.ft-chips { gap: 4px; }
+.ft-chips { gap: 4px; align-items: center; }
 .ft-segmented button,
 .ft-chips button {
     font: inherit;
@@ -100,13 +136,69 @@
     cursor: pointer;
     white-space: nowrap;
 }
-.ft-segmented button { flex: 1 1 auto; border: 0; border-left: 1px solid var(--input-border); }
-.ft-segmented button:first-child { border-left: 0; }
-.ft-chips button { border: 1px solid var(--input-border); border-radius: 999px; }
+.ft-segmented button { flex: 1 1 auto; border: 0; border-left: 1px solid var(--toggle-border); }
+.ft-segmented button:first-child { border-left: 0; border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.ft-segmented button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.ft-segmented button:only-child { border-radius: var(--radius-sm); }
+/* A long label ends in "…" inside its chip (the title holds all of it). */
+.ft-chips button {
+    border: 1px solid var(--toggle-border);
+    border-radius: 999px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 .ft-segmented button:hover,
-.ft-chips button:hover { color: var(--primary); }
-.ft-chips button:hover { border-color: var(--primary); }
+.ft-chips button:hover { color: var(--body-fg); }
+.ft-chips button:hover { border-color: var(--pressed-border); }
+/* The ring sits over a neighbouring segment rather than under it. */
 .ft-segmented button:focus-visible,
-.ft-chips button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.ft-joiner button:focus-visible { position: relative; z-index: 1; }
+.ft-joiner button[aria-pressed="true"],
 .ft-segmented button[aria-pressed="true"],
-.ft-chips button[aria-pressed="true"] { background: var(--primary); color: var(--button-fg); border-color: var(--primary); }
+.ft-chips button[aria-pressed="true"] {
+    background: var(--pressed-bg);
+    color: var(--pressed-fg);
+    font-weight: 600;
+}
+.ft-chips button[aria-pressed="true"] { border-color: var(--pressed-border); }
+.ft-segmented button[aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--pressed-border); }
+.ft-joiner button[aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--pressed-border); }
+/* Picked has a mark of its own, not only a colour (WCAG 1.4.1). The mark is
+   decoration: its alternative text is empty, so a screen reader says
+   "Open, toggle button, pressed", not "check mark Open". */
+.ft-chips button[aria-pressed="true"]::before,
+.ft-segmented button[aria-pressed="true"]::before { content: "✓ "; content: "✓ " / ""; }
+/* A stored value that isn't one of the choices: the label says so ("(not a
+   value)"); the warning tone is on the edge, not the text, which keeps the
+   pressed pair's contrast in every palette. */
+.ft-chips button.ft-stray { border-style: dashed; border-color: var(--warning-fg); }
+/* The wave is the warning tone pulled toward the text, so it stays >= 3:1 on
+   the pressed fill (plain --warning-fg is 2.98:1 on high-contrast light). */
+.ft-segmented button.ft-stray {
+    text-decoration: underline wavy color-mix(in srgb, var(--warning-fg) 65%, var(--body-fg));
+    text-underline-offset: 0.25em;
+}
+/* "+ other…": a value the probe didn't find, added as a chip. */
+.ft-chips .ft-other { flex: 0 1 9rem; min-width: 6rem; width: 9rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }
+
+/* A linked row found by its name: a combobox and its list of matches. */
+.ft-combo { position: relative; display: inline-flex; flex-wrap: wrap; }
+.ft-combo-more { flex-basis: 100%; margin: 2px 0 0; font-size: 0.75rem; color: var(--text-muted); }
+.ft-combo-more[hidden] { display: none; }
+.ft-values > .ft-combo, .ft-fk-many > .ft-combo { flex: 1 1 14rem; min-width: 10rem; }
+.ft-leaf .ft-cond .ft-combo > input { width: 100%; }
+.ft-combo-list {
+    position: absolute; top: 100%; left: 0; right: 0; z-index: 30;
+    margin: 2px 0 0; padding: 4px 0; list-style: none;
+    max-height: 15rem; overflow-y: auto;
+    background: var(--card-bg); border: 1px solid var(--toggle-border); border-radius: var(--radius-sm);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--body-fg) 18%, transparent);
+}
+.ft-combo-list[hidden] { display: none; }
+.ft-combo-list li { padding: 0.35rem 0.7rem; cursor: pointer; color: var(--body-fg); font-size: 0.9rem; }
+.ft-combo-list li[aria-selected="true"] {
+    background: var(--pressed-bg); color: var(--pressed-fg); box-shadow: inset 3px 0 0 var(--pressed-border);
+}
+.ft-fk-many { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: 1 1 14rem; min-width: 0; }
+.ft-fk-many > .ft-chips:empty { display: none; }

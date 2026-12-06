@@ -68,7 +68,28 @@ def visible_events(user: Any, qs: QuerySet[Event] | None = None) -> QuerySet[Eve
         "created_by",
         "created_at",
     ],
-    filterable=["category", "start_date", "end_date", "all_day", "cancelled", "visibility", "created_by"],
+    # The times and the place are filterable too (T3-3, T3-9): the only time columns
+    # among the shipped datasets, and a free-text column with is-empty.
+    filterable=[
+        "category",
+        "start_date",
+        "end_date",
+        "all_day",
+        "start_time",
+        "end_time",
+        "location",
+        "cancelled",
+        "visibility",
+        "created_by",
+        "title",
+        # Filterable, not displayed (rows stay short): "events whose notes mention…".
+        "description",
+    ],
+    free_text=["title", "location", "description"],
+    # Staff (the only readers: a staff dataset) see every entry, so the rows don't
+    # differ between those who may read it; a private entry is narrowed only for
+    # non-staff, who can't read this dataset (X1-3 audit).
+    per_user=False,
 )
 def events(request: HttpRequest | None = None) -> QuerySet[Event]:
     return visible_events(getattr(request, "user", None)).select_related("created_by")

@@ -28,6 +28,10 @@
 {% block content %}
 <form method="POST" class="crud-form" id="df-form" enctype="multipart/form-data" novalidate data-creating="{% if object %}0{% else %}1{% endif %}"{% if object %} data-values-url="{% url 'dashboards_api_board_values' object.slug %}" data-rows-url="{% url 'dashboards_metric_rows' 'METRIC' %}"{% endif %}>
     {% csrf_token %}
+    {% if form.version %}{{ form.version }}{% endif %}
+    {% if form.opened_value %}<input type="hidden" name="opened" value="{{ form.opened_value }}">{% elif form.data.opened %}<input type="hidden" name="opened" value="{{ form.data.opened }}">{% endif %}
+    {% comment %}A stale version is refused on the hidden field: say so where it's seen, with the way on (Z1-2).{% endcomment %}
+    {% if form.version.errors %}<div class="crud-form-errors" role="alert">{% for e in form.version.errors %}<p class="crud-error">{{ e }} <a href="{{ request.path }}">Reload this page</a> to see it as it is now.</p>{% endfor %}</div>{% endif %}
     {% if form.non_field_errors %}<div class="crud-form-errors" role="alert">{% for e in form.non_field_errors %}<p class="crud-error">{{ e }}</p>{% endfor %}</div>{% endif %}
     <div class="mb-grid">
         <div>
@@ -109,7 +113,7 @@
                         <button type="button" class="df-chip-btn" data-seconds="900">15 min</button>
                     </div>
                     <div class="mb-field df-refresh-custom{% if form.refresh_seconds.errors %} has-error{% endif %}" style="margin: 0.75rem 0 0;">
-                        <label for="{{ form.refresh_seconds.id_for_label }}">Every (seconds)</label>
+                        <label for="{{ form.refresh_seconds.id_for_label }}">{{ form.refresh_seconds.label }}</label>
                         {{ form.refresh_seconds }}
                         {% for e in form.refresh_seconds.errors %}<p class="crud-error">{{ e }}</p>{% endfor %}
                         <p class="mb-help">At least 15. Blank turns it off.</p>

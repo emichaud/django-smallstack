@@ -21,6 +21,7 @@ from __future__ import annotations
 import csv
 import inspect
 import logging
+import re
 import warnings
 from typing import Any, Callable, Optional
 
@@ -28,7 +29,7 @@ from django.db.models import Aggregate, FloatField, Model, QuerySet
 from django.db.models.functions import Cast
 from django.http import HttpRequest, QueryDict
 
-from .filter_tree import compile_filter_tree, is_empty, ops_for_type
+from .filter_tree import EMPTY_VALUE, FilterTreeError, compile_filter_tree, is_empty, ops_for_type
 from .registry import DatasetDef, all_defs, get_def
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,37 @@ _LOOKUPS_BY_TYPE: dict[str, tuple[str, ...]] = {
     "decimal": _COMPARISONS,
     "string": ("ne", "icontains"),
 }
+#: Types a column resolves to (``_model_field_type``). A declared type outside
+#: these (``"str"``) is read as text everywhere: by the filter tree's operators
+#: and by the flat lookups alike (``_lookups_for``), so both honour it.
+_KNOWN_TYPES = frozenset({"string", "integer", "float", "decimal", "boolean", "date", "datetime", "time", "fk"})
+
+
+def _lookups_for(typ: str) -> tuple[str, ...]:
+    """The flat lookup suffixes a column of type *typ* takes."""
+    if typ in _LOOKUPS_BY_TYPE:
+        return _LOOKUPS_BY_TYPE[typ]
+    return () if typ in _KNOWN_TYPES else _LOOKUPS_BY_TYPE["string"]
+
+
+#: The value of a bare filter key (and of a filter dropdown's "(empty)" choice)
+#: that means "has no value": NULL, or on a text column ``""``. It is the filter
+#: tree's ``isnull``, said as one flat value a ``<select>`` can submit.
+EMPTY_CHOICE = EMPTY_VALUE
+
+#: The legacy bare-key date presets, as the periods that cover exactly the same
+#: days. A bare date key takes these, any period key (``mtd``, ``last_30``), an
+#: ISO date or datetime, or a relative day (``today-3d``): the tree's ``=``.
+PRESET_PERIODS = {
+    "today": "today",
+    "yesterday": "yesterday",
+    "week": "last_7",
+    "month": "this_month",
+    "year": "this_year",
+}
+
+#: Flat lookup suffix → the filter-tree operator it is.
+LOOKUP_OPS = {"gte": ">=", "gt": ">", "lte": "<=", "lt": "<", "ne": "!=", "icontains": "contains", "period": "period"}
 
 #: The row key that carries the "view this object" URL (see Dataset.link_for).
 LINK_KEY = "url"
@@ -253,6 +285,32 @@ def _label_for(model: type[Model], name: str) -> str:
     return " ".join(_LABEL_ACRONYMS.get(word.lower(), word) for word in label.split(" "))
 
 
+def _domain_flags(model: type[Model], name: str, meta: dict[str, Any]) -> None:
+    """Two facts about a filter's values that a condition builder needs.
+
+    ``nullable`` (model fields only): whether the column can hold NULL, so a
+    builder can leave *is empty* / *is not empty* off a column that never is
+    (a text column still can be: ``""`` counts as empty). ``probed``: the
+    choices are the values found in the data, not a declared list, so another
+    value is legitimate (it has no rows yet) and a builder can let one be typed.
+    """
+    try:
+        field = model._meta.get_field(name)
+    except Exception:  # noqa: BLE001 — a computed column: neither is known
+        field = None
+    if field is not None and getattr(field, "concrete", False):
+        meta["nullable"] = bool(field.null)
+        # A nullable yes/no or date gets the "(empty)" choice a text column has
+        # (the flat key __empty__ is isnull on any column, as_tree_leaf).
+        choices = meta.get("choices")
+        empty_kind = meta.get("type") == "boolean" or meta.get("is_date")
+        if field.null and empty_kind and choices and all(c[0] != EMPTY_CHOICE for c in choices):
+            meta["choices"] = [*choices, (EMPTY_CHOICE, "(empty)")]
+    declared = bool(getattr(field, "choices", None))
+    if meta.get("type") == "choice" and not meta.get("is_date") and not declared and meta.get("column_type") != "fk":
+        meta["probed"] = True
+
+
 def _series_label(value: Any) -> str:
     if value is None:
         return "—"
@@ -317,6 +375,38 @@ def grain_label(start: Any, grain: str) -> str:
     return f"{_MONTH_ABBR[m]} {d}, {y}"  # day
 
 
+def schema_choice_labels(schema: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """``{column: {value: label}}`` from ``schema()["filters"]`` choices (the
+    probed ones included); date presets aren't values, so they're left out."""
+    return {
+        f["name"]: {str(v): str(lbl) for v, lbl in (f.get("choices") or []) if v != ""}
+        for f in schema.get("filters", [])
+        if f.get("choices") and not f.get("is_date")
+    }
+
+
+def _leaf_values(tree: Any, field: str) -> list[Any]:
+    """Every value (``value``, ``value2``, the items of an ``in`` list) the
+    leaves of *tree* on *field* compare with."""
+    found: list[Any] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, list):
+            for child in node:
+                walk(child)
+        elif isinstance(node, dict):
+            if node.get("field") == field:
+                for key in ("value", "value2"):
+                    v = node.get(key)
+                    found.extend(v if isinstance(v, list) else [v] if v is not None else [])
+            else:
+                for child in node.values():
+                    walk(child)
+
+    walk(tree)
+    return found
+
+
 class Dataset:
     """Runtime wrapper around a registered ``DatasetDef``."""
 
@@ -354,8 +444,43 @@ class Dataset:
                     resolved.append((col[0], col[1]))
                 else:
                     resolved.append((col, _model_field_type(model, col)))
+            # A ``.values(...)`` dataset's own keys are columns even when
+            # ``columns=`` lists only the computed ones: rows carry them, so the
+            # schema types them from the model rather than dropping them (and a
+            # filter on one narrowing nothing).
+            listed = {name for name, _ in resolved}
+            pk_name = model._meta.pk.name if model._meta.pk is not None else "id"
+            for name in self._values_keys():
+                if name not in listed and name != pk_name:
+                    resolved.append((name, _model_field_type(model, name)))
             return resolved
         return [(f.name, _model_field_type(model, f.name)) for f in model._meta.fields if not f.primary_key]
+
+    def free_text_columns(self) -> set[str]:
+        """Filterable text columns holding free text: the declared
+        ``free_text=`` ones, and every model ``TextField``. Each is a text box
+        whose bare key is a substring match, never probed for choices."""
+        from django.db import models as _m
+
+        types = self.filter_column_types()
+        out = {name for name in (self.dfn.free_text or []) if types.get(name) == "string"}
+        for name, typ in types.items():
+            if typ != "string" or name in out:
+                continue
+            try:
+                field = self.model._meta.get_field(name)
+            except Exception:  # noqa: BLE001 — a computed column: only when declared
+                continue
+            if isinstance(field, _m.TextField):
+                out.add(name)
+        return out
+
+    def _values_keys(self) -> list[str]:
+        """The model fields a ``.values(...)`` queryset selects (DB-free)."""
+        try:
+            return list(getattr(self._queryset().query, "values_select", ()) or ())
+        except Exception:  # noqa: BLE001 — a dataset that can't build lists what it declared
+            return []
 
     def column_names(self) -> list[str]:
         return [name for name, _ in self.columns()]
@@ -401,6 +526,59 @@ class Dataset:
             logger.debug("Couldn't label the columns of dataset %s", self.key, exc_info=True)
             return {}
 
+    def choice_labels(self) -> dict[str, dict[str, str]]:
+        """``{column: {stored value: label}}`` for each filterable model field
+        with ``choices``, so a filter's reading says "Priority in High, Low",
+        not the stored "high, low". DB-free (no distinct-value probe)."""
+        out: dict[str, dict[str, str]] = {}
+        try:
+            model = self.model
+            for name in self.filter_field_names():
+                try:
+                    field = model._meta.get_field(name)
+                except Exception:  # noqa: BLE001 — a computed column has no field
+                    continue
+                flat = getattr(field, "flatchoices", None)
+                if flat:
+                    out[name] = {str(value): str(label) for value, label in flat}
+        except Exception:  # noqa: BLE001 — labels are cosmetic
+            logger.debug("Couldn't read the choice labels of dataset %s", self.key, exc_info=True)
+        return out
+
+    def reading_labels(self, tree: Any) -> dict[str, dict[str, str]]:
+        """:meth:`choice_labels` plus, for each foreign-key column *tree*
+        compares, the related rows it names (``{"2": "Team 2"}``), so a reading
+        says "Team = Harbor", not "Team = 2". One query per such column."""
+        from .filter_tree import tree_fields
+
+        out = self.choice_labels()
+        try:
+            fk_cols = self.fk_column_names() & tree_fields(tree)
+            model = self.model
+        except Exception:  # noqa: BLE001 — labels are cosmetic
+            return out
+        for name in fk_cols:
+            pks = {str(v) for v in _leaf_values(tree, name) if str(v).strip().lstrip("-").isdigit()}
+            if not pks:
+                continue
+            try:
+                related = model._meta.get_field(name).related_model
+                rows = related._default_manager.filter(pk__in=list(pks))  # type: ignore[union-attr]
+                out[name] = {**out.get(name, {}), **{str(obj.pk): str(obj) for obj in rows}}
+            except Exception:  # noqa: BLE001 — not a model FK (a values() path): ids stay ids
+                logger.debug("Couldn't label %s.%s for a reading", self.key, name, exc_info=True)
+        return out
+
+    def describe(self, tree: Any, extra_labels: Optional[dict[str, dict[str, str]]] = None) -> str:
+        """*tree*'s one-line reading with this dataset's column labels, choice
+        labels and related rows' names (``describe_filter_tree``)."""
+        from .filter_tree import describe_filter_tree
+
+        values = self.reading_labels(tree)
+        for name, labels in (extra_labels or {}).items():
+            values[name] = {**labels, **values.get(name, {})}
+        return describe_filter_tree(tree, self.column_labels(), values)
+
     def filter_column_types(self) -> dict[str, str]:
         """``{name: type}`` for every filterable name — the vocabulary a filter
         tree may reference. A filterable name that isn't a declared column is
@@ -419,8 +597,39 @@ class Dataset:
         a condition is never silently dropped (see filter_tree.py)."""
         types = self.filter_column_types()
         return compile_filter_tree(
-            filter_tree, columns=types, filterable=set(types), text_columns=self.text_column_names()
+            filter_tree,
+            columns=types,
+            filterable=set(types),
+            text_columns=self.text_column_names(),
+            coercers=self.value_coercers(),
         )
+
+    def value_coercers(self) -> dict[str, Callable[[Any], Any]]:
+        """``{column: to_python}`` for each filterable model field the filter
+        tree's own coercion doesn't prove (DB-free): a UUID, a duration, a
+        related row's key, a text field's choices aside. A value one of these
+        refuses is a filter problem when it's saved, not a 500 when it runs.
+        A computed column (an annotation) has none."""
+        from django.db import models as _m
+
+        try:
+            annotations = set(self._queryset().query.annotations)
+        except Exception:  # noqa: BLE001
+            annotations = set()
+        out: dict[str, Callable[[Any], Any]] = {}
+        for name, typ in self.filter_column_types().items():
+            if name in annotations or typ in _DATE_TYPES:
+                continue
+            try:
+                field = self.model._meta.get_field(name)
+            except Exception:  # noqa: BLE001 — not a model field
+                continue
+            if isinstance(field, _m.ForeignKey):
+                field = field.target_field
+            if isinstance(field, (_m.CharField, _m.TextField)) or not isinstance(field, _m.Field):
+                continue
+            out[name] = field.to_python
+        return out
 
     def text_column_names(self) -> set[str]:
         """Filterable string columns that really hold text (a ``CharField`` /
@@ -457,7 +666,9 @@ class Dataset:
         from .filter_tree import validate_filter_tree
 
         types = self.filter_column_types()
-        problems = validate_filter_tree(filter_tree, columns=types, filterable=set(types))
+        problems = validate_filter_tree(
+            filter_tree, columns=types, filterable=set(types), coercers=self.value_coercers()
+        )
         return problems or self._choice_problems(filter_tree)
 
     def _choice_problems(self, node: Any) -> list[str]:
@@ -573,12 +784,20 @@ class Dataset:
 
     # -- schema (may hit DB via _build_filter_meta's distinct-value probe) ----
 
-    def schema(self) -> dict:
-        """Typed columns (dimension vs measure) + filter widget metadata."""
+    def schema(self, request: HttpRequest | None = None) -> dict:
+        """Typed columns (dimension vs measure) + filter widget metadata.
+
+        ``request`` scopes the values a dropdown offers (a related row's
+        choices, a short column's values) to the rows this dataset gives that
+        viewer; without one, the dataset's rows as its function returns them
+        with no request."""
+        from datetime import timedelta
+
         from apps.smallstack.crud import _build_filter_meta
 
         from .capabilities import capabilities
-        from .dateranges import RELATIVE_PERIODS
+        from .dateranges import RELATIVE_PERIODS, period_description, relative_dates
+        from .filter_tree import FILTER_GRAMMAR_DOC
 
         model = self.model
         cols = self.columns()
@@ -609,10 +828,37 @@ class Dataset:
                 }
             )
         date_types = {"date", "datetime"}
-        col_types = dict(cols)
+        # Each period with what it covers in words and the days it is right now
+        # (inclusive, in the site's zone), so "last_7" and ">= today-7d" can't
+        # be mistaken for each other.
+        periods = []
+        for k, lbl in RELATIVE_PERIODS:
+            span = relative_dates(k)
+            periods.append(
+                {
+                    "key": k,
+                    "label": lbl,
+                    "description": period_description(k),
+                    "from": span[0].isoformat() if span else None,
+                    "to": (span[1] - timedelta(days=1)).isoformat() if span else None,
+                }
+            )
+        col_types = {**self.filter_column_types(), **dict(cols)}
         filter_names = set(self.filter_field_names())
+        try:
+            rows_qs: Optional[QuerySet] = self._queryset(request)
+        except Exception:  # noqa: BLE001 — no row context: dropdowns fall back as before
+            logger.debug("Dataset %s couldn't build its queryset for filter choices", self.key, exc_info=True)
+            rows_qs = None
+        coerced = set(self.value_coercers())
+        free_text = self.free_text_columns()
         filters = []
-        for name, typ in cols:
+        # Every filterable name, a declared column or not: a name that filters
+        # without being shown (an event's notes) is offered like the rest, as
+        # the MCP tool already offers it.
+        listed = {name for name, _ in cols}
+        hidden = [(n, t) for n, t in self.filter_column_types().items() if n not in listed]
+        for name, typ in [*cols, *hidden]:
             if name not in filter_names:
                 continue
             # _build_filter_meta needs a MODEL field, so a computed (annotated)
@@ -620,14 +866,33 @@ class Dataset:
             # UI could not offer the control even though the filter applies
             # (v0.21.11 fixed the applying half). Fall back to a synthesized
             # widget typed from the annotation.
-            meta = _build_filter_meta(model, name) or self._computed_filter_meta(name)
+            meta: Optional[dict[str, Any]]
+            if name in free_text:
+                # Free text: a box, never a distinct-value probe (a full scan
+                # of a log table, and its values aren't choices anyway).
+                meta = {"name": name, "label": _label_for(model, name), "type": "text"}
+            else:
+                meta = _build_filter_meta(
+                    model, name, queryset=rows_qs, fk_ceiling=self._FK_CHOICE_MAX
+                ) or self._computed_filter_meta(name)
             if meta:
+                # A box's type follows the column's, as a computed column's
+                # does: a time of day gets a time box, a number an exact-value
+                # box (a "contains…" box that compared exactly misled).
+                typ = col_types.get(name, "string")
+                if meta.get("type") == "text" and typ == "time":
+                    meta["type"] = "time"
+                elif meta.get("type") == "text" and typ in _MEASURE_TYPES:
+                    meta["type"] = "number"
+                elif meta.get("type") == "text" and name in coerced:
+                    # A UUID or a duration: its box compares exactly.
+                    meta.setdefault("placeholder", "equals…")
                 # Date/datetime columns also accept explicit half-open bounds
                 # (<col>__gte / <col>__lt) — advertise so UIs can offer a range
                 # picker alongside the preset dropdown.
                 if col_types.get(name) in date_types:
                     meta["range"] = True
-                    meta["periods"] = [{"key": k, "label": lbl} for k, lbl in RELATIVE_PERIODS]
+                    meta["periods"] = periods
                 # The filter-tree operators this column accepts (a builder's
                 # op dropdown) and its schema type (value coercion).
                 meta["column_type"] = col_types.get(name, "string")
@@ -636,7 +901,19 @@ class Dataset:
                 meta.setdefault("param", name)
                 meta["ops"] = ops_for_type(col_types.get(name, "string"))
                 # The flat-key suffixes it accepts (<col>__gt=…, <col>__period=mtd).
-                meta["lookups"] = list(_LOOKUPS_BY_TYPE.get(col_types.get(name, "string"), ()))
+                meta["lookups"] = list(self.column_lookups(name))
+                _domain_flags(model, name, meta)
+                if meta["column_type"] == "fk" and not meta.get("choices"):
+                    # Past the list ceiling: a builder finds a linked row by
+                    # its name through this endpoint and stores its id (T2-9).
+                    meta["search"] = self.related_search_url(name)
+                    # "name", or "id" where names can't be searched (no label
+                    # fields known and more rows than one search reads).
+                    try:
+                        meta["search_by"] = self.related_search_by(name, request)
+                    except Exception:  # noqa: BLE001 — the box still works by id
+                        logger.debug("Couldn't size %s.%s for search", self.key, name, exc_info=True)
+                        meta["search_by"] = "id"
                 filters.append(meta)
         out = {
             "key": self.key,
@@ -647,7 +924,17 @@ class Dataset:
             "aggs": [a for a in _AGG_NAMES if a != "median" or median_supported(self._queryset().db)],
             # Rows carry a ``url`` key pointing at the object's page.
             "links": self.has_links(),
+            # How a filter value is written: whole days, relative days, HH:MM…
+            "value_grammar": FILTER_GRAMMAR_DOC,
         }
+        # The zone a naive date-and-time in a stored filter is read in (the
+        # site's TIME_ZONE, dateranges.filter_timezone), so a builder draws and
+        # saves datetimes in it: not the browser's zone, and not the active zone,
+        # which a browser session sets to the viewer's profile (W1-1).
+        from .dateranges import filter_timezone
+
+        zone = filter_timezone()
+        out["time_zone"] = getattr(zone, "key", None) or str(zone)
         out["capabilities"] = sorted(capabilities(out))
         return out
 
@@ -657,6 +944,137 @@ class Dataset:
     #: Same number ``_build_filter_meta`` uses for model fields, deliberately —
     #: the two paths should feel identical to a builder UI.
     _COMPUTED_CHOICE_MAX = 30
+    #: Related rows a foreign-key dropdown lists; past it the filter is an
+    #: id box rather than a dropdown that holds only some of them.
+    _FK_CHOICE_MAX = 100
+
+    # -- finding a linked row by its name (T2-9) -----------------------------
+
+    #: Most matches one search answers with.
+    RELATED_SEARCH_MAX = 20
+    #: Most linked rows a search reads to compare labels when nobody has said
+    #: which fields the label is made of (labels.label_fields_for). Past it,
+    #: names can't be searched for that column, and the box says so and takes
+    #: the row's id instead.
+    RELATED_SCAN_MAX = 5000
+
+    def related_search_url(self, name: str) -> str:
+        from django.urls import reverse
+
+        return reverse("datasets:filter-search", args=[self.key, name])
+
+    def _related(self, name: str, request: HttpRequest | None) -> tuple[Any, QuerySet, tuple[str, ...]]:
+        """(linked model, the linked rows this viewer's rows reference, the
+        fields their label is made of). ``ValueError`` for a column that isn't
+        a filterable foreign key."""
+        from .labels import label_fields_for
+
+        if name not in self.fk_column_names() or name not in self.filter_field_names():
+            raise ValueError(f"{name!r} isn't a linked column you can filter on")
+        related = self.model._meta.get_field(name).related_model
+        assert related is not None
+        referenced = self._queryset(request).exclude(**{f"{name}__isnull": True}).values(name)
+        rows = related._default_manager.filter(pk__in=referenced).order_by("pk")
+        return related, rows, label_fields_for(related, (self.dfn.search_labels or {}).get(name))
+
+    def related_search_by(self, name: str, request: HttpRequest | None = None) -> str:
+        """``"name"`` when a linked row of *name* can be found by its label
+        (its label fields are known, or there are few enough rows to read
+        them all), else ``"id"``."""
+        _related, rows, fields = self._related(name, request)
+        if fields:
+            return "name"
+        return "name" if rows[: self.RELATED_SCAN_MAX + 1].count() <= self.RELATED_SCAN_MAX else "id"
+
+    def related_search(
+        self,
+        name: str,
+        q: str = "",
+        *,
+        ids: list[str] | None = None,
+        request: HttpRequest | None = None,
+        limit: int = RELATED_SEARCH_MAX,
+    ) -> dict[str, Any]:
+        """Rows a foreign-key column *name* links to, as
+        ``{"results": [{value, label}], "by": "name"|"id", "partial": bool}``:
+        those whose label (``str()``, what the viewer is shown) contains *q*, or
+        whose id is *q*; or those with the given *ids*. Only rows this
+        dataset's rows reference for the viewer (``_queryset(request)``).
+
+        **It matches what it returns and nothing else**: never a column of the
+        linked row that isn't in its label (an email, a phone), which would let
+        typing confirm a hidden value. Where the label's fields are known
+        (``labels.label_fields_for``) the database finds the candidates, so every
+        row can be found; each is still checked against its label. Where they
+        aren't, up to ``RELATED_SCAN_MAX`` labels are read; past that ``by`` is
+        ``"id"`` (names can't be searched; an id still finds its row) and
+        ``partial`` is true. ``ValueError`` when *name* isn't a filterable
+        foreign key."""
+        from django.db.models import Q
+
+        related, found, label_fields = self._related(name, request)
+        limit = max(1, min(int(limit), self.RELATED_SEARCH_MAX))
+        if ids is not None:
+            rows = found.filter(pk__in=[i for i in ids if i][: self.RELATED_SEARCH_MAX])
+            results = [{"value": str(o.pk), "label": str(o)} for o in rows]
+            return {"results": results, "by": "name" if label_fields else "id", "partial": False}
+        q = q.strip()
+        if not q:
+            return {"results": [], "by": "name" if label_fields else "id", "partial": False}
+        try:
+            exact_pk = str(related._meta.pk.to_python(q))
+        except Exception:  # noqa: BLE001 — not an id
+            exact_pk = None
+        if label_fields:
+            # A database query on the label's own fields: reaches every row.
+            # A label shown from several fields ("Deploy key (ab12…) — ann")
+            # is typed as one text, so each word of it must be in one of the
+            # fields (AND over words, OR over fields). A word no row has in
+            # any field is the label's own decoration ("v3" of "Guide (v3)"):
+            # it can't narrow, and the recheck below still requires it.
+            def any_field(word: str) -> Q:
+                hit = Q()
+                for f in label_fields:
+                    hit |= Q(**{f"{f}__icontains": word})
+                return hit
+
+            # Each word narrows the rows the words before it matched, not the
+            # whole table: "v3" of "Guide (v3)" is decoration among the Guide
+            # rows even when another row's title says "v3" (Q2). Substring
+            # matching also covers a last word still being typed ("Guide (v").
+            words = [w for w in re.findall(r"\w+", q) if w][:8]
+            narrow = Q()
+            for w in words:
+                if found.filter(narrow & any_field(w)).exists():
+                    narrow &= any_field(w)
+            if exact_pk is not None:
+                found = found.filter((narrow if narrow else Q(pk__in=[])) | Q(pk=exact_pk))
+            else:
+                found = found.filter(narrow) if narrow else found.none()
+        needle = q.casefold()
+        out: list[dict[str, str]] = []
+        partial = False
+        if exact_pk is not None and not label_fields:
+            # An id always finds its row, however many there are.
+            hit = found.filter(pk=exact_pk).first()
+            if hit is not None:
+                out.append({"value": str(hit.pk), "label": str(hit)})
+        for n, obj in enumerate(found.iterator(chunk_size=500)):
+            if len(out) >= limit:
+                break
+            if n >= self.RELATED_SCAN_MAX:
+                partial = True
+                break
+            if any(r["value"] == str(obj.pk) for r in out):
+                continue
+            label = str(obj)  # the recheck: a row matches only by what it shows
+            if needle in label.casefold() or str(obj.pk) == exact_pk:
+                out.append({"value": str(obj.pk), "label": label})
+        if label_fields:
+            by = "name"
+        else:
+            by = "name" if found[: self.RELATED_SCAN_MAX + 1].count() <= self.RELATED_SCAN_MAX else "id"
+        return {"results": sorted(out, key=lambda r: r["label"].casefold()), "by": by, "partial": partial}
 
     def _computed_filter_meta(self, name: str) -> dict | None:
         """Filter-widget metadata for a COMPUTED (annotated) column.
@@ -748,7 +1166,10 @@ class Dataset:
                     return meta
                 return None
             values = qs.values_list(name, flat=True).distinct().order_by(name)[: self._COMPUTED_CHOICE_MAX]
-            choices = [("", "All")] + [(str(v), str(v)) for v in values if v is not None]
+            present = list(values)
+            choices = [("", "All")] + [(str(v), str(v)) for v in present if v is not None and v != ""]
+            if any(v is None or v == "" for v in present):
+                choices.append((EMPTY_CHOICE, "(empty)"))  # "" is "All": blanks are one choice
         except Exception:  # noqa: BLE001 — un-probeable expression: offer nothing
             logger.debug("Couldn't probe the values of %s on dataset %s", name, self.key, exc_info=True)
             return None
@@ -813,8 +1234,6 @@ class Dataset:
         value that won't parse raises ValueError (→ 400). Ignoring it would drop
         the narrowing and return more rows than the caller asked for.
         """
-        from apps.smallstack.crud import _apply_list_filters as apply_filters
-
         qs = self._queryset(request)
         if not is_empty(filter_tree):
             tree_q = self.compile_tree(filter_tree)
@@ -822,6 +1241,22 @@ class Dataset:
                 qs = qs.filter(tree_q)
         if not filters:
             return qs
+        return self._apply_flat(qs, filters, request)
+
+    def _apply_flat(self, qs: QuerySet, filters: dict, request: HttpRequest | None = None) -> QuerySet:
+        """Apply the flat filters: each explicit lookup, then each bare key.
+
+        A bare key on a column with a type (a date, a time, a number, a
+        boolean, a related row, a UUID…) compiles like the filter tree's ``=``
+        leaf (:meth:`flat_leaf`), so its value is coerced the one way that
+        type's values are, everywhere: a value that won't parse is a
+        ValueError (a 400, an MCP error, the browse page's notice), never a
+        500 and never every row. A text column's bare key keeps the CRUD
+        list's meaning (a dropdown's exact value, a text box's substring).
+        """
+        from urllib.parse import urlencode
+
+        from apps.smallstack.crud import _apply_list_filters as apply_filters
 
         # Pull out the explicit lookups and apply them directly — the CRUD
         # pipeline only knows bare-column presets and equality. An explicit
@@ -833,11 +1268,83 @@ class Dataset:
                 continue
             qs = self._apply_lookup(qs, key, raw, types)
 
-        pairs = "&".join(f"{k}={v}" for k, v in flat_filters.items() if v not in (None, ""))
-        if pairs:
-            filter_req = _fake_request(getattr(request, "user", None), pairs)
+        text_pairs: list[tuple[str, str]] = []
+        for key, raw in flat_filters.items():
+            if raw in (None, ""):
+                continue
+            leaf = self.flat_leaf(key, raw) if key in types else None
+            if leaf is None:
+                text_pairs.append((key, str(raw)))
+                continue
+            qs = qs.filter(self._compile_flat(key, raw, leaf))
+        if text_pairs:
+            filter_req = _fake_request(getattr(request, "user", None), urlencode(text_pairs))
             qs = apply_filters(qs, filter_req, _ConfigAdapter(self))
         return qs
+
+    def flat_leaf(self, key: str, raw: Any) -> Optional[dict[str, Any]]:
+        """The filter-tree leaf a bare flat key means, or None when the CRUD
+        list pipeline applies it (a text column: a dropdown's exact value, a
+        text box's substring; and a key that isn't a filter).
+
+        * ``__empty__`` (``EMPTY_CHOICE``, a dropdown's "(empty)") on any
+          column: ``isnull``.
+        * a date or datetime: a legacy preset (``today`` … ``year``) or any
+          period key is a ``period``; anything else is the tree's ``=``, so an
+          ISO date is that whole day and ``today-3d`` / ``Today`` work.
+        * every other typed column: the tree's ``=``.
+        """
+        types = self.filter_column_types()
+        typ = types.get(key)
+        if typ is None:
+            return None
+        if isinstance(raw, str) and raw.strip() == EMPTY_CHOICE:
+            return {"field": key, "op": "isnull", "value": True}
+        if typ in _DATE_TYPES:
+            from .dateranges import is_period
+
+            text = str(raw).strip()
+            word = text.lower()
+            if word in PRESET_PERIODS:
+                return {"field": key, "op": "period", "value": PRESET_PERIODS[word]}
+            if is_period(word):
+                return {"field": key, "op": "period", "value": word}
+            return {"field": key, "op": "=", "value": text}
+        if typ == "string" and key in self.free_text_columns():
+            # A free-text column's box is "contains…", and so is its bare key
+            # (without the CRUD pipeline's distinct-value probe to decide it).
+            return {"field": key, "op": "contains", "value": raw.strip() if isinstance(raw, str) else raw}
+        if typ == "string" and (key in self.text_column_names() or key not in self.value_coercers()):
+            return None
+        if typ not in _KNOWN_TYPES:
+            return None  # a declared type outside the vocabulary is text
+        return {"field": key, "op": "=", "value": raw.strip() if isinstance(raw, str) else raw}
+
+    def lookup_leaf(self, key: str, raw: Any) -> Optional[dict[str, Any]]:
+        """The filter-tree leaf an explicit lookup key (``<col>__gte`` …)
+        means, or None when *key* isn't one this dataset takes."""
+        base, sep, lookup = key.partition("__")
+        typ = self.filter_column_types().get(base)
+        if not sep or typ is None or lookup not in self.column_lookups(base):
+            return None
+        value = raw.strip() if isinstance(raw, str) else raw
+        return {"field": base, "op": LOOKUP_OPS[lookup], "value": value}
+
+    def _compile_flat(self, key: str, raw: Any, leaf: dict[str, Any]) -> Any:
+        """Compile one bare key's leaf; ValueError naming the key otherwise."""
+        try:
+            return self.compile_tree(leaf)
+        except FilterTreeError as exc:
+            reason = "; ".join(p.partition(": ")[2] or p for p in exc.problems)
+            typ = self.filter_column_types().get(key, "")
+            if typ in _DATE_TYPES and "outside the calendar" not in reason:
+                reason = (
+                    f"{raw!r} isn't a date preset (today, week, month…), a period (mtd, last_30…), "
+                    "an ISO date or datetime, or a day like today-30d"
+                )
+            elif typ == "time":
+                reason = f"{raw!r} isn't a time of day like 09:30"
+            raise ValueError(f"{key}: {reason}") from None
 
     def _split_range_filters(self, filters: dict) -> tuple[dict, dict]:
         """Separate explicit-lookup keys from the flat filters.
@@ -853,7 +1360,7 @@ class Dataset:
         looked_up = set()
         for key, val in filters.items():
             base, sep, lookup = key.partition("__")
-            if sep and lookup in _LOOKUPS_BY_TYPE.get(types.get(base, ""), ()):
+            if sep and base in types and lookup in self.column_lookups(base):
                 lookups[key] = val
                 looked_up.add(base)
             else:
@@ -863,10 +1370,11 @@ class Dataset:
         return lookups, flat
 
     def filter_problems(self, filters: Optional[dict]) -> list[str]:
-        """Every explicit lookup in *filters* whose value won't parse (empty =
-        all apply). DB-free: what :meth:`queryset` would raise, said up front,
-        for a page that shows the problem instead of an error."""
-        lookups, _flat = self._split_range_filters(filters or {})
+        """Every flat filter in *filters* whose value won't parse (empty = all
+        apply): an explicit lookup's or a typed bare key's. DB-free: what
+        :meth:`queryset` would raise, said up front, for a page that shows the
+        problem instead of an error."""
+        lookups, flat = self._split_range_filters(filters or {})
         types = self.filter_column_types()
         # The dataset's own queryset, emptied: a lookup on a computed column
         # names an annotation the bare model doesn't have (a FieldError → 500).
@@ -882,15 +1390,136 @@ class Dataset:
                 self._apply_lookup(empty, key, raw, types)
             except ValueError as exc:
                 problems.append(str(exc))
+        for key, raw in flat.items():
+            if raw in (None, "") or key not in types:
+                continue
+            leaf = self.flat_leaf(key, raw)
+            if leaf is None:
+                continue
+            try:
+                self._compile_flat(key, raw, leaf)
+            except ValueError as exc:
+                problems.append(str(exc))
         return problems
 
-    @staticmethod
-    def _apply_lookup(qs: QuerySet, key: str, raw: Any, types: dict[str, str]) -> QuerySet:
+    def unknown_filter_problems(self, filters: Optional[dict], *, options: Optional[list[str]] = None) -> list[str]:
+        """Flat filter keys this dataset doesn't take, and values a choices
+        column can never hold (empty = every key is known). A caller that
+        reads the answer, an API client or an agent, is told rather than
+        handed every row: a misspelt ``stauts=open`` or an unsupported
+        ``notes__isnull=1`` would otherwise narrow nothing.
+
+        Known: a filterable column's bare key, and ``<col>__<lookup>`` for a
+        lookup its type takes (``schema()["filters"][*]["lookups"]``; a
+        widget's ``param`` is always one of these). Reserved parameters
+        (``limit``, ``ordering`` …) are the caller's to remove first."""
+        types = self.filter_column_types()
+        problems: list[str] = []
+        for key, raw in (filters or {}).items():
+            base, sep, lookup = key.partition("__")
+            if key in types:
+                problems.extend(self._bad_choice(key, raw))
+                continue
+            if sep and base in types and lookup in self.column_lookups(base):
+                if lookup == "ne":
+                    problems.extend(self._bad_choice(base, raw, key=key))
+                continue
+            if sep and base in types:
+                takes = ", ".join(f"{base}__{x}" for x in self.column_lookups(base)) or "none"
+                kind = self._column_kind(base, types[base])
+                problems.append(f"{key}: {base!r} ({kind}) has no {lookup!r} lookup; it takes {takes}")
+            else:
+                problems.append(self._not_a_filter(key, types, options))
+        return problems
+
+    #: Options other surfaces take that a caller may send here by habit.
+    _OPTION_HINTS = {
+        "page": "page with limit and offset",
+        "per_page": "page with limit and offset",
+        "period": "a period filters a date column: <col>__period=mtd",
+        "q": "there is no keyword search here; filter a text column with <col>__icontains",
+        "search": "there is no keyword search here; filter a text column with <col>__icontains",
+    }
+
+    def _not_a_filter(self, key: str, types: dict[str, str], options: Optional[list[str]]) -> str:
+        """Why *key* was refused: neither a filter nor (when the caller says
+        which it takes, ``options``) an option of the route it was sent to."""
+        if options is None:
+            return f"{key}: not a filter on this dataset (its filters: {', '.join(sorted(types))})"
+        hint = self._OPTION_HINTS.get(key)
+        return (
+            f"{key}: neither a filter on this dataset nor an option here"
+            + (f" ({hint})" if hint else "")
+            + f"; filters: {', '.join(sorted(types))} (and their lookups); options: {', '.join(options)}"
+        )
+
+    def _column_kind(self, name: str, typ: str) -> str:
+        """What a column holds, as a person would say it: its schema type,
+        except a duration or a UUID field, which the schema types "string"."""
+        from django.db import models as _m
+
+        try:
+            field = self.model._meta.get_field(name)
+        except Exception:  # noqa: BLE001 — a computed column: its declared type
+            return typ
+        if isinstance(field, _m.DurationField):
+            return "duration"
+        if isinstance(field, _m.UUIDField):
+            return "uuid"
+        return typ
+
+    def _bad_choice(self, name: str, raw: Any, *, key: Optional[str] = None) -> list[str]:
+        """A value column *name*'s choices can't hold, reported under the key
+        the caller sent (``status__ne``, not ``status``)."""
+        if raw in (None, "") or (isinstance(raw, str) and raw.strip() == EMPTY_CHOICE):
+            return []
+        try:
+            choices = getattr(self.model._meta.get_field(name), "flatchoices", None)
+        except Exception:  # noqa: BLE001 — a computed column has no model field
+            return []
+        if not choices:
+            return []
+        allowed = [str(k) for k, _label in choices]
+        if str(raw).strip() in allowed:
+            return []
+        return [f"{key or name}: {raw!r} isn't one of {name}'s values ({', '.join(allowed)})"]
+
+    def column_lookups(self, name: str) -> tuple[str, ...]:
+        """The flat lookup suffixes column *name* takes (``schema()``'s
+        ``lookups``): its type's, less ``icontains`` on a duration, which
+        would match the stored microseconds, not the time people read."""
+        from django.db import models as _m
+
+        typ = self.filter_column_types().get(name, "string")
+        lookups = _lookups_for(typ)
+        if "icontains" in lookups:
+            try:
+                field = self.model._meta.get_field(name)
+            except Exception:  # noqa: BLE001 — a computed column
+                field = None
+            if isinstance(field, _m.DurationField):
+                lookups = tuple(x for x in lookups if x != "icontains")
+        return lookups
+
+    def _apply_lookup(self, qs: QuerySet, key: str, raw: Any, types: dict[str, str]) -> QuerySet:
         """Apply one explicit lookup; ValueError when *raw* won't parse."""
         base, _, lookup = key.partition("__")
         typ = types.get(base, "")
-        if lookup == "ne":  # "is not": rows without a value are kept
-            return qs.exclude(**{base: raw})
+        if lookup == "ne":
+            # "is not", as the tree's != (rows without a value are kept): the
+            # value is coerced like the column's (a duration, a UUID), and
+            # __ne=__empty__ is "has a value".
+            text = raw.strip() if isinstance(raw, str) else raw
+            ne_leaf: dict[str, Any] = (
+                {"field": base, "op": "isnull", "value": False}
+                if text == EMPTY_VALUE
+                else {"field": base, "op": "!=", "value": text}
+            )
+            try:
+                return qs.filter(self.compile_tree(ne_leaf))
+            except FilterTreeError as exc:
+                reason = "; ".join(p.partition(": ")[2] or p for p in exc.problems)
+                raise ValueError(f"{key}: {reason}") from None
         if lookup == "icontains":
             return qs.filter(**{key: raw})
         if lookup == "period":
@@ -905,22 +1534,22 @@ class Dataset:
             # relative day (today-30d) works here as in a stored filter.
             from datetime import date, datetime
 
-            from .filter_tree import FilterTreeError
-
             op = {"gte": ">=", "gt": ">", "lte": "<=", "lt": "<"}[lookup]
             leaf = raw.isoformat() if isinstance(raw, (date, datetime)) else raw
             try:
                 q = compile_filter_tree(
                     {"field": base, "op": op, "value": leaf}, columns={base: typ}, filterable={base}
                 )
-            except FilterTreeError:
+            except FilterTreeError as exc:
+                if any("outside the calendar" in p for p in exc.problems):
+                    raise ValueError(f"{key}: {raw!r} is outside the calendar") from None
                 raise ValueError(f"{key}: {raw!r} isn't an ISO date or datetime, or a day like today-30d") from None
             return qs.filter(q)
         if typ == "time":
-            from datetime import time
+            from .filter_tree import parse_time
 
             try:
-                return qs.filter(**{key: raw if isinstance(raw, time) else time.fromisoformat(str(raw).strip())})
+                return qs.filter(**{key: parse_time(raw)})
             except ValueError:
                 raise ValueError(f"{key}: {raw!r} isn't a time of day like 09:30") from None
         parsed = _parse_number(raw, whole=typ == "integer")
@@ -1137,12 +1766,18 @@ class Dataset:
         # A date/datetime dimension with a `grain` → a time-truncated trend: the
         # most recent `limit` periods (a long daily span shows recent history,
         # not the oldest slice), returned chronologically.
-        if grain and dict(self.columns()).get(dimension) in ("date", "datetime"):
+        dim_type = dict(self.columns()).get(dimension)
+        if grain and dim_type in ("date", "datetime"):
             trunc = _grain_truncs().get(grain)
             if trunc is None:
                 raise ValueError(f"unknown grain {grain!r}; valid: {list(GRAINS)}")
+            # Buckets are the site's days (the zone "today" and a stored filter's
+            # day use), not the viewer's, so a chart agrees with the cards beside it.
+            from .dateranges import filter_timezone
+
+            truncated = trunc(dimension, tzinfo=filter_timezone()) if dim_type == "datetime" else trunc(dimension)
             periods = (
-                qs.annotate(_period=trunc(dimension))
+                qs.annotate(_period=truncated)
                 .values("_period")
                 .annotate(_value=value_expr)
                 .order_by("-_period")[:limit]

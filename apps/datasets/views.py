@@ -22,9 +22,10 @@ from urllib.parse import urlencode
 
 from django.core.paginator import Page
 from django.db.models import QuerySet
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.urls import NoReverseMatch, reverse
+from django.views import View
 from django.views.generic import TemplateView
 
 from apps.smallstack.exceptions import Refusal
@@ -32,23 +33,11 @@ from apps.smallstack.mixins import StaffRequiredMixin
 from apps.smallstack.pagination import PAGE_SIZE_CHOICES, paginate_queryset
 from apps.smallstack.sorting import build_sort_headers
 
-from .core import Dataset, get_dataset, list_datasets
-from .filter_tree import and_trees, describe_filter_tree, is_empty
+from .core import Dataset, get_dataset, list_datasets, schema_choice_labels
+from .filter_tree import and_trees, is_empty
 from .framework import is_framework_dataset
-from .registry import get_def, user_may_view_model
+from .registry import get_def, user_may_read, user_may_view_model
 
-#: The quick date presets (``_computed_filter_meta`` / the CRUD list pipeline)
-#: as the relative periods a filter tree takes, for "Save as metric".
-#: The quick date presets as the periods that cover exactly the same days
-#: (the CRUD pipeline applies the presets; filter_tree the periods), so a
-#: metric made from the browser counts what the browser showed.
-_PRESET_PERIODS = {
-    "today": "today",
-    "yesterday": "yesterday",
-    "week": "last_7",
-    "month": "this_month",
-    "year": "this_year",
-}
 #: Card types a grouped roll-up can be kept as, in the order offered. Pie
 #: takes a count or sum only (a share of an average means nothing).
 _ROLLUP_CARDS = (("metric_group", "Grouped stat"), ("ranked", "Ranked bars"), ("pie", "Pie chart"))
@@ -117,6 +106,19 @@ class DatasetIndexView(StaffRequiredMixin, TemplateView):
         return context
 
 
+def _is_iso_day(value: str) -> bool:
+    """Blank, or a ``YYYY-MM-DD`` a ``<input type="date">`` can show."""
+    if not value:
+        return True
+    from datetime import date
+
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return len(value) == 10
+
+
 def _int_in(raw: Any, allowed: tuple[int, ...], default: int) -> int:
     try:
         value = int(raw)
@@ -150,15 +152,16 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
         if ds is None or dfn is None:
             raise Http404(f"No dataset {key!r}")
         request = self.request
-        schema = ds.schema()
+        schema = ds.schema(request)
         columns: list[dict[str, Any]] = [c for c in schema["columns"] if not c.get("computed")]
         declared = [c for c in schema["columns"] if c.get("computed")]
 
-        filters = self._active_filters(request, ds, schema)
+        filters, refused, ignored = self._active_filters(request, ds, schema)
         tree, tree_error = self._tree(request, ds)
         # A bound that won't parse (a typed "2026-13-45") is shown, not dropped:
-        # dropping it would list more rows than the filters on screen say.
-        problems = ds.filter_problems(filters)
+        # dropping it would list more rows than the filters on screen say. So is
+        # a lookup the column doesn't take (a pasted ?notes__isnull=1).
+        problems = refused + ds.filter_problems(filters)
         filter_error = ("These filters can't be applied: " + "; ".join(problems) + ".") if problems else ""
         blocked = bool(tree_error or filter_error)  # show nothing rather than every row
         ordering = request.GET.get("ordering", "").strip()
@@ -170,6 +173,8 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
         for header, col in zip(headers, columns):
             header["type"] = col["type"]
         labels = {c["name"]: c["label"] for c in schema["columns"]}
+        # A choice's label in the reading ("Priority in High, Low"); date presets aren't values.
+        value_labels = schema_choice_labels(schema)
 
         context.update(
             {
@@ -180,14 +185,18 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
                 "headers": headers,
                 "ordering": ordering,
                 "widgets": self._widgets(schema, request),
+                "extra_filters": self._extra_filters(ds, schema, filters, labels),
                 "filters": filters,
                 "has_filters": bool(filters) or tree is not None or blocked,
                 # The tree as the hidden input carries it (compact JSON) and as words.
                 "tree_json": json.dumps(tree, separators=(",", ":")) if tree is not None else "",
                 "tree_error": tree_error,
                 "filter_error": filter_error,
+                # Keys in the address that aren't columns at all (utm_source, a
+                # stale param): the rows still show, and the page says so.
+                "ignored_params": ignored,
                 "blocked": blocked,
-                "tree_reading": describe_filter_tree(tree, labels) if tree is not None and not tree_error else "",
+                "tree_reading": (ds.describe(tree, value_labels) if tree is not None and not tree_error else ""),
                 "page_obj": page_obj,
                 "per_page": per_page,
                 "page_sizes": PAGE_SIZES,
@@ -274,7 +283,7 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
             create_url = reverse("dashboards_metric_quick")
         except NoReverseMatch:
             return out
-        combined = and_trees(cls._tree_from_quick_filters(schema, filters), tree)
+        combined = and_trees(cls._tree_from_quick_filters(ds, schema, filters), tree)
         if not is_empty(combined):
             problems = ds.validate_filter_tree(combined)
             if problems:
@@ -341,36 +350,30 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
         }
 
     @staticmethod
-    def _tree_from_quick_filters(schema: dict[str, Any], filters: dict[str, str]) -> Any:
+    def _tree_from_quick_filters(ds: Dataset, schema: dict[str, Any], filters: dict[str, str]) -> Any:
         """The quick filters as filter-tree leaves, so a metric keeps *every*
-        condition the table had: a text box is ``contains``, a choice ``=``, a
-        date preset a relative ``period``, and ``<col>__gte`` / ``__lt`` the
-        bounds. Mirrors how the flat filters apply (core._filtered_qs)."""
+        condition the table had, each with an operator its column takes: an
+        explicit lookup is its operator (``__gte`` ``>=``, ``__ne`` ``!=``,
+        ``__icontains`` ``contains``, ``__period`` ``period``…), a typed bare
+        key the leaf it compiles to (``Dataset.flat_leaf``: a date preset a
+        ``period``, a time or a number ``=``, "(empty)" ``isnull``), and a text
+        column's bare key ``contains`` from a text box, ``=`` from a dropdown.
+        The same split as the flat filters apply (explicit wins)."""
         meta = {w["name"]: w for w in schema.get("filters", [])}
-        # A box that submits another key (a computed text column's
-        # <col>__icontains) is found by that key, and the leaf names the column.
-        params = {w["param"]: w for w in schema.get("filters", []) if w.get("param") and w["param"] != w["name"]}
-        # An explicit bound on a column drops that column's preset (as the flat
-        # filters apply it: explicit wins), so the tree says the same thing.
-        ranged = {n.partition("__")[0] for n in filters if n.partition("__")[2] in ("gte", "lt")}
+        lookups, flat = ds._split_range_filters(filters)
         leaves: list[dict[str, Any]] = []
-        for name, raw in filters.items():
-            base, sep, lookup = name.partition("__")
-            if sep and lookup in ("gte", "lt"):
-                leaves.append({"field": base, "op": ">=" if lookup == "gte" else "<", "value": raw})
-                continue
-            if name in params:
-                leaves.append({"field": params[name]["name"], "op": "contains", "value": raw})
-                continue
+        for name, raw in lookups.items():
+            leaf = ds.lookup_leaf(name, raw)
+            if leaf is not None:
+                leaves.append(leaf)
+        for name, raw in flat.items():
             w = meta.get(name)
-            if w is None or name in ranged:
+            if w is None:
                 continue
-            if w.get("type") == "text":
-                leaves.append({"field": name, "op": "contains", "value": raw})
-            elif w.get("is_date") or w.get("range"):
-                leaves.append({"field": name, "op": "period", "value": _PRESET_PERIODS.get(raw, raw)})
-            else:
-                leaves.append({"field": name, "op": "=", "value": raw})
+            leaf = ds.flat_leaf(name, raw)
+            if leaf is None:
+                leaf = {"field": name, "op": "contains" if w.get("type") == "text" else "=", "value": raw}
+            leaves.append(leaf)
         return {"and": leaves} if len(leaves) > 1 else (leaves[0] if leaves else {})
 
     # -- filters -------------------------------------------------------------
@@ -396,19 +399,63 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
         return tree, ""
 
     @staticmethod
-    def _active_filters(request: HttpRequest, ds: Dataset, schema: dict[str, Any]) -> dict[str, str]:
-        """The non-empty query params that are real dataset filters, a
-        ``<datecol>__gte``/``__lt`` bound on one, or the key a widget submits
-        in place of its column (a computed text box's ``<col>__icontains``)."""
-        allowed = set(ds.filter_field_names()) | {m["param"] for m in schema["filters"] if m.get("param")}
+    def _active_filters(
+        request: HttpRequest, ds: Dataset, schema: dict[str, Any]
+    ) -> tuple[dict[str, str], list[str], list[str]]:
+        """The non-empty query params that are real dataset filters: a
+        column's bare key, or ``<col>__<lookup>`` for any lookup its type takes
+        (``__gte`` ``__gt`` ``__lte`` ``__lt`` ``__period`` ``__ne``
+        ``__icontains``), so a REST address pasted here shows the rows REST
+        does. Second, the problems on a real column (a lookup it doesn't take,
+        a value its choices can't hold), refused rather than dropped: the page
+        would show every row, or a silent 0. Third, the keys that name no
+        column, ignored (the page says so)."""
+        types = ds.filter_column_types()
         out: dict[str, str] = {}
         for name, raw in request.GET.items():
             value = str(raw).strip()
             if not value or name in _PAGE_PARAMS:
                 continue
             base, sep, lookup = name.partition("__")
-            if name in allowed or (sep and lookup in ("gte", "lt") and base in allowed):
+            if name in types or (sep and base in types and lookup in ds.column_lookups(base)):
                 out[name] = value
+        # The rest of the address is said. On a real column, a lookup it doesn't
+        # take or a value its choices can't hold would show a wrong number, so
+        # it is refused (no rows). A key that names no column at all (a link's
+        # utm_source, fbclid, a stale param) can't change the rows: it is
+        # ignored, visibly, and the rows show.
+        refused: list[str] = []
+        ignored: list[str] = []
+        for name, raw in request.GET.items():
+            value = str(raw).strip()
+            if not value or name in _PAGE_PARAMS:
+                continue
+            if name.partition("__")[0] in types:
+                refused.extend(ds.unknown_filter_problems({name: value}, options=sorted(_PAGE_PARAMS)))
+            else:
+                ignored.append(name)
+        return out, refused, ignored
+
+    @staticmethod
+    def _extra_filters(
+        ds: Dataset, schema: dict[str, Any], filters: dict[str, str], labels: dict[str, str]
+    ) -> list[dict[str, str]]:
+        """Active filters no control in the bar shows (``status__ne=open``
+        from a pasted address): each as a chip that says it, with the
+        param it travels as, so the form keeps it and the page says it."""
+        shown: set[str] = set()
+        for w in schema.get("filters", []):
+            shown.add(w.get("param") or w["name"])
+            if w.get("range"):
+                shown.update({f"{w['name']}__gte", f"{w['name']}__lt"})
+        out: list[dict[str, str]] = []
+        for name, value in filters.items():
+            if name in shown:
+                continue
+            leaf = (
+                ds.lookup_leaf(name, value) or ds.flat_leaf(name, value) or {"field": name, "op": "=", "value": value}
+            )
+            out.append({"name": name, "value": value, "reading": ds.describe(leaf, schema_choice_labels(schema))})
         return out
 
     @staticmethod
@@ -421,8 +468,12 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
             widget = dict(meta)
             widget["value"] = request.GET.get(meta.get("param") or name, "")
             if meta.get("range"):
-                widget["gte"] = request.GET.get(f"{name}__gte", "")
-                widget["lt"] = request.GET.get(f"{name}__lt", "")
+                widget["gte"] = request.GET.get(f"{name}__gte", "").strip()
+                widget["lt"] = request.GET.get(f"{name}__lt", "").strip()
+                # A date box can only hold YYYY-MM-DD: a relative day
+                # (today-30d) or a time goes in a text box, so it stays seen.
+                widget["gte_type"] = "date" if _is_iso_day(widget["gte"]) else "text"
+                widget["lt_type"] = "date" if _is_iso_day(widget["lt"]) else "text"
             widgets.append(widget)
         return widgets
 
@@ -542,3 +593,38 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
         if tree is not None:
             params["filter_tree"] = json.dumps(tree, separators=(",", ":"))
         return reverse("datasets:rows", kwargs={"key": key}) + "?" + urlencode(params)
+
+
+class DatasetFilterSearchView(View):
+    """``GET /smallstack/datasets/browse/<key>/search/<field>/?q=…`` (or
+    ``?id=3,7``): the rows a foreign-key filter can pick, by name, as JSON
+    ``{"results": [{"value", "label"}], "partial": bool}``, at most
+    ``RELATED_SEARCH_MAX``. It matches the label it returns (and the id),
+    never another column of the linked row.
+
+    For a link past the dropdown ceiling (schema ``"search"``): the condition
+    builder and the browse box type part of a name, pick a row, store its id.
+    Who may ask is who may read the dataset in the builder
+    (``user_may_read``: staff, or any signed-in user on an ``access="auth"``
+    dataset, with the model's view permission); anyone else gets the same 404
+    as an unknown dataset. It lists only rows the dataset's rows reference for
+    this viewer, so it can't enumerate the linked table (T2-9)."""
+
+    def get(self, request: HttpRequest, key: str, field: str) -> JsonResponse:
+        if not request.user.is_authenticated:
+            return JsonResponse({"error": "sign in first"}, status=401)
+        dfn = get_def(key)
+        ds = get_dataset(key) if dfn is not None and user_may_read(dfn, request.user) else None
+        if ds is None:
+            return JsonResponse({"error": f"unknown dataset {key!r}"}, status=404)
+        raw_ids = request.GET.get("id")
+        try:
+            answer = ds.related_search(
+                field,
+                request.GET.get("q", "")[:100],
+                ids=raw_ids.split(",") if raw_ids is not None else None,
+                request=request,
+            )
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        return JsonResponse(answer)

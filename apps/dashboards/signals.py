@@ -34,13 +34,21 @@ def _delete_file_on_commit(storage: Any, name: str) -> None:
         transaction.on_commit(lambda: storage.delete(name))
 
 
+def _writes(kwargs: dict[str, Any], field: str) -> bool:
+    """Whether this save writes *field*: a partial save (``update_fields``)
+    writes only the columns it names, and its signals act on no other (Q1-2)."""
+    update_fields = kwargs.get("update_fields")
+    return update_fields is None or field in update_fields
+
+
 @receiver(pre_save, sender=Dashboard)
 def remember_previous_values(sender: type[Dashboard], instance: Dashboard, **kwargs: Any) -> None:
     previous = ("", "")
     if instance.pk:
         previous = Dashboard.objects.filter(pk=instance.pk).values_list("cover_image", "slug").first() or ("", "")
-    instance._previous_cover = previous[0] or ""  # type: ignore[attr-defined]
-    instance._previous_slug = previous[1] or ""  # type: ignore[attr-defined]
+    # A column this save doesn't write keeps its stored value: nothing to follow.
+    instance._previous_cover = (previous[0] or "") if _writes(kwargs, "cover_image") else ""  # type: ignore[attr-defined]
+    instance._previous_slug = (previous[1] or "") if _writes(kwargs, "slug") else ""  # type: ignore[attr-defined]
 
 
 def _rewrite_playlists(slug: str, new_slug: str | None, kind: str = "dashboard") -> None:
@@ -101,11 +109,18 @@ def refresh_placed_copies(sender: type[Component], instance: Component, created:
         return
     from django.core.exceptions import ValidationError
 
-    for board in _boards_placing(instance.key):
+    for placing in _boards_placing(instance.key):
         try:
-            board.save()
+            with transaction.atomic():
+                # The board as stored now, locked to the write, and only its layout
+                # written (re-expanded with the card's new definition): a settings
+                # change made meanwhile stays (Q2-4).
+                board = Dashboard.objects.select_for_update().filter(pk=placing.pk).first()
+                if board is None:
+                    continue  # deleted meanwhile: nothing to refresh (Q3-2)
+                board.save(update_fields=["layout", "updated_at"])
         except ValidationError:
-            logger.warning("dashboard %s kept its copy of card %s: the edit doesn't fit it", board.slug, instance.key)
+            logger.warning("dashboard %s kept its copy of card %s: the edit doesn't fit it", placing.slug, instance.key)
 
 
 @receiver(post_delete, sender=Component)

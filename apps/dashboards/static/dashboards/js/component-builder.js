@@ -185,7 +185,7 @@
         }
 
         // -- the dataset branch: the filter editor, the roll-up, the period column --
-        var treeEditor = null;
+        var treeEditor = null, carryTree = false;
         var schemas = {};        // dataset key → schema(), once loaded
         var schemaSeq = 0;
         function schemaFor(key, done) {
@@ -222,7 +222,9 @@
             var dates = ((schema && schema.filters) || []).filter(function (f) { return f.column_type === "date" || f.column_type === "datetime"; })
                 .map(function (f) { return [f.name, f.label || f.name]; });
             fillSelect(periodFieldSel, dates, periodFieldInput.value, "— none: the card ignores the period —");
-            if (treeEditor) treeEditor.setSchema(schema);
+            // Another dataset picked: its conditions carry over where it has the columns.
+            if (treeEditor) treeEditor.setSchema(schema, { carry: carryTree });
+            carryTree = false;
             syncMeasure();
         }
         function loadDataset(done) {
@@ -1490,8 +1492,10 @@
             else if (n === "visibility") { filterMetrics(); schedulePreview(); }
         });
         datasetSel.addEventListener("change", function () {
-            // Another table: its filter, roll-up column and period column no longer apply.
-            treeInput.value = "{}";
+            // Another table: its roll-up column and period column no longer apply;
+            // the conditions on columns it also has carry over (applySchema).
+            if (datasetSel.value) carryTree = true;
+            else treeInput.value = "{}";
             measureInput.value = "";
             periodFieldInput.value = "";
             fillStartMetrics();
@@ -1508,6 +1512,7 @@
                 input: treeInput,
                 onChange: schedulePreview,
                 placeholder: "Pick a dataset to start filtering. No filter means every row.",
+                guardSubmit: true,
             });
         }
         // The palette's view: compact on every edit (the design is chosen; a switch

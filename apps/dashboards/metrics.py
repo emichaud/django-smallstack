@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from django.http import HttpRequest, QueryDict
 
 from apps.datasets.dateranges import is_period, period_label
-from apps.datasets.filter_tree import FilterTreeError, and_trees, describe_filter_tree
+from apps.datasets.filter_tree import FilterTreeError, and_trees
 
 if TYPE_CHECKING:
     from apps.datasets.core import Dataset
@@ -351,15 +351,17 @@ def evaluate(
     if ds is None:
         result.error = f"Dataset “{metric.dataset}” is not available."
         return result
-    result.summary = (
-        metric.filter_summary
-        if metric.is_manual
-        else describe_filter_tree(effective_tree(metric, applied, extra_tree), ds.column_labels())
-    )
     if not may_read(metric, getattr(request, "user", None)):
+        # No reading of the filter either: it spells out values of data the
+        # reader can't open (X1-7), as a restricted card shows no definition.
         result.restricted = True
         result.error = None
         return result
+    result.summary = (
+        metric.filter_summary
+        if metric.is_manual
+        else ds.describe(effective_tree(metric, applied, extra_tree))
+    )
     try:
         tree = effective_tree(metric, applied, extra_tree)
         if metric.is_manual:
@@ -670,6 +672,28 @@ def _drill_columns(ds: Any, spec: Optional[dict[str, Any]]) -> list[dict[str, st
     return [{"name": n, "label": labels.get(n, n), "format": ""} for n in ds.column_names()[:DRILL_COLUMNS]]
 
 
+def _choice_labels(ds: Any, columns: list[dict[str, Any]]) -> dict[str, dict[Any, str]]:
+    """``{column: {stored value: label}}`` for the choices columns among
+    *columns* (a foreign key is already shown by name: ``expand``)."""
+    fks = ds.fk_column_names()
+    out = {}
+    for c in columns:
+        if c["name"] not in fks and c.get("format") in ("", None):
+            found = ds.value_labels(c["name"], [])
+            if found:
+                out[c["name"]] = found
+    return out
+
+
+def _labelled(value: Any, labels: Optional[dict[Any, str]]) -> Any:
+    if not labels or isinstance(value, (dict, list)):
+        return value
+    try:
+        return labels.get(value, value)
+    except TypeError:  # an unhashable value
+        return value
+
+
 def drill_rows(
     metric: "Metric",
     request: HttpRequest,
@@ -680,6 +704,7 @@ def drill_rows(
     spec: Optional[dict[str, Any]] = None,
     order: str = "",
     offset: int = 0,
+    labels: bool = False,
 ) -> dict[str, Any]:
     """The rows behind a metric's number: ``{columns, rows, total}``. Same
     effective filter as :func:`evaluate`, so ``total`` equals a count metric's
@@ -687,7 +712,10 @@ def drill_rows(
     its columns, formats, sort and row limit; without one, the dataset's first
     columns as stored. *order* (a column, ``-`` for descending — a clicked
     header) overrides the design's sort; *offset* skips rows after ordering (a
-    card that pages). Raises like ``Dataset.rows`` does."""
+    card that pages). *labels* shows a choices column's labels ("In progress")
+    rather than its stored values, as a grouped card does: for people (the
+    pages, a table card, the CSV), not for agents filtering by the value.
+    Raises like ``Dataset.rows`` does."""
     from apps.datasets.core import LINK_KEY
 
     ds = resolve_dataset(metric)
@@ -708,9 +736,13 @@ def drill_rows(
     )
     total = ds.count(request, filter_tree=tree)
     types = dict(ds.columns())
+    shown = _choice_labels(ds, columns) if labels else {}
     shaped = [
         {
-            "cells": [format_cell(row.get(c["name"]), c["format"], types.get(c["name"], "")) for c in columns],
+            "cells": [
+                format_cell(_labelled(row.get(c["name"]), shown.get(c["name"])), c["format"], types.get(c["name"], ""))
+                for c in columns
+            ],
             "url": row.get(LINK_KEY),
         }
         for row in rows
@@ -728,6 +760,7 @@ def drill_csv(
     extra_tree: Any = None,
     spec: Optional[dict[str, Any]] = None,
     order: str = "",
+    labels: bool = True,
 ) -> tuple[list[str], list[list[Any]]]:
     """The drill-down's export: ``(headers, rows)`` with the same columns,
     formats and order as the modal (*order* = a clicked header), up to
@@ -745,7 +778,14 @@ def drill_csv(
         expand=sorted(ds.fk_column_names()),
     )
     types = dict(ds.columns())
-    body = [[format_cell(row.get(c["name"]), c["format"], types.get(c["name"], "")) for c in columns] for row in rows]
+    shown = _choice_labels(ds, columns) if labels else {}
+    body = [
+        [
+            format_cell(_labelled(row.get(c["name"]), shown.get(c["name"])), c["format"], types.get(c["name"], ""))
+            for c in columns
+        ]
+        for row in rows
+    ]
     return [c["label"] for c in columns], body
 
 

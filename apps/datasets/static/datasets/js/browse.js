@@ -78,6 +78,31 @@
             });
         });
 
+        // A link past the dropdown ceiling (data-fk-search): find its row by
+        // name in a combobox; the form still sends the id, from the original
+        // box, now hidden. Picking (or clearing) applies, as a dropdown does.
+        form.querySelectorAll("input[data-fk-search]").forEach(function (box) {
+            var label = form.querySelector('label[for="' + box.id + '"]');
+            var apply = function () { box.dispatchEvent(new Event("change", { bubbles: true })); };
+            var combo = window.SmallStackFilterTree.combobox({
+                url: box.getAttribute("data-fk-search"),
+                by: box.getAttribute("data-fk-search-by") || "name",
+                label: label ? label.textContent.trim() : box.name,
+                onPick: function (v) { box.value = v; apply(); },
+                onClear: function () { if (box.value) { box.value = ""; apply(); } },
+            });
+            combo.ftInput.id = box.id;  // the visible label now names the combobox
+            box.removeAttribute("id");
+            box.type = "hidden";
+            box.parentNode.insertBefore(combo, box);
+            if (box.value) {
+                combo.ftSetText("#" + box.value);
+                window.SmallStackFilterTree.labelsFor(box.getAttribute("data-fk-search"), [box.value]).then(function (m) {
+                    combo.ftSetText(m[box.value] || box.value);
+                });
+            }
+        });
+
         // Typing in a search box: after a pause, not on every key.
         form.querySelectorAll('input[type="search"]').forEach(function (box) {
             box.addEventListener("input", changed);

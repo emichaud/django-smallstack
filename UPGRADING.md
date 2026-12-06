@@ -8,6 +8,80 @@ listed, no downstream migration is required.
 
 ---
 
+## Unreleased (0.35) — stored date filters count whole days
+
+**Who is affected:** a project with saved metrics, saved cards or dashboard cards whose filter
+compares a date column, or asks whether a text column is empty; goals built on those metrics.
+
+**What changed.** A date without a time now means that whole day on every comparison, `between`
+includes its high end on every date column, and "is empty" on a text column also counts `""`:
+
+| Stored filter | 0.34.1 | Now |
+|---|---|---|
+| `between 2026-01-01 and 2026-01-31` (date or datetime column) | stopped before the 31st | includes the 31st |
+| `between …T00:00 and 2026-01-31T00:00` (a time at the high end) | stopped before that instant | includes it |
+| `= 2026-01-31` on a datetime column | only midnight | the whole day |
+| `!= 2026-01-31` on a datetime column | excluded only midnight | excludes the whole day |
+| `> 2026-01-31` on a datetime column | after midnight | from Feb 1 |
+| `<= 2026-01-31` on a datetime column | up to midnight | through the end of the 31st |
+| `<col>__lte=2026-01-31` / `__gt=` (flat) | as `<=` / `>` above | as `<=` / `>` above |
+| `is empty` / `is not empty` on a text column | NULL only | NULL or `""` |
+
+`>=` and `<` with a date, and any comparison with a time other than `between`'s high end, are
+unchanged. "Today", relative days (`today-30d`), day boundaries, a trend chart's days and weeks,
+and the period a goal-list capture files under are now worked out in the site's `TIME_ZONE` for
+every reader; a browser session used the viewer's profile zone.
+
+**Values the new rules refuse.** A stored value is now proven against its column when the filter is
+saved and when it is read. These saved on 0.34.1 and are refused now:
+
+| Stored filter | 0.34.1 | Now |
+|---|---|---|
+| `between` with its ends reversed on a number or date (`between 2026-01-31 and 2026-01-01`) | counted 0 | refused: "swap them" |
+| a time of day that isn't `H:MM` / `HH:MM` / `HH:MM:SS` (`= 18`, `9am`) | counted 0 | refused |
+| a value its column can't hold: a malformed UUID, a duration that doesn't parse, `1.5` on an integer, a related-row key that isn't one | a 500, or compared loosely | refused |
+| a flat bare date that didn't parse (`?due_on=soon`) | every row | a 400 |
+
+What you see: on the page the card shows only *This metric's filter no longer applies to its
+dataset*, never a number. The reason is in `problems`: per card in `dashboard_snapshot` (MCP) and
+`GET …/boards/<slug>/values/` (REST), in `metric_value` / `metric_preview`, and on each
+`can't be applied: <reason>` line of `dashboards_filter_changes` (`can't be evaluated: <reason>` when
+counting it fails). A **metric** with such a filter can't be saved at all, a rename included,
+until its filter is fixed. A **card** (a dashboard's own card or a saved card) can still be moved,
+resized, renamed or retitled; changing its filter is refused until the new filter is valid.
+
+**Migration.**
+
+1. After merging (no migrations), run:
+   ```bash
+   uv run python manage.py dashboards_filter_changes
+   ```
+   It prints each saved metric, saved card and dashboard card whose filter counts differently,
+   with the rows before and after, and changes nothing (`--all` lists the unchanged too):
+   ```
+   metric jan_orders (orders): Placed between 2026-01-01 and 2026-01-31: 41 → 44 rows
+   metric far_future (orders): Placed ≤ 9999-12-31 23:59: an error (OverflowError: …) → 20 rows
+   ```
+   A line that starts `an error (…)` is a filter 0.34.1 couldn't count (its card showed an error)
+   that counts now: a change, like the others.
+2. For each changed count, decide which is meant. The new count is usually what the filter said; to keep the
+   old one, write the time: `between 2026-01-01 and 2026-01-30` (or `< 2026-01-31`),
+   `= 2026-01-31T00:00`, `> 2026-01-31T00:00`, `<= 2026-01-31T00:00`.
+3. Fix each `can't be applied` line: swap a reversed `between`, write a time as `18:00`, correct the
+   value. Fix saved cards and metrics first (each on its own page, or `update_component` /
+   `update_metric`), then the cards a dashboard holds itself (`dashboard_update_card` or the card's
+   Edit), one at a time: a dashboard with several such cards stays editable, its other cards, its
+   name and its layout included, and `dashboard_snapshot` lists each card's `problems`. Run the
+   command again until it lists no `can't be applied` or `can't be evaluated` line. The changed-count
+   lines stay: the command compares with what 0.34.1 counted, so they're listed for as long as the
+   filter keeps its new meaning, and they are the ones you decided to keep in step 2.
+4. Goal lists judge these metrics, so a goal may move between on target and missed. Captures
+   already taken keep their values.
+5. `manage.py check` may list `datasets.W002` / `W003` for a `@dataset` column's declared type
+   (see the CHANGELOG).
+
+---
+
 ## v0.34.0 — directory sign-in, View as, one gate per model, superuser-only backups
 
 **Who is affected:** every project (four migrations); projects with directory sign-in; projects whose

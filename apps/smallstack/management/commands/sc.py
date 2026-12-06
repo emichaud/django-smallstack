@@ -37,7 +37,7 @@ from apps.smallstack.api import apply_filters, apply_ordering, apply_search, ser
 from apps.smallstack.audit import ADDITION, CHANGE, DELETION, log_write
 from apps.smallstack.cli_format import json_dump, table
 from apps.smallstack.crud import CRUDView
-from apps.smallstack.form_bridge import build_form, merge_form_payload
+from apps.smallstack.form_bridge import _accepts_user, build_form, merge_form_payload
 
 # Never emitted by the CLI, even when a view falls back to "all concrete fields" for
 # detail: a password hash in --json (which gets piped/logged) is a sharp edge, and the
@@ -110,6 +110,17 @@ class Command(BaseCommand):
             # would also put its name on the audit entry.
             raise CommandError(f"user {username!r} is deactivated; sc won't act as an inactive account")
         return user
+
+    @staticmethod
+    def _shown(view, actor, request, data: dict) -> dict:
+        """With ``--user``, a row as that user may see it: the view's
+        ``api_row_for`` hook, as REST and MCP apply it (e.g. a dashboard card's
+        filter over data they can't open is left out). Without ``--user`` the CLI
+        is the local admin and shows everything."""
+        hook = getattr(view, "api_row_for", None)
+        if actor is None or hook is None:
+            return data
+        return hook(request, data)
 
     def _fake_request(self, actor) -> HttpRequest:
         """Minimal HttpRequest so ``get_list_queryset(qs, request)`` sees the acting user."""
@@ -313,7 +324,7 @@ class Command(BaseCommand):
         rows_objs = list(qs[:limit])
 
         if opts.json:
-            self.stdout.write(json_dump([serialize(o, fields) for o in rows_objs]))
+            self.stdout.write(json_dump([self._shown(view, actor, req, serialize(o, fields)) for o in rows_objs]))
             return
         if not rows_objs:
             self.stdout.write("(no rows)")
@@ -385,7 +396,7 @@ class Command(BaseCommand):
         if obj is None:
             raise CommandError(f"{self._canonical_token(view.model)} {opts.pk!r} not found")
 
-        result = serialize(obj, self._display_fields(view, view._get_detail_fields()))
+        result = self._shown(view, actor, req, serialize(obj, self._display_fields(view, view._get_detail_fields())))
         if opts.json:
             self.stdout.write(json_dump(result))
             return
@@ -551,8 +562,16 @@ class Command(BaseCommand):
         except Exception:
             return []
 
-    def _fail_form(self, form) -> None:
+    def _fail_form(self, form, actor=None) -> None:
         lines = [f"{field}: {err}" for field, errs in form.errors.items() for err in errs]
+        if actor is None and _accepts_user(type(form)):
+            # A form that checks who is saving (an owned row such as a dashboards
+            # metric, or choices scoped per user) has no one to check without
+            # --user: say so rather than leave "Sign in to save this" to puzzle out.
+            lines.append(
+                "hint: this model's form checks who is saving (an owner, or choices scoped per user); "
+                "pass --user <username> to act as that account"
+            )
         raise CommandError("validation failed:\n  " + "\n  ".join(lines))
 
     def _emit_write(self, view, obj, *, as_json: bool, verb: str) -> None:
@@ -587,7 +606,7 @@ class Command(BaseCommand):
         # choices, the account rules), as REST and MCP do.
         form = build_form(form_class, merge_form_payload(form_class, fields, fill_defaults=True), user=actor)
         if not form.is_valid():
-            self._fail_form(form)
+            self._fail_form(form, actor)
         try:
             obj = form.save()
         except DjangoValidationError as exc:
@@ -635,7 +654,7 @@ class Command(BaseCommand):
 
         form = build_form(form_class, merged, instance=obj, user=actor)
         if not form.is_valid():
-            self._fail_form(form)
+            self._fail_form(form, actor)
         try:
             obj = form.save()
         except DjangoValidationError as exc:

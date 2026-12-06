@@ -376,7 +376,14 @@ def build_table(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
         page = 1
     try:
         drill = drill_rows(
-            metric, ctx.request, period=ctx.period, spec=spec, order=order, limit=per_page, offset=(page - 1) * per_page
+            metric,
+            ctx.request,
+            period=ctx.period,
+            spec=spec,
+            order=order,
+            limit=per_page,
+            offset=(page - 1) * per_page,
+            labels=True,
         )
     except (FilterTreeError, ValueError) as exc:
         return {**context, "error": str(exc)}
@@ -385,7 +392,14 @@ def build_table(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
     if page > pages:  # past the end (rows went away): the last page, not an empty one
         page = pages
         drill = drill_rows(
-            metric, ctx.request, period=ctx.period, spec=spec, order=order, limit=per_page, offset=(page - 1) * per_page
+            metric,
+            ctx.request,
+            period=ctx.period,
+            spec=spec,
+            order=order,
+            limit=per_page,
+            offset=(page - 1) * per_page,
+            labels=True,
         )
     # In place only where the cell has a URL of its own (on a dashboard; not the builder's preview).
     pageable = ctx.dashboard is not None and ctx.dashboard.pk is not None and bool(cell.get("id"))
@@ -445,6 +459,81 @@ def _column_totals(ds: Any, metric: Any, ctx: CellContext, columns: list[dict[st
     ]
 
 
+# -- values: what each card shows, as data (dashboard_snapshot / boards/<slug>/values/) --
+#
+# Each reads the same build the drawing does, so the snapshot and the card can't
+# disagree: an agent checks a chart's groups or a trend's buckets without
+# scraping its HTML.
+
+_GROUP_KEYS = ("label", "value", "display", "state", "other")
+
+
+def _grouped_values(build: Any) -> Any:
+    """A ``values`` hook for a card split by a column: ``{dimension, groups:
+    [{label, value, display, state, other}], total}`` in the card's order
+    (a pie adds each slice's ``percent``; it leaves out groups with nothing)."""
+
+    def values(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
+        context = build(cell, ctx)
+        if context.get("restricted"):
+            return {"restricted": True}
+        if context.get("error"):
+            return {"error": context["error"]}
+        items = context.get("slices") or context.get("bars") or context.get("groups") or []
+        groups = []
+        for g in items:
+            group = {k: g.get(k) for k in _GROUP_KEYS}
+            if "percent" in g:
+                group["percent"] = g["percent"]
+            groups.append(group)
+        out: dict[str, Any] = {"dimension": context.get("dimension"), "groups": groups}
+        total = context.get("total")
+        if total is not None and getattr(total, "ok", False):
+            out["total"] = {"value": total.value, "display": total.display}
+        return out
+
+    return values
+
+
+def trend_values(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
+    """A trend card's buckets: ``{grain, series: [{label, lo, hi, value, display,
+    state, partial}]}`` (the card's own format and colour rules applied; ``lo``
+    and ``hi`` are the bucket's first day and the day after it, ``YYYY-MM-DD``)."""
+    context = build_trend(cell, ctx)
+    trend = context["trend"]
+    if trend.get("restricted"):
+        return {"restricted": True}
+    if not trend.get("ok"):
+        return {"error": trend.get("error") or "no series"}
+    keys = ("label", "value", "display", "state", "partial")
+    # lo/hi as dates, one format: a bucket with rows carried the database's
+    # datetime bound and an empty one a date (V3-4). Buckets are whole days.
+    series = [
+        {**{k: p.get(k) for k in keys}, "lo": str(p.get("lo"))[:10], "hi": str(p.get("hi"))[:10]}
+        for p in context["points"]
+    ]
+    return {"grain": trend.get("grain"), "series": series}
+
+
+def table_values(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
+    """A table card's first page: ``{columns: [{name, label}], rows: [[cell, …]],
+    total, pages, totals?}``: the values as the card shows them."""
+    context = build_table(cell, ctx)
+    if context.get("restricted"):
+        return {"restricted": True}
+    if context.get("error"):
+        return {"error": context["error"]}
+    out: dict[str, Any] = {
+        "columns": [{"name": c["name"], "label": c["label"]} for c in context["columns"]],
+        "rows": [[c["v"] for c in r["cells"]] for r in context["rows"]],
+        "total": context["total"],
+        "pages": context.get("pages", 1),
+    }
+    if context.get("totals"):
+        out["totals"] = [c["v"] for c in context["totals"]]
+    return out
+
+
 def register() -> None:
     register_component_type(
         ComponentType(
@@ -461,6 +550,7 @@ def register() -> None:
             media={"css": ["website/css/dashboard-cards.css"]},
             template="website/cells/bars.html",
             build=build_bars,
+            values=_grouped_values(build_bars),
             needs_metric=True,
             default_size=(4, 3),
             requires=frozenset({"dimension"}),
@@ -528,6 +618,7 @@ def register() -> None:
             media={"css": ["website/css/dashboard-cards.css"]},
             template="website/cells/table.html",
             build=build_table,
+            values=table_values,
             needs_metric=True,
             default_size=(6, 4),
             validate=validate_table,
@@ -549,6 +640,7 @@ def register() -> None:
             media={"css": ["website/css/dashboard-cards.css"]},
             template="website/cells/pie.html",
             build=build_pie,
+            values=_grouped_values(build_pie),
             needs_metric=True,
             default_size=(4, 3),
             requires=frozenset({"dimension"}),
@@ -568,6 +660,7 @@ def register() -> None:
             media={"css": ["website/css/dashboard-cards.css"]},
             template="website/cells/ranked.html",
             build=build_ranked,
+            values=_grouped_values(build_ranked),
             needs_metric=True,
             default_size=(4, 3),
             requires=frozenset({"dimension"}),
@@ -590,6 +683,7 @@ def register() -> None:
             media={"css": ["website/css/dashboard-cards.css"]},
             template="website/cells/trend.html",
             build=build_trend,
+            values=trend_values,
             needs_metric=True,
             default_size=(6, 3),
             requires=frozenset({"date"}),

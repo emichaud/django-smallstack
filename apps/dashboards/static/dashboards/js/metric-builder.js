@@ -15,7 +15,7 @@
 (function () {
     "use strict";
 
-    var form, schema = null, treeEditor = null, thresholds = [];
+    var form, schema = null, treeEditor = null, thresholds = [], carryTree = false;
 
     function $(id) { return document.getElementById(id); }
     function el(tag, attrs, text) {
@@ -72,7 +72,9 @@
         var dates = (schema.filters || []).filter(function (f) { return f.column_type === "date" || f.column_type === "datetime"; })
             .map(function (f) { return [f.name, f.label || f.name]; });
         selectFor("period_field", dates, "None: this number doesn't change over time");
-        treeEditor.setSchema(schema);
+        // Another dataset picked: its conditions carry over where it has the columns.
+        treeEditor.setSchema(schema, { carry: carryTree });
+        carryTree = false;
     }
 
     function loadSchema() {
@@ -324,9 +326,14 @@
             $("mb-rows").textContent = data.row_count != null ? data.row_count.toLocaleString() : "—";
             lastPayload = payload;
             $("mb-see-rows").hidden = !(data.ok && data.row_count);
-            var reading = res && res.summary ? res.summary.replace(/ AND /g, " and ").replace(/ OR /g, " or ") : "All rows";
+            // A filter the server couldn't read isn't "All rows": say nothing
+            // the problem below contradicts.
+            var tree = payload.filter_tree;
+            var filtered = tree === "invalid" || (tree && typeof tree === "object" && Object.keys(tree).length > 0);
+            var unread = filtered && (!res || !res.summary || res.summary === "All rows") && (list.length > 0 || !data.ok);
+            var reading = unread ? "—" : res && res.summary ? res.summary.replace(/ AND /g, " and ").replace(/ OR /g, " or ") : "All rows";
             $("mb-summary").textContent = reading;
-            $("mb-tree-summary").textContent = res && res.summary ? "Reads as: " + reading : "";
+            $("mb-tree-summary").textContent = unread ? "Reads as: — (see the problem with this filter)" : res && res.summary ? "Reads as: " + reading : "";
             list.forEach(function (p) { problems.appendChild(el("li", {}, p)); });
             problems.hidden = !list.length;
             compare(payload, res);
@@ -341,12 +348,14 @@
             input: input("filter_tree"),
             onChange: schedulePreview,
             placeholder: "Pick a dataset to start filtering.",
+            guardSubmit: true,
         });
         readThresholds();
         renderThresholds();
         input("dataset").addEventListener("change", function () {
             input("measure").value = ""; input("period_field").value = "";
-            input("filter_tree").value = "{}";
+            if (input("dataset").value) carryTree = true;
+            else input("filter_tree").value = "{}";
             loadSchema();
         });
         input("unit").addEventListener("input", schedulePreview);

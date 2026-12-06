@@ -30,8 +30,13 @@ def visible_entries(user: Any) -> QuerySet[MetricEntry]:
     label="Values entered by hand",
     description="The values people type into hand-entered metrics: the date, the value, a note and who entered it.",
     columns=["date", "value", "note", "entered_by", "metric"],
-    filterable=["metric", "date", "entered_by"],
+    # The note is free text (eval 49 T3-9): a "contains…" box and is-empty, never probed.
+    filterable=["metric", "date", "entered_by", "note"],
+    free_text=["note"],
     access="auth",
+    # Scoped to the metrics you can see, not to you: a shared metric's entries
+    # are the same for everyone who can see it, so its captured values are too.
+    per_user=False,
     link=False,
 )
 def metric_entries(request: HttpRequest | None = None) -> QuerySet[MetricEntry]:

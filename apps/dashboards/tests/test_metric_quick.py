@@ -154,9 +154,40 @@ def test_the_form_says_when_the_metric_already_exists(client, staff):
     assert "Client errors</a> and <a" in resp.content.decode()
     # A quick filter carries "500" as text where the editor stored 500: the same condition, so a twin.
     Metric.objects.create(
-        name="Server errors", key="server_errors", dataset="smallstack_requests",
+        name="Server errors",
+        key="server_errors",
+        dataset="smallstack_requests",
         filter_tree={"field": "status_code", "op": ">=", "value": 500},
     )
     typed = {"field": "status_code", "op": ">=", "value": "500"}
     resp = client.get(QUICK, {"dataset": "smallstack_requests", "filter_tree": json.dumps(typed)})
     assert [m.key for m in resp.context["twins"]] == ["server_errors"]
+
+
+def test_the_redraw_needs_no_eval_and_skips_the_name(client, staff):
+    """Evaluation 49, T2-6: the redraw trigger was ``change[target.name !== 'name']``,
+    an htmx filter compiled with ``Function()``, which the CSP (no unsafe-eval)
+    refuses, so it fired on the name too and the redraw's autofocus pulled focus
+    back to Name. The redraw now listens to the controls that change the number
+    (.mq-redraw), and a redraw doesn't autofocus the name."""
+    import re
+
+    resp = client.get(
+        QUICK, {"dataset": "smallstack_requests", "filter_tree": json.dumps(TREE)}, HTTP_HX_REQUEST="true"
+    )
+    html = resp.content.decode()
+    trigger = re.search(r'class="mq-refresh"[^>]*hx-trigger="([^"]*)"', html)
+    assert trigger and "[" not in trigger.group(1), trigger
+    assert "from:.mq-redraw" in trigger.group(1)
+    name_input = re.search(r'<input id="mq-name"[^>]*>', html).group(0)
+    # First open: the name is where to start, focused as the body arrives
+    # (data-modal-focus), not by autofocus, which htmx applies late (in settle).
+    assert "mq-redraw" not in name_input and "data-modal-focus" in name_input and "autofocus" not in name_input
+    for control in ("mq-agg", "mq-measure", "mq-period", "mq-format"):
+        assert re.search(rf'<select id="{control}"[^>]*class="[^"]*\bmq-redraw\b', html), control
+    assert html.count('class="mq-redraw" name="visibility"') == 2
+    # The redraw (redraw=1, from the trigger's hx-vals) leaves focus where it is.
+    assert """hx-vals='{"redraw": "1"}'""" in html
+    resp = client.get(QUICK, {"dataset": "smallstack_requests", "agg": "count", "name": "Mine", "redraw": "1"})
+    name_input = re.search(r'<input id="mq-name"[^>]*>', resp.content.decode()).group(0)
+    assert 'value="Mine"' in name_input and "data-modal-focus" not in name_input

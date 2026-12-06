@@ -51,6 +51,16 @@
     --input-border: #cccccc;
     --input-focus-border: #417690;
 
+    /* Toggle buttons (chips, segmented bars, an ALL/ANY joiner). Derived from
+       the palette's own tokens, so every palette and theme gets them: a tinted
+       fill with body text when pressed (>= 4.5:1, unlike button text on the
+       accent, which falls short on light accents), an accent edge, and a
+       resting border that reads against the surface (>= 3:1). */
+    --pressed-bg: color-mix(in srgb, var(--primary) 22%, var(--input-bg));
+    --pressed-fg: var(--body-fg);
+    --pressed-border: color-mix(in srgb, var(--primary) 70%, var(--body-fg));
+    --toggle-border: color-mix(in srgb, var(--body-fg) 60%, var(--input-bg));
+
     /* Message colors */
     --success-bg: #dff0d8;
     --success-fg: #3c763d;

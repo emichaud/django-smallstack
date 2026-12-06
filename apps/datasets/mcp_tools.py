@@ -17,6 +17,7 @@ from typing import Any
 
 from django.http import HttpRequest, QueryDict
 
+from .filter_tree import FILTER_TREE_TOOL_DOC
 from .registry import DatasetDef, all_defs
 
 logger = logging.getLogger(__name__)
@@ -69,22 +70,69 @@ def _bucket_dimension(field: str, args: dict) -> dict | None:
     return dim
 
 
-#: Tool-argument help for each explicit lookup suffix (``core._LOOKUPS_BY_TYPE``).
+#: Tool-argument help for each explicit lookup suffix (``core._LOOKUPS_BY_TYPE``),
+#: by the column's type: a date, a time of day and a number take different values.
+_DATE_VALUE = "a date YYYY-MM-DD (the whole day), a datetime YYYY-MM-DDTHH:MM, or a relative day like today-30d"
+_LOOKUP_HELP_DATE = {
+    "gte": "{name} on or after this (" + _DATE_VALUE + "): >= today-7d is 7 days ago or later.",
+    "gt": "{name} after this (" + _DATE_VALUE + "); after a day means from the next day.",
+    "lte": "{name} on or before this (" + _DATE_VALUE + "); a day runs through its end.",
+    "lt": "{name} before this (" + _DATE_VALUE + "): < today-30d is more than 30 days ago.",
+    "period": "{name} within a relative period: today, yesterday, wtd, mtd, pmtd, qtd, ytd, last_<N> "
+    "(N days ending today), … (describe_dataset lists them with their dates).",
+}
+_LOOKUP_HELP_TIME = {
+    "gte": "{name} at or after this time of day, HH:MM (09:30).",
+    "gt": "{name} after this time of day, HH:MM.",
+    "lte": "{name} at or before this time of day, HH:MM.",
+    "lt": "{name} before this time of day, HH:MM.",
+}
 _LOOKUP_HELP = {
-    "gte": "{name} at or above this value (dates: ISO or a relative day like today-30d; a day includes all of it).",
-    "gt": "{name} above this value (dates: after that whole day).",
-    "lte": "{name} at or below this value (dates: through the end of that day).",
-    "lt": "{name} below this value (dates: before that day starts).",
-    "period": "{name} within a relative period: today, yesterday, wtd, mtd, qtd, ytd, last_<N>, … "
-    "(describe_dataset lists them).",
+    "gte": "{name} at or above this number.",
+    "gt": "{name} above this number.",
+    "lte": "{name} at or below this number.",
+    "lt": "{name} below this number.",
     "ne": "{name} is not this value (rows without one are kept).",
     "icontains": "{name} contains this text (case-insensitive).",
 }
 
 
+def _lookup_help(col_type: str, lookup: str, name: str) -> str:
+    """The description of ``<name>__<lookup>`` for a column of *col_type*."""
+    table = _LOOKUP_HELP_DATE if col_type in ("date", "datetime") else _LOOKUP_HELP_TIME if col_type == "time" else {}
+    text = table.get(lookup) or _LOOKUP_HELP[lookup]
+    return text.format(name=name)
+
+
+_EMPTY_HELP = " __empty__ matches rows with no value (NULL, or '' on text), as op isnull does in a filter_tree."
+
+
+def _bare_help(col_type: str, name: str) -> str:
+    """The description of the bare ``<name>`` filter arg for a column of *col_type*
+    (what ``Dataset.flat_leaf`` takes)."""
+    if col_type in ("date", "datetime"):
+        text = (
+            f"Filter by {name}: a day (2026-01-31, all of it), a datetime (2026-01-31T14:00), a relative day "
+            "(today, today-3d, today+2w), a period key (mtd, last_30, … see describe_dataset) or "
+            "today/yesterday/week/month/year. "
+            f"Ranges: {name}__gte / {name}__lte / {name}__period."
+        )
+    elif col_type == "time":
+        text = f"Filter by {name}: exactly this time of day, H:MM or HH:MM[:SS]. Ranges: {name}__gte / {name}__lt."
+    elif col_type == "boolean":
+        text = f"Filter by {name}: true or false."
+    elif col_type in ("integer", "float", "decimal"):
+        text = f"Filter by {name}: exactly this number. Ranges: {name}__gte / {name}__lt."
+    elif col_type == "fk":
+        text = f"Filter by {name}: the related row's id."
+    else:
+        text = f"Filter by {name} (exact value)."
+    return text + _EMPTY_HELP
+
+
 def _input_schema(dfn: DatasetDef) -> dict[str, Any]:
     """JSON Schema for a dataset tool. Filter field names are derived DB-free."""
-    from .core import _AGG_NAMES, _LOOKUPS_BY_TYPE, Dataset
+    from .core import _AGG_NAMES, Dataset
 
     props: dict[str, Any] = {}
     declared_measures: list[str] = []
@@ -92,13 +140,13 @@ def _input_schema(dfn: DatasetDef) -> dict[str, Any]:
         ds = Dataset(dfn)
         types = ds.filter_column_types()
         for fname in ds.filter_field_names():
-            props[fname] = {"type": "string", "description": f"Filter by {fname}."}
+            props[fname] = {"type": "string", "description": _bare_help(types.get(fname, ""), fname)}
         # The explicit lookups each column's type takes, alongside its bare key.
         for fname in ds.filter_field_names():
-            for lookup in _LOOKUPS_BY_TYPE.get(types.get(fname, ""), ()):
+            for lookup in ds.column_lookups(fname):
                 props[f"{fname}__{lookup}"] = {
                     "type": "string",
-                    "description": _LOOKUP_HELP[lookup].format(name=fname),
+                    "description": _lookup_help(types.get(fname, ""), lookup, fname),
                 }
         declared_measures = list(ds.declared_measures())
     except Exception:
@@ -108,15 +156,7 @@ def _input_schema(dfn: DatasetDef) -> dict[str, Any]:
 
     props["filter_tree"] = {
         "type": "object",
-        "description": (
-            "Nested AND/OR filter, AND-ed with the flat filter args: "
-            '{"and": [{"field": "status", "op": "=", "value": "open"}, '
-            '{"or": [...]}, {"field": "created_at", "op": "period", "value": "mtd"}]}. '
-            "Ops: = != > >= < <= between(value,value2, both included) in(list) contains isnull period. "
-            "Dates: a day (2026-01-31) means that whole day; a relative day is today, today-30d, "
-            "today+2w, today-3m, today-1y (worked out when applied). "
-            "Call describe_dataset for each field's ops and the period keys."
-        ),
+        "description": "AND-ed with the flat filter args. " + FILTER_TREE_TOOL_DOC,
     }
     props["group_by"] = {
         "type": "string",
@@ -221,6 +261,11 @@ def _build_query_tool(tool: Any, dfn: DatasetDef) -> None:
         # Non-reserved args are filters — applied identically across rows,
         # series and scalar so the same filter contract holds in every mode.
         filters = {k: v for k, v in args.items() if k not in _RESERVED and v not in (None, "")}
+        # The input schema refuses an unknown argument; a value a choices
+        # column can never hold is refused here (it would read as a clean 0).
+        problems = ds.unknown_filter_problems(filters)
+        if problems:
+            return {"error": "; ".join(problems)}
 
         filter_tree = args.get("filter_tree") or None
         group_by = (args.get("group_by") or "").strip()
@@ -384,8 +429,10 @@ def register_dataset_tools(only_def: DatasetDef | None = None) -> int:
             (
                 "Describe one dataset before querying it or building a metric on it: typed "
                 "columns (dimension vs measure), every filterable field with the filter_tree "
-                "ops it accepts (and the relative period keys for date fields), the "
-                "aggregations, and its capabilities. Input: {key}."
+                "ops it accepts (and the relative period keys for date fields, each with "
+                "what it covers and its dates now), the aggregations, its capabilities, and "
+                "value_grammar: how to write a filter value (whole days, today-30d, HH:MM). "
+                "Input: {key}."
             ),
             {
                 "type": "object",
@@ -435,7 +482,10 @@ def _describe_dataset_handler(args: dict) -> dict[str, Any]:
     ds = get_dataset(key) if dfn is not None and _caller_may_read(dfn) else None
     if ds is None:
         return {"error": f"unknown dataset {key!r} — use list_datasets"}
-    return ds.schema()
+    from apps.mcp.server import current_context
+
+    # The caller's view of the rows bounds what a dropdown's choices list.
+    return ds.schema(_fake_context_request(getattr(current_context(), "user", None)))
 
 
 def _list_datasets_handler(args: dict) -> dict[str, Any]:

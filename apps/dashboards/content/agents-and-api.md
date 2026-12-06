@@ -42,7 +42,7 @@ A well-behaved agent will:
 
 | Tool | Does |
 |---|---|
-| `list_datasets`, `describe_dataset` | what can be measured, and how it can be filtered |
+| `list_datasets`, `describe_dataset` | what can be measured, and how it can be filtered (`value_grammar`: whole days, `today-30d`, `HH:MM`) |
 | `metric_preview` | evaluate an unsaved metric (dry run) |
 | `list_metrics`, `get_metric`, `create_metric`, `update_metric`, `delete_metric` | metric CRUD. The CRUD families here share these verbs |
 | `metric_value` | a saved metric's value, optionally for a period, with the change from the previous period |
@@ -52,8 +52,8 @@ A well-behaved agent will:
 | `list_dashboard_components` | the card types and their options |
 | `card_preview`, `*_component` | try a card without saving; saved cards you can place by key |
 | `get_dashboard`, `create_dashboard`, `update_dashboard`, … | dashboard CRUD (the whole layout at once) |
-| `dashboard_add_card`, `dashboard_remove_card` | one card at a time |
-| `dashboard_snapshot` | every card on a dashboard with its live value. Nothing is stored, and a chart or calendar card has no one number |
+| `dashboard_add_card`, `dashboard_update_card`, `dashboard_remove_card` | one card at a time: add it; move, resize or change it in place; remove it |
+| `dashboard_snapshot` | every card on a dashboard: its options and source, and what it shows (a number, a chart's groups or series, a table's rows, a calendar's events). Nothing is stored |
 | `create_goal_list`, `goal_list_add_goal` | goal lists and their targets. To change or remove a goal, read the list with `get_goal_list`, edit its `sections` and send them all to `update_goal_list` |
 | `goal_list_values`, `goal_list_weeks` | a list judged now; a list week over week |
 | `goal_list_save_week` | save one named week as it stands (a list tracking weeks is also saved each Monday) |
@@ -121,6 +121,9 @@ All of them are in the OpenAPI schema (`/api/schema/openapi.json`, browsable at 
 - A non-staff account's agent can't share; only a staff account's can mark something shared.
 - A metric can only use datasets its user may read. A card on a shared
   dashboard shows *restricted* to anyone whose account can't read its data.
+- Filter dates can be relative (`today-30d`, `today+2w`), worked out in the site's time zone
+  each time the card is read, so a stored "older than 30 days" never goes stale. Every tool
+  that takes a `filter_tree` says so in its description.
 - A bad filter is refused with a precise reason. It is never applied as
   "no filter". So is a misspelt argument, period or week.
 - `delete_metric` also removes the metric's cards, report rows, goals and saved cards in

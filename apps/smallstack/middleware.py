@@ -129,9 +129,13 @@ class TimezoneMiddleware:
         setattr(request, "_tz_differs", str(user_tz) != str(server_tz))
 
         timezone.activate(user_tz)
-
-        response = self.get_response(request)
-        return response
+        try:
+            return self.get_response(request)
+        finally:
+            # Don't leave this viewer's zone active on the thread after the
+            # request: code that runs next on it (a test, an in-thread task)
+            # would read "now" in their zone.
+            timezone.deactivate()
 
 
 class HtmxLoginRedirectMiddleware:

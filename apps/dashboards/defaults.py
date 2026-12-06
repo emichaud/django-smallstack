@@ -59,8 +59,9 @@ class Kind:
     fields: tuple[str, ...]
 
 
-#: In the order they're applied: a card can name a metric, a dashboard a card,
-#: a goal list or report a metric, a playlist a dashboard or goal list.
+#: In the order they're applied: a card can name a metric, a goal list a metric
+#: or a card, a dashboard a card or (a goals card) a goal list, a report a
+#: metric, a playlist a dashboard or goal list.
 KINDS: tuple[Kind, ...] = (
     Kind(
         "metric",
@@ -101,11 +102,11 @@ KINDS: tuple[Kind, ...] = (
             "tags",
         ),
     ),
+    Kind("goals", "GoalList", "slug", ("name", "description", "default_period", "sections", "tags")),
     Kind(
         "dashboard", "Dashboard", "slug", ("name", "description", "layout", "default_period", "refresh_seconds", "tags")
     ),
     Kind("report", "Report", "slug", ("name", "description", "items", "periods", "tags")),
-    Kind("goals", "GoalList", "slug", ("name", "description", "default_period", "sections", "tags")),
     Kind("playlist", "Playlist", "slug", ("name", "description", "items", "seconds", "loop", "auto_start", "tags")),
 )
 KIND_BY_NAME = {k.name: k for k in KINDS}
@@ -318,14 +319,18 @@ def sync_defaults(
 
     report = SyncReport()
     bundles = [d for d in _REGISTRY.values() if (d.app in apps if apps is not None else d.auto)]
+    removed: dict[str, set[tuple[str, str]]] = {}
     for bundle in bundles:
         if restore and not dry_run:
             RemovedDefault.objects.filter(app=bundle.app).delete()
-        removed = set(RemovedDefault.objects.filter(app=bundle.app).values_list("kind", "key"))
-        for kind in KINDS:
+        removed[bundle.app] = set(RemovedDefault.objects.filter(app=bundle.app).values_list("kind", "key"))
+    # Kind by kind across every bundle, so a reference to a row of an earlier
+    # kind (a goals card naming a goal list, even another app's) is there to find.
+    for kind in KINDS:
+        for bundle in bundles:
             for spec in bundle.specs(kind.name):
                 ident = spec[kind.ident]
-                if (kind.name, ident) in removed:
+                if (kind.name, ident) in removed[bundle.app]:
                     report.add(bundle.app, kind.name, ident, "removed", "deleted by someone; --restore brings it back")
                     continue
                 _sync_one(kind, bundle.app, spec, report, dry_run=dry_run, adopt=adopt)

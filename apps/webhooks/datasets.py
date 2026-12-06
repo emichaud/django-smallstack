@@ -70,7 +70,17 @@ def webhook_endpoints() -> QuerySet[WebhookEndpoint]:
         "error",
         "updated_at",
     ],
-    filterable=["created_at", "endpoint", "event_type", "status", "response_status", "next_attempt_at", "updated_at"],
+    # Free text (eval 49 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=[
+        "created_at",
+        "endpoint",
+        "event_type",
+        "status",
+        "response_status",
+        "next_attempt_at",
+        "updated_at",
+        "error",
+    ],
 )
 def webhook_deliveries() -> QuerySet[WebhookDelivery]:
     return WebhookDelivery.objects.select_related("endpoint")
@@ -120,7 +130,8 @@ def webhook_receivers() -> QuerySet[WebhookReceiver]:
         "origin, and processing outcome."
     ),
     columns=["received_at", "receiver", "source_ip", "verified", "origin", "status", "error", "task_result_id"],
-    filterable=["received_at", "receiver", "source_ip", "verified", "origin", "status"],
+    # Free text (eval 49 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=["received_at", "receiver", "source_ip", "verified", "origin", "status", "error"],
 )
 def webhook_receipts() -> QuerySet[WebhookReceipt]:
     return WebhookReceipt.objects.select_related("receiver")

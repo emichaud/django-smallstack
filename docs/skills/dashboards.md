@@ -138,7 +138,7 @@ reports and weeks need no special cases.
 | `source` | Fields you set | What the model sets |
 |---|---|---|
 | `dataset` (default) | `dataset`, `filter_tree`, `agg`, `measure`, `period_field` | |
-| `manual` | `agg`: `latest` (default), `sum`, `avg`, `min`, `max` | `dataset="metric_entries"`, `measure="value"`, `period_field="date"`, and a filter fixed to its own entries |
+| `manual` | `agg`: `latest` (default), `sum`, `avg`, `min`, `max`; any other (`count`) is refused | `dataset="metric_entries"`, `measure="value"`, `period_field="date"`, and a filter fixed to its own entries |
 | `rate` | `numerator`, `denominator` (metric keys) | blank `dataset`, and `period_field` copied from the numerator |
 
 **By hand.** One `MetricEntry` per metric per date. Write through `entries.record_entry` /
@@ -781,7 +781,7 @@ The evaluation tools are custom:
 | `metric_value` | `GET dashboards/api/metrics/<key>/value/?period=` | evaluate a saved metric (+ `comparison` with the previous period) |
 | `metric_trend` | `GET dashboards/api/metrics/<key>/trend/?period=&grain=` | the metric per bucket across a period — a chart's series |
 | `metric_rows` | `GET dashboards/api/metrics/<key>/rows/?period=&order=&limit=` (REST also takes `&drill=<json>`, a card's drill-down design) | the rows behind the number, as JSON |
-| `get_metric` `get_dashboard` `get_report` `get_goal_list` `get_playlist` `get_component` | `GET /smallstack/api/dashboards/<noun>/<id>/` | read one back in full. The tools also take `key` / `slug` in place of `id` (`mcp_lookup_field`), as do `update_*` and `delete_*` |
+| `get_metric` `get_dashboard` `get_report` `get_goal_list` `get_playlist` `get_component` | `GET /smallstack/api/dashboards/<noun>/<id>/` | read one back in full. The tools also take `key` / `slug` in place of `id` (`mcp_lookup_field`), as do `update_*` and `delete_*`. A list row (`list_metrics`, `list_dashboards`, `GET …/metrics/`, `…/boards/`) already carries the definition: a metric's `description`, `filter_tree`, `measure`, `period_field`, `numerator`, `denominator`; a dashboard's `description` and `layout` |
 | `goal_list_values` / `goal_list_weeks` | `GET dashboards/api/goals/<slug>/values/`, `…/weeks/` | a list judged; a list week over week |
 | `goal_list_save_week` | `POST dashboards/api/goals/<slug>/weeks/<week>/save/` | freeze a week (`fill` backfills, MCP only) |
 | `goal_list_tracking` | `GET`/`POST dashboards/api/goals/<slug>/tracking/` | the cadences a list is captured on |
@@ -789,12 +789,13 @@ The evaluation tools are custom:
 | `goal_list_history` | `GET dashboards/api/goals/<slug>/snapshots/?cadence=` | captures only: goals × periods |
 | `metric_record_value` / `metric_delete_value` | `GET`/`POST dashboards/api/metrics/<key>/entries/` (removing one is MCP or the page) | a hand-entered metric's value for a date |
 | `list_dashboard_components` | `GET dashboards/api/components/` | card types, options, default sizes, periods (+ widgets for staff: the `widget` type, "Info card", places one published `DashboardWidget`) |
-| `dashboard_add_card` / `dashboard_remove_card` | (PATCH `layout`) | edit one card without rewriting the layout |
+| `dashboard_add_card` / `dashboard_remove_card` | `POST dashboards/api/boards/<slug>/cells/` / `DELETE …/cells/<id>/` | add or remove one card without rewriting the layout (each reply carries the layout's new `version`) |
+| `dashboard_update_card {dashboard, cell_id, …}` | `PATCH dashboards/api/boards/<slug>/cells/<id>/` (`GET` reads the one card as `values/` does) | change one card in place: move it (`x`, `y`), resize (`w`, `h`), retitle, change its `type`, source or `options`. Only the keys sent change; `null` removes one; `options` merges key by key (`{"limit": 8}`; `{"listen": null}` removes it; `options: null` clears them). `metric` replaces the card's own dataset source and `dataset` replaces its metric. Validated as a layout write (a move onto another card, an option the type doesn't take, a bad source come back in `problems`, nothing saved), under a row lock. Only what the write changes is checked: a card stored before a rule tightened stays as stored (the snapshot lists its `problems`), can still be moved, resized or retitled, and can be fixed on its own. A page left open can't undo it: the page's save carries the layout's `version` and a stale one is a 409 asking the person to reload. A placed saved card (`component`) takes only placement and title: its design is the saved card's (`update_component`). Read-only tokens get 403; a session sends `X-CSRFToken` |
 | `card_preview` | `POST dashboards/api/card-preview/` | dry-run an unsaved card: draw it and list every problem |
 | `metric_usage` | — | where a metric is used, before an edit or delete |
 | `goal_list_add_goal` | — | append one goal to a section of a goal list |
 | `dashboard_share` (`everyone`, `add`/`remove` usernames; nothing = report) | `GET /smallstack/api/dashboards/boards/<pk>/` reads `sharing` | who may open a personal dashboard; its owner still edits it |
-| `dashboard_snapshot` | `GET dashboards/api/boards/<slug>/values/` | every card with its live value, to check your work. Stores nothing; a chart or calendar card has no one number (`card_preview` draws it) |
+| `dashboard_snapshot` | `GET dashboards/api/boards/<slug>/values/` | every card, to check your work (stores nothing). Each cell: placement, `type`, `title`, `options`, its source (`metric`, or an inline card's `dataset`, `filter_tree`, `agg`, `measure`, `period_field`; `component` + `name` for a placed saved card), and what it shows: `result` (a one-number card), `groups` (`[{label, value, display, state, other}]`, a split or a bar, pie or ranked chart, + `dimension`, `total`; a pie adds `percent`), `series` (a trend's buckets: `{label, lo, hi, value, display, state, partial}` + `grain`), `columns` + `rows` + `total` + `pages` (a table's first page, as shown), `events` (a calendar card's window: `mode`, `start`, `end`, `total`, each event as `calendar_events` gives it), `goals`, `markdown`; `problems` on a card stored before a rule tightened (fix it with `dashboard_update_card`); or `restricted` / `error`. A card over data the reader can't open gives only placement, type, title and source name with `restricted: true`, here and in `get_dashboard` and list rows, as on the page. A card type of your own adds its data through `ComponentType.values` (`card-types.md`) |
 | `dashboard_set_picture` (base64, or `remove`) | `POST`/`DELETE dashboards/api/boards/<slug>/picture/` (multipart `image`, `alt`) | the dashboard's picture. The JSON CRUD can't carry a file, so `cover_image` is read-only there (its URL) and left out of the MCP write schema. A session caller sends `X-CSRFToken` |
 | `report_values` | `GET dashboards/api/reports/<slug>/values/` | a report's matrix |
 | `playlist_slides` | `GET dashboards/api/playlists/<slug>/slides/` | a playlist as the caller sees it (create/edit with `create_playlist` / `update_playlist`) |
@@ -806,15 +807,48 @@ The evaluation tools are custom:
    until `problems` is empty **and** `row_count`/`value` are plausible.
 3. `create_metric` with the same fields (+ `key`, `name`, `visibility`).
 4. `create_dashboard {name}` (the slug is made from the name and returned) → `dashboard_add_card` per card.
-5. `dashboard_snapshot {dashboard}` — confirm no cell has an `error`.
+5. `dashboard_snapshot {dashboard}` — confirm no cell has an `error`, and that each card's
+   `result`, `groups`, `series`, `rows` or `events` read as intended. Fix one card with
+   `dashboard_update_card {dashboard, cell_id, …}` rather than resending the layout.
 
 Everything runs as the token's user: ownership and dataset access apply
 exactly as on the pages.
 
+**Filter values.** Every tool that takes a `filter_tree` (`metric_preview`, `create_metric` /
+`update_metric`, `create_component` / `update_component`, `dashboard_add_card`, `card_preview`,
+`query_dataset_<key>`) carries the value grammar in its argument description, and
+`describe_dataset` returns it as `value_grammar` (one constant, `apps.datasets.filter_tree.FILTER_GRAMMAR_DOC`).
+In short: a date `2026-01-31` is that whole day; a datetime `2026-01-31T14:00` is that instant;
+a **relative day** (`today`, `today-30d`, `today+2w`, `today-3m`, `today-1y`) is worked out every
+time the card is read, so prefer it to a fixed date for "older than", "overdue", "due within";
+`between` includes both ends; a time of day is `HH:MM`; `isnull` on a text column also counts `""`.
+"Today" is the site's (`TIME_ZONE`), so a shared card is one number for everyone. The full rules
+are in [`datasets.md`](datasets.md#filter-trees--nested-andor-stored).
+
+**From the shell.** `sc new metric --name=… --key=… --dataset=… --agg=count --filter_tree='{…}' --user <username>`
+creates the same row as `create_metric` ([`sc-cli.md`](sc-cli.md)). `--user` is required: a metric
+is owned, and its form checks the owner can read the dataset.
+
 **Writing over REST: what replaces, what's final.**
 - **A `layout` write replaces the whole list.** `PATCH …/boards/<id>/ {"layout": [...]}` keeps only
   the cells sent, so send every cell (read the board first, change it, send it all back). To change
-  one card, use `dashboard_add_card` / `dashboard_remove_card`. `{"layout": null}` is refused.
+  one card, use `dashboard_update_card` / `PATCH dashboards/api/boards/<slug>/cells/<id>/` (or
+  `dashboard_add_card` / `dashboard_remove_card`). `{"layout": null}` is refused.
+- **Send `version` with a layout.** `get_dashboard` and the REST read carry the layout's `version`;
+  `update_dashboard {slug, layout, version}` / `PATCH …/boards/<id>/ {"layout": …, "version": …}` is
+  refused (MCP `conflict`, REST 409) when the dashboard changed since, instead of undoing that change.
+  Read again and reapply. (Without `version` the write is taken as the whole layout, as before.) The
+  page's Save, Remove, Add card and Edit card are guarded the same way.
+- **A card whose data you can't open** reads as placement, type, title and source name with
+  `restricted: true`. Writing the layout back keeps it exactly as stored (you may move, resize or leave
+  it out to remove it); sending it changed in any other way is refused, and so is `dashboard_update_card`
+  on anything but its `x`/`y`/`w`/`h`. Its Edit card dialog is refused for you.
+- **Goal history over per-person data.** A shared goal list is captured as its maker. A value over a
+  dataset whose rows differ by who asks (`@dataset(per_user=True)`, or any dataset whose function takes
+  `request` and doesn't declare `per_user=False`) is shown only to that person; everyone else sees
+  "captured as someone else" (their live value is their own). Shipped: `smallstack_approval_requests`
+  is per-person (a kind's view permission narrows rows between staff); `smallstack_events` and
+  `metric_entries` declare `per_user=False`.
 - **Archive with `"archived": true`** (`false` restores) on any metric, card, dashboard, report,
   playlist or goal list: `PATCH …/boards/<id>/ {"archived": true}` or the `update_*` MCP tool. An
   archived row leaves lists and pickers and is still drawn wherever it's used; `archived_at` reads

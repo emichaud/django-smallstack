@@ -89,6 +89,10 @@ def _build_crud_schema(crud_config) -> dict:
 
     # Append api_extra_fields as read-only
     for name in getattr(crud_config, "api_extra_fields", []):
+        if name in properties:
+            # Already a form field: writable, with its own description. Listing it
+            # as an extra only puts it on list rows too; it isn't read-only.
+            continue
         st = _model_field_type(crud_config.model, name)
         prop = dict(_TYPE_MAP.get(st, {"type": "string"}))
         prop["readOnly"] = True
@@ -320,6 +324,9 @@ def _build_crud_paths(crud_config, list_url_name: str) -> dict[str, dict]:
             },
         }
 
+    # A CRUDView's own refusals on update, e.g. {"409": "changed since you read it"}.
+    extra_responses = getattr(crud_config, "api_update_responses", None) or {}
+    update_extra = {code: _response(text, error_ref) for code, text in extra_responses.items()}
     if Action.UPDATE in actions:
         detail_ops["put"] = {
             "tags": [tag],
@@ -330,6 +337,7 @@ def _build_crud_paths(crud_config, list_url_name: str) -> dict[str, dict]:
             "responses": {
                 "200": _response("Updated", ref_schema),
                 "400": _response("Validation error", error_ref),
+                **update_extra,
             },
         }
         detail_ops["patch"] = {
@@ -340,6 +348,7 @@ def _build_crud_paths(crud_config, list_url_name: str) -> dict[str, dict]:
             "requestBody": _request_body(ref_schema, required=True),
             "responses": {
                 "200": _response("Updated", ref_schema),
+                **update_extra,
             },
         }
 

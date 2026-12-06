@@ -38,6 +38,7 @@ from django.http import HttpRequest
 from django.utils import timezone
 
 from apps.datasets.core import SafeCsvWriter
+from apps.datasets.dateranges import filter_timezone
 
 from .goals import (
     STATUS_LABELS,
@@ -84,7 +85,7 @@ _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
 
 def today() -> date:
     now = timezone.now()
-    return timezone.localtime(now).date() if timezone.is_aware(now) else now.date()
+    return timezone.localtime(now, filter_timezone()).date() if timezone.is_aware(now) else now.date()
 
 
 def week_of(day: date) -> date:
@@ -425,10 +426,63 @@ def _viewer_may_read(dataset: str, user: Any, cache: dict[str, bool]) -> bool:
     return cache[dataset]
 
 
-def _masked(rows: list[dict[str, Any]], user: Any) -> list[dict[str, Any]]:
-    """Snapshot rows as *user* may see them: a value from a dataset they
-    can't read is hidden (the snapshot was taken with someone else's access)."""
+def _per_user(dataset: str, cache: dict[str, bool]) -> bool:
+    from apps.datasets.registry import get_def, rows_per_user
+
+    key = f"per_user:{dataset}"
+    if key not in cache:
+        dfn = get_def(dataset) if dataset else None
+        cache[key] = dfn is not None and rows_per_user(dfn)
+    return cache[key]
+
+
+ENTRIES_CANT_OPEN = "Values entered by hand on a metric you can't open: not shown to you."
+ENTRIES_PER_PERSON = (
+    "Captured as someone else, over values entered by hand that differ by who reads them: their number "
+    "isn't shown to you. The live value is yours."
+)
+
+
+def _entries_closed(row: dict[str, Any], user: Any, same_person: bool, sources: list[str]) -> str:
+    """A captured value over hand-entered values (``metric_entries``) follows the
+    metric's own sharing (Y1-3): a hand-entered metric the viewer can't open
+    shows no captured value (someone's personal CSAT on a shared list), and a
+    metric that sums the entries dataset itself (whose rows are the entries of
+    the metrics each reader can see) is shown only to whom it was captured as.
+    A shared hand-entered metric's history stays visible to everyone who can
+    open it. Returns why it's hidden (the row's message), or "" (Z1-8: the two
+    reasons are worded apart, so someone who can open the metric isn't told
+    they can't)."""
+    from .models import MANUAL_DATASET, Metric
+
+    if MANUAL_DATASET not in sources:
+        return ""
+    metric = Metric.objects.filter(key=row.get("metric_key") or row.get("metric") or "").first()
+    if metric is None:
+        return "" if same_person else ENTRIES_PER_PERSON
+    parts = (
+        list(Metric.objects.filter(key__in=[metric.numerator, metric.denominator])) if metric.is_rate else [metric]
+    )
+    for part in parts:
+        if part.dataset != MANUAL_DATASET:
+            continue
+        if part.is_manual:
+            if not part.can_view(user):
+                return ENTRIES_CANT_OPEN
+        elif not same_person:
+            return ENTRIES_PER_PERSON
+    return ""
+
+
+def _masked(rows: list[dict[str, Any]], user: Any, captured_as: Any = None) -> list[dict[str, Any]]:
+    """Snapshot rows as *user* may see them. A capture is taken with someone's
+    access (*captured_as*: a personal list's owner, a shared one's maker), so a
+    value is hidden when *user* can't read the dataset behind it, and also when
+    that dataset's rows differ by who asks (``rows_per_user``) and *user* isn't
+    who it was captured as: the maker's count would include rows *user* may not
+    see (W3-5). Unknown *captured_as* (``None``) hides those for everyone."""
     cache: dict[str, bool] = {}
+    same_person = captured_as is not None and getattr(user, "pk", None) == getattr(captured_as, "pk", None)
     out = []
     for row in rows:
         unjudged = not row.get("target") and row.get("value") is not None
@@ -441,6 +495,17 @@ def _masked(rows: list[dict[str, Any]], user: Any) -> list[dict[str, Any]]:
         if not all(_viewer_may_read(dataset, user, cache) for dataset in sources):
             row.update(value=None, display="—", status="none", status_label="No data", state="muted", gap_text="")
             row["error"], row["restricted"] = "You don't have access to this metric's data.", True
+        elif closed := _entries_closed(row, user, same_person, sources):
+            row.update(value=None, display="—", status="none", status_label="No data", state="muted", gap_text="")
+            row["error"] = closed
+            row["restricted"] = True
+        elif not same_person and any(_per_user(dataset, cache) for dataset in sources):
+            row.update(value=None, display="—", status="none", status_label="No data", state="muted", gap_text="")
+            row["error"] = (
+                "Captured as someone else, over data that differs by person: their number isn't shown to you. "
+                "The live value is yours."
+            )
+            row["restricted"] = True
         out.append(row)
     return out
 
@@ -469,7 +534,7 @@ def _week_rows(
     goal_list: "GoalList", request: HttpRequest, start: date, snapshot: Optional["Snapshot"]
 ) -> list[dict[str, Any]]:
     if snapshot is not None:
-        return _masked(snapshot.rows, request.user)
+        return _masked(snapshot.rows, request.user, snapshot_user(goal_list))
     return [
         {**row, "status_label": STATUS_LABELS[row["status"]], "state": STATUS_STATES[row["status"]]}
         for row in build_week(goal_list, request, start)
@@ -549,7 +614,7 @@ def week_choices(goal_list: "GoalList", around: date, count: int = 26) -> list[d
     """The weeks a picker offers: the *count* weeks up to this one, newest
     first, each flagged when it has a snapshot."""
     have = {
-        timezone.localtime(start).date()
+        timezone.localtime(start, filter_timezone()).date()
         for start in goal_list.snapshots.filter(cadence="weekly").order_by().values_list("period_start", flat=True)
     }
     newest = this_week()
@@ -566,7 +631,8 @@ def _grid(goal_list: "GoalList", request: HttpRequest, first: date, count: int) 
     weeks = [first + timedelta(weeks=i) for i in range(count)]
     snaps = weekly_captures(goal_list, weeks)
     live = live_cells(goal_list, request, first, count) if len(snaps) < count else {}
-    snap_rows = {w: {r["id"]: r for r in _masked(s.rows, request.user)} for w, s in snaps.items()}
+    captured_as = snapshot_user(goal_list)
+    snap_rows = {w: {r["id"]: r for r in _masked(s.rows, request.user, captured_as)} for w, s in snaps.items()}
     metrics, cards = goal_lookups(goal_list)
     order: list[tuple[str, str, str, dict[str, Any]]] = []
     seen: set[str] = set()

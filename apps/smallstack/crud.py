@@ -32,7 +32,7 @@ from django.contrib.admin.models import LogEntry
 from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured, PermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Model, ProtectedError, QuerySet, RestrictedError
+from django.db.models import Model, ProtectedError, Q, QuerySet, RestrictedError
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect as _redirect
 from django.urls import path, reverse
@@ -399,6 +399,13 @@ def _apply_list_filters(qs, request: HttpRequest, crud_config) -> QuerySet:
             continue
         from django.db import models as _m
 
+        if value == EMPTY_FILTER_VALUE:  # the "(empty)" choice: no value
+            empty = Q(**{f"{field_name}__isnull": True})
+            if isinstance(model_field, (_m.CharField, _m.TextField)):
+                empty |= Q(**{field_name: ""})
+            qs = qs.filter(empty)
+            continue
+
         # Boolean fields: accept true/false/1/0
         if isinstance(model_field, _m.BooleanField):
             if value.lower() in ("true", "1", "yes"):
@@ -555,7 +562,16 @@ def _build_toolbar_context(request: HttpRequest, crud_config, scoped_qs=None) ->
     }
 
 
-def _build_filter_meta(model, field_name: str, *, queryset=None) -> dict[str, Any] | None:
+#: A filter dropdown's "(empty)" choice: the value that means "has no value"
+#: (NULL, or ``""`` on a text column). ``""`` itself is "All", so a blank value
+#: can't be offered as a choice of its own.
+EMPTY_FILTER_VALUE = "__empty__"
+EMPTY_FILTER_LABEL = "(empty)"
+
+
+def _build_filter_meta(
+    model, field_name: str, *, queryset=None, fk_ceiling: int | None = None
+) -> dict[str, Any] | None:
     """Build filter widget metadata for a single field.
 
     ``queryset`` must be the **tenancy-scoped** list queryset *before* the
@@ -624,11 +640,21 @@ def _build_filter_meta(model, field_name: str, *, queryset=None) -> dict[str, An
             if queryset is None:
                 meta["choices"] = [("", "All")]
                 return meta
+            cap = fk_ceiling if fk_ceiling is not None else 100
             ids = list(
                 queryset.exclude(**{f"{field_name}__isnull": True})
                 .values_list(field_name, flat=True)
-                .distinct()[:100]
+                .distinct()
+                .order_by()[: cap + 1]
             )
+            if fk_ceiling is not None and len(ids) > fk_ceiling:
+                # Past the ceiling a dropdown would hold only some of the rows:
+                # offer the related row's key in a box instead.
+                pk = related_model._meta.pk
+                meta["type"] = "number" if isinstance(pk, (_m.AutoField, _m.IntegerField)) else "text"
+                meta["placeholder"] = "id…"
+                return meta
+            ids = ids[:cap]
             choices = [("", "All")]
             for obj in related_model._default_manager.filter(pk__in=ids):
                 choices.append((str(obj.pk), str(obj)))
@@ -646,11 +672,16 @@ def _build_filter_meta(model, field_name: str, *, queryset=None) -> dict[str, An
         if distinct_count <= 30:
             values = source.values_list(field_name, flat=True).distinct().order_by(field_name)[:30]
             choices = [("", "All")]
+            empty = False
             for val in values:
-                if val is not None:
-                    display = str(val)
-                    # Use get_FOO_display style if available
-                    choices.append((str(val), display))
+                if val is None or val == "":
+                    # "" can't be a choice of its own (it's "All"): blanks and
+                    # NULLs are one "(empty)" choice instead.
+                    empty = True
+                    continue
+                choices.append((str(val), str(val)))
+            if empty:
+                choices.append((EMPTY_FILTER_VALUE, EMPTY_FILTER_LABEL))
             meta["type"] = "choice"
             meta["choices"] = choices
             return meta
@@ -1146,8 +1177,28 @@ class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDCo
         return self._inject_display_context(context, obj=self.object)
 
     def form_valid(self, form):
+        from django.core.exceptions import ValidationError
+        from django.utils.html import format_html
+
+        from .exceptions import Conflict
+
         # See _CRUDCreateBase.form_valid — same gap on the edit path.
-        response = super().form_valid(form)
+        try:
+            response = super().form_valid(form)
+        except ValidationError as exc:
+            # The model refused at save time (something it checks changed after the
+            # form was valid): the form again with why, never a 500 (Q4-1).
+            for message in exc.messages:
+                form.add_error(None, message)
+            return self.form_invalid(form)
+        except Conflict as exc:
+            # Changed since the page was opened (Y1-2): the form again, saying so,
+            # with a way to the current version — never a 500.
+            reload_link = format_html(
+                '{} <a href="{}">Reload this page</a> to see it as it is now.', str(exc), self.request.path
+            )
+            form.add_error(None, reload_link)
+            return self.form_invalid(form)
         self.crud_config.on_form_valid(self.request, form, self.object, is_create=False)
         _audit_web_write(self.request, self.object, CHANGE, _change_message(form, add=False))
         return response
@@ -2112,6 +2163,10 @@ class CRUDView:
     # Default is f"<verb> {mcp_description or model._meta.verbose_name}".
     # Example: {Action.CREATE: "File a brand-new support ticket."}
     mcp_descriptions: dict | None = None
+    # Per-field descriptions for the create_/update_ tools' input schema, where a
+    # field takes a grammar the type alone doesn't say (a JSON filter, a cron
+    # expression). {field name: description}.
+    mcp_field_descriptions: dict | None = None
     # Override the noun used in MCP tool names. Defaults keep upstream
     # behaviour: list_<url_base or verbose_name_plural>, get_/create_/
     # update_/delete_<verbose_name>. Set both for a consistent, custom
