@@ -28,7 +28,7 @@ from django.db.models import Aggregate, FloatField, Model, QuerySet
 from django.db.models.functions import Cast
 from django.http import HttpRequest, QueryDict
 
-from .filter_tree import FilterTreeError, compile_filter_tree, is_empty, ops_for_type
+from .filter_tree import EMPTY_VALUE, FilterTreeError, compile_filter_tree, is_empty, ops_for_type
 from .registry import DatasetDef, all_defs, get_def
 
 logger = logging.getLogger(__name__)
@@ -76,7 +76,7 @@ def _lookups_for(typ: str) -> tuple[str, ...]:
 #: The value of a bare filter key (and of a filter dropdown's "(empty)" choice)
 #: that means "has no value": NULL, or on a text column ``""``. It is the filter
 #: tree's ``isnull``, said as one flat value a ``<select>`` can submit.
-EMPTY_CHOICE = "__empty__"
+EMPTY_CHOICE = EMPTY_VALUE
 
 #: The legacy bare-key date presets, as the periods that cover exactly the same
 #: days. A bare date key takes these, any period key (``mtd``, ``last_30``), an
@@ -863,7 +863,7 @@ class Dataset:
                 meta.setdefault("param", name)
                 meta["ops"] = ops_for_type(col_types.get(name, "string"))
                 # The flat-key suffixes it accepts (<col>__gt=…, <col>__period=mtd).
-                meta["lookups"] = list(_lookups_for(col_types.get(name, "string")))
+                meta["lookups"] = list(self.column_lookups(name))
                 _domain_flags(model, name, meta)
                 filters.append(meta)
         out = {
@@ -1136,7 +1136,7 @@ class Dataset:
         means, or None when *key* isn't one this dataset takes."""
         base, sep, lookup = key.partition("__")
         typ = self.filter_column_types().get(base)
-        if not sep or typ is None or lookup not in _lookups_for(typ):
+        if not sep or typ is None or lookup not in self.column_lookups(base):
             return None
         value = raw.strip() if isinstance(raw, str) else raw
         return {"field": base, "op": LOOKUP_OPS[lookup], "value": value}
@@ -1171,7 +1171,7 @@ class Dataset:
         looked_up = set()
         for key, val in filters.items():
             base, sep, lookup = key.partition("__")
-            if sep and base in types and lookup in _lookups_for(types[base]):
+            if sep and base in types and lookup in self.column_lookups(base):
                 lookups[key] = val
                 looked_up.add(base)
             else:
@@ -1213,7 +1213,7 @@ class Dataset:
                 problems.append(str(exc))
         return problems
 
-    def unknown_filter_problems(self, filters: Optional[dict]) -> list[str]:
+    def unknown_filter_problems(self, filters: Optional[dict], *, options: Optional[list[str]] = None) -> list[str]:
         """Flat filter keys this dataset doesn't take, and values a choices
         column can never hold (empty = every key is known). A caller that
         reads the answer, an API client or an agent, is told rather than
@@ -1231,16 +1231,37 @@ class Dataset:
             if key in types:
                 problems.extend(self._bad_choice(key, raw))
                 continue
-            if sep and base in types and lookup in _lookups_for(types[base]):
+            if sep and base in types and lookup in self.column_lookups(base):
                 if lookup == "ne":
                     problems.extend(self._bad_choice(base, raw))
                 continue
             if sep and base in types:
-                takes = ", ".join(f"{base}__{x}" for x in _lookups_for(types[base])) or "none"
+                takes = ", ".join(f"{base}__{x}" for x in self.column_lookups(base)) or "none"
                 problems.append(f"{key}: {base!r} ({types[base]}) has no {lookup!r} lookup; it takes {takes}")
             else:
-                problems.append(f"{key}: not a filter on this dataset (its filters: {', '.join(sorted(types))})")
+                problems.append(self._not_a_filter(key, types, options))
         return problems
+
+    #: Options other surfaces take that a caller may send here by habit.
+    _OPTION_HINTS = {
+        "page": "page with limit and offset",
+        "per_page": "page with limit and offset",
+        "period": "a period filters a date column: <col>__period=mtd",
+        "q": "there is no keyword search here; filter a text column with <col>__icontains",
+        "search": "there is no keyword search here; filter a text column with <col>__icontains",
+    }
+
+    def _not_a_filter(self, key: str, types: dict[str, str], options: Optional[list[str]]) -> str:
+        """Why *key* was refused: neither a filter nor (when the caller says
+        which it takes, ``options``) an option of the route it was sent to."""
+        if options is None:
+            return f"{key}: not a filter on this dataset (its filters: {', '.join(sorted(types))})"
+        hint = self._OPTION_HINTS.get(key)
+        return (
+            f"{key}: neither a filter on this dataset nor an option here"
+            + (f" ({hint})" if hint else "")
+            + f"; filters: {', '.join(sorted(types))} (and their lookups); options: {', '.join(options)}"
+        )
 
     def _bad_choice(self, name: str, raw: Any) -> list[str]:
         if raw in (None, "") or (isinstance(raw, str) and raw.strip() == EMPTY_CHOICE):
@@ -1256,13 +1277,42 @@ class Dataset:
             return []
         return [f"{name}: {raw!r} isn't one of its values ({', '.join(allowed)})"]
 
-    @staticmethod
-    def _apply_lookup(qs: QuerySet, key: str, raw: Any, types: dict[str, str]) -> QuerySet:
+    def column_lookups(self, name: str) -> tuple[str, ...]:
+        """The flat lookup suffixes column *name* takes (``schema()``'s
+        ``lookups``): its type's, less ``icontains`` on a duration, which
+        would match the stored microseconds, not the time people read."""
+        from django.db import models as _m
+
+        typ = self.filter_column_types().get(name, "string")
+        lookups = _lookups_for(typ)
+        if "icontains" in lookups:
+            try:
+                field = self.model._meta.get_field(name)
+            except Exception:  # noqa: BLE001 — a computed column
+                field = None
+            if isinstance(field, _m.DurationField):
+                lookups = tuple(x for x in lookups if x != "icontains")
+        return lookups
+
+    def _apply_lookup(self, qs: QuerySet, key: str, raw: Any, types: dict[str, str]) -> QuerySet:
         """Apply one explicit lookup; ValueError when *raw* won't parse."""
         base, _, lookup = key.partition("__")
         typ = types.get(base, "")
-        if lookup == "ne":  # "is not": rows without a value are kept
-            return qs.exclude(**{base: raw})
+        if lookup == "ne":
+            # "is not", as the tree's != (rows without a value are kept): the
+            # value is coerced like the column's (a duration, a UUID), and
+            # __ne=__empty__ is "has a value".
+            text = raw.strip() if isinstance(raw, str) else raw
+            ne_leaf: dict[str, Any] = (
+                {"field": base, "op": "isnull", "value": False}
+                if text == EMPTY_VALUE
+                else {"field": base, "op": "!=", "value": text}
+            )
+            try:
+                return qs.filter(self.compile_tree(ne_leaf))
+            except FilterTreeError as exc:
+                reason = "; ".join(p.partition(": ")[2] or p for p in exc.problems)
+                raise ValueError(f"{key}: {reason}") from None
         if lookup == "icontains":
             return qs.filter(**{key: raw})
         if lookup == "period":

@@ -127,6 +127,7 @@ when there are some.
         {% comment %}The right edge: how many rows the filters leave, and the way to keep them as a metric (the dashboards modal). Swapped in with every change.{% endcomment %}
         <div class="ds-actions ds-live" id="ds-live" role="status">
             {% if filter_error %}<p class="ds-tree-error" role="alert">{{ filter_error }} Fix or clear it and apply again.</p>{% endif %}
+            {% if ignored_params %}<p class="ds-meta ds-ignored">Ignored: {{ ignored_params|join:", " }} — not a filter on this dataset.</p>{% endif %}
             <p class="ds-count"{% if blocked %} hidden{% endif %}>
                 <span class="ds-count-n">{% if blocked %}—{% else %}{{ page_obj.total_count|default:0|floatformat:"0g" }}{% endif %}</span>
                 <span class="ds-count-label">row{{ page_obj.total_count|pluralize }}{% if has_filters %} match{% endif %}</span>
