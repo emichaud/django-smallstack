@@ -9,6 +9,14 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-06
+
+### Upgrading from 0.35.0
+- No changes to a downstream build. If you added `test_every_shipped_dataset_taking_the_request_has_a_decision` or `test_a5_a_fresh_database_has_every_shipped_group_with_all_its_permissions` to a skip list after merging 0.35.0, remove them: they pass now.
+
+### Fixed
+- **Two framework tests no longer fail on a project with its own apps.** The audit that every shipped dataset taking the request declares `per_user`, and the check that a fresh database holds every shipped group with its permissions, scoped by `apps.*`, so they counted a project's own datasets and groups (a downstream's groups are renamed out of the way before each framework test, so the lookup failed). Both now cover `FRAMEWORK_APPS` only, the list the test isolation uses.
+
 ## [0.35.0] - 2026-12-06
 
 ### Upgrading from 0.34.1
@@ -3898,7 +3906,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.35.1...HEAD
+[0.35.1]: https://github.com/emichaud/django-smallstack/compare/v0.35.0...v0.35.1
 [0.35.0]: https://github.com/emichaud/django-smallstack/compare/v0.34.1...v0.35.0
 [0.34.1]: https://github.com/emichaud/django-smallstack/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/emichaud/django-smallstack/compare/v0.33.4...v0.34.0
