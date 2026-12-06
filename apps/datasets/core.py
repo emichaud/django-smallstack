@@ -1443,12 +1443,18 @@ class Dataset:
         # A date/datetime dimension with a `grain` → a time-truncated trend: the
         # most recent `limit` periods (a long daily span shows recent history,
         # not the oldest slice), returned chronologically.
-        if grain and dict(self.columns()).get(dimension) in ("date", "datetime"):
+        dim_type = dict(self.columns()).get(dimension)
+        if grain and dim_type in ("date", "datetime"):
             trunc = _grain_truncs().get(grain)
             if trunc is None:
                 raise ValueError(f"unknown grain {grain!r}; valid: {list(GRAINS)}")
+            # Buckets are the site's days (the zone "today" and a stored filter's
+            # day use), not the viewer's, so a chart agrees with the cards beside it.
+            from .dateranges import filter_timezone
+
+            truncated = trunc(dimension, tzinfo=filter_timezone()) if dim_type == "datetime" else trunc(dimension)
             periods = (
-                qs.annotate(_period=trunc(dimension))
+                qs.annotate(_period=truncated)
                 .values("_period")
                 .annotate(_value=value_expr)
                 .order_by("-_period")[:limit]

@@ -1135,7 +1135,9 @@ class Snapshot(models.Model):
     @property
     def week_start(self) -> Any:
         """The local date the period starts: a weekly capture's Monday."""
-        return timezone.localtime(self.period_start).date()
+        from apps.datasets.dateranges import filter_timezone
+
+        return timezone.localtime(self.period_start, filter_timezone()).date()
 
 
 class SnapshotTracker(models.Model):
