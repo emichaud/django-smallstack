@@ -115,7 +115,9 @@ def refresh_placed_copies(sender: type[Component], instance: Component, created:
                 # The board as stored now, locked to the write, and only its layout
                 # written (re-expanded with the card's new definition): a settings
                 # change made meanwhile stays (Q2-4).
-                board = Dashboard.objects.select_for_update().get(pk=placing.pk)
+                board = Dashboard.objects.select_for_update().filter(pk=placing.pk).first()
+                if board is None:
+                    continue  # deleted meanwhile: nothing to refresh (Q3-2)
                 board.save(update_fields=["layout", "updated_at"])
         except ValidationError:
             logger.warning("dashboard %s kept its copy of card %s: the edit doesn't fit it", placing.slug, instance.key)

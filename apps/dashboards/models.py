@@ -752,8 +752,13 @@ class Dashboard(OwnedModel):
     #: checked inside the write's own transaction, so two writers holding the
     #: same version can't both get through (X1-1). Not a field.
     expected_version: Optional[str] = None
+    #: Set for a save (or a form) that doesn't write the layout: clean() doesn't
+    #: check a layout it isn't writing. Not a field.
+    layout_unwritten: bool = False
 
     def save(self, *args: Any, **kwargs: Any) -> None:
+        update_fields = kwargs.get("update_fields")
+        self.layout_unwritten = update_fields is not None and "layout" not in update_fields
         expected, self.expected_version = self.expected_version, None
         if expected and self.pk:
             from django.db import transaction
@@ -871,7 +876,13 @@ class Dashboard(OwnedModel):
             errors["owner"] = ["A dashboard a page is built on is shared — it can't be personal."]
         if self.default_period and not is_period(self.default_period):
             errors["default_period"] = [f"{self.default_period!r} is not a known period."]
-        layout, problems = normalize_layout(self.layout, owner_id=self.owner_id)
+        if getattr(self, "layout_unwritten", False) and self.pk:
+            # A save that doesn't write the layout (the settings page; a picture) has
+            # no layout to check: the stored one can change under it (a metric's
+            # cards removed as it is deleted) and isn't this save's to refuse.
+            layout, problems = self.layout, list[str]()
+        else:
+            layout, problems = normalize_layout(self.layout, owner_id=self.owner_id)
         if problems and self.pk:
             layout, problems = self._kept_problems(layout, problems)
         if problems:

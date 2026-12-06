@@ -207,4 +207,13 @@ def test_the_settings_page_saves_a_rename_beside_a_multi_line_description(browse
     stored = Dashboard.objects.get(pk=board.pk)
     assert stored.name == "Renamed in the browser", page.inner_text("body")[:400]
     assert stored.description == agents  # the agent's change stays, untouched by the page
+    # Q3-1: a rename with nobody else writing leaves the stored text byte for byte (no CRLF).
+    page.goto(f"{live_server.url}/smallstack/dashboards/boards/{board.pk}/edit/")
+    quiet.settle()
+    page.fill('#df-form [name="name"]', "Renamed again")
+    with page.expect_navigation():
+        page.click('#df-form button[type="submit"]')
+    quiet.settle()
+    again = Dashboard.objects.get(pk=board.pk)
+    assert again.name == "Renamed again" and again.description == agents and "\r" not in again.description
     assert errors == []

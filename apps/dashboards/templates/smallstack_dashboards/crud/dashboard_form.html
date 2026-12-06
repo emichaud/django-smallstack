@@ -113,7 +113,7 @@
                         <button type="button" class="df-chip-btn" data-seconds="900">15 min</button>
                     </div>
                     <div class="mb-field df-refresh-custom{% if form.refresh_seconds.errors %} has-error{% endif %}" style="margin: 0.75rem 0 0;">
-                        <label for="{{ form.refresh_seconds.id_for_label }}">Every (seconds)</label>
+                        <label for="{{ form.refresh_seconds.id_for_label }}">{{ form.refresh_seconds.label }}</label>
                         {{ form.refresh_seconds }}
                         {% for e in form.refresh_seconds.errors %}<p class="crud-error">{{ e }}</p>{% endfor %}
                         <p class="mb-help">At least 15. Blank turns it off.</p>
