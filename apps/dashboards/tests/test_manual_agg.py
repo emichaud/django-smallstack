@@ -78,3 +78,10 @@ def test_rest_switching_a_count_metric_to_manual_still_works(rest, call):
     resp = rest.patch(f"/smallstack/api/dashboards/metrics/{pk}/", json.dumps({"source": "manual"}), "application/json")
     assert resp.status_code == 200, resp.json()
     assert Metric.objects.get(pk=pk).agg == "latest"
+
+
+def test_mcp_preview_says_so_too(call):
+    _e, out = call("metric_preview", source="manual", agg="count")
+    assert out["ok"] is False and any(p.startswith("agg:") and "latest" in p for p in out["problems"]), out
+    _e, out = call("metric_preview", source="manual")
+    assert not any(p.startswith("agg:") for p in out.get("problems") or [])
