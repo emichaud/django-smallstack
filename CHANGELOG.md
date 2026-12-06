@@ -29,6 +29,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - `@calendar_dataset(access="authenticated")` now opens the dataset to signed-in users for metrics and dashboards only when the decorated function takes no `request`. Those calendars show everyone the same rows, so nothing new becomes visible. A function that takes `request` keeps its dataset staff, as before; add `dataset_access="auth"` to open it, knowing that a shared goal list's history shows its maker's count.
 - Cards whose stored filter the new value rules refuse stay on the dashboard as stored, and `dashboard_snapshot` / `GET …/values/` list their `problems`. Fix them one at a time with `dashboard_update_card` or Edit card.
 - `--pressed-border` is now a darker (light themes) or lighter (dark themes) mix of the accent. Pages that used it for a border keep working, with more contrast.
+- A filter tree stored with `"value": "__empty__"` (possible only on this unreleased branch) no longer saves; use `isnull`.
 
 ### Added
 - **Relative days in filters**: `today`, `today-30d`, `today+2w`, `today-3m`, `today-1y` wherever a date goes (a stored filter tree, `<col>__lt=today-30d`, REST, MCP), worked out each time the filter applies, so an "older than 30 days" or "overdue" metric never goes stale. The condition builder offers them: a date's value is *on a date*, *today*, or *N days / weeks / months / years ago or from now*. Filter descriptions read them as words that can't be turned around: `< today-30d` reads "Created more than 30 days ago", `>= today-7d` "7 days ago or later".
@@ -117,6 +118,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - A stray value's label is readable in every light theme; a pressed segment or ALL/ANY has a 3:1 mark on Orange and Gold light, and a ✓; the ✓ isn't read out as part of the chip's name.
 - In the Edit card dialog on a phone, a datetime three groups deep is no longer cut off.
 - The metric builder no longer says "All rows" beside a filter it couldn't read.
+- **Datasets: a reversed `between` at a calendar edge** (`9999-12-31T23:59` … `9999-12-31T20:00`, or the mirror at `0001-01-01`) is refused ("swap them") in every site time zone, instead of counting 0 where both ends fall past the edge.
+- **Datasets: error messages** name the key the caller sent (`status__ne: 'opne' isn't one of status's values`) and call a duration or UUID column what it is, not "string".
+- A quick Tab out of the Make-a-metric modal's Name field is no longer pulled back to Name: the stat modal focuses its starting field (`data-modal-focus`) as soon as it arrives, not a beat later through `autofocus`.
 
 ## [0.34.1] - 2026-12-05
 
