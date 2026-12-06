@@ -54,6 +54,7 @@ _COMPARISONS = ("gte", "gt", "lte", "lt")
 _LOOKUPS_BY_TYPE: dict[str, tuple[str, ...]] = {
     "date": (*_COMPARISONS, "period"),
     "datetime": (*_COMPARISONS, "period"),
+    "time": _COMPARISONS,
     "integer": _COMPARISONS,
     "float": _COMPARISONS,
     "decimal": _COMPARISONS,
@@ -915,6 +916,13 @@ class Dataset:
             except FilterTreeError:
                 raise ValueError(f"{key}: {raw!r} isn't an ISO date or datetime, or a day like today-30d") from None
             return qs.filter(q)
+        if typ == "time":
+            from datetime import time
+
+            try:
+                return qs.filter(**{key: raw if isinstance(raw, time) else time.fromisoformat(str(raw).strip())})
+            except ValueError:
+                raise ValueError(f"{key}: {raw!r} isn't a time of day like 09:30") from None
         parsed = _parse_number(raw, whole=typ == "integer")
         kind = "a whole number" if typ == "integer" else "a number"
         if parsed is None:

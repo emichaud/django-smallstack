@@ -24,8 +24,14 @@
 
     var OP_LABELS = {
         "=": "is", "!=": "is not", ">": ">", ">=": "≥", "<": "<", "<=": "≤",
-        between: "between", "in": "is any of", contains: "contains", isnull: "is empty?", period: "in period",
+        between: "between", "in": "is any of", contains: "contains", isnull: "is empty", period: "in period",
     };
+    // "is not empty" is isnull with value false: its own entry in the operator
+    // list, so neither needs a second control to say which.
+    var NOT_EMPTY = "isnull:false", NOT_EMPTY_LABEL = "is not empty";
+    // Choices shown as buttons instead of a dropdown: one value from up to
+    // SEGMENT_MAX short labels (a segmented bar); any of up to CHIP_MAX (chips).
+    var SEGMENT_MAX = 4, SEGMENT_LABEL_MAX = 12, CHIP_MAX = 12;
 
     function el(tag, attrs, text) {
         var n = document.createElement(tag);
@@ -90,7 +96,7 @@
     var WHEN = [
         ["date", "on a date"], ["today", "today"],
         ["-d", "days ago"], ["-w", "weeks ago"], ["-m", "months ago"], ["-y", "years ago"],
-        ["+d", "days from now"], ["+w", "weeks from now"], ["+m", "months from now"],
+        ["+d", "days from now"], ["+w", "weeks from now"], ["+m", "months from now"], ["+y", "years from now"],
     ];
     var DEFAULT_COUNT = { d: 30, w: 1, m: 1, y: 1 };
 
@@ -143,15 +149,50 @@
         return wrap;
     }
 
+    // -- choices as buttons (styled as the ALL/ANY joiner, pressed = picked) ---
+    function choiceButton(c, pressed) {
+        return el("button", { type: "button", "aria-pressed": String(pressed), title: String(c[1]) }, c[1]);
+    }
+
+    // One value from a few: every option visible, one click to pick.
+    function segmented(f, choices, value, onChange) {
+        var bar = el("span", { class: "ft-segmented", role: "group", "aria-label": "Value" });
+        choices.forEach(function (c) {
+            var b = choiceButton(c, value != null && value !== "" && String(value) === String(c[0]));
+            b.addEventListener("click", function () {
+                bar.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+                onChange(coerce(f, c[0]));
+            });
+            bar.appendChild(b);
+        });
+        return bar;
+    }
+
+    // Any of a known set: each chip switches its value on or off. A stored
+    // value that isn't one of the choices stays, marked, until switched off.
+    function chipSet(f, choices, value, onChange) {
+        var picked = (Array.isArray(value) ? value : (value === "" || value == null ? [] : [value])).map(String);
+        var known = choices.map(function (c) { return String(c[0]); });
+        var all = choices.concat(picked.filter(function (v) { return known.indexOf(v) < 0; })
+            .map(function (v) { return [v, v + " (not a value)"]; }));
+        var set = el("span", { class: "ft-chips", role: "group", "aria-label": "Values" });
+        all.forEach(function (c) {
+            var key = String(c[0]);
+            var b = choiceButton(c, picked.indexOf(key) >= 0);
+            b.addEventListener("click", function () {
+                var at = picked.indexOf(key);
+                if (at >= 0) picked.splice(at, 1); else picked.push(key);
+                b.setAttribute("aria-pressed", String(at < 0));
+                onChange(picked.map(function (v) { return coerce(f, v); }));
+            });
+            set.appendChild(b);
+        });
+        return set;
+    }
+
     function valueControl(f, op, value, onChange) {
         var t = f ? f.column_type : "string";
-        if (op === "isnull") {
-            var s = el("select", { class: "vTextField", "aria-label": "Empty or not" });
-            opt(s, "true", "is empty", value !== false);
-            opt(s, "false", "is not empty", value === false);
-            s.addEventListener("change", function () { onChange(s.value === "true"); });
-            return s;
-        }
+        if (op === "isnull") return el("span", { class: "ft-none" });  // the operator says it all
         if (op === "period") {
             var p = el("select", { class: "vTextField", "aria-label": "Period" });
             (f && f.periods || []).forEach(function (pp) { opt(p, pp.key, pp.label, pp.key === value); });
@@ -160,7 +201,14 @@
             return p;
         }
         var choices = (f && f.choices || []).filter(function (c) { return c[0] !== ""; });
-        if (t === "boolean" || (choices.length && (op === "=" || op === "!=") && !(f && f.is_date))) {
+        if (f && f.is_date) choices = [];  // a date's choices are presets, not values
+        if (t === "boolean" && !choices.length) choices = [["true", "Yes"], ["false", "No"]];
+        var short = choices.every(function (c) { return String(c[1]).length <= SEGMENT_LABEL_MAX; });
+        if ((op === "=" || op === "!=") && choices.length && (t === "boolean" || (choices.length <= SEGMENT_MAX && short))) {
+            return segmented(f, choices, value, onChange);
+        }
+        if (op === "in" && choices.length && choices.length <= CHIP_MAX) return chipSet(f, choices, value, onChange);
+        if (t === "boolean" || (choices.length && (op === "=" || op === "!="))) {
             var c = el("select", { class: "vTextField", "aria-label": "Value" });
             if (t === "boolean" && !choices.length) choices = [["true", "Yes"], ["false", "No"]];
             opt(c, "", "— pick —", value === "" || value == null);
@@ -177,7 +225,7 @@
             return i;
         }
         if (t === "date" || t === "datetime") return dateControl(t, value, onChange);
-        var type = (t === "integer" || t === "float" || t === "decimal") ? "number" : "text";
+        var type = (t === "integer" || t === "float" || t === "decimal") ? "number" : (t === "time") ? "time" : "text";
         var x = el("input", { type: type, class: "vTextField", "aria-label": "Value" });
         if (type === "number") x.step = "any";
         x.value = value == null ? "" : value;
@@ -219,12 +267,21 @@
             if (node.field && !fields[node.field]) opt(fsel, node.field, node.field + " (unknown)", true);
             var f = fields[node.field];
             var osel = el("select", { class: "vTextField", "aria-label": "Operator" });
-            (f ? f.ops : ["="]).forEach(function (o) { opt(osel, o, OP_LABELS[o] || o, o === node.op); });
+            var notEmpty = node.op === "isnull" && node.value === false;
+            (f ? f.ops : ["="]).forEach(function (o) {
+                opt(osel, o, OP_LABELS[o] || o, o === node.op && !notEmpty);
+                if (o === "isnull") opt(osel, NOT_EMPTY, NOT_EMPTY_LABEL, notEmpty);
+            });
             if (f && f.ops.indexOf(node.op) < 0) { node.op = f.ops[0]; }
             var values = el("div", { class: "ft-values" });
             values.appendChild(valueControl(f, node.op, node.value, function (v, silent) { node.value = v; if (!silent) write(); }));
             if (node.op === "between") {
-                values.appendChild(valueControl(f, "between", node.value2, function (v) { node.value2 = v; write(); }));
+                // "and" travels with the high end, so a wrapped line starts with it.
+                values.classList.add("ft-between");
+                var high = el("span", { class: "ft-high" });
+                high.appendChild(el("span", { class: "ft-and" }, "and"));
+                high.appendChild(valueControl(f, "between", node.value2, function (v) { node.value2 = v; write(); }));
+                values.appendChild(high);
             }
             var rm = el("button", { type: "button", class: "ft-btn ft-danger", "aria-label": "Remove condition" }, "✕");
             rm.addEventListener("click", function () {
@@ -238,10 +295,12 @@
                 render(); write();
             });
             osel.addEventListener("change", function () {
-                node.op = osel.value;
+                var wasEmpty = node.op === "isnull";
+                node.op = osel.value === NOT_EMPTY ? "isnull" : osel.value;
+                if (node.op === "isnull") { node.value = osel.value !== NOT_EMPTY; render(); write(); return; }
+                if (wasEmpty) node.value = "";  // its true/false isn't a value of the column
                 if (node.op === "in") node.value = node.value === "" || node.value == null ? [] : [node.value];
                 else if (Array.isArray(node.value)) node.value = node.value[0] || "";
-                if (node.op === "isnull") node.value = true;
                 render(); write();
             });
             row.appendChild(fsel); row.appendChild(osel); row.appendChild(values); row.appendChild(rm);

@@ -36,7 +36,7 @@ building ``Q`` objects.
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
@@ -107,6 +107,9 @@ def ops_for_type(col_type: str) -> list[str]:
     if col_type in _DATE_TYPES:
         return ["=", "!=", ">", ">=", "<", "<=", "between", "period", "isnull"]
     if col_type in _NUMBER_TYPES:
+        return ["=", "!=", ">", ">=", "<", "<=", "between", "in", "isnull"]
+    if col_type == "time":
+        # A time of day (09:30): compared like a number, no periods.
         return ["=", "!=", ">", ">=", "<", "<=", "between", "in", "isnull"]
     if col_type == "boolean":
         return ["=", "isnull"]
@@ -188,6 +191,8 @@ def _coerce(value: Any, col_type: str) -> Any:
         raise _Bad("a value is required (use op 'isnull' to match empty)")
     if col_type in _DATE_TYPES:
         return _coerce_date(value, col_type)
+    if col_type == "time":
+        return _coerce_time(value)
     if col_type == "boolean":
         return _coerce_bool(value)
     if col_type in _NUMBER_TYPES:
@@ -202,6 +207,16 @@ def _coerce(value: Any, col_type: str) -> Any:
     if isinstance(value, (dict, list)):
         raise _Bad(f"expected a single value, got {type(value).__name__}")
     return value if isinstance(value, (int, float, bool)) else str(value)
+
+
+def _coerce_time(value: Any) -> time:
+    """A time of day: a ``time`` or ``HH:MM`` / ``HH:MM:SS`` (raises ``_Bad``)."""
+    if isinstance(value, time):
+        return value
+    try:
+        return time.fromisoformat(str(value).strip())
+    except ValueError:
+        raise _Bad(f"expected a time of day like 09:30, got {value!r}") from None
 
 
 def _coerce_bool(value: Any) -> bool:

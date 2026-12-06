@@ -27,7 +27,8 @@
 }
 .ft-leaf .ft-values { display: flex; gap: 6px; flex-wrap: wrap; }
 /* A date: "when" (a day, today, N days ago…) and the day or the count. */
-.ft-leaf .ft-values > .ft-when { display: flex; gap: 4px; flex: 1 1 12rem; min-width: 0; }
+.ft-when { display: flex; gap: 4px; }
+.ft-leaf .ft-values > .ft-when { flex: 1 1 12rem; min-width: 0; }
 .ft-when > * { flex: 1 1 0; min-width: 0; }
 .ft-when > .ft-count { flex: 0 0 4.5rem; }
 .ft-when > [hidden] { display: none; }
@@ -61,3 +62,51 @@
     cursor: pointer;
 }
 .ft-joiner button[aria-pressed="true"] { background: var(--primary); color: var(--button-fg); }
+
+/* "is empty" / "is not empty" need no value: the cell stays, empty. */
+.ft-leaf .ft-values > .ft-none { flex: 0 0 0; }
+
+/* between: "<low> and <high>". Two dates (each a "when" and a day) wrap onto
+   a line each rather than squeezing the day inputs until they're cut off. */
+.ft-leaf .ft-values > .ft-high { display: flex; gap: 6px; align-items: center; }
+.ft-high > .ft-and { flex: 0 0 auto; font-size: 0.8rem; color: var(--text-muted); }
+.ft-high > :not(.ft-and) { flex: 1 1 0; min-width: 0; }
+.ft-leaf .ft-between > .ft-when,
+.ft-leaf .ft-between > .ft-high:has(.ft-when) { flex: 1 1 15rem; min-width: min(15rem, 100%); }
+.ft-when > input[type="date"],
+.ft-when > input[type="datetime-local"] { flex: 1 0 9.5rem; }
+
+/* Choices as buttons: a joined bar for one value, separate chips for any of.
+   Pressed is picked, as the ALL/ANY joiner; same height as the inputs. */
+.ft-segmented,
+.ft-chips { display: flex; flex-wrap: wrap; align-self: stretch; }
+/* As wide as its labels, not the whole cell: two words don't need 360px. */
+.ft-leaf .ft-values > .ft-segmented { flex: 0 1 auto; }
+.ft-segmented {
+    border: 1px solid var(--input-border);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background: var(--input-bg);
+}
+.ft-chips { gap: 4px; }
+.ft-segmented button,
+.ft-chips button {
+    font: inherit;
+    font-size: 0.85rem;
+    color: var(--body-quiet-color);
+    background: var(--input-bg);
+    padding: 0.2rem 0.9rem;
+    min-width: 4rem;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.ft-segmented button { flex: 1 1 auto; border: 0; border-left: 1px solid var(--input-border); }
+.ft-segmented button:first-child { border-left: 0; }
+.ft-chips button { border: 1px solid var(--input-border); border-radius: 999px; }
+.ft-segmented button:hover,
+.ft-chips button:hover { color: var(--primary); }
+.ft-chips button:hover { border-color: var(--primary); }
+.ft-segmented button:focus-visible,
+.ft-chips button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.ft-segmented button[aria-pressed="true"],
+.ft-chips button[aria-pressed="true"] { background: var(--primary); color: var(--button-fg); border-color: var(--primary); }

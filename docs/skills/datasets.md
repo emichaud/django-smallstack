@@ -122,6 +122,7 @@ call carries it in a query string:
 | `date`, `datetime` | `__gte` `__gt` `__lte` `__lt` | ISO date or datetime (`__gte`/`__lt` make a half-open range) |
 | `date`, `datetime` | `__period` | a period key (`mtd`, `last_30`, … — see Filter trees below), resolved at query time |
 | `integer`, `float`, `decimal` | `__gte` `__gt` `__lte` `__lt` | a number (an integer column takes whole numbers only) |
+| `time` | `__gte` `__gt` `__lte` `__lt` | a time of day, `HH:MM` or `HH:MM:SS` |
 | `string` | `__ne` (is not; rows without a value are kept), `__icontains` | text |
 
 ```python
@@ -160,9 +161,9 @@ ds.scalar(filter_tree={"and": [
 | op | value | applies to |
 |---|---|---|
 | `=` `!=` | one value (`!=` keeps NULLs) | all |
-| `>` `>=` `<` `<=` | number / ISO date / relative day | numbers, dates |
-| `between` | `value` + `value2`, both included | numbers, dates |
-| `in` | non-empty list | text, numbers, FKs |
+| `>` `>=` `<` `<=` | number / ISO date / relative day / time of day (`09:30`) | numbers, dates, times |
+| `between` | `value` + `value2`, both included | numbers, dates, times |
+| `in` | non-empty list | text, numbers, times, FKs |
 | `contains` | substring, case-insensitive | text |
 | `isnull` | `true` (default) / `false`; on a text column `""` counts as empty | all |
 | `period` | a relative period key | dates |
