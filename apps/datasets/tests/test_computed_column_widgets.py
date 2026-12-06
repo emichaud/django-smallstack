@@ -234,7 +234,7 @@ def test_the_browse_bar_renders_and_applies_the_contains_box(client, widget_ds, 
 def test_make_a_metric_from_the_browse_bar_keeps_the_contains(widget_ds, many):
     from apps.datasets.views import DatasetBrowseView
 
-    tree = DatasetBrowseView._tree_from_quick_filters(widget_ds.schema(), {"handle__icontains": "team_1"})
+    tree = DatasetBrowseView._tree_from_quick_filters(widget_ds, widget_ds.schema(), {"handle__icontains": "team_1"})
     assert tree == {"field": "handle", "op": "contains", "value": "team_1"}
     assert widget_ds.count(filter_tree=tree) == 10
 

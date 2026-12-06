@@ -305,7 +305,8 @@ def test_schema_carries_ops_periods_aggs_and_capabilities():
     schema = _ds().schema()
     by_name = {f["name"]: f for f in schema["filters"]}
     assert "period" in by_name["timestamp"]["ops"]
-    assert {"key": "mtd", "label": "Month to date"} in by_name["timestamp"]["periods"]
+    periods = {p["key"]: p for p in by_name["timestamp"]["periods"]}
+    assert periods["mtd"]["label"] == "Month to date"
     assert "contains" in by_name["method"]["ops"] and "period" not in by_name["method"]["ops"]
     assert "distinct" in schema["aggs"]
     assert {MEASURE, DIMENSION, DATE} <= set(schema["capabilities"])

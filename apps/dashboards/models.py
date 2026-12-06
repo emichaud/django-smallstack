@@ -566,7 +566,9 @@ class Metric(OwnedModel):
             names = dict(Metric.objects.filter(key__in=[self.numerator, self.denominator]).values_list("key", "name"))
             return f"{names.get(self.numerator, self.numerator)} ÷ {names.get(self.denominator, self.denominator)}"
         ds = get_dataset(self.dataset)
-        return describe_filter_tree(self.filter_tree, ds.column_labels() if ds else {})
+        if ds is None:
+            return describe_filter_tree(self.filter_tree)
+        return describe_filter_tree(self.filter_tree, ds.column_labels(), ds.choice_labels())
 
 
 class MetricEntry(models.Model):

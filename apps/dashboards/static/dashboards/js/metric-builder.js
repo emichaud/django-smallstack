@@ -15,7 +15,7 @@
 (function () {
     "use strict";
 
-    var form, schema = null, treeEditor = null, thresholds = [];
+    var form, schema = null, treeEditor = null, thresholds = [], carryTree = false;
 
     function $(id) { return document.getElementById(id); }
     function el(tag, attrs, text) {
@@ -72,7 +72,9 @@
         var dates = (schema.filters || []).filter(function (f) { return f.column_type === "date" || f.column_type === "datetime"; })
             .map(function (f) { return [f.name, f.label || f.name]; });
         selectFor("period_field", dates, "None: this number doesn't change over time");
-        treeEditor.setSchema(schema);
+        // Another dataset picked: its conditions carry over where it has the columns.
+        treeEditor.setSchema(schema, { carry: carryTree });
+        carryTree = false;
     }
 
     function loadSchema() {
@@ -341,12 +343,14 @@
             input: input("filter_tree"),
             onChange: schedulePreview,
             placeholder: "Pick a dataset to start filtering.",
+            guardSubmit: true,
         });
         readThresholds();
         renderThresholds();
         input("dataset").addEventListener("change", function () {
             input("measure").value = ""; input("period_field").value = "";
-            input("filter_tree").value = "{}";
+            if (input("dataset").value) carryTree = true;
+            else input("filter_tree").value = "{}";
             loadSchema();
         });
         input("unit").addEventListener("input", schedulePreview);

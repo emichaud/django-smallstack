@@ -10,13 +10,50 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 ## [Unreleased]
 
 ### Upgrading from 0.34.1
-- **Stored date filters count whole days.** A filter-tree comparison with a date (no time) now means that whole day, so some saved metrics change: `between 2026-01-01 and 2026-01-31` now includes the 31st (it stopped before it), `= <date>` on a datetime column now matches the whole day (it matched only midnight), `> <date>` on a datetime column now starts the next day, and the flat `<col>__lte=` / `__gt=` with a date do the same. `is empty` on a text column now also counts `""`. A value with a time is unchanged. Check metrics and goals that filter on dates with `between`, `=`, `>` or `<=`.
-- **`manage.py check` may list `datasets.W002`** for a `@dataset` column declared with a type outside the vocabulary (`("team_name", "str")`). Use the name it suggests (`string`, `integer`, `boolean`…): until you do, an explicit lookup on that column (`team_name__icontains`, `<col>__gte`) is ignored and returns every row.
+- **Stored date filters count whole days, so some saved numbers change.** Run `manage.py dashboards_filter_changes` after you merge: it lists every saved metric, saved card and dashboard card whose filter now counts differently, with the row count before and after, and changes nothing. What moved: a date without a time now means that whole day, so on a datetime column `= <date>` matches the whole day (it matched only midnight), `!= <date>` excludes the whole day, `> <date>` starts the next day and `<= <date>` runs to its end; the flat `<col>__lte=` / `__gt=` with a date do the same. **`between` now includes its high end on every date column, with or without a time**: `between 2026-01-01 and 2026-01-31` includes the 31st, and `between …T00:00 and 2026-01-31T00:00` now includes a row at exactly that midnight (both stopped before it). `is empty` on a text column now also counts `""`, so `is not empty` stops counting `""`. Goals on these metrics, and cards with a filter of their own, change with them. See `UPGRADING.md`.
+- **"Today" and a day's start and end are the site's (`TIME_ZONE`) in every stored filter**, whoever reads it. A browser session used the viewer's profile zone and a token the site's, so one shared card could show two numbers; a viewer whose profile zone differs from the site's may see a card's number move to the one everyone else sees.
+- **`manage.py check` may list `datasets.W002`** for a `@dataset` column declared with a type outside the vocabulary (`("team_name", "str")`, or a case variant like `"Integer"`). Use the name it suggests (`string`, `integer`, `boolean`…): until you do, an explicit lookup on that column (`team_name__icontains`, `<col>__gte`) is ignored and returns every row. **`datasets.W003`** lists a declared type that contradicts the field it reads (`("est_cost", "date")` over a float); declare the field's type.
+- Any `@calendar_dataset(access="authenticated")` now opens its dataset to every signed-in user through metrics and dashboards. Those users could already see its rows on the calendar. To keep the dataset staff-only, add `dataset_access="staff"`.
+- `agg: "count"` (or `distinct`, `median`, …) on a `source: "manual"` metric is now a 400 (REST) or a tool error (MCP) instead of quietly becoming `latest`. Send a value from latest, sum, avg, min or max, or leave agg out.
+- `list_dashboards` and `GET /smallstack/api/dashboards/boards/` rows now include `layout`, so a list response can be larger.
+- A bare date filter that used to return every row (an ISO date, `mtd`, `last_30`, `today-3d`, `Today`) now narrows; one that doesn't parse is now a 400. A boolean filter other than true/false/1/0/yes/no is a 400. Check saved links and stored flat filters (`?due_on=…`) that leaned on the old "ignored" behaviour.
+- API clients sending an unknown filter key with a Bearer token now get a 400 instead of every row: remove the key or spell it as the schema's `lookups` say.
+- A filter tree with a reversed `between` on a number or date, or with a value its column can't hold (a bad UUID or duration, `1.5` on an integer), no longer saves; an existing one now reports the problem on its card instead of 0 or a 500.
+- `schema()` takes an optional `request`. Filter `type` can now be `"number"` or `"time"` for model columns, and a choice list may end with `["__empty__", "(empty)"]`; a frontend that renders `schema()["filters"]` should handle both (an unknown type can fall back to a text box; send the choice's value as is).
+- Custom CSS that styled `.ft-leaf` as a grid (field / operator / value / ✕ columns) needs updating: a condition is now
+  `.ft-leaf` > `.ft-cond` (field, operator, `.ft-values`, wrapping) + `.ft-rm` + `.ft-hint`.
+- A page mounting `SmallStackFilterTree` can pass `guardSubmit: true` (hold the form's submit while a condition is
+  unfinished) and call `setSchema(schema, { carry: true })` when the person picks another dataset.
+- A template that uses an htmx trigger filter (`hx-trigger="change[…]"`), `hx-on` or `js:` in `hx-vals` now fails
+  `apps/smallstack/tests/test_htmx_csp.py`: each needs `unsafe-eval`, which the CSP forbids.
 
 ### Added
-- **Relative days in filters**: `today`, `today-30d`, `today+2w`, `today-3m`, `today-1y` wherever a date goes (a stored filter tree, `<col>__lt=today-30d`, REST, MCP), worked out each time the filter applies, so an "older than 30 days" or "overdue" metric never goes stale. The condition builder offers them: a date's value is *on a date*, *today*, or *N days / weeks / months / years ago or from now*. Filter descriptions read them as words ("Created < 30 days ago").
+- **Relative days in filters**: `today`, `today-30d`, `today+2w`, `today-3m`, `today-1y` wherever a date goes (a stored filter tree, `<col>__lt=today-30d`, REST, MCP), worked out each time the filter applies, so an "older than 30 days" or "overdue" metric never goes stale. The condition builder offers them: a date's value is *on a date*, *today*, or *N days / weeks / months / years ago or from now*. Filter descriptions read them as words that can't be turned around: `< today-30d` reads "Created more than 30 days ago", `>= today-7d` "7 days ago or later".
+- **Every MCP tool that takes a filter tree says how to write a value**: `metric_preview`, `create_metric` / `update_metric`, `create_component` / `update_component`, `dashboard_add_card`, `card_preview` and `query_dataset_<key>` all carry the grammar (whole days, relative days, `HH:MM`, `between` inclusive, `isnull` on text) in the argument's description, and `describe_dataset` / `schema()` return it as `value_grammar`. Only the unpublished `query_dataset_<key>` tools had it, so an agent building a dashboard wrote fixed dates that went stale. A CRUDView can describe a write field to the MCP tools with the new `mcp_field_descriptions`.
+- **Each period in `schema()` says what it covers**: a `description` ("The 7 days ending today, today included: the same days as >= today-6d") and the `from` / `to` dates it resolves to now, so `last_7` and `>= today-7d` (8 days) and `pmtd` (the whole previous month) can't be misread.
+- **`manage.py dashboards_filter_changes`** lists the stored filters (metrics, saved cards, dashboard cards) whose row count the new date rules change, old → new.
+- `dashboard_update_card` (MCP) and `PATCH dashboards/api/boards/<slug>/cells/<id>/` (REST, with `GET` for one card). They change one card in place: move it (`x`, `y`), resize it, retitle it, or change its type, source or options. Options merge key by key and `null` removes a key. The change is checked the same way a layout write is, and it is made under a row lock.
+- `dashboard_snapshot` and `GET …/boards/<slug>/values/` now give each card its `options` and its source (for an inline card: `dataset`, `filter_tree`, `agg`, `measure`, `period_field`), plus what it shows: `groups` for bar, pie and ranked charts, `series` for a trend, `columns`/`rows`/`total` for a table, `events` for a calendar card.
+- `ComponentType.values`: a card type of your own can add its data to the snapshot.
+- REST and MCP list rows now carry the definition. Metrics: `description`, `filter_tree`, `measure`, `period_field`, `numerator`, `denominator`. Dashboards: `description`, `layout`.
+- `@calendar_dataset(dataset_access=…)`.
+- The Events dataset's `start_time`, `end_time` and `location` are filterable.
+- **Theme tokens for toggle buttons**: `--pressed-bg`, `--pressed-fg`, `--pressed-border` and `--toggle-border`
+  (in `core.css`, derived from each palette's own tokens). A pressed chip, segment or ALL/ANY joiner reads at 4.5:1 or
+  better in every palette and theme, and a resting one has a 3:1 edge.
+- `schema()["filters"]` says `nullable` (model fields) and `probed` (the choices were found in the data).
+- The condition builder keeps the conditions you've made when you pick another dataset, where it has the same
+  columns, and says which it removed. A column whose choices come from the data has an "other…" box for a value with
+  no rows yet.
+
+### Changed
+- **Datasets REST: unknown filter keys are refused for API callers.** A Bearer caller, or one sending `Accept: application/json`, gets a 400 naming a filter key the dataset doesn't take (`notes__isnull`, `status__in`, a typo) or a value its choices column can never hold; MCP refuses the latter too. A browser following a link is still tolerated.
 
 ### Fixed
+- **A filter's reading keeps a time of midnight** (`> 2026-01-31 00:00`), and shows a choice's label (*Priority in High, Low*). Since a date alone means the whole day, two filters with different counts read the same.
+- **A bad date in a filter tree names the forms that work** (a date, a datetime or a relative day like `today-30d`), as the flat lookup's error did.
+- **`query_dataset_<key>` describes each lookup by its column's type.** A number or a time-of-day lookup carried the date text (`hours__gte`: "dates: ISO or a relative day"); a time now says `HH:MM`, and a bare date argument lists its presets and points at `__gte` / `__period`.
+- **`sc new` / `sc set` without `--user` on a model whose form checks who is saving** (a dashboards metric, a blog post) end with a hint to pass `--user`, and `sc-cli.md` says which writes need it. It read as a full local admin and failed with "Sign in to save this".
 - **`between` on dates includes its end date.** It stopped before the end date (numbers included theirs), so a month built in the condition builder as 1st to 31st dropped the 31st. A date without a time now means the whole day on every comparison; `=` with a date on a datetime column matched only midnight and now matches the day.
 - **`is empty` on a text column also matches `""`**, how text fields usually store "no value" (only on real text columns: a UUID or IP field typed as a string isn't compared with `""`).
 - **A dataset column declared with a type outside the vocabulary is flagged** (`datasets.W002`, naming the type meant: `"str"` → `"string"`). Nothing refused one, and every type-driven rule misread it; an explicit lookup on it was an unknown key, ignored, so the filter returned every row.
@@ -27,6 +64,35 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **`between` on dates no longer cuts off its dates.** Two days, each with its *on a date* picker, squeezed the inputs to `01/01/20`; the high end now wraps onto its own line, starting with *and*.
 - **The condition builder offers *years from now*** beside days, weeks and months, as `today+1y` already worked when typed.
 - **An explicit lookup on a computed column no longer breaks the dataset browser.** `?<col>__gte=` (or `__icontains`) on an annotated column was checked against the bare model, which raised `FieldError` (a 500).
+- `@calendar_dataset(access="authenticated")` now opens the dataset to signed-in users for metrics and dashboards, not only the calendar.
+- On the first sync, app defaults could not apply a goals card that names the same bundle's goal list. Goal lists now sync before dashboards.
+- A hand-entered metric created or changed with `agg: "count"` (or any agg it can't take) used to be saved as `latest` without a word. It is now refused, and the message names the aggs it takes. `metric_preview` reports the same problem.
+- A table card, the rows window and its CSV now show choice labels, matching the grouped card.
+- The Add card dialog no longer carries the Group by / Groups shown fields, which could never appear.
+- The OpenAPI schema no longer marks a writable field read-only when a CRUDView also lists it in `api_extra_fields`.
+- **Datasets: a filter value means one thing on every road.** A bare filter key on a typed column (`?due_on=`, `?amount=`, `?shift_start=`) now compiles like the filter tree's `=`: a date takes an ISO date (that whole day), a relative day (`today-3d`, any case), any period key (`mtd`, `last_30`) or the old presets; a time, number, decimal, boolean, related row, UUID or duration must parse as one. A value that won't is a 400 naming the key over REST, an MCP error, and a notice on the browse page, never a 500 and never every row (before, a time or decimal that didn't parse was a 500, and an ISO date, a period key or a boolean `maybe` silently returned every row).
+- **Datasets: a stored filter's value is proven when it's saved.** The filter-tree validator coerces each value with the column's own field (`to_python`), so a UUID, duration or related-row key that the database would refuse is refused when a metric is saved, not as a 500 when a page runs it. An integer column refuses `1.5` instead of comparing with 1.
+- **Datasets: the last calendar day.** `9999-12-31` on a datetime column (`<=`, `between … and 9999-12-31`) no longer overflows into a 500.
+- **Datasets: one time grammar.** `H:MM`, `HH:MM` or `HH:MM:SS` everywhere (bare key, lookup, tree); `18` and `9am` are refused everywhere.
+- **Datasets: `between`.** Reversed ends on a number or date are refused ("swap them") instead of silently counting 0; on a time column `between 22:00 and 02:00` is the overnight window.
+- **Datasets: `today 2w`** (an unencoded `+` decoded to a space) reads as `today+2w`; an out-of-range relative day on the flat path says "outside the calendar" as the tree does.
+- **Datasets: `columns=` on a `.values()` dataset** keeps the `values()` keys you didn't list as columns typed from the model, so filters on them apply. A column declared with a type outside the vocabulary (`"str"`) takes the text lookups, as the tree already treated it.
+- **Dataset browser:** the page honours every lookup REST does (`__lte`, `__gt`, `__ne`, `__period`, `__icontains`) and says so with an "Also applied" chip; a lookup the column doesn't take is shown as refused, with no rows. A time column gets a time box and a number column a number box (not a "contains…" box that compared exactly); a related-row filter lists the related rows present (an id box past 100) instead of an All-only dropdown; blanks and NULLs are one "(empty)" choice instead of a second, pre-selected "All"; a relative bound in the address (`?shipped_on__lt=today-30d`) stays visible in its box. **Make a metric** works from every quick filter again (a time box made `contains`, which time columns no longer take).
+- The condition builder's date, time and *between* controls are no longer squeezed (27-54px "when" selects at
+  1280/1024): a value that doesn't fit beside the field and operator takes its own line, at any width and nesting.
+  A four-value segmented bar stays on one line, and a long chip label ends in "…" instead of spilling out.
+- A focused chip, segment or ALL/ANY button shows the theme's focus ring when pressed (it was invisible), and pressed
+  labels are readable on the Django, Orange, Blue, Purple and Gold palettes.
+- Keyboard focus stays put when you change a condition's field or operator, add or remove a condition, or switch
+  ALL/ANY. Conditions and their value groups are named for their field for screen readers.
+- A stored value that isn't one of the choices stays visible and marked in a segmented bar or dropdown (it vanished);
+  a value with no rows yet says "(no rows yet)", not "(not a value)".
+- Switching every chip off no longer saves `"in": []`: the builder says "Pick at least one value" and holds Save.
+- A datetime stored with a zone (`…Z`, `+02:00`) reopens filled. A reversed *between* warns and offers Swap; on a
+  time it reads as overnight. "1 week ago", not "1 weeks ago". *Is empty* is offered only where a value can be
+  missing. A link to a big table says it wants the row's id.
+- The Make-a-metric modal no longer trips the CSP (`unsafe-eval`) on every change, and Tab moves on from Name.
+- The dataset browser's "Reads as" line follows each live apply.
 
 ## [0.34.1] - 2026-12-05
 

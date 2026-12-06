@@ -55,6 +55,13 @@ single most common a11y regression in this codebase. If a design needs the
 native outline gone (e.g. inputs), add a `:focus-visible` replacement (a
 `box-shadow` ring — see how the input rules do it in theme.css).
 
+Don't redraw the ring on toggle buttons either. An inset ring in `--primary`
+on a button whose pressed background is `--primary` is invisible (1.00:1). The
+theme's ring sits outside the button, against the surface; keep it, and draw
+the pressed state with `--pressed-bg` / `--pressed-fg` / `--pressed-border`
+(resting edge: `--toggle-border`), as the condition builder's chips, segmented
+bars and ALL/ANY joiner do (`datasets/css/filter-tree.css`).
+
 ### 4. Real elements, real semantics
 Use `<button>` for actions and `<a href>` for navigation — never a clickable
 `<div>` (it isn't focusable or keyboard-operable, and has no role). Use
