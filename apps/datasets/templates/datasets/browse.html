@@ -86,7 +86,7 @@ when there are some.
     {% endcomment %}
     <form id="ds-form" class="ds-filters" method="get" action="{% url 'datasets:browse' schema.key %}"
           hx-get="{% url 'datasets:browse' schema.key %}" hx-trigger="submit, change, ds-change"
-          hx-target="#ds-rows" hx-select="#ds-rows" hx-swap="outerHTML" hx-select-oob="#ds-rollup,#ds-live,#ds-csv"
+          hx-target="#ds-rows" hx-select="#ds-rows" hx-swap="outerHTML" hx-select-oob="#ds-rollup,#ds-live,#ds-csv,#ds-tree-reading,#ds-tree-error"
           hx-push-url="true" hx-indicator="#ds-live" hx-sync="this:replace" hx-disinherit="*">
         {% if ordering %}<input type="hidden" name="ordering" value="{{ ordering }}">{% endif %}
         {% if loaded_metric %}<input type="hidden" name="metric" value="{{ loaded_metric.key }}">{% endif %}
@@ -141,10 +141,11 @@ when there are some.
         <details class="ds-more"{% if tree_json or tree_error %} open{% endif %}>
             <summary>More conditions{% if tree_reading %} <span class="ds-more-on">on</span>{% endif %}</summary>
             <p class="ds-meta ds-more-help">Any column, any operator, grouped with ALL (and) or ANY (or). Added to the quick filters above. Apply runs them.</p>
-            {% if tree_error %}<p class="ds-tree-error" role="alert">{{ tree_error }} Fix or remove the condition and apply again.</p>{% endif %}
-            <div id="ds-tree" aria-live="polite"><p class="ft-help">Loading the conditions…</p></div>
+            {% comment %}Always here, by id, so each live apply redraws them (hx-select-oob): they were left showing the conditions of the first load.{% endcomment %}
+            <p class="ds-tree-error" id="ds-tree-error" role="alert"{% if not tree_error %} hidden{% endif %}>{% if tree_error %}{{ tree_error }} Fix or remove the condition and apply again.{% endif %}</p>
+            <div id="ds-tree"><p class="ft-help">Loading the conditions…</p></div>
             <input type="hidden" name="filter_tree" value="{{ tree_json }}">
-            {% if tree_reading %}<p class="ds-meta ds-tree-reading">Reads as: {{ tree_reading }}</p>{% endif %}
+            <p class="ds-meta ds-tree-reading" id="ds-tree-reading" aria-live="polite"{% if not tree_reading %} hidden{% endif %}>{% if tree_reading %}Reads as: {{ tree_reading }}{% endif %}</p>
         </details>
     </form>
 </div>
