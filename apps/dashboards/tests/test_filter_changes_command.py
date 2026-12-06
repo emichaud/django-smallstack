@@ -17,6 +17,7 @@ from apps.datasets.registry import dataset
 
 pytestmark = pytest.mark.django_db
 KEY = "t_filter_changes"
+KEY_MISMATCH = "t_filter_changes_mismatch"
 NY = ZoneInfo("America/New_York")
 
 
@@ -108,18 +109,26 @@ def test_a_filter_that_cant_be_applied_is_named_not_fatal(seeded):
     assert "can't be applied" in _run()
 
 
+@dataset(KEY_MISMATCH, label="Mismatch", columns=[("cost", "date")], filterable=["cost"])
+def _mismatch(request=None):
+    # A float declared as a date (datasets.W003): comparing it with a date raises.
+    from django.db.models import FloatField, Value
+
+    return RequestLog.objects.annotate(cost=Value(1.5, output_field=FloatField()))
+
+
 def test_a_filter_whose_count_raises_is_named_and_the_list_goes_on(seeded):
-    # V1-3: 0.34.1 saved this; counting it raised OverflowError and the command
-    # stopped with a traceback, leaving every later filter unlisted.
+    # V1-3 / W1-4: a stored filter whose count raises stopped the command with a
+    # traceback, leaving every later filter unlisted.
+    from apps.datasets.core import get_dataset
+
+    raising = {"field": "cost", "op": ">", "value": "2026-01-01"}
+    with pytest.raises(Exception) as exc:  # the precondition: counting it really raises
+        get_dataset(KEY_MISMATCH).count(filter_tree=raising)
+    assert not isinstance(exc.value, ValueError)  # not one the old command caught
     Metric.objects.bulk_create(
         [
-            Metric(
-                key="a_far",
-                name="A",
-                dataset=KEY,
-                agg="count",
-                filter_tree={"field": "timestamp", "op": "<=", "value": "9999-12-31T23:59"},
-            ),
+            Metric(key="a_raises", name="A", dataset=KEY_MISMATCH, agg="count", filter_tree=raising),
             Metric(
                 key="b_changed",
                 name="B",
@@ -131,9 +140,26 @@ def test_a_filter_whose_count_raises_is_named_and_the_list_goes_on(seeded):
     )
     out = _run("--all")
     lines = {line.split(" (")[0]: line for line in out.splitlines() if " (" in line}
-    assert "metric a_far" in lines
+    assert "can't be evaluated" in lines["metric a_raises"]
     assert lines["metric b_changed"].endswith("1 → 2 rows")
-    assert "2 stored filter(s) checked" in out
+    assert "2 stored filter(s) checked" in out and "1 can't be applied or evaluated" in out
+
+
+def test_a_filter_that_errored_on_0341_is_reported_as_a_change(seeded):
+    # W1-7: 0.34.1 handed 9999-12-31T23:59 New York to the database as UTC and
+    # overflowed, so the card showed an error; now it's clamped and counts.
+    _metric("far", {"field": "timestamp", "op": "<=", "value": "9999-12-31T23:59"})
+    out = _run()
+    line = next(x for x in out.splitlines() if x.startswith("metric far "))
+    assert "an error (OverflowError" in line and line.endswith("→ 5 rows")
+    assert "can't be applied" not in out  # nothing refused: no "fix those filters" tail
+
+
+def test_a_malformed_tree_reads_as_what_is_stored(seeded):
+    Metric.objects.bulk_create([Metric(key="junk", name="J", dataset=KEY, agg="count", filter_tree={"weird": 1})])
+    out = _run()
+    line = next(x for x in out.splitlines() if x.startswith("metric junk "))
+    assert "? ? None" not in line and '(not a condition: {"weird": 1})' in line
 
 
 # -- T1-8: sc new metric without --user says what's missing ----------------------------------------
