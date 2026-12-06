@@ -609,9 +609,90 @@ def test_a_link_is_picked_by_name_when_names_are_known(ui):
     region9 = UiRegion.objects.get(name="Region 9").pk
     box.select_option(label=["Region 7", "Region 9"])
     assert u.tree() == {"field": "region", "op": "in", "value": [region7, region9]}
-    leaf = u.set(m, 0, "depot", "=")
-    assert leaf.locator(".ft-values input").get_attribute("placeholder") == "row id"
-    assert "Depot links to another table" in leaf.locator(".ft-hint").inner_text()
+
+
+def test_a_link_past_the_ceiling_is_found_by_name(ui, admin):
+    """T2-9: past the 100-row list ceiling the builder asked for a row id. Now
+    a combobox: type part of a name, pick it from the list (keyboard alone),
+    and the saved filter stores the id and counts the right rows; reopening
+    shows the name again."""
+    u = ui()
+    m = u.open("metric")
+    u.page.fill('input[name="name"]', "UI depot 77")
+    u.add(m)
+    combo = u.set(m, 0, "depot", "=").locator("[role=combobox]")
+    assert combo.get_attribute("aria-expanded") == "false"
+    assert "Type part of a name" in u.leaf(m, 0).locator(".ft-hint").inner_text()
+    combo.click()
+    u.page.keyboard.type("pot 77")
+    listbox = u.page.locator("#" + combo.get_attribute("aria-controls"))
+    listbox.get_by_role("option", name="Depot 77", exact=True).wait_for()
+    assert combo.get_attribute("aria-expanded") == "true"
+    assert combo.get_attribute("aria-activedescendant") == listbox.locator("[aria-selected=true]").get_attribute("id")
+    u.page.keyboard.press("Enter")
+    u.db()
+    depot77 = UiDepot.objects.get(name="Depot 77").pk
+    assert u.tree() == {"field": "depot", "op": "=", "value": depot77}
+    assert combo.input_value() == "Depot 77" and combo.get_attribute("aria-expanded") == "false"
+    # Escape closes an open list and keeps focus in the box.
+    combo.fill("")
+    u.page.keyboard.type("pot 1")
+    listbox.locator("[role=option]").first.wait_for()
+    u.page.keyboard.press("Escape")
+    assert combo.get_attribute("aria-expanded") == "false" and u.active()["role"] == "value"
+    u.page.keyboard.press("Escape")  # a second Escape puts the picked name back
+    assert combo.input_value() == "Depot 77"
+    with u.page.expect_navigation():
+        u.page.locator("#mb-form button[type=submit]").first.click()
+    u.db()
+    metric = Metric.objects.get(name="UI depot 77")
+    assert metric.filter_tree == {"field": "depot", "op": "=", "value": depot77}
+    from django.test import RequestFactory
+
+    as_admin = RequestFactory().get("/")
+    as_admin.user = admin
+    assert metric.evaluate(as_admin).value == UiShipment.objects.filter(depot__name="Depot 77").count() == 1
+    # Reopened, it reads the name, not the id.
+    u.go(f"/smallstack/dashboards/metrics/{metric.pk}/edit/")
+    u.page.wait_for_function("() => document.querySelector('#mb-tree [role=combobox]').value === 'Depot 77'")
+    # Any of several: each pick becomes a removable chip; the ids are stored.
+    u.leaf(m, 0).locator('select[aria-label="Operator"]').select_option("in")
+    combo = u.leaf(m, 0).locator("[role=combobox]")
+    for name in ("Depot 105", "Depot 3"):
+        combo.click()
+        u.page.keyboard.type(name)
+        u.page.locator("#" + combo.get_attribute("aria-controls")).get_by_role(
+            "option", name=name, exact=True
+        ).wait_for()
+        while u.page.locator("[role=option][aria-selected=true]").inner_text() != name:
+            u.page.keyboard.press("ArrowDown")
+        u.page.keyboard.press("Enter")
+    u.db()
+    ids = [UiDepot.objects.get(name=n).pk for n in ("Depot 77", "Depot 105", "Depot 3")]
+    assert u.tree() == {"field": "depot", "op": "in", "value": ids}
+    assert u.leaf(m, 0).locator(".ft-fk-chip").all_inner_texts() == ["Depot 77 ✕", "Depot 105 ✕", "Depot 3 ✕"]
+
+
+def test_the_browse_box_finds_a_link_by_name(ui):
+    """T2-9 on the dataset browser: the depot box is a combobox; a pick applies
+    and the rows are the depot's."""
+    u = ui()
+    u.go("/smallstack/datasets/browse/ui_shipments/")
+    box = u.page.locator("#f-depot")
+    assert box.get_attribute("role") == "combobox"
+    box.click()
+    u.page.keyboard.type("Depot 42")
+    u.page.locator("#" + box.get_attribute("aria-controls")).get_by_role(
+        "option", name="Depot 42", exact=True
+    ).wait_for()
+    u.page.keyboard.press("Enter")
+    u.page.wait_for_url("**depot=*")
+    u.quiet.settle()
+    u.db()
+    depot = UiDepot.objects.get(name="Depot 42")
+    assert f"depot={depot.pk}" in u.page.url
+    n = UiShipment.objects.filter(depot=depot).count()
+    assert u.page.locator(".ds-count-n").first.inner_text() == str(n)
 
 
 def test_relative_days_read_in_the_singular(ui):

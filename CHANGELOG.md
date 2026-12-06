@@ -33,6 +33,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - An agent that writes a whole layout should send the `version` it read; without it, the write still replaces the whole layout. `version` is optional in this release so existing clients keep working, and is planned to become required in the next minor release: send it now.
 - A goal list's saved history over an `access="auth"` dataset whose function takes `request` now hides values from everyone except the list's maker (or owner). Declare `@dataset(per_user=False)` if the rows are the same for everyone who may read them.
 - A shared goal list's saved history over `smallstack_approval_requests`, or over any dataset of yours whose function takes `request`, now hides values from everyone except the person it was captured as. Declare `per_user=False` on a dataset whose rows are the same for everyone who may read it.
+- A model `TextField` in a dataset's `filterable` is now always a text box (substring match) rather than a dropdown when it has few values, and its bare key matches a substring rather than exactly. `smallstack_events.location` is now a text box.
 
 ### Added
 - **Relative days in filters**: `today`, `today-30d`, `today+2w`, `today-3m`, `today-1y` wherever a date goes (a stored filter tree, `<col>__lt=today-30d`, REST, MCP), worked out each time the filter applies, so an "older than 30 days" or "overdue" metric never goes stale. The condition builder offers them: a date's value is *on a date*, *today*, or *N days / weeks / months / years ago or from now*. Filter descriptions read them as words that can't be turned around: `< today-30d` reads "Created more than 30 days ago", `>= today-7d` "7 days ago or later".
@@ -62,6 +63,13 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - `apps.smallstack.exceptions.Conflict`: raised by a write whose row changed since it was read; REST answers 409 and MCP `conflict`.
 - `CRUDView.api_update_responses` adds a view's own refusals to its PUT/PATCH OpenAPI.
 - `apps/smallstack/tests/browser_support.py`: the shared "page is quiet" helper for browser tests (`COUNT_REQUESTS`, `Quiet.settle()` before the test touches the database, `Quiet.stop()` at teardown).
+- `boards.readable_definition(user, obj)`: the one helper every read surface uses to hide a definition its reader can't open.
+- An HTML CRUD edit form whose save raises `apps.smallstack.exceptions.Conflict` shows a form error with a reload link.
+- **Datasets: free-text filters.** `@dataset(free_text=["message"])` (and `framework_dataset(free_text=…)`) marks a filterable text column as free text: a "contains…" box, a bare key that matches a substring, `is empty` / `is not empty`, and no distinct-value probe for a dropdown. Every model `TextField` is free text without being listed. The shipped datasets open their free-text columns: log record messages, capture-window notes, scheduled-run messages, event titles, places and notes, approval titles, heartbeat notes, maintenance-window titles, webhook delivery and receipt errors, newsletter delivery errors, and hand-entered metric notes.
+- **Datasets: a filterable name that isn't a displayed column** (an event's notes) is now listed in `schema()["filters"]`, so builders and the browse page offer it.
+- A filter on a link to more than 100 rows can be found by name. In the condition builder and on the dataset browser, type part of a name and pick it from the list (keyboard: ↓/↑, Enter, Escape); the stored filter keeps the row's id, and reopening it shows the name. *Is any of* collects several as removable chips.
+- `schema()["filters"][…]["search"]` for such a column: `GET /smallstack/datasets/browse/<key>/search/<column>/?q=…` (or `?id=3,7`) answers `{"results": [{"value", "label"}], "partial": bool}`, at most 20, only rows the viewer's rows link to, for anyone who may read the dataset in the builder. It matches the label it returns and the id, never another column of the linked row.
+- `@dataset(search_labels={"column": ["field", ...]})`: the fields a linked row's label is made of, to narrow that search in the database on a large table.
 
 ### Changed
 - **Datasets REST: unknown filter keys are refused for API callers.** A Bearer caller, or one sending `Accept: application/json`, gets a 400 naming a filter key the dataset doesn't take (`notes__isnull`, `status__in`, a typo) or a value its choices column can never hold; MCP refuses the latter too. A browser following a link is still tolerated.
@@ -147,6 +155,11 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - A dashboard's own card whose stored filter the newer rules refuse can be retitled, as well as moved or resized.
 - Reopening a modal that loads its content (Make a metric, on the dataset browser) shows "Loading…" until the new content arrives, not the form you left. Typing right away no longer goes into the old form and gets lost.
 - The wavy underline that marks a stored value the builder doesn't recognise is readable (3:1) on the high-contrast light palette.
+- The metrics list, a metric's page, reports, the goals index, the rows window, the card builder's metric picker and its prefill no longer show a saved filter to someone who can't open its data. Its edit pages refuse them with the reason. Pages, REST and MCP now share one rule.
+- On a shared dashboard, a card placing a saved card over data the writer can't read is refused on MCP, REST, whole-layout writes and the page.
+- A shared goal list's saved history no longer shows a hand-entered metric's values to someone who can't open that metric, or a sum over hand-entered values to anyone but the person it was captured as.
+- The dashboard settings page no longer undoes a layout change made while it saves, and a save that loses a race is a form error with a reload link, not a server error.
+- **Filter trees: a missing value is said in the operator's words**: `between` without `value2` is "filter.value2: between needs a second value", and `in`, `contains`, `period` and the comparisons each say what they need, instead of "a value is required (to match empty values use op 'isnull')".
 
 ## [0.34.1] - 2026-12-05
 

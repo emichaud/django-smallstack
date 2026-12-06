@@ -93,6 +93,11 @@ class DatasetDef:
     # distinct values (a probe over a log table is a full scan, and its values
     # aren't choices). A model ``TextField`` is treated so without being listed.
     free_text: Optional[list] = None
+    # For a foreign-key column past the dropdown ceiling, the linked model's
+    # fields its label (``str()``) is made of: ``{"depot": ["name"]}``. Only
+    # narrows the search in the database; a match is always checked against
+    # the label itself, so nothing the viewer isn't shown can match.
+    search_labels: Optional[dict] = None
 
     def __post_init__(self) -> None:
         if not self.label:
@@ -143,6 +148,7 @@ def dataset(
     wider_than_view: bool = False,
     per_user: Optional[bool] = None,
     free_text: Optional[list] = None,
+    search_labels: Optional[dict] = None,
 ) -> Callable[[Callable], Callable]:
     """Decorator: register a function returning a QuerySet as a named dataset.
 
@@ -227,6 +233,7 @@ def dataset(
                 wider_than_view=wider_than_view,
                 per_user=per_user,
                 free_text=list(free_text) if free_text else None,
+                search_labels=search_labels,
             )
         )
         return fn

@@ -1,0 +1,182 @@
+"""Finding a linked row by its name (Test Lab evaluation 49, round 3, T2-9).
+
+A foreign-key column past the dropdown ceiling used to be a bare row-id box.
+Its filter now advertises ``schema()["filters"][…]["search"]``, a JSON
+endpoint the condition builder and the browse box query as you type. Every
+test drives that endpoint over HTTP, as the page does: who may ask, what it
+may list (only rows the dataset's rows reference *for this viewer*), never a
+secret column, and a cap on the answer. It matches the label it returns
+(and the id), never another column of the linked row.
+"""
+
+from __future__ import annotations
+
+import pytest
+from django.contrib.auth import get_user_model
+from django.urls import reverse
+
+from apps.activity.models import RequestLog
+from apps.datasets import core
+from apps.datasets.registry import dataset, unregister
+
+pytestmark = pytest.mark.django_db
+
+User = get_user_model()
+KEY = "t_fk_search"
+
+
+@pytest.fixture
+def mine_ds(db):
+    """Request logs, scoped per viewer: a superuser sees every row, anyone else
+    only the rows they made. Its ``user`` column links to accounts."""
+
+    @dataset(KEY, label="FK search probe", filterable=["user", "method"], access="auth")
+    def _ds(request=None):
+        qs = RequestLog.objects.all()
+        user = getattr(request, "user", None)
+        if user is not None and not user.is_superuser:
+            qs = qs.filter(user=user)
+        return qs
+
+    yield core.get_dataset(KEY)
+    unregister(KEY)
+
+
+def _log(user):
+    return RequestLog.objects.create(path="/x", method="GET", status_code=200, user=user, response_time_ms=1)
+
+
+def _search(client, **params):
+    return client.get(reverse("datasets:filter-search", args=[KEY, params.pop("field", "user")]), params)
+
+
+def test_the_schema_advertises_the_search_past_the_ceiling(client, mine_ds, monkeypatch):
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    for i in range(3):
+        _log(User.objects.create_user(f"person{i}", password="pw"))
+    client.force_login(admin)
+    url = reverse("dashboards_api_dataset_schema", args=[KEY])
+    # Under the ceiling: a dropdown of names, no search.
+    f = {x["name"]: x for x in client.get(url).json()["filters"]}
+    assert f["user"].get("choices") and "search" not in f["user"]
+    # Past it: no list, and where to search instead.
+    monkeypatch.setattr(core.Dataset, "_FK_CHOICE_MAX", 2)
+    f = {x["name"]: x for x in client.get(url).json()["filters"]}
+    assert not f["user"].get("choices")
+    assert f["user"]["search"] == reverse("datasets:filter-search", args=[KEY, "user"])
+    assert "search" not in f["method"]
+
+
+def test_search_finds_linked_rows_by_name_and_reads_ids_back(client, mine_ds):
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    alice = User.objects.create_user("alice_w", password="pw", email="alice@example.com")
+    bob = User.objects.create_user("bob_w", password="pw")
+    for u in (alice, bob):
+        _log(u)
+    client.force_login(admin)
+    resp = _search(client, q="ALICE")
+    assert resp.status_code == 200
+    assert resp.json() == {"results": [{"value": str(alice.pk), "label": str(alice)}], "partial": False}
+    # By id too (a typed number), and ?id= reads labels back for stored ids.
+    assert [r["value"] for r in _search(client, q=str(bob.pk)).json()["results"]] == [str(bob.pk)]
+    got = _search(client, id=f"{alice.pk},{bob.pk}").json()["results"]
+    assert {r["value"]: r["label"] for r in got} == {str(alice.pk): str(alice), str(bob.pk): str(bob)}
+    assert _search(client, q="").json()["results"] == []
+
+
+def test_search_lists_only_rows_the_viewers_rows_reference(client, mine_ds):
+    """A linked row nobody's rows point at isn't listed, and neither is one
+    only another viewer's rows point at: the search can't enumerate a table."""
+    viewer = User.objects.create_user("viewer_w", password="pw", is_staff=True)
+    other = User.objects.create_user("other_w", password="pw")
+    User.objects.create_user("lonely_w", password="pw")  # referenced by no row at all
+    _log(viewer)
+    _log(other)
+    client.force_login(viewer)
+    assert [r["label"] for r in _search(client, q="_w").json()["results"]] == [str(viewer)]
+    assert _search(client, id=str(other.pk)).json()["results"] == []
+
+
+def test_a_secret_column_is_never_searched(client, mine_ds):
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    _log(admin)
+    client.force_login(admin)
+    hashed = User.objects.get(pk=admin.pk).password
+    assert hashed and _search(client, q=hashed[:8]).json()["results"] == []
+
+
+def test_the_answer_is_capped(client, mine_ds):
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    for i in range(core.Dataset.RELATED_SEARCH_MAX + 7):
+        _log(User.objects.create_user(f"many{i:02d}", password="pw"))
+    client.force_login(admin)
+    assert len(_search(client, q="many").json()["results"]) == core.Dataset.RELATED_SEARCH_MAX
+
+
+def test_who_may_ask(client, mine_ds):
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    _log(admin)
+    # Signed out: refused, nothing listed.
+    resp = _search(client, q="fk")
+    assert resp.status_code == 401 and "results" not in resp.json()
+    # A dataset this viewer can't read answers as unknown.
+    unregister(KEY)
+
+    @dataset(KEY, label="staff only", filterable=["user"])
+    def _staff_only(request=None):
+        return RequestLog.objects.all()
+
+    plain = User.objects.create_user("plain_w", password="pw")
+    client.force_login(plain)
+    assert _search(client, q="fk").status_code == 404
+    assert (
+        client.get(reverse("datasets:filter-search", args=["no_such_dataset", "user"]), {"q": "x"}).status_code == 404
+    )
+    # Not a linked column, or not one you may filter on: a plain 400.
+    client.force_login(admin)
+    assert _search(client, field="method", q="GET").status_code == 400
+    assert _search(client, field="path", q="x").status_code == 400
+
+
+def test_only_what_is_shown_can_match(client, mine_ds):
+    """A search must not be an oracle: typing part of a hidden column (an
+    email) would confirm what it holds although only the label comes back.
+    It matches the label the viewer is shown, and the id, nothing else."""
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    zed = User.objects.create_user("zed_w", password="pw", email="quixotic.mailbox@example.org")
+    _log(zed)
+    client.force_login(admin)
+    assert "mailbox" not in str(zed)
+    for part in ("quixotic", "mailbox", "example.org"):
+        assert _search(client, q=part).json()["results"] == [], part
+    assert [r["value"] for r in _search(client, q="zed").json()["results"]] == [str(zed.pk)]
+
+
+def test_declared_label_fields_narrow_but_never_widen(client, db):
+    """search_labels names the fields a label is made of, so the database
+    narrows the rows read; each match is still checked against its label, so a
+    hidden field declared by mistake can't be searched either."""
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    zed = User.objects.create_user("zed_w", password="pw", email="quixotic.mailbox@example.org")
+    _log(zed)
+
+    @dataset(KEY, filterable=["user"], search_labels={"user": ["username", "email"]})
+    def _ds(request=None):
+        return RequestLog.objects.all()
+
+    try:
+        client.force_login(admin)
+        assert [r["label"] for r in _search(client, q="ZED").json()["results"]] == [str(zed)]
+        assert _search(client, q="mailbox").json()["results"] == []
+    finally:
+        unregister(KEY)
+
+
+def test_a_long_table_says_the_answer_is_partial(client, mine_ds, monkeypatch):
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    for i in range(5):
+        _log(User.objects.create_user(f"row{i}", password="pw"))
+    monkeypatch.setattr(core.Dataset, "RELATED_SCAN_MAX", 3)
+    client.force_login(admin)
+    answer = _search(client, q="row4").json()
+    assert answer["partial"] is True
