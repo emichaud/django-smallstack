@@ -703,14 +703,19 @@ def set_picture(dashboard: Dashboard, image: UploadedFile, alt: str = "") -> dic
     form = DashboardPictureForm(data={"cover_alt": alt}, files={"cover_image": image}, instance=dashboard)
     if not form.is_valid():
         return {"error": "the picture was not saved", "problems": form.errors.get_json_data()}
-    form.save()
+    # Only the picture's columns: a settings or layout change made meanwhile stays (Q1-2).
+    form.save(commit=False).save(update_fields=PICTURE_COLUMNS)
     return picture_payload(dashboard)
+
+
+#: What setting or clearing a picture writes, and nothing else.
+PICTURE_COLUMNS = ["cover_image", "cover_alt", "updated_at"]
 
 
 def clear_picture(dashboard: Dashboard) -> dict[str, Any]:
     dashboard.cover_image = ""  # type: ignore[assignment]
     dashboard.cover_alt = ""
-    dashboard.save()
+    dashboard.save(update_fields=PICTURE_COLUMNS)
     return picture_payload(dashboard)
 
 
@@ -1147,16 +1152,20 @@ def make_card_unique(dashboard: Dashboard, cell_id: str, user: Any, *, copy_metr
     nothing is kept then."""
     from django.db import transaction
 
-    cell = dashboard.cell(cell_id)
-    if cell is None:
-        raise LookupError(cell_id)
-    fresh = copy.deepcopy(cell)
-    if fresh.pop("component", None):
-        name = fresh.pop("name", "")
-        if name and not fresh.get("title"):
-            fresh["title"] = name
     created: Optional[Metric] = None
     with transaction.atomic():
+        # The row as stored now, locked to the write: the copy writes only the
+        # layout, with only this card changed (Q1-3: a stale whole-row save undid a
+        # layout or settings change made meanwhile).
+        dashboard = Dashboard.objects.select_for_update().get(pk=dashboard.pk)
+        cell = dashboard.cell(cell_id)
+        if cell is None:
+            raise LookupError(cell_id)
+        fresh = copy.deepcopy(cell)
+        if fresh.pop("component", None):
+            name = fresh.pop("name", "")
+            if name and not fresh.get("title"):
+                fresh["title"] = name
         original = copyable_metric(fresh.get("metric"), user) if copy_metric else None
         if original is not None:
             name = f"{original.name} ({dashboard.name})"[:120]
@@ -1170,7 +1179,7 @@ def make_card_unique(dashboard: Dashboard, cell_id: str, user: Any, *, copy_metr
             created.save()
             fresh["metric"] = created.key
         dashboard.layout = [fresh if c.get("id") == cell_id else c for c in dashboard.layout]
-        dashboard.save()
+        dashboard.save(update_fields=["layout", "updated_at"])
     return {"metric": created.key if created is not None else ""}
 
 
