@@ -248,6 +248,10 @@ description.
 Word aliases are accepted (`eq`, `ne`, `is`, `is not`, `gt`, `gte`, `lt`,
 `lte`, `before`, `after`, `icontains`, `relative`). `schema()["filters"][*]`
 carries each field's `ops` and `column_type`, and date fields their `periods`.
+A model field's filter also says `nullable` (the column can hold NULL: the
+condition builder offers *is empty* only then, or on text, where `""` counts),
+and a filter whose `choices` were found in the data rather than declared says
+`probed: true` (another value is legitimate, it just has no rows yet).
 
 **Periods** (`apps/datasets/dateranges.py`) resolve *at query time*, so a saved
 "Month to date" stays current: `today`, `yesterday`, `wtd`, `pwtd`, `mtd`,

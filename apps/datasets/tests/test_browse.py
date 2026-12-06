@@ -389,7 +389,8 @@ def test_browse_filters_apply_as_they_change(client, staff):
     html = client.get(_browse("smallstack_requests"), {**SEEDED, "group_by": "method"}).content.decode()
     # The form hx-gets the page as it changes, taking the rows card and swapping in the rest.
     assert 'hx-trigger="submit, change, ds-change"' in html
-    assert 'hx-select-oob="#ds-rollup,#ds-live,#ds-csv"' in html and 'hx-push-url="true"' in html
+    assert 'hx-select-oob="#ds-rollup,#ds-live,#ds-csv,#ds-tree-reading,#ds-tree-error"' in html
+    assert 'hx-push-url="true"' in html
     assert 'id="ds-rollup"' in html and 'id="ds-live"' in html and 'id="ds-csv"' in html
     # The live count and the way to keep the rows sit together at the filters' right edge.
     live = html.split('id="ds-live"')[1].split("</div>")[0]
@@ -450,3 +451,20 @@ def test_the_quick_date_presets_and_the_periods_cover_the_same_days(client, staf
     assert "/year_end" in _paths(shown) and "/last_year" not in _paths(shown)
     for preset in ("today", "yesterday"):
         assert counts(preset)[0] == counts(preset)[1]
+
+
+def test_the_reading_and_the_tree_error_redraw_on_each_live_apply(client, staff):
+    """Evaluation 49, T2-11: "Reads as" (and the tree's error line) sat outside
+    the live swap, so they kept saying what the first load said. Both are always
+    on the page, by id, and listed in the form's hx-select-oob."""
+    import re
+
+    html = client.get(_browse("smallstack_requests")).content.decode()
+    oob = re.search(r'hx-select-oob="([^"]*)"', html).group(1).split(",")
+    assert "#ds-tree-reading" in oob and "#ds-tree-error" in oob
+    # No conditions yet: both present (for the swap to land), hidden.
+    assert re.search(r'<p class="ds-meta ds-tree-reading" id="ds-tree-reading" aria-live="polite" hidden>', html)
+    assert re.search(r'<p class="ds-tree-error" id="ds-tree-error" role="alert" hidden>', html)
+    tree = json.dumps({"field": "method", "op": "=", "value": "POST"})
+    html = client.get(_browse("smallstack_requests"), {"filter_tree": tree}).content.decode()
+    assert re.search(r'id="ds-tree-reading" aria-live="polite">Reads as: Method = POST</p>', html)
