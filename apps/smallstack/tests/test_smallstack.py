@@ -448,11 +448,17 @@ class TestTimezoneMiddleware:
         factory = RequestFactory()
         request = factory.get("/")
         request.user = user
+        seen = []
 
-        self._get_middleware()(request)
+        def view(req):
+            seen.append(str(timezone.get_current_timezone()))
 
-        current_tz = timezone.get_current_timezone()
-        assert str(current_tz) == "Europe/London"
+        TimezoneMiddleware(view)(request)
+
+        # Active while the request runs, and reset once it's done (eval 49):
+        # the viewer's zone must not leak to what runs next on the thread.
+        assert seen == ["Europe/London"]
+        assert str(timezone.get_current_timezone()) == "America/New_York"
 
 
 # ── Template Tag Tests ──────────────────────────────────────
