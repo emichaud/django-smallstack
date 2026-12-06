@@ -144,6 +144,7 @@ filterwarnings = [
     "ignore:unclosed file:ResourceWarning",
 ]
 markers = [
+    "ui: browser tests (Playwright, live server). Opt-in: `make ui-test` sets SMALLSTACK_UI_TESTS=1; skipped otherwise.",
     "starter_content: tests that assert upstream starter *copy/pages* (legal text, marketing/home, signup) a downstream replaces or disables — safe to skip downstream. Do NOT tag framework chrome (breadcrumbs, topbar nav) that downstream keeps.",
 ]
 
