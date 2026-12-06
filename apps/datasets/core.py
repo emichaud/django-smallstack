@@ -253,6 +253,26 @@ def _label_for(model: type[Model], name: str) -> str:
     return " ".join(_LABEL_ACRONYMS.get(word.lower(), word) for word in label.split(" "))
 
 
+def _domain_flags(model: type[Model], name: str, meta: dict[str, Any]) -> None:
+    """Two facts about a filter's values that a condition builder needs.
+
+    ``nullable`` (model fields only): whether the column can hold NULL, so a
+    builder can leave *is empty* / *is not empty* off a column that never is
+    (a text column still can be: ``""`` counts as empty). ``probed``: the
+    choices are the values found in the data, not a declared list, so another
+    value is legitimate (it has no rows yet) and a builder can let one be typed.
+    """
+    try:
+        field = model._meta.get_field(name)
+    except Exception:  # noqa: BLE001 — a computed column: neither is known
+        field = None
+    if field is not None and getattr(field, "concrete", False):
+        meta["nullable"] = bool(field.null)
+    declared = bool(getattr(field, "choices", None))
+    if meta.get("type") == "choice" and not meta.get("is_date") and not declared and meta.get("column_type") != "fk":
+        meta["probed"] = True
+
+
 def _series_label(value: Any) -> str:
     if value is None:
         return "—"
@@ -637,6 +657,7 @@ class Dataset:
                 meta["ops"] = ops_for_type(col_types.get(name, "string"))
                 # The flat-key suffixes it accepts (<col>__gt=…, <col>__period=mtd).
                 meta["lookups"] = list(_LOOKUPS_BY_TYPE.get(col_types.get(name, "string"), ()))
+                _domain_flags(model, name, meta)
                 filters.append(meta)
         out = {
             "key": self.key,
