@@ -658,18 +658,48 @@ def test_stored_values_reopen_as_they_were(ui):
     assert not u.errors, u.errors
 
 
-def test_a_zoned_datetime_shows_and_saves_in_the_site_zone(ui):
-    """G2-4, V2-7: …Z reopened in the browser's zone while "Reads as" used the
-    site's, and an edit saved a naive value hours off. The box is the site's
-    wall time whatever the browser's zone."""
-    zone = timezone.get_current_timezone()
-    u = ui(tz="Asia/Tokyo" if str(zone) != "Asia/Tokyo" else "America/Los_Angeles")
-    m = u.edit_metric({"field": "created_at", "op": ">", "value": "2026-11-20T14:30:00Z"})
-    shown = u.leaf(m, 0).locator('input[type="datetime-local"]').input_value()
-    expected = datetime(2026, 11, 20, 14, 30, tzinfo=timezone.UTC).astimezone(zone).strftime("%Y-%m-%dT%H:%M")
-    assert shown == expected
+@pytest.mark.parametrize(
+    "profile_zone,browser_zone",
+    [
+        (None, "Asia/Tokyo"),  # G2-4, V2-7: the browser's zone isn't the site's
+        ("Asia/Tokyo", "Europe/London"),  # W1-1: nor is the viewer's profile zone (the active zone)
+    ],
+)
+def test_a_zoned_datetime_shows_and_saves_in_the_site_zone(ui, admin, settings, profile_zone, browser_zone):
+    """…Z reopened in the browser's zone while "Reads as" used the site's, and
+    an edit saved a naive value hours off (V2-7). Then the schema named the
+    ACTIVE zone, which a browser session sets to the viewer's profile, so with a
+    Tokyo profile the box showed 02:00 the next day and saving it moved the
+    filter 14 hours (W1-1). The box is the site's wall time, whatever the
+    browser's or the profile's zone, and saving it back keeps the instant."""
+    import zoneinfo
+
+    site = zoneinfo.ZoneInfo(settings.TIME_ZONE)
+    assert settings.TIME_ZONE not in (profile_zone, browser_zone) and profile_zone != browser_zone
+    if profile_zone:
+        admin.profile.timezone = profile_zone
+        admin.profile.save()
+    stored = "2026-12-05T17:00:00Z"
+    instant = datetime(2026, 12, 5, 17, 0, tzinfo=timezone.UTC)
+    u = ui(tz=browser_zone)
+    m = u.edit_metric({"field": "created_at", "op": ">", "value": stored})
+    box = u.leaf(m, 0).locator('input[type="datetime-local"]')
+    expected = instant.astimezone(site).strftime("%Y-%m-%dT%H:%M")
+    assert box.input_value() == expected
     u.page.locator("#mb-tree-summary").filter(has_text="Reads as").wait_for()
     assert expected.replace("T", " ") in u.page.locator("#mb-tree-summary").inner_text()
+    # Edit it (the same wall time typed back) and save: the instant must not move.
+    box.fill(expected)
+    saved = u.tree()["value"]
+    assert datetime.fromisoformat(saved).replace(tzinfo=site) == instant, saved
+    metric = Metric.objects.latest("pk")
+    with u.page.expect_navigation():
+        u.page.locator("#mb-form button[type=submit]").first.click()
+    metric.refresh_from_db()
+    value = metric.filter_tree["value"]
+    assert value != stored, "the edit wasn't saved"
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    assert (parsed if parsed.tzinfo else parsed.replace(tzinfo=site)) == instant, value
 
 
 def test_an_unreadable_filter_does_not_read_as_all_rows(ui):

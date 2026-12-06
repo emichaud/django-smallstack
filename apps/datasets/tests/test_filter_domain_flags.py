@@ -117,11 +117,23 @@ def test_a_nullable_yes_no_or_date_has_an_empty_choice_that_filters(staff_client
     assert f'<option value="{EMPTY_CHOICE}" >(empty)</option>' in html
 
 
-def test_the_schema_names_the_site_time_zone(people_ds):
-    """V2-7: a builder draws a stored instant in the zone the server reads a
-    naive value in (the current zone: the site's TIME_ZONE unless activated)."""
+def test_the_schema_names_the_site_time_zone(staff_client, people_ds, settings):
+    """V2-7, W1-1: a builder draws a stored instant in the zone the server reads
+    a naive filter value in: the site's TIME_ZONE (dateranges.filter_timezone),
+    not the active zone, which a browser session sets to the viewer's profile."""
     from django.utils import timezone
 
-    assert people_ds.schema()["time_zone"] == timezone.get_current_timezone_name()
+    site = settings.TIME_ZONE
+    assert site != "Asia/Tokyo"
+    assert people_ds.schema()["time_zone"] == site
     with timezone.override("Asia/Tokyo"):
-        assert people_ds.schema()["time_zone"] == "Asia/Tokyo"
+        assert people_ds.schema()["time_zone"] == site
+    # Over HTTP, with the viewer's profile in another zone (the middleware activates it).
+    admin = User.objects.get(username="flags_admin")
+    admin.profile.timezone = "Asia/Tokyo"
+    admin.profile.save()
+    try:
+        resp = staff_client.get(reverse("datasets:schema", args=["t_domain_people"]))
+    finally:
+        timezone.deactivate()  # the profile middleware leaves the zone active on this thread
+    assert resp.json()["time_zone"] == site
