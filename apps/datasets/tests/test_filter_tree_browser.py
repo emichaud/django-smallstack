@@ -58,6 +58,8 @@ class UiRegion(models.Model):
 
 
 class UiDepot(models.Model):
+    #: Its label is its name (labels.label_fields_for): a name finds any depot.
+    label_fields = ("name",)
     name = models.CharField(max_length=40)
 
     class Meta:
@@ -132,6 +134,28 @@ def _tables(django_db_setup, django_db_blocker):
                 region=regions[i % 40],
                 depot=depots[i],
             )
+        # Past the 5,000 labels one search may read without label fields:
+        # 5,000 more depots, each on a shipment, so "Depot 5100" is well past
+        # the first 5,000 referenced rows (Z1-6).
+        more = UiDepot.objects.bulk_create([UiDepot(name=f"Depot {i}") for i in range(121, 5121)])
+        UiShipment.objects.bulk_create(
+            [
+                UiShipment(
+                    priority="low",
+                    status="open",
+                    stage="b",
+                    note="",
+                    fragile=False,
+                    weight=1,
+                    shipped_on=today,
+                    created_at=timezone.now(),
+                    pickup_time=time(9, 0),
+                    region=regions[0],
+                    depot=d,
+                )
+                for d in more
+            ]
+        )
     yield
     with django_db_blocker.unblock():
         with connection.schema_editor() as editor:
@@ -886,3 +910,51 @@ def test_browse_reads_as_follows_the_live_apply(ui):
     u.set(m, 1, "status", "in")
     u.page.wait_for_timeout(1000)
     assert not u.page.locator("#ds-tree-error").is_visible()
+
+
+def test_a_depot_past_the_first_5000_is_found_by_name(ui):
+    """Z1-6: with the label's fields known (UiDepot.label_fields) the search is
+    a database query, so "Depot 5100", past the first 5,000 referenced depots,
+    is found by its name and picked."""
+    u = ui()
+    m = u.open("metric")
+    u.add(m)
+    combo = u.set(m, 0, "depot", "=").locator("[role=combobox]")
+    assert combo.get_attribute("placeholder") == "type part of a name…"
+    combo.click()
+    u.page.keyboard.type("depot 5100")
+    u.page.locator("#" + combo.get_attribute("aria-controls")).get_by_role(
+        "option", name="Depot 5100", exact=True
+    ).wait_for()
+    u.page.keyboard.press("Enter")
+    u.db()
+    assert u.tree() == {"field": "depot", "op": "=", "value": UiDepot.objects.get(name="Depot 5100").pk}
+
+
+def test_without_label_fields_the_box_says_names_cant_be_searched(ui, monkeypatch):
+    """Z1-6: where nobody has said which fields a label is made of and there
+    are more rows than one search reads, the box says names can't be searched
+    for this column and takes the row's id, which finds it."""
+    from apps.datasets import core
+
+    monkeypatch.delattr(UiDepot, "label_fields")
+    monkeypatch.setattr(core.Dataset, "RELATED_SCAN_MAX", 50)
+    u = ui()
+    m = u.open("metric")
+    u.add(m)
+    leaf = u.set(m, 0, "depot", "=")
+    combo = leaf.locator("[role=combobox]")
+    note = leaf.locator(".ft-combo-more")
+    assert note.is_visible() and "Names can't be searched for this column" in note.inner_text()
+    assert combo.get_attribute("placeholder") == "row id"
+    assert combo.get_attribute("aria-describedby") == note.get_attribute("id")
+    assert "Type a row's id" in leaf.locator(".ft-hint").inner_text()
+    u.db()
+    depot = UiDepot.objects.get(name="Depot 4321")
+    combo.click()
+    u.page.keyboard.type(str(depot.pk))
+    u.page.locator("#" + combo.get_attribute("aria-controls")).get_by_role(
+        "option", name="Depot 4321", exact=True
+    ).wait_for()
+    u.page.keyboard.press("Enter")
+    assert u.tree() == {"field": "depot", "op": "=", "value": depot.pk}

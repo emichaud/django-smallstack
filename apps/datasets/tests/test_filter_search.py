@@ -76,7 +76,7 @@ def test_search_finds_linked_rows_by_name_and_reads_ids_back(client, mine_ds):
     client.force_login(admin)
     resp = _search(client, q="ALICE")
     assert resp.status_code == 200
-    assert resp.json() == {"results": [{"value": str(alice.pk), "label": str(alice)}], "partial": False}
+    assert resp.json() == {"results": [{"value": str(alice.pk), "label": str(alice)}], "by": "name", "partial": False}
     # By id too (a typed number), and ?id= reads labels back for stored ids.
     assert [r["value"] for r in _search(client, q=str(bob.pk)).json()["results"]] == [str(bob.pk)]
     got = _search(client, id=f"{alice.pk},{bob.pk}").json()["results"]
@@ -172,11 +172,72 @@ def test_declared_label_fields_narrow_but_never_widen(client, db):
         unregister(KEY)
 
 
-def test_a_long_table_says_the_answer_is_partial(client, mine_ds, monkeypatch):
+def test_a_row_past_the_first_5000_is_found_by_its_name(client, mine_ds):
+    """Z1-6: the label search read at most 5,000 linked rows, so a row past
+    them couldn't be found by name. With the label's fields known (accounts:
+    the username, labels.FRAMEWORK_LABEL_FIELDS) it is a database query and
+    reaches every row; the label recheck still stands."""
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    n = core.Dataset.RELATED_SCAN_MAX + 50
+    User.objects.bulk_create([User(username=f"bulk{i:05d}", email=f"bulk{i:05d}.hidden@example.org") for i in range(n)])
+    people = list(User.objects.filter(username__startswith="bulk").order_by("pk"))
+    RequestLog.objects.bulk_create(
+        [RequestLog(path="/x", method="GET", status_code=200, user=u, response_time_ms=1) for u in people]
+    )
+    last = people[-1]
+    assert people.index(last) >= core.Dataset.RELATED_SCAN_MAX
+    client.force_login(admin)
+    answer = _search(client, q=last.username.upper()).json()
+    assert [r["value"] for r in answer["results"]] == [str(last.pk)]
+    assert answer["by"] == "name" and answer["partial"] is False
+    # The hidden email still finds nothing, past the first 5,000 too.
+    assert _search(client, q=f"{last.username}.hidden").json()["results"] == []
+
+
+def test_without_label_fields_a_long_table_says_names_cant_be_searched(client, mine_ds, monkeypatch):
+    """Where nobody has said which fields a label is made of, the search reads
+    at most RELATED_SCAN_MAX labels; past that it says names can't be searched
+    for this column ("by": "id", and the schema's search_by) and an id still
+    finds its row."""
+    from apps.datasets import labels
+
     admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
     for i in range(5):
         _log(User.objects.create_user(f"row{i}", password="pw"))
+    monkeypatch.delitem(labels.FRAMEWORK_LABEL_FIELDS, "accounts.User")
     monkeypatch.setattr(core.Dataset, "RELATED_SCAN_MAX", 3)
+    monkeypatch.setattr(core.Dataset, "_FK_CHOICE_MAX", 2)
     client.force_login(admin)
     answer = _search(client, q="row4").json()
-    assert answer["partial"] is True
+    assert answer["by"] == "id" and answer["partial"] is True
+    row4 = User.objects.get(username="row4")
+    assert [r["label"] for r in _search(client, q=str(row4.pk)).json()["results"]] == ["row4"]
+    f = {x["name"]: x for x in client.get(reverse("dashboards_api_dataset_schema", args=[KEY])).json()["filters"]}
+    assert f["user"]["search_by"] == "id"
+    # Few enough rows to read every label: names work without label fields.
+    monkeypatch.setattr(core.Dataset, "RELATED_SCAN_MAX", 50)
+    assert _search(client, q="row4").json()["by"] == "name"
+    assert [r["label"] for r in _search(client, q="row4").json()["results"]] == ["row4"]
+
+
+def test_every_shipped_link_column_knows_its_label_fields(db):
+    """Every foreign key a shipped dataset filters on links to a model whose
+    label fields are known, so a name finds its row however long the table,
+    and each declared field really is part of that model."""
+    from apps.datasets.framework import is_framework_dataset
+    from apps.datasets.labels import label_fields_for
+    from apps.datasets.registry import _dataset_registry
+
+    missing = []
+    for key in sorted(_dataset_registry):
+        if not is_framework_dataset(key):
+            continue
+        ds = core.get_dataset(key)
+        for col in sorted(ds.fk_column_names() & set(ds.filter_field_names())):
+            related = ds.model._meta.get_field(col).related_model
+            fields = label_fields_for(related, (ds.dfn.search_labels or {}).get(col))
+            if not fields:
+                missing.append(f"{key}.{col} -> {related._meta.label}")
+            for f in fields:
+                related._default_manager.filter(**{f"{f}__icontains": "x"}).exists()  # a real lookup
+    assert not missing, missing
