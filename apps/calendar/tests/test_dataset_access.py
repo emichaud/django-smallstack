@@ -83,3 +83,66 @@ def test_the_default_is_staff_for_both():
     finally:
         unregister(key)
         unregister_dataset(key)
+
+
+def _mcp(user, tool, **arguments):
+    _obj, raw = APIToken.create_token(user=user, name="t", access_level="staff")
+    client = Client(headers={"authorization": f"Bearer {raw}"})
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
+    out = client.post("/mcp", json.dumps(body), content_type="application/json").json()
+    return json.loads(out["result"]["content"][0]["text"])
+
+
+def test_a_row_scoped_calendar_dataset_stays_staff_so_a_shared_capture_cant_show_a_member_others_rows():
+    # V3-2: a shared goal list's history is captured as its (staff) maker. Over a
+    # dataset whose rows are per person, opening the dataset to members showed a
+    # member the maker's count, private rows of others included.
+    from apps.calendar.datasets import visible_events
+    from apps.calendar.models import Event
+    from apps.dashboards.models import GoalList, Metric
+    from apps.dashboards.snapshots import DAILY, capture, current_period
+
+    key = "t_cal_scoped"
+    admin = User.objects.create_user("cal-admin", password="x", is_staff=True, is_superuser=True)
+    member = User.objects.create_user("cal-alice", password="x")
+    today = timezone.localdate()
+    Event.objects.create(title="Mine", start_date=today, created_by=member)
+    Event.objects.create(title="Hers, private", start_date=today, created_by=admin, visibility="private")
+    Event.objects.create(title="Also private", start_date=today, created_by=admin, visibility="private")
+    try:
+
+        @calendar_dataset(key, start="start_date", title="title", access="authenticated", label="Scoped")
+        def scoped(request=None):
+            return visible_events(getattr(request, "user", None))
+
+        Metric.objects.create(key="t_scoped_count", name="Scoped", dataset=key, agg="count", created_by=admin)
+        goals = GoalList.objects.create(
+            name="Scoped goals",
+            slug="scoped-goals",
+            created_by=admin,
+            sections=[
+                {"title": "S", "goals": [{"id": "g1", "metric": "t_scoped_count", "target": {"op": ">=", "value": 1}}]}
+            ],
+        )
+        capture(goals, current_period(DAILY), by=admin)
+        history = json.dumps(_mcp(member, "goal_list_history", goal_list="scoped-goals", cadence="daily"))
+        assert '"value": 3' not in history and "access" in history  # restricted, not admin's 3
+        assert '"value": 3' in json.dumps(_mcp(admin, "goal_list_history", goal_list="scoped-goals", cadence="daily"))
+        assert get_spec(key).access == "authenticated" and get_def(key).access == "staff"
+    finally:
+        unregister(key)
+        unregister_dataset(key)
+
+
+def test_a_row_scoped_calendar_dataset_opens_only_when_asked():
+    key = "t_cal_scoped_asked"
+    try:
+
+        @calendar_dataset(key, start="start", access="authenticated", dataset_access="auth")
+        def windows(request=None):
+            return MaintenanceWindow.objects.all()
+
+        assert get_def(key).access == "auth"
+    finally:
+        unregister(key)
+        unregister_dataset(key)

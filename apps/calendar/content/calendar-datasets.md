@@ -31,9 +31,12 @@ def ticket_due_dates(request):
 
 Every keyword `@dataset` accepts passes straight through (`label`,
 `description`, `columns`, `filterable`, `enable_api`, `enable_mcp`, `link` …). `access`
-is shared: it says who sees the calendar **and** who may build metrics and dashboards on
-the dataset (`"authenticated"` is the dataset's `"auth"`). Pass `dataset_access="staff"`
-to keep the dataset to staff while everyone sees the calendar.
+says who sees the calendar. For a function that takes no `request` (the same rows for
+everyone) it also says who may build metrics and dashboards on the dataset
+(`"authenticated"` is the dataset's `"auth"`). A function that takes `request` scopes rows
+per person, and a shared goal list's history is captured as one person and shown to others,
+so its dataset stays staff unless you pass `dataset_access="auth"` (and accept that a shared
+capture shows its maker's count). `dataset_access` always sets the dataset's tier apart.
 The calendar-specific ones are:
 
 | Keyword | Meaning |
@@ -43,7 +46,7 @@ The calendar-specific ones are:
 | `title` | What the chip says. An attribute name, a dotted path (`"blog.name"`) or a callable taking the row. Defaults to `str(row)`. |
 | `subtitle` | A second line in the day panel — the monitor, the queue, the cadence. |
 | `status` | Resolves to `"success"`, `"warning"`, `"danger"` or `None`; tints the chip's edge and shows a dot in the day panel. |
-| `access` | `"staff"` (default) or `"authenticated"`, for the calendar and its dataset alike. |
+| `access` | `"staff"` (default) or `"authenticated"`: the calendar, and the dataset too when its function takes no `request`. |
 | `dataset_access` | The dataset's own tier when it should differ (`"staff"` or `"auth"`). |
 
 `start` and `end` must be **real columns** of the dataset, because they drive

@@ -49,7 +49,7 @@ from django.views.decorators.csrf import csrf_exempt
 from apps.datasets.core import GRAINS
 from apps.smallstack.api import authenticate_api_request
 
-from .boards import board_values, clear_picture, set_picture, update_card
+from .boards import CARD_ADD_KEYS, add_card, board_values, clear_picture, remove_card, set_picture, update_card
 from .comparison import compare_with_previous
 from .components import components_payload, link_warnings
 from .datasets import visible_entries
@@ -371,6 +371,33 @@ class BoardPictureApiView(_ApiView):
         return JsonResponse(clear_picture(dashboard))
 
 
+class BoardCellsApiView(_ApiView):
+    """``POST``: add one card (``boards.add_card``, the REST side of MCP
+    ``dashboard_add_card``): ``{component}`` or ``{type, dataset, filter_tree, agg,
+    measure, period_field | metric, options, title, id, x, y, w, h, use_period}``.
+    201 with the card as stored; 400 with ``problems``."""
+
+    def post(self, request: HttpRequest, slug: str) -> JsonResponse:
+        refused = _write_refused(request)
+        if refused:
+            return refused
+        dashboard = _visible(Dashboard, request.user, slug=slug)
+        if not dashboard.can_edit(request.user):
+            return JsonResponse({"error": "you may not edit this dashboard"}, status=403)
+        try:
+            args = json.loads(request.body or b"{}")
+        except ValueError:
+            return JsonResponse({"error": "body must be JSON"}, status=400)
+        if not isinstance(args, dict):
+            return JsonResponse({"error": "body must be a JSON object"}, status=400)
+        unknown = sorted(k for k in args if k not in CARD_ADD_KEYS)
+        if unknown:
+            message = f"unknown key(s) {unknown}; a card takes {sorted(CARD_ADD_KEYS)}"
+            return JsonResponse({"error": message}, status=400)
+        out = add_card(dashboard, args, request.user)
+        return JsonResponse(out, status=400 if "error" in out else 201)
+
+
 class BoardCellApiView(_ApiView):
     """One card on a dashboard. ``GET`` reads it as the values route does (its
     definition, options and source, and what it shows); ``PATCH`` changes it
@@ -403,6 +430,18 @@ class BoardCellApiView(_ApiView):
         if dashboard.cell(cell_id) is None:
             return JsonResponse({"error": f"no cell {cell_id!r} on this dashboard"}, status=404)
         out = update_card(dashboard, cell_id, changes)
+        return JsonResponse(out, status=400 if "error" in out else 200)
+
+    def delete(self, request: HttpRequest, slug: str, cell_id: str) -> JsonResponse:
+        refused = _write_refused(request)
+        if refused:
+            return refused
+        dashboard = _visible(Dashboard, request.user, slug=slug)
+        if not dashboard.can_edit(request.user):
+            return JsonResponse({"error": "you may not edit this dashboard"}, status=403)
+        out = remove_card(dashboard, cell_id)
+        if "error" in out and "problems" not in out:
+            return JsonResponse(out, status=404)
         return JsonResponse(out, status=400 if "error" in out else 200)
 
 
@@ -624,6 +663,8 @@ def register_openapi_paths() -> None:
         ("GET", "boards/{slug}/values/", "Every card on a dashboard, evaluated", [slug, period]),
         ("GET", "boards/{slug}/cells/{cell_id}/", "One card, evaluated", [slug, path_param("cell_id"), period]),
         ("PATCH", "boards/{slug}/cells/{cell_id}/", "Change one card in place", [slug, path_param("cell_id")]),
+        ("DELETE", "boards/{slug}/cells/{cell_id}/", "Remove one card", [slug, path_param("cell_id")]),
+        ("POST", "boards/{slug}/cells/", "Add one card", [slug]),
         ("GET", "reports/{slug}/values/", "A report's matrix", [slug, query("format", "csv for the CSV download")]),
         ("GET", "goals/{slug}/values/", "A goal list judged", [slug, period]),
         (
@@ -635,7 +676,14 @@ def register_openapi_paths() -> None:
         ("POST", "goals/{slug}/weeks/{week}/save/", "Save a week's values and targets", [slug, path_param("week")]),
         ("GET", "playlists/{slug}/slides/", "A playlist as the caller sees it", [slug]),
     ]
+    card_bodies = {
+        ("PATCH", "boards/{slug}/cells/{cell_id}/"): _json_body(card_schema(adding=False)),
+        ("POST", "boards/{slug}/cells/"): _json_body(card_schema(adding=True)),
+    }
     for method, subpath, summary, parameters in routes:
+        request_body = card_bodies.get((method, subpath))
+        if request_body is None and subpath.endswith("preview/"):
+            request_body = body
         register_api_path(
             "dashboards_index",
             subpath=f"api/{subpath}",
@@ -643,5 +691,41 @@ def register_openapi_paths() -> None:
             summary=summary,
             tags=["Dashboards"],
             parameters=parameters,
-            request_body=body if subpath.endswith("preview/") or method == "PATCH" else None,
+            request_body=request_body,
         )
+
+
+def _json_body(schema: dict[str, Any]) -> dict[str, Any]:
+    return {"required": True, "content": {"application/json": {"schema": schema}}}
+
+
+def card_schema(*, adding: bool) -> dict[str, Any]:
+    """The JSON body of one card's write: ``PATCH …/cells/<id>/`` (only the keys
+    sent change; null removes one; options merge key by key) or ``POST …/cells/``
+    (a card to add). The same keys MCP ``dashboard_update_card`` and
+    ``dashboard_add_card`` take (V3-5)."""
+    nullable_text = {"type": "string", "nullable": True}
+    props: dict[str, Any] = {
+        "x": {"type": "integer", "minimum": 0, "maximum": 11, "description": "Column, 0-11."},
+        "y": {"type": "integer", "minimum": 0, "description": "Row."},
+        "w": {"type": "integer", "minimum": 1, "maximum": 12, "description": "Width in columns."},
+        "h": {"type": "integer", "minimum": 1, "maximum": 12, "description": "Height in rows."},
+        "title": {**nullable_text, "description": "Shown instead of the source's name."},
+        "use_period": {"type": "boolean", "nullable": True, "description": "false = ignore the dashboard period."},
+        "type": {"type": "string", "description": "A card type (GET dashboards/api/components/)."},
+        "metric": {**nullable_text, "description": "A saved metric's key (one-number designs)."},
+        "dataset": {**nullable_text, "description": "The card's own source: a dataset key."},
+        "filter_tree": {"type": "object", "nullable": True, "description": "The card's own filter over its dataset."},
+        "agg": nullable_text,
+        "measure": nullable_text,
+        "period_field": nullable_text,
+        "options": {
+            "type": "object",
+            "nullable": True,
+            "description": "The type's options. On PATCH merged key by key: an option set to null is removed.",
+        },
+    }
+    if adding:
+        props["component"] = {"type": "string", "description": "A saved card's key, instead of type and source."}
+        props["id"] = {"type": "string", "description": "The card's id (default: the next free c<N>)."}
+    return {"type": "object", "properties": props, "additionalProperties": False}
