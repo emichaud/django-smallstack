@@ -175,3 +175,83 @@ def test_editing_a_saved_card_refreshes_boards_without_undoing_their_settings(bo
     stored = Dashboard.objects.get(pk=board.pk)
     assert stored.name == "Renamed meanwhile" and stored.owner == admin  # the settings change stays
     assert stored.cell("k1")["options"]["markdown"] == "v2"  # and the copy was refreshed
+
+
+def test_editing_a_saved_card_while_a_board_showing_it_is_deleted_is_not_a_500(board, admin, monkeypatch):
+    # Q3-2: the refresh re-read a board by pk; one deleted meanwhile was a DoesNotExist (500).
+    from apps.dashboards import signals as dashboard_signals
+    from apps.dashboards.models import Component
+
+    comp = Component(key="q32-card", name="Q32", type="text", options={"markdown": "v1"})
+    comp.save()
+    other = Dashboard(name="Gone soon", slug="q32-gone", layout=[{"id": "k1", "component": "q32-card"}])
+    other.save()
+    original = dashboard_signals._boards_placing
+
+    def placing(key):
+        boards = original(key)
+        Dashboard.objects.filter(pk=other.pk).delete()  # deleted after the read
+        return boards
+
+    monkeypatch.setattr(dashboard_signals, "_boards_placing", placing)
+    raw = APIToken.create_token(user=admin, name="t", access_level="staff")[1]
+    rest = Client(headers={"authorization": f"Bearer {raw}"})
+    resp = rest.patch(
+        f"/smallstack/api/dashboards/components/{comp.pk}/",
+        json.dumps({"options": {"markdown": "v2"}}),
+        "application/json",
+    )
+    assert resp.status_code == 200, resp.content[:300]
+
+
+def test_deleting_a_metric_takes_its_cards_without_undoing_a_settings_change(board, admin):
+    # Q3-4: detach_metric re-saved each board as a whole row from its own read.
+    from django.db.models.signals import pre_save
+
+    from apps.dashboards.models import Metric
+
+    m = Metric(key="q34-metric", name="Q34", dataset="smallstack_requests", agg="count")
+    m.save()
+    stored = Dashboard.objects.get(pk=board.pk)
+    stored.layout = [
+        *stored.layout,
+        {"id": "m1", "type": "metric", "metric": "q34-metric", "x": 6, "y": 0, "w": 3, "h": 2},
+    ]
+    stored.save()
+    fired = {"once": False}
+
+    def settings_change_lands(sender, instance, **kwargs):
+        if not fired["once"] and instance.pk == board.pk:
+            fired["once"] = True  # between the board's read and its write
+            Dashboard.objects.filter(pk=board.pk).update(name="Renamed meanwhile")
+
+    pre_save.connect(settings_change_lands, sender=Dashboard, dispatch_uid="q34")
+    try:
+        raw = APIToken.create_token(user=admin, name="t", access_level="staff")[1]
+        rest = Client(headers={"authorization": f"Bearer {raw}"})
+        assert rest.delete(f"/smallstack/api/dashboards/metrics/{m.pk}/").status_code in (200, 204)
+    finally:
+        pre_save.disconnect(dispatch_uid="q34", sender=Dashboard)
+    after = Dashboard.objects.get(pk=board.pk)
+    assert after.cell("m1") is None and after.name == "Renamed meanwhile"
+
+
+def test_a_save_that_doesnt_write_the_layout_doesnt_check_it(board, monkeypatch):
+    # Q3-3: a settings save raced a metric's delete: inside the save, the layout it
+    # had just read named the metric, the row it compared with no longer did, and the
+    # check refused a layout the save wasn't even writing (a 500 from the page).
+    from apps.dashboards.models import Metric
+
+    gone = {"id": "g1", "type": "metric", "metric": "q33-gone", "x": 6, "y": 0, "w": 3, "h": 2}
+    Metric(key="q33-gone", name="Gone", dataset="smallstack_requests", agg="count").save()
+    with_card = [*board.layout, gone]
+    Dashboard.objects.filter(pk=board.pk).update(layout=with_card)
+    Metric.objects.filter(key="q33-gone").delete()  # the metric goes...
+    Dashboard.objects.filter(pk=board.pk).update(layout=board.layout)  # ...and its card with it, committed
+    stale = Dashboard.objects.get(pk=board.pk)
+    stale.layout = with_card  # what the save read a moment before
+    stale.name = "Renamed"
+    monkeypatch.setattr(Dashboard, "_save", Dashboard._save_row)  # no refresh: the read that raced
+    stale.save(update_fields=["name", "updated_at"])
+    stored = Dashboard.objects.get(pk=board.pk)
+    assert stored.name == "Renamed" and stored.cell("g1") is None

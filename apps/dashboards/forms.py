@@ -339,6 +339,11 @@ class DashboardForm(_OwnedForm):
     def __init__(self, *args: Any, user: Any = None, **kwargs: Any) -> None:
         super().__init__(*args, user=user, **kwargs)
         cast(forms.ChoiceField, self.fields["default_period"]).choices = [("", "All time"), *RELATIVE_PERIODS]
+        # The labels the settings page shows, so a conflict names a field as the
+        # person saw it (Q2-6): "address", "refresh every (seconds)".
+        for name, label in (("slug", "Address"), ("refresh_seconds", "Refresh every (seconds)")):
+            if name in self.fields:
+                self.fields[name].label = label
         if self.instance.pk:
             # The row as this writer read it: save writes only what differs (Z1-1).
             self._loaded = {
@@ -360,6 +365,7 @@ class DashboardForm(_OwnedForm):
             # layout changed meanwhile. REST and MCP always send one (PATCH
             # merges the stored layout in).
             del self.fields["layout"]
+            self.instance.layout_unwritten = True  # nor checked: it isn't this save's
             return
         self.fields["layout"].required = False
         self.fields[
@@ -436,11 +442,13 @@ class DashboardForm(_OwnedForm):
             posted = _shown(self.data.get(name))
             now = _shown(self.get_initial_for_field(self.fields[name], name))
             if posted == was or posted == now:
-                if now != posted or now != was:  # someone else's change (or the same one): keep what's stored
-                    if name == "visibility":
-                        self.instance.owner_id = loaded.get("owner")
-                    elif name in loaded:
-                        cleaned[name] = loaded[name]
+                # Untouched (or the same choice someone else made): the stored value
+                # stays and is never written, so neither a change made meanwhile nor
+                # the browser's CRLF copy of a multi-line text replaces it (Q3-1).
+                if name == "visibility":
+                    self.instance.owner_id = loaded.get("owner")
+                elif name in loaded:
+                    cleaned[name] = loaded[name]
             else:
                 self._person_changed.append(name)
                 if now != was:

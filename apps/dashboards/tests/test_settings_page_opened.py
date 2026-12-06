@@ -238,3 +238,37 @@ def test_a_conflict_names_the_fields_label_and_the_same_choice_isnt_one(staff, b
     resp = _save(b, board, page_d, visibility="personal")  # the same choice: not a conflict
     assert "since you opened this page" not in resp.content.decode()
     assert Dashboard.objects.get(pk=board.pk).owner == staff
+
+
+def test_an_untouched_multi_line_description_is_never_written(staff, board, monkeypatch):
+    # Q3-1: a rename-only save posted the untouched description back (as a browser
+    # does, with CRLF) and wrote it, undoing an agent's change made meanwhile.
+    from apps.dashboards import forms as dashboard_forms
+
+    Dashboard.objects.filter(pk=board.pk).update(description="line one\nline two")
+    page = Client()
+    page.force_login(staff)
+    opened = _open(page, board)
+    opened["description"] = "line one\r\nline two"  # what a browser posts
+    original = dashboard_forms.DashboardForm.clean
+
+    def clean(self):
+        cleaned = original(self)
+        Dashboard.objects.filter(pk=board.pk).update(description="the agent's text")  # lands now
+        return cleaned
+
+    monkeypatch.setattr(dashboard_forms.DashboardForm, "clean", clean)
+    assert _save(page, board, opened, name="Renamed").status_code in (200, 302)
+    stored = Dashboard.objects.get(pk=board.pk)
+    assert stored.name == "Renamed" and stored.description == "the agent's text"
+
+
+def test_conflicts_use_the_pages_labels(staff, board):
+    a, b = Client(), Client()
+    a.force_login(staff)
+    b.force_login(staff)
+    page_a, page_b = _open(a, board), _open(b, board)
+    _save(a, board, page_a, refresh_seconds="60")
+    html = _save(b, board, page_b, refresh_seconds="120").content.decode()
+    error = html[html.index("since you opened this page") - 120 : html.index("since you opened this page")]
+    assert "refresh every (seconds)" in error and "refresh seconds" not in error
