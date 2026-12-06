@@ -113,7 +113,7 @@ def test_a_value_with_a_time_compares_at_that_instant(january):
 def test_a_bad_date_still_refuses():
     with pytest.raises(FilterTreeError, match=r"or a relative day \(today, today-30d"):
         _ds().count(filter_tree={"field": "timestamp", "op": "<", "value": "last tuesday"})
-    with pytest.raises(FilterTreeError, match="a value is required"):
+    with pytest.raises(FilterTreeError, match=r"filter\.value2: between needs a second value"):
         _ds().count(filter_tree={"field": "day", "op": "between", "value": "2026-01-01", "value2": ""})
 
 

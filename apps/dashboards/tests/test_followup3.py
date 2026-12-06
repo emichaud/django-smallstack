@@ -201,3 +201,26 @@ def test_a_broken_card_can_be_renamed_on_every_road(admin):
     assert resp.status_code == 200, resp.content.decode()[:400]
     stored = Dashboard.objects.get(slug="x29").cell("b3")
     assert stored["title"] == "Latest" and stored["filter_tree"] == bad
+
+
+# -- Y1-5: a card by saved-card key over data the writer can't read --------------------
+
+
+def test_a_saved_card_over_data_the_writer_cant_read_is_refused_on_every_road(carol):
+    Component(key="y15-card", name="Odd card", type="metric", **HIDDEN_SOURCE).save()
+    Dashboard(name="Y15", slug="y15", layout=[]).save()
+    rest, call = _agent(carol)
+    is_error, out = call("dashboard_add_card", dashboard="y15", component="y15-card")
+    assert is_error is True and "can't open" in out["error"], out
+    resp = rest.post(
+        "/smallstack/dashboards/api/boards/y15/cells/", json.dumps({"component": "y15-card"}), "application/json"
+    )
+    assert resp.status_code == 400 and "can't open" in resp.json()["error"]
+    placed = {"id": "k1", "component": "y15-card", "x": 0, "y": 0, "w": 3, "h": 2}
+    is_error, out = call("update_dashboard", slug="y15", layout=[placed])
+    assert is_error is True and "can't open" in json.dumps(out)
+    page = Client()
+    page.force_login(carol)
+    resp = page.post("/smallstack/dashboards/d/y15/layout/", json.dumps({"layout": [placed]}), "application/json")
+    assert resp.status_code == 400 and "can't open" in json.dumps(resp.json())
+    assert Dashboard.objects.get(slug="y15").layout == []

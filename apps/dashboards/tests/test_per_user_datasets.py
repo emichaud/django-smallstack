@@ -85,3 +85,58 @@ def test_a_staff_member_doesnt_see_a_captured_count_of_kinds_hidden_from_her(req
     assert '"value": 3' in history(admin)
     hers = history(carol)
     assert '"value": 3' not in hers and "Captured as someone else" in hers
+
+
+def _history(user, slug):
+    raw = APIToken.create_token(user=user, name="t", access_level="staff")[1]
+    client = Client(headers={"authorization": f"Bearer {raw}"})
+    args = {"goal_list": slug, "cadence": "daily"}
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "goal_list_history", "arguments": args},
+    }
+    out = client.post("/mcp", json.dumps(body), content_type="application/json").json()
+    return out["result"]["content"][0]["text"]
+
+
+def test_captured_hand_entered_values_follow_the_metrics_own_sharing():
+    # Y1-3: bob's personal hand-entered metric, summed by admin's shared metric over
+    # the entries dataset, showed alice bob's private values in shared history.
+    from datetime import date, timedelta
+
+    from apps.dashboards.models import MetricEntry
+
+    admin = User.objects.create_user("y13-admin", password="x", is_staff=True, is_superuser=True)
+    bob = User.objects.create_user("y13-bob", password="x")
+    alice = User.objects.create_user("y13-alice", password="x")
+    private = Metric(key="y13-bob-spend", name="Bob's spend", source="manual", agg="sum", owner=bob, created_by=bob)
+    private.save()
+    for n, value in enumerate((1000, 2000, 1000, 6)):
+        MetricEntry.objects.create(metric=private, date=date.today() - timedelta(days=n), value=value)
+    shared_manual = Metric(key="y13-csat", name="CSAT", source="manual", agg="latest", created_by=admin)
+    shared_manual.save()
+    MetricEntry.objects.create(metric=shared_manual, date=date.today(), value=91)
+    total = Metric.objects.create(
+        key="y13-total", name="All entries", dataset="metric_entries", agg="sum", measure="value", created_by=admin
+    )
+    goals = GoalList.objects.create(
+        name="Y13",
+        slug="y13-goals",
+        created_by=admin,
+        sections=[
+            {
+                "title": "S",
+                "goals": [
+                    {"id": "g1", "metric": total.key, "target": {"op": ">=", "value": 1}},
+                    {"id": "g2", "metric": shared_manual.key, "target": {"op": ">=", "value": 90}},
+                ],
+            }
+        ],
+    )
+    capture(goals, current_period(DAILY), by=admin)
+    assert "4097" in _history(admin, "y13-goals")  # the maker's own capture: 4006 + 91
+    hers = _history(alice, "y13-goals")
+    assert "4097" not in hers and "4006" not in hers
+    assert '"value": 91' in hers  # a shared hand-entered metric's history is still hers to read

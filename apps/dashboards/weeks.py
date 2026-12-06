@@ -436,6 +436,35 @@ def _per_user(dataset: str, cache: dict[str, bool]) -> bool:
     return cache[key]
 
 
+def _entries_closed(row: dict[str, Any], user: Any, same_person: bool, sources: list[str]) -> bool:
+    """A captured value over hand-entered values (``metric_entries``) follows the
+    metric's own sharing (Y1-3): a hand-entered metric the viewer can't open
+    shows no captured value (someone's personal CSAT on a shared list), and a
+    metric that sums the entries dataset itself (whose rows are the entries of
+    the metrics each reader can see) is shown only to whom it was captured as.
+    A shared hand-entered metric's history stays visible to everyone who can
+    open it."""
+    from .models import MANUAL_DATASET, Metric
+
+    if MANUAL_DATASET not in sources:
+        return False
+    metric = Metric.objects.filter(key=row.get("metric_key") or row.get("metric") or "").first()
+    if metric is None:
+        return not same_person
+    parts = (
+        list(Metric.objects.filter(key__in=[metric.numerator, metric.denominator])) if metric.is_rate else [metric]
+    )
+    for part in parts:
+        if part.dataset != MANUAL_DATASET:
+            continue
+        if part.is_manual:
+            if not part.can_view(user):
+                return True
+        elif not same_person:
+            return True
+    return False
+
+
 def _masked(rows: list[dict[str, Any]], user: Any, captured_as: Any = None) -> list[dict[str, Any]]:
     """Snapshot rows as *user* may see them. A capture is taken with someone's
     access (*captured_as*: a personal list's owner, a shared one's maker), so a
@@ -457,6 +486,10 @@ def _masked(rows: list[dict[str, Any]], user: Any, captured_as: Any = None) -> l
         if not all(_viewer_may_read(dataset, user, cache) for dataset in sources):
             row.update(value=None, display="—", status="none", status_label="No data", state="muted", gap_text="")
             row["error"], row["restricted"] = "You don't have access to this metric's data.", True
+        elif _entries_closed(row, user, same_person, sources):
+            row.update(value=None, display="—", status="none", status_label="No data", state="muted", gap_text="")
+            row["error"] = "Values entered by hand on a metric you can't open: not shown to you."
+            row["restricted"] = True
         elif not same_person and any(_per_user(dataset, cache) for dataset in sources):
             row.update(value=None, display="—", status="none", status_label="No data", state="muted", gap_text="")
             row["error"] = (

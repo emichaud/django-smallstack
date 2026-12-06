@@ -75,11 +75,13 @@ from .boards import (
     card_version,
     cell_unreadable,
     cell_value,
+    definition_unreadable,
     guard_unreadable,
     keep_hidden_cells,
     layout_version,
     make_card_unique,
     placement_counts,
+    readable_definition,
     readable_layout,
     render_cell,
     same_design,
@@ -468,6 +470,7 @@ class GoalsIndexView(LoginRequiredMixin, TemplateView):
             shown = list(apply_ordering(metric_qs, name_order, {"name"})[: self.LIVE_METRICS])
         rows = []
         for m in shown:
+            readable_definition(request.user, m)  # no filter reading they can't open (Y1-4)
             result = evaluate(m, request, period=period)
             rows.append(
                 {
@@ -1165,7 +1168,8 @@ class MetricDetailView(LoginRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
         request = self.request
-        metric = visible_or_404(Metric.objects.all(), request, key=kwargs["key"])
+        # Its definition as this reader may see it (Y1-4: no filter they can't open).
+        metric = readable_definition(request.user, visible_or_404(Metric.objects.all(), request, key=kwargs["key"]))
         period = requested_period(request)
         result = evaluate(metric, request, period=period)
         drill = None
@@ -1193,7 +1197,7 @@ class MetricDetailView(LoginRequiredMixin, TemplateView):
                 "usage": metric_usage(metric, request.user),
                 "can_edit": metric.can_edit(request.user),
                 **self.source_context(metric, period),
-                "filter_json": json.dumps(metric.filter_tree, indent=2),
+                "filter_json": "" if metric.definition_hidden else json.dumps(metric.filter_tree, indent=2),
                 "thresholds_json": json.dumps(metric.thresholds, indent=2),
                 "api_url": request.build_absolute_uri(
                     reverse("dashboards_api_metric_value", kwargs={"key": metric.key})
@@ -1287,7 +1291,7 @@ def drill_context(
         "metric": metric,
         "total": f"{drill['total']:,}",
         "source": ds.dfn.label if ds is not None else metric.dataset,
-        "reading": plain_reading(metric.filter_summary),
+        "reading": plain_reading(readable_definition(request.user, metric).filter_summary),
         "narrowed": narrowed,
         "when": period_phrase(applied) if applied else "",
     }
@@ -1569,6 +1573,23 @@ class _DeleteInModalMixin(_DeleteViewBase):
         return list(super().get_template_names())
 
 
+class ReadableDefinitionMixin:
+    """The edit page of a metric or saved card whose data the person can't open:
+    refused with the reason, as the Edit card dialog is. Its form would show the
+    stored filter (Y1-4) and could only be saved by rewriting a definition they
+    can't read."""
+
+    def get_object(self, queryset: Any = None) -> Any:
+        from apps.smallstack.exceptions import Refusal
+
+        obj = super().get_object(queryset)  # type: ignore[misc]
+        if definition_unreadable(obj, self.request.user):  # type: ignore[attr-defined]
+            raise Refusal(
+                "This draws data you can't open, so you can't edit it here. Someone who can read its data can."
+            )
+        return obj
+
+
 class MetricDeleteMixin(_DeleteInModalMixin):
     """Shows which cards and report rows the delete would break, and reports
     what ``MetricCRUDView.on_delete`` removed."""
@@ -1577,7 +1598,7 @@ class MetricDeleteMixin(_DeleteInModalMixin):
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
-        metric = self.object
+        metric = readable_definition(self.request.user, self.object)
         context["usage"] = metric_usage(metric, self.request.user)
         context["reading"] = plain_reading(metric.filter_summary)
         ds = get_dataset(metric.dataset)
@@ -1607,7 +1628,8 @@ class DashboardDeleteMixin(_DeleteInModalMixin):
         context["card_count"] = len(cells)
         context["note_count"] = len(notes)
         context["metric_count"] = len({c["metric"] for c in cells if isinstance(c.get("metric"), str)})
-        context["layout_json"] = json.dumps(self.object.layout, indent=2)
+        # The copy offered before deleting: as the deleter may read it (Z1-4).
+        context["layout_json"] = json.dumps(readable_layout(self.object.layout, self.request.user), indent=2)
         return context
 
 
@@ -1833,6 +1855,8 @@ class MetricCreateMixin:
         # Duplicate: the form opened with another metric's settings, nothing
         # saved until Save — ``?from=<key>``, any metric the person can see.
         original = Metric.objects.filter(key=self.request.GET.get("from", "").strip()).first()
+        if original is not None and definition_unreadable(original, self.request.user):
+            original = None  # a copy would carry a filter they can't open (Z1-3, as for cards)
         if original is not None and original.can_view(self.request.user):
             initial.update({field: getattr(original, field) for field in self.COPIED})
             initial["name"] = f"{original.name} (copy)"[:120]
@@ -2048,11 +2072,10 @@ class MetricCRUDView(_OwnedCRUD):
         """A metric over data the reader can't open reads without its filter (its
         values spell out that data: X1-7), marked restricted, as a dashboard's
         restricted card does. Output only."""
+        from .boards import readable_row
+
         metric = Metric.objects.filter(key=data.get("key") or "").first()
-        if metric is not None and not may_read(metric, getattr(request, "user", None)):
-            data.pop("filter_tree", None)
-            data["restricted"] = True
-        return data
+        return readable_row(getattr(request, "user", None), data, metric)
     # A list row carries the definition too, so an agent or a frontend can draw
     # (or check) metrics without one detail read each (C3-4).
     api_extra_fields = [
@@ -2064,7 +2087,11 @@ class MetricCRUDView(_OwnedCRUD):
         "numerator",
         "denominator",
     ]
-    view_mixins = {Action.CREATE: [MetricCreateMixin], Action.DELETE: [MetricDeleteMixin]}
+    view_mixins = {
+        Action.CREATE: [MetricCreateMixin],
+        Action.UPDATE: [ReadableDefinitionMixin],
+        Action.DELETE: [MetricDeleteMixin],
+    }
     displays = [MetricLibraryDisplay, TableDisplay]
     search_fields = ["name", "key", "description", "dataset", "tags"]
     ordering_fields = ["name", "key", "dataset", "updated_at"]
@@ -3152,6 +3179,8 @@ class ComponentCreateMixin:
         # Duplicate: the builder opened with another card's settings, nothing
         # saved until Save — ``?from=<key>``, any card the person can see.
         original = Component.objects.filter(key=g.get("from", "").strip()).first()
+        if original is not None and definition_unreadable(original, self.request.user):
+            original = None  # a copy would carry a definition they can't open (Y1-4)
         if original is not None and original.can_view(self.request.user):
             for field in ("description", "type", "metric", *SOURCE_KEYS, "options", "tags"):
                 initial[field] = getattr(original, field)
@@ -3160,7 +3189,7 @@ class ComponentCreateMixin:
             return initial
         key = g.get("metric", "").strip()
         metric = Metric.objects.filter(key=key).first() if key else None
-        if metric is None or not metric.can_view(self.request.user):
+        if metric is None or not metric.can_view(self.request.user) or definition_unreadable(metric, self.request.user):
             return initial
         ct = get_component_type(g.get("type", "").strip())
         if ct is not None:
@@ -3251,6 +3280,7 @@ class ComponentCRUDView(_OwnedCRUD):
     url_base = "dashboards/components"
     view_mixins = {
         Action.CREATE: [ComponentCreateMixin],
+        Action.UPDATE: [ReadableDefinitionMixin],
         Action.LIST: [ComponentListMixin],
         Action.DELETE: [ComponentDeleteMixin],
     }
@@ -3268,14 +3298,10 @@ class ComponentCRUDView(_OwnedCRUD):
     def api_row_for(cls, request: HttpRequest, data: dict[str, Any]) -> dict[str, Any]:
         """A saved card over data the reader can't open reads like a restricted
         card: no filter, no options (X1-7). Output only."""
-        from .boards import cell_unreadable
+        from .boards import readable_row
 
         component = Component.objects.filter(key=data.get("key") or "").first()
-        if component is not None and cell_unreadable(component.as_cell(), getattr(request, "user", None)):
-            data.pop("filter_tree", None)
-            data.pop("options", None)
-            data["restricted"] = True
-        return data
+        return readable_row(getattr(request, "user", None), data, component)
 
     mcp_singular = "component"
     mcp_plural = "components"

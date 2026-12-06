@@ -237,7 +237,43 @@ def is_empty(tree: object) -> bool:
 _VALUE_REQUIRED = "a value is required (to match empty values use op 'isnull', \"is empty\" in the condition builder)"
 
 class _Bad(Exception):
-    """Internal: a value couldn't be coerced (message is the reason)."""
+    """Internal: a value couldn't be coerced (message is the reason). ``key``
+    is the leaf key the problem is in (``value``, or ``value2``)."""
+
+    def __init__(self, message: str, key: str = "value") -> None:
+        super().__init__(message)
+        self.key = key
+
+
+def _blank(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _missing_value(op: str, value: Any, value2: Any) -> Optional[_Bad]:
+    """The problem with a leaf that lacks what its operator needs, in that
+    operator's words (None when nothing is missing). ``=``/``!=`` keep the
+    "use isnull to match empty" hint; the rest say what they compare with."""
+    if op == "between":
+        if _blank(value):
+            return _Bad("between needs a first value (value) and a second (value2), both included")
+        if _blank(value2):
+            return _Bad("between needs a second value: value2 (both ends are included)", key="value2")
+        return None
+    if op == "in":
+        if not isinstance(value, list) or not value:
+            return _Bad("'in' needs a non-empty list of values")
+        if any(_blank(v) for v in value):
+            return _Bad("'in' has a blank value in its list (to match empty values use op 'isnull')")
+        return None
+    if not _blank(value):
+        return None
+    if op in _CMP_LOOKUP:
+        return _Bad(f"{op!r} needs a value to compare with")
+    if op == "period":
+        return _Bad("period needs a period key, such as mtd, last_30 or this_year")
+    if op == "contains":
+        return _Bad("contains needs the text to look for (to match empty values use op 'isnull')")
+    return _Bad(_VALUE_REQUIRED)
 
 
 def _coerce(value: Any, col_type: str) -> Any:
@@ -456,7 +492,7 @@ class _Compiler:
         try:
             return self.condition(field, col_type, op, node.get("value"), node.get("value2"))
         except _Bad as exc:
-            self.problems.append(f"{where}.value: {exc}")
+            self.problems.append(f"{where}.{exc.key}: {exc}")
             return None
 
     def value(self, field: str, col_type: str, value: Any) -> Any:
@@ -476,6 +512,9 @@ class _Compiler:
             raise _Bad(f"{value!r} isn't a value {field!r} can hold ({reason})") from None
 
     def condition(self, field: str, col_type: str, op: str, value: Any, value2: Any) -> Q:
+        missing = None if op == "isnull" else _missing_value(op, value, value2)
+        if missing is not None:
+            raise missing
         if op != "isnull" and EMPTY_VALUE in (value if isinstance(value, list) else [value, value2]):
             raise _Bad(
                 f"{EMPTY_VALUE!r} is a dropdown's (empty) choice, not a value; "

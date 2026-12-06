@@ -35,6 +35,9 @@ Key + flags reference:
 | `filterable` | Restrict which columns MAY be filtered (default: all). *(The old `filters=` decorator kwarg is a deprecated alias — still works, warns.)* |
 | `columns` | Override the column list — needed only for annotations (see [Computed columns](#computed-columns)) |
 | `measures` | Declared ratio measures `[(name, numerator, denominator, fmt)]` computed as sum/sum (see [Declared ratio measures](#declared-ratio-measures)) |
+| `free_text` | Filterable columns that hold free text (a message, a note, an error): always a "contains…" text box, never probed for a dropdown. A model `TextField` counts as free text without being listed |
+| `search_labels` | For a link column past the 100-row dropdown ceiling, the linked model's fields its label is made of (`{"depot": ["name"]}`), to narrow the type-to-find search in the database; a match is always checked against the label itself |
+| `per_user` | Whether the rows depend on who asks. Unset, it is assumed for any dataset whose function takes `request`; declare `per_user=False` when the rows are the same for everyone who may read them |
 
 > **`filterable` (declaration) vs `filters` (runtime) — two different things.** `@dataset(filterable=["status"])` says *which* columns may be filtered. `ds.rows(filters={"status": "open"})` passes the *active* filter values. The runtime `filters=` on `rows()/series()/scalar()` keeps its name.
 

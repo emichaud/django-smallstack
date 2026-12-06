@@ -554,12 +554,19 @@ class Metric(OwnedModel):
         ds = get_dataset(self.dataset) if self.measure else None
         return ds.column_label(self.measure).lower() if ds is not None else self.measure
 
+    #: Set (per instance, never stored) by ``boards.readable_definition`` for a
+    #: reader who can't open the data: the filter's reading and its JSON are not
+    #: shown to them on any page (X1-7 / Y1-4).
+    definition_hidden: bool = False
+
     @property
     def filter_summary(self) -> str:
         """The filter's one-line reading ("Status = open AND Created: MTD")."""
         from apps.datasets.core import get_dataset
         from apps.datasets.filter_tree import describe_filter_tree
 
+        if self.definition_hidden:
+            return HIDDEN_READING
         if self.is_manual:
             return "Entered by hand"
         if self.is_rate:
@@ -915,6 +922,9 @@ class Dashboard(OwnedModel):
 
 
 _PLACEMENT = ("x", "y", "w", "h")
+
+#: What a metric's filter reads as for someone who can't open its data.
+HIDDEN_READING = "Its filter isn't shown: you can't open this data"
 #: What a card stored with a problem may still change without the problem
 #: blocking the write: where it sits, and its title (X2-9).
 _FORGIVEN = (*_PLACEMENT, "title")

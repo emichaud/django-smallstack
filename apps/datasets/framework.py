@@ -64,6 +64,7 @@ def framework_dataset(
     link: Any = None,
     required_permission: Any = None,
     per_user: Optional[bool] = None,
+    free_text: Optional[list[str]] = None,
 ) -> Callable[[F], F]:
     """``@dataset`` with the framework conventions applied.
 
@@ -76,7 +77,8 @@ def framework_dataset(
     ``@dataset`` — leave it unset to link rows to the model's CRUDView page.
     ``required_permission`` is passed through too: it gates every surface of
     the dataset (REST, browse, MCP, metrics, calendars). So is ``per_user``
-    (whether the rows differ by who asks; see ``registry.rows_per_user``).
+    (whether the rows differ by who asks; see ``registry.rows_per_user``),
+    and ``free_text`` (filterable columns that are a text box, never probed).
     """
     if not is_framework_dataset(key):
         raise ValueError(f"framework dataset key must start with {FRAMEWORK_PREFIX!r}: {key!r}")
@@ -103,6 +105,7 @@ def framework_dataset(
         link=link,
         required_permission=required_permission,
         per_user=per_user,
+        free_text=free_text,
     )
 
     def decorate(fn: F) -> F:

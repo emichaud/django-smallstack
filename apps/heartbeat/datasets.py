@@ -18,7 +18,9 @@ from .models import Heartbeat, HeartbeatDaily, MaintenanceWindow
         "maintenance window."
     ),
     columns=["monitor_key", "timestamp", "status", "response_time_ms", "maintenance", "note"],
-    filterable=["monitor_key", "timestamp", "status", "maintenance"],
+    # Free text (eval 49 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=["monitor_key", "timestamp", "status", "maintenance", "note"],
+    free_text=["note"],
 )
 def heartbeats() -> QuerySet[Heartbeat]:
     return Heartbeat.objects.all()
@@ -54,7 +56,9 @@ def heartbeat_daily() -> QuerySet[HeartbeatDaily]:
         "Declared maintenance windows per monitor, with their span and whether they are excluded from SLA math."
     ),
     columns=["monitor_key", "title", "start", "end", "exclude_from_sla", "created_at"],
-    filterable=["monitor_key", "start", "end", "exclude_from_sla", "created_at"],
+    # Free text (eval 49 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=["monitor_key", "start", "end", "exclude_from_sla", "created_at", "title"],
+    free_text=["title"],
 )
 def maintenance_windows() -> QuerySet[MaintenanceWindow]:
     return MaintenanceWindow.objects.all()

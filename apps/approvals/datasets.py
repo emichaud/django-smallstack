@@ -31,7 +31,9 @@ from .permissions import viewable_requests
         "expires_at",
         "updated_at",
     ],
-    filterable=["created_at", "kind", "requested_by", "status", "decided_by", "decided_at", "expires_at"],
+    # Free text (eval 49 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=["created_at", "kind", "requested_by", "status", "decided_by", "decided_at", "expires_at", "title"],
+    free_text=["title"],
     # A kind's view_permission narrows the rows between staff members, so a
     # count captured as one of them is theirs alone (X1-3).
     per_user=True,
