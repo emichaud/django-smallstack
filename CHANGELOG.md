@@ -61,6 +61,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - The card routes' OpenAPI entries describe their responses and the filter grammar.
 - `apps.smallstack.exceptions.Conflict`: raised by a write whose row changed since it was read; REST answers 409 and MCP `conflict`.
 - `CRUDView.api_update_responses` adds a view's own refusals to its PUT/PATCH OpenAPI.
+- `apps/smallstack/tests/browser_support.py`: the shared "page is quiet" helper for browser tests (`COUNT_REQUESTS`, `Quiet.settle()` before the test touches the database, `Quiet.stop()` at teardown).
 
 ### Changed
 - **Datasets REST: unknown filter keys are refused for API callers.** A Bearer caller, or one sending `Accept: application/json`, gets a 400 naming a filter key the dataset doesn't take (`notes__isnull`, `status__in`, a typo) or a value its choices column can never hold; MCP refuses the latter too. A browser following a link is still tolerated.
@@ -144,6 +145,8 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - The Edit card dialog keeps everything typed (including a card's dataset and filter) after a conflict or a refusal, so Save again works. It moves focus to the reason, and says so when the card was removed meanwhile.
 - The card menu doesn't offer Edit card on a card whose data you can't open.
 - A dashboard's own card whose stored filter the newer rules refuse can be retitled, as well as moved or resized.
+- Reopening a modal that loads its content (Make a metric, on the dataset browser) shows "Loading…" until the new content arrives, not the form you left. Typing right away no longer goes into the old form and gets lost.
+- The wavy underline that marks a stored value the builder doesn't recognise is readable (3:1) on the high-contrast light palette.
 
 ## [0.34.1] - 2026-12-05
 
