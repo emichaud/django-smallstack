@@ -5,7 +5,8 @@ Its filter now advertises ``schema()["filters"][…]["search"]``, a JSON
 endpoint the condition builder and the browse box query as you type. Every
 test drives that endpoint over HTTP, as the page does: who may ask, what it
 may list (only rows the dataset's rows reference *for this viewer*), never a
-secret column, and a cap on the answer.
+secret column, and a cap on the answer. It matches the label it returns
+(and the id), never another column of the linked row.
 """
 
 from __future__ import annotations
@@ -75,12 +76,12 @@ def test_search_finds_linked_rows_by_name_and_reads_ids_back(client, mine_ds):
     client.force_login(admin)
     resp = _search(client, q="ALICE")
     assert resp.status_code == 200
-    assert resp.json() == {"results": [{"value": str(alice.pk), "label": str(alice)}]}
+    assert resp.json() == {"results": [{"value": str(alice.pk), "label": str(alice)}], "partial": False}
     # By id too (a typed number), and ?id= reads labels back for stored ids.
     assert [r["value"] for r in _search(client, q=str(bob.pk)).json()["results"]] == [str(bob.pk)]
     got = _search(client, id=f"{alice.pk},{bob.pk}").json()["results"]
     assert {r["value"]: r["label"] for r in got} == {str(alice.pk): str(alice), str(bob.pk): str(bob)}
-    assert _search(client, q="").json() == {"results": []}
+    assert _search(client, q="").json()["results"] == []
 
 
 def test_search_lists_only_rows_the_viewers_rows_reference(client, mine_ds):
@@ -93,7 +94,7 @@ def test_search_lists_only_rows_the_viewers_rows_reference(client, mine_ds):
     _log(other)
     client.force_login(viewer)
     assert [r["label"] for r in _search(client, q="_w").json()["results"]] == [str(viewer)]
-    assert _search(client, id=str(other.pk)).json() == {"results": []}
+    assert _search(client, id=str(other.pk)).json()["results"] == []
 
 
 def test_a_secret_column_is_never_searched(client, mine_ds):
@@ -101,7 +102,7 @@ def test_a_secret_column_is_never_searched(client, mine_ds):
     _log(admin)
     client.force_login(admin)
     hashed = User.objects.get(pk=admin.pk).password
-    assert hashed and _search(client, q=hashed[:8]).json() == {"results": []}
+    assert hashed and _search(client, q=hashed[:8]).json()["results"] == []
 
 
 def test_the_answer_is_capped(client, mine_ds):
@@ -135,3 +136,47 @@ def test_who_may_ask(client, mine_ds):
     client.force_login(admin)
     assert _search(client, field="method", q="GET").status_code == 400
     assert _search(client, field="path", q="x").status_code == 400
+
+
+def test_only_what_is_shown_can_match(client, mine_ds):
+    """A search must not be an oracle: typing part of a hidden column (an
+    email) would confirm what it holds although only the label comes back.
+    It matches the label the viewer is shown, and the id, nothing else."""
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    zed = User.objects.create_user("zed_w", password="pw", email="quixotic.mailbox@example.org")
+    _log(zed)
+    client.force_login(admin)
+    assert "mailbox" not in str(zed)
+    for part in ("quixotic", "mailbox", "example.org"):
+        assert _search(client, q=part).json()["results"] == [], part
+    assert [r["value"] for r in _search(client, q="zed").json()["results"]] == [str(zed.pk)]
+
+
+def test_declared_label_fields_narrow_but_never_widen(client, db):
+    """search_labels names the fields a label is made of, so the database
+    narrows the rows read; each match is still checked against its label, so a
+    hidden field declared by mistake can't be searched either."""
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    zed = User.objects.create_user("zed_w", password="pw", email="quixotic.mailbox@example.org")
+    _log(zed)
+
+    @dataset(KEY, filterable=["user"], search_labels={"user": ["username", "email"]})
+    def _ds(request=None):
+        return RequestLog.objects.all()
+
+    try:
+        client.force_login(admin)
+        assert [r["label"] for r in _search(client, q="ZED").json()["results"]] == [str(zed)]
+        assert _search(client, q="mailbox").json()["results"] == []
+    finally:
+        unregister(KEY)
+
+
+def test_a_long_table_says_the_answer_is_partial(client, mine_ds, monkeypatch):
+    admin = User.objects.create_superuser("fk_admin", "a@example.com", "pw")
+    for i in range(5):
+        _log(User.objects.create_user(f"row{i}", password="pw"))
+    monkeypatch.setattr(core.Dataset, "RELATED_SCAN_MAX", 3)
+    client.force_login(admin)
+    answer = _search(client, q="row4").json()
+    assert answer["partial"] is True

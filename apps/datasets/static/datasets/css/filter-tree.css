@@ -183,7 +183,9 @@
 .ft-chips .ft-other { flex: 0 1 9rem; min-width: 6rem; width: 9rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }
 
 /* A linked row found by its name: a combobox and its list of matches. */
-.ft-combo { position: relative; display: inline-flex; }
+.ft-combo { position: relative; display: inline-flex; flex-wrap: wrap; }
+.ft-combo-more { flex-basis: 100%; margin: 2px 0 0; font-size: 0.75rem; color: var(--text-muted); }
+.ft-combo-more[hidden] { display: none; }
 .ft-values > .ft-combo, .ft-fk-many > .ft-combo { flex: 1 1 14rem; min-width: 10rem; }
 .ft-leaf .ft-cond .ft-combo > input { width: 100%; }
 .ft-combo-list {

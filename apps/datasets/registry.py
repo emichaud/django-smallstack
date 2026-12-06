@@ -88,6 +88,11 @@ class DatasetDef:
     # its maker) is then never shown to another. None = guessed: any dataset
     # whose fn takes the request (see :func:`rows_per_user`).
     per_user: Optional[bool] = None
+    # For a foreign-key column past the dropdown ceiling, the linked model's
+    # fields its label (``str()``) is made of: ``{"depot": ["name"]}``. Only
+    # narrows the search in the database; a match is always checked against
+    # the label itself, so nothing the viewer isn't shown can match.
+    search_labels: Optional[dict] = None
 
     def __post_init__(self) -> None:
         if not self.label:
@@ -137,6 +142,7 @@ def dataset(
     required_permission: PermissionGate | None = None,
     wider_than_view: bool = False,
     per_user: Optional[bool] = None,
+    search_labels: Optional[dict] = None,
 ) -> Callable[[Callable], Callable]:
     """Decorator: register a function returning a QuerySet as a named dataset.
 
@@ -215,6 +221,7 @@ def dataset(
                 required_permission=required_permission,
                 wider_than_view=wider_than_view,
                 per_user=per_user,
+                search_labels=search_labels,
             )
         )
         return fn

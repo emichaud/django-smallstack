@@ -913,9 +913,9 @@ class Dataset:
 
     #: Most matches one search answers with.
     RELATED_SEARCH_MAX = 20
-    #: Text columns of a linked model never searched: a typed prefix must not
-    #: be a way to read a secret one character at a time.
-    _UNSEARCHABLE = ("password", "token", "secret", "hash", "key", "salt", "otp")
+    #: Most linked rows one search reads to compare labels (beyond it the
+    #: answer says ``partial``: type more, or declare ``search_labels``).
+    RELATED_SCAN_MAX = 5000
 
     def related_search_url(self, name: str) -> str:
         from django.urls import reverse
@@ -930,14 +930,20 @@ class Dataset:
         ids: list[str] | None = None,
         request: HttpRequest | None = None,
         limit: int = RELATED_SEARCH_MAX,
-    ) -> list[dict[str, str]]:
-        """Rows a foreign-key column *name* links to, as ``[{value, label}]``:
-        those whose text columns contain *q* (or whose id is *q*), or those
-        with the given *ids*. Only rows this dataset's rows reference for the
-        viewer (``_queryset(request)``), so it lists nothing the viewer's
-        dropdown wouldn't. ``ValueError`` when *name* isn't a filterable
+    ) -> dict[str, Any]:
+        """Rows a foreign-key column *name* links to, as
+        ``{"results": [{value, label}], "partial": bool}``: those whose label
+        (``str()``, what the viewer is shown) contains *q*, or whose id is *q*;
+        or those with the given *ids*. Only rows this dataset's rows reference
+        for the viewer (``_queryset(request)``).
+
+        **It matches what it returns and nothing else**: never a column of the
+        linked row that isn't in its label (an email, a phone), which would let
+        typing confirm a hidden value. ``search_labels`` (the fields a label is
+        made of) only narrows the rows read; each is still checked against its
+        label. Without it, up to ``RELATED_SCAN_MAX`` linked rows are read; past
+        that ``partial`` is true. ``ValueError`` when *name* isn't a filterable
         foreign key."""
-        from django.db import models as _m
         from django.db.models import Q
 
         if name not in self.fk_column_names() or name not in self.filter_field_names():
@@ -945,30 +951,40 @@ class Dataset:
         field = self.model._meta.get_field(name)
         related = field.related_model
         assert related is not None
-        rows = self._queryset(request)
-        referenced = rows.exclude(**{f"{name}__isnull": True}).values(name)
-        found = related._default_manager.filter(pk__in=referenced)
+        referenced = self._queryset(request).exclude(**{f"{name}__isnull": True}).values(name)
+        found = related._default_manager.filter(pk__in=referenced).order_by("pk")
         limit = max(1, min(int(limit), self.RELATED_SEARCH_MAX))
         if ids is not None:
-            found = found.filter(pk__in=[i for i in ids if i][: self.RELATED_SEARCH_MAX])
-        else:
-            q = q.strip()
-            if not q:
-                return []
-            match = Q()
-            for f in related._meta.concrete_fields:
-                low = f.name.lower()
-                if isinstance(f, (_m.CharField, _m.TextField)) and not any(w in low for w in self._UNSEARCHABLE):
-                    match |= Q(**{f"{f.name}__icontains": q})
-            try:
-                match |= Q(pk=related._meta.pk.to_python(q))
-            except Exception:  # noqa: BLE001 — not an id: match by text only
-                pass
-            if not match:
-                return []
-            found = found.filter(match)
-        out = [{"value": str(obj.pk), "label": str(obj)} for obj in found.order_by("pk")[:limit]]
-        return sorted(out, key=lambda r: r["label"].casefold())
+            rows = found.filter(pk__in=[i for i in ids if i][: self.RELATED_SEARCH_MAX])
+            return {"results": [{"value": str(o.pk), "label": str(o)} for o in rows], "partial": False}
+        q = q.strip()
+        if not q:
+            return {"results": [], "partial": False}
+        try:
+            exact_pk = str(related._meta.pk.to_python(q))
+        except Exception:  # noqa: BLE001 — not an id
+            exact_pk = None
+        label_fields = (self.dfn.search_labels or {}).get(name)
+        if label_fields:
+            narrow = Q()
+            for f in label_fields:
+                narrow |= Q(**{f"{f}__icontains": q})
+            if exact_pk is not None:
+                narrow |= Q(pk=exact_pk)
+            found = found.filter(narrow)
+        needle = q.casefold()
+        out: list[dict[str, str]] = []
+        partial = False
+        for n, obj in enumerate(found.iterator(chunk_size=500)):
+            if n >= self.RELATED_SCAN_MAX:
+                partial = True
+                break
+            label = str(obj)
+            if needle in label.casefold() or str(obj.pk) == exact_pk:
+                out.append({"value": str(obj.pk), "label": label})
+                if len(out) >= limit:
+                    break
+        return {"results": sorted(out, key=lambda r: r["label"].casefold()), "partial": partial}
 
     def _computed_filter_meta(self, name: str) -> dict | None:
         """Filter-widget metadata for a COMPUTED (annotated) column.

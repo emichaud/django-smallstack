@@ -598,7 +598,9 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
 class DatasetFilterSearchView(View):
     """``GET /smallstack/datasets/browse/<key>/search/<field>/?q=…`` (or
     ``?id=3,7``): the rows a foreign-key filter can pick, by name, as JSON
-    ``{"results": [{"value", "label"}]}``, at most ``RELATED_SEARCH_MAX``.
+    ``{"results": [{"value", "label"}], "partial": bool}``, at most
+    ``RELATED_SEARCH_MAX``. It matches the label it returns (and the id),
+    never another column of the linked row.
 
     For a link past the dropdown ceiling (schema ``"search"``): the condition
     builder and the browse box type part of a name, pick a row, store its id.
@@ -617,7 +619,7 @@ class DatasetFilterSearchView(View):
             return JsonResponse({"error": f"unknown dataset {key!r}"}, status=404)
         raw_ids = request.GET.get("id")
         try:
-            results = ds.related_search(
+            answer = ds.related_search(
                 field,
                 request.GET.get("q", "")[:100],
                 ids=raw_ids.split(",") if raw_ids is not None else None,
@@ -625,4 +627,4 @@ class DatasetFilterSearchView(View):
             )
         except ValueError as exc:
             return JsonResponse({"error": str(exc)}, status=400)
-        return JsonResponse({"results": results})
+        return JsonResponse(answer)

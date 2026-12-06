@@ -340,7 +340,11 @@
         var q = Object.keys(params).map(function (k) { return k + "=" + encodeURIComponent(params[k]); }).join("&");
         return fetch(url + (url.indexOf("?") < 0 ? "?" : "&") + q, { credentials: "same-origin", headers: { Accept: "application/json" } })
             .then(function (r) { return r.ok ? r.json() : { results: [] }; })
-            .then(function (d) { return d.results || []; }, function () { return []; });
+            .then(function (d) {
+                var rows = d.results || [];
+                rows.partial = !!d.partial;  // more rows than one search reads
+                return rows;
+            }, function () { return []; });
     }
     function labelsFor(url, ids) {
         ids = ids.filter(function (v) { return v !== "" && v != null; }).map(String);
@@ -360,6 +364,8 @@
         var list = el("ul", { class: "ft-combo-list", role: "listbox", id: id + "-list", "aria-label": opts.label + ": matches" });
         list.hidden = true;
         var status = el("span", { class: "sr-only", role: "status" });
+        var more = el("span", { class: "ft-combo-more" }, "Not every row was searched: type more of the name.");
+        more.hidden = true;
         var rows = [], active = -1, picked = opts.picked || "", timer = null, seq = 0;
         input.value = opts.text || "";
         function close() {
@@ -396,7 +402,9 @@
             var open = found.length > 0;
             list.hidden = !open;
             input.setAttribute("aria-expanded", String(open));
-            status.textContent = found.length ? found.length + (found.length === 1 ? " match" : " matches") : "No matches";
+            status.textContent = (found.length ? found.length + (found.length === 1 ? " match" : " matches") : "No matches") +
+                (found.partial ? ". Not every row was searched: type more of the name." : "");
+            more.hidden = !found.partial;
             mark(open ? 0 : -1);
         }
         function search() {
@@ -434,7 +442,7 @@
                 if (picked && opts.onClear) { picked = ""; opts.onClear(); }
             } else input.value = picked;
         });
-        wrap.appendChild(input); wrap.appendChild(list); wrap.appendChild(status);
+        wrap.appendChild(input); wrap.appendChild(list); wrap.appendChild(status); wrap.appendChild(more);
         wrap.ftInput = input;
         wrap.ftSetText = function (t) { picked = t; if (document.activeElement !== input) input.value = t; };
         return wrap;
