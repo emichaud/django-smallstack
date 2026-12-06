@@ -1628,7 +1628,8 @@ class DashboardDeleteMixin(_DeleteInModalMixin):
         context["card_count"] = len(cells)
         context["note_count"] = len(notes)
         context["metric_count"] = len({c["metric"] for c in cells if isinstance(c.get("metric"), str)})
-        context["layout_json"] = json.dumps(self.object.layout, indent=2)
+        # The copy offered before deleting: as the deleter may read it (Z1-4).
+        context["layout_json"] = json.dumps(readable_layout(self.object.layout, self.request.user), indent=2)
         return context
 
 
@@ -1854,6 +1855,8 @@ class MetricCreateMixin:
         # Duplicate: the form opened with another metric's settings, nothing
         # saved until Save — ``?from=<key>``, any metric the person can see.
         original = Metric.objects.filter(key=self.request.GET.get("from", "").strip()).first()
+        if original is not None and definition_unreadable(original, self.request.user):
+            original = None  # a copy would carry a filter they can't open (Z1-3, as for cards)
         if original is not None and original.can_view(self.request.user):
             initial.update({field: getattr(original, field) for field in self.COPIED})
             initial["name"] = f"{original.name} (copy)"[:120]

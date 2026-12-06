@@ -329,6 +329,176 @@
         return sel;
     }
 
+
+    // -- a linked row found by its name (schema "search", T2-9) ---------------
+    // A combobox (ARIA 1.2 list autocomplete): type part of a name, ↓/↑ move
+    // through the matches, Enter picks, Escape closes (then restores the
+    // picked name). The value stays the row's id; its name is looked up
+    // through the same endpoint (?id=) to draw it.
+    var comboSeq = 0;
+    function fetchRows(url, params) {
+        var q = Object.keys(params).map(function (k) { return k + "=" + encodeURIComponent(params[k]); }).join("&");
+        return fetch(url + (url.indexOf("?") < 0 ? "?" : "&") + q, { credentials: "same-origin", headers: { Accept: "application/json" } })
+            .then(function (r) { return r.ok ? r.json() : { results: [] }; })
+            .then(function (d) {
+                var rows = d.results || [];
+                rows.partial = !!d.partial;  // more rows than one search reads
+                return rows;
+            }, function () { return []; });
+    }
+    function labelsFor(url, ids) {
+        ids = ids.filter(function (v) { return v !== "" && v != null; }).map(String);
+        if (!ids.length) return Promise.resolve({});
+        return fetchRows(url, { id: ids.join(",") }).then(function (rows) {
+            var out = {};
+            rows.forEach(function (r) { out[String(r.value)] = r.label; });
+            return out;
+        });
+    }
+    function combobox(opts) {
+        var id = "ft-combo-" + (++comboSeq);
+        var wrap = el("span", { class: "ft-combo" });
+        var input = el("input", { type: "text", class: "vTextField", role: "combobox", "aria-autocomplete": "list",
+            "aria-expanded": "false", "aria-controls": id + "-list", autocomplete: "off", "aria-label": opts.label,
+            placeholder: opts.placeholder || "type part of a name…", "data-ft-role": opts.role || "value" });
+        var list = el("ul", { class: "ft-combo-list", role: "listbox", id: id + "-list", "aria-label": opts.label + ": matches" });
+        list.hidden = true;
+        var status = el("span", { class: "sr-only", role: "status" });
+        var more = el("span", { class: "ft-combo-more" }, "Not every row was searched: type more of the name.");
+        more.hidden = true;
+        var rows = [], active = -1, picked = opts.picked || "", timer = null, seq = 0;
+        input.value = opts.text || "";
+        function close() {
+            list.hidden = true; input.setAttribute("aria-expanded", "false");
+            input.removeAttribute("aria-activedescendant"); active = -1;
+        }
+        function mark(i) {
+            active = i;
+            Array.prototype.forEach.call(list.children, function (li, n) {
+                li.setAttribute("aria-selected", String(n === i));
+            });
+            if (i >= 0 && list.children[i]) {
+                input.setAttribute("aria-activedescendant", list.children[i].id);
+                list.children[i].scrollIntoView({ block: "nearest" });
+            } else input.removeAttribute("aria-activedescendant");
+        }
+        function pick(i) {
+            var r = rows[i];
+            if (!r) return;
+            picked = r.label;
+            input.value = opts.keepText === false ? "" : r.label;
+            close();
+            opts.onPick(r.value, r.label);
+        }
+        function draw(found) {
+            rows = found;
+            list.textContent = "";
+            found.forEach(function (r, n) {
+                var li = el("li", { role: "option", id: id + "-" + n, "aria-selected": "false" }, r.label);
+                // mousedown, not click: the input keeps focus (and doesn't blur-close first).
+                li.addEventListener("mousedown", function (e) { e.preventDefault(); pick(n); });
+                list.appendChild(li);
+            });
+            var open = found.length > 0;
+            list.hidden = !open;
+            input.setAttribute("aria-expanded", String(open));
+            status.textContent = (found.length ? found.length + (found.length === 1 ? " match" : " matches") : "No matches") +
+                (found.partial ? ". Not every row was searched: type more of the name." : "");
+            more.hidden = !found.partial;
+            mark(open ? 0 : -1);
+        }
+        function search() {
+            var q = input.value.trim(), mine = ++seq;
+            if (!q) { draw([]); status.textContent = ""; return; }
+            fetchRows(opts.url, { q: q }).then(function (found) { if (mine === seq) draw(found); });
+        }
+        input.addEventListener("input", function () {
+            clearTimeout(timer);
+            timer = setTimeout(search, 200);
+        });
+        input.addEventListener("keydown", function (e) {
+            if (e.key === "ArrowDown") {
+                e.preventDefault();
+                if (list.hidden) search(); else mark(Math.min(active + 1, rows.length - 1));
+            } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                if (!list.hidden) mark(Math.max(active - 1, 0));
+            } else if (e.key === "Enter") {
+                e.preventDefault();  // never submits the form
+                if (!list.hidden && active >= 0) pick(active);
+            } else if (e.key === "Escape") {
+                if (!list.hidden) { e.preventDefault(); e.stopPropagation(); close(); }
+                else if (opts.keepText !== false) input.value = picked;
+            }
+        });
+        // Its own text isn't a value: the page hears a pick (onPick), not a typed name.
+        input.addEventListener("change", function (e) { e.stopPropagation(); });
+        input.addEventListener("blur", function () {
+            close();
+            if (opts.keepText === false) { input.value = ""; return; }
+            // Emptied and left: no row. Left with half a name: the picked row
+            // stays, and shows (text that means nothing isn't a value).
+            if (!input.value.trim()) {
+                if (picked && opts.onClear) { picked = ""; opts.onClear(); }
+            } else input.value = picked;
+        });
+        wrap.appendChild(input); wrap.appendChild(list); wrap.appendChild(status); wrap.appendChild(more);
+        wrap.ftInput = input;
+        wrap.ftSetText = function (t) { picked = t; if (document.activeElement !== input) input.value = t; };
+        return wrap;
+    }
+
+    // One linked row (is / is not).
+    function fkOne(f, value, onChange, name) {
+        var c = combobox({ url: f.search, label: name, onPick: function (v) { onChange(coerce(f, v)); },
+            onClear: function () { onChange(""); } });
+        if (value !== "" && value != null) {
+            c.ftSetText("#" + value);
+            labelsFor(f.search, [value]).then(function (m) {
+                c.ftSetText(m[String(value)] || String(value) + " (not a value)");
+            });
+        }
+        return c;
+    }
+
+    // Any of several linked rows: the picked ones as removable chips, and a
+    // combobox that adds one.
+    function fkMany(f, value, onChange, name) {
+        var picked = (Array.isArray(value) ? value : (value === "" || value == null ? [] : [value])).map(String);
+        var labels = {};
+        var box = el("span", { class: "ft-fk-many" });
+        var chips = el("span", { class: "ft-chips", role: "group", "aria-label": name + ": picked" });
+        function emit() { onChange(picked.map(function (v) { return coerce(f, v); })); }
+        function drawChips() {
+            chips.textContent = "";
+            picked.forEach(function (v) {
+                var text = labels[v] || "#" + v;
+                var b = el("button", { type: "button", class: "ft-fk-chip", "aria-label": "Remove " + text, title: "Remove " + text,
+                    "data-ft-role": "value:" + v }, text + " ✕");
+                b.addEventListener("click", function () {
+                    picked.splice(picked.indexOf(v), 1);
+                    drawChips(); emit();
+                    c.ftInput.focus();
+                });
+                chips.appendChild(b);
+            });
+        }
+        var c = combobox({ url: f.search, label: name + ": add one", keepText: false, role: "value",
+            onPick: function (v, label) {
+                v = String(v);
+                labels[v] = label;
+                if (picked.indexOf(v) < 0) picked.push(v);
+                drawChips(); emit();
+            } });
+        box.appendChild(chips); box.appendChild(c);
+        drawChips();
+        labelsFor(f.search, picked).then(function (m) {
+            picked.forEach(function (v) { labels[v] = m[v] || v + " (not a value)"; });
+            drawChips();
+        });
+        return box;
+    }
+
     function valueControl(f, op, value, onChange, name, redraw) {
         var t = f ? f.column_type : "string";
         if (op === "isnull") return el("span", { class: "ft-none" });  // the operator says it all
@@ -359,8 +529,11 @@
             c.addEventListener("change", function () { onChange(coerce(f, c.value)); });
             return c;
         }
-        // A link to a table too big to list: its row id, said in words.
+        // A link to a table too big to list: found by name when the schema
+        // offers a search, else its row id, said in words.
         var fk = t === "fk";
+        if (fk && f.search && (op === "=" || op === "!=")) return fkOne(f, value, onChange, name);
+        if (fk && f.search && op === "in") return fkMany(f, value, onChange, name);
         if (op === "in") {
             var i = el("input", { type: "text", class: "vTextField", placeholder: fk ? "row ids: 3, 7, 12" : "a, b, c",
                 "aria-label": name + (fk ? ", row ids, comma separated" : ", comma separated"), "data-ft-role": "value" });
@@ -392,12 +565,13 @@
         var t = f && f.column_type;
         var later = " Until then this condition is left out.";
         // A link to a table too big to list: say what to type, before anything else.
-        if (t === "fk" && !(f.choices || []).some(function (c) { return c[0] !== ""; }) && node.op !== "isnull") {
+        if (t === "fk" && !f.search && !(f.choices || []).some(function (c) { return c[0] !== ""; }) && node.op !== "isnull") {
             return [labelOf(f) + " links to another table: enter the linked row's id (its number), not its name." +
                 (unfinished(node) ? later : ""), ""];
         }
         if (unfinished(node)) {
-            var what = node.op === "in" ? "Pick at least one value"
+            var what = (t === "fk" && f.search) ? "Type part of a name and pick " + (node.op === "in" ? "at least one" : "one")
+                : node.op === "in" ? "Pick at least one value"
                 : (t === "date" || t === "datetime") ? (node.op === "between" ? "Pick both days" : "Pick a day")
                 : node.op === "between" ? "Fill in both ends" : "Give it a value";
             return [what + ":" + later.replace(" Until", " until"), ""];
@@ -723,5 +897,5 @@
         return editor;
     }
 
-    window.SmallStackFilterTree = { create: create, OP_LABELS: OP_LABELS };
+    window.SmallStackFilterTree = { create: create, OP_LABELS: OP_LABELS, combobox: combobox, labelsFor: labelsFor };
 })();

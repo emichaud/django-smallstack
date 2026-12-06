@@ -35,6 +35,9 @@ Key + flags reference:
 | `filterable` | Restrict which columns MAY be filtered (default: all). *(The old `filters=` decorator kwarg is a deprecated alias — still works, warns.)* |
 | `columns` | Override the column list — needed only for annotations (see [Computed columns](#computed-columns)) |
 | `measures` | Declared ratio measures `[(name, numerator, denominator, fmt)]` computed as sum/sum (see [Declared ratio measures](#declared-ratio-measures)) |
+| `free_text` | Filterable columns that hold free text (a message, a note, an error): always a "contains…" text box, never probed for a dropdown. A model `TextField` counts as free text without being listed |
+| `search_labels` | For a link column past the 100-row dropdown ceiling, the linked model's fields its label is made of (`{"depot": ["name"]}`), to narrow the type-to-find search in the database; a match is always checked against the label itself |
+| `per_user` | Whether the rows depend on who asks. Unset, it is assumed for any dataset whose function takes `request`; declare `per_user=False` when the rows are the same for everyone who may read them |
 
 > **`filterable` (declaration) vs `filters` (runtime) — two different things.** `@dataset(filterable=["status"])` says *which* columns may be filtered. `ds.rows(filters={"status": "open"})` passes the *active* filter values. The runtime `filters=` on `rows()/series()/scalar()` keeps its name.
 
@@ -264,6 +267,18 @@ A model field's filter also says `nullable` (the column can hold NULL: the
 condition builder offers *is empty* only then, or on text, where `""` counts),
 and a filter whose `choices` were found in the data rather than declared says
 `probed: true` (another value is legitimate, it just has no rows yet).
+A foreign key past the dropdown ceiling (more than 100 linked rows in the data)
+has no `choices`; its filter says `search` instead: a URL
+(`/smallstack/datasets/browse/<key>/search/<column>/?q=…`, or `?id=3,7` to read
+names back) answering `{"results": [{"value", "label"}], "partial": bool}`, at
+most 20, listing only rows this viewer's rows link to. It matches the label it
+returns (`str()` of the linked row) and the id, never another column, so typing
+can't confirm a hidden value. It reads up to 5,000 linked rows to compare
+labels (`partial` past that); on a big table declare the fields the label is
+made of to narrow it in the database:
+`@dataset(..., search_labels={"depot": ["name"]})`. The condition builder and
+the browse box use it as a type-to-find combobox; the stored value stays the
+row's id.
 
 **Periods** (`apps/datasets/dateranges.py`) resolve *at query time*, so a saved
 "Month to date" stays current: `today`, `yesterday`, `wtd`, `pwtd`, `mtd`,

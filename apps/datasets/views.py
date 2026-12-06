@@ -22,9 +22,10 @@ from urllib.parse import urlencode
 
 from django.core.paginator import Page
 from django.db.models import QuerySet
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.urls import NoReverseMatch, reverse
+from django.views import View
 from django.views.generic import TemplateView
 
 from apps.smallstack.exceptions import Refusal
@@ -35,7 +36,7 @@ from apps.smallstack.sorting import build_sort_headers
 from .core import Dataset, get_dataset, list_datasets, schema_choice_labels
 from .filter_tree import and_trees, is_empty
 from .framework import is_framework_dataset
-from .registry import get_def, user_may_view_model
+from .registry import get_def, user_may_read, user_may_view_model
 
 #: Card types a grouped roll-up can be kept as, in the order offered. Pie
 #: takes a count or sum only (a share of an average means nothing).
@@ -195,9 +196,7 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
                 # stale param): the rows still show, and the page says so.
                 "ignored_params": ignored,
                 "blocked": blocked,
-                "tree_reading": (
-                    ds.describe(tree, value_labels) if tree is not None and not tree_error else ""
-                ),
+                "tree_reading": (ds.describe(tree, value_labels) if tree is not None and not tree_error else ""),
                 "page_obj": page_obj,
                 "per_page": per_page,
                 "page_sizes": PAGE_SIZES,
@@ -594,3 +593,38 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
         if tree is not None:
             params["filter_tree"] = json.dumps(tree, separators=(",", ":"))
         return reverse("datasets:rows", kwargs={"key": key}) + "?" + urlencode(params)
+
+
+class DatasetFilterSearchView(View):
+    """``GET /smallstack/datasets/browse/<key>/search/<field>/?q=…`` (or
+    ``?id=3,7``): the rows a foreign-key filter can pick, by name, as JSON
+    ``{"results": [{"value", "label"}], "partial": bool}``, at most
+    ``RELATED_SEARCH_MAX``. It matches the label it returns (and the id),
+    never another column of the linked row.
+
+    For a link past the dropdown ceiling (schema ``"search"``): the condition
+    builder and the browse box type part of a name, pick a row, store its id.
+    Who may ask is who may read the dataset in the builder
+    (``user_may_read``: staff, or any signed-in user on an ``access="auth"``
+    dataset, with the model's view permission); anyone else gets the same 404
+    as an unknown dataset. It lists only rows the dataset's rows reference for
+    this viewer, so it can't enumerate the linked table (T2-9)."""
+
+    def get(self, request: HttpRequest, key: str, field: str) -> JsonResponse:
+        if not request.user.is_authenticated:
+            return JsonResponse({"error": "sign in first"}, status=401)
+        dfn = get_def(key)
+        ds = get_dataset(key) if dfn is not None and user_may_read(dfn, request.user) else None
+        if ds is None:
+            return JsonResponse({"error": f"unknown dataset {key!r}"}, status=404)
+        raw_ids = request.GET.get("id")
+        try:
+            answer = ds.related_search(
+                field,
+                request.GET.get("q", "")[:100],
+                ids=raw_ids.split(",") if raw_ids is not None else None,
+                request=request,
+            )
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        return JsonResponse(answer)

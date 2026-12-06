@@ -455,6 +455,25 @@ class Dataset:
             return resolved
         return [(f.name, _model_field_type(model, f.name)) for f in model._meta.fields if not f.primary_key]
 
+    def free_text_columns(self) -> set[str]:
+        """Filterable text columns holding free text: the declared
+        ``free_text=`` ones, and every model ``TextField``. Each is a text box
+        whose bare key is a substring match, never probed for choices."""
+        from django.db import models as _m
+
+        types = self.filter_column_types()
+        out = {name for name in (self.dfn.free_text or []) if types.get(name) == "string"}
+        for name, typ in types.items():
+            if typ != "string" or name in out:
+                continue
+            try:
+                field = self.model._meta.get_field(name)
+            except Exception:  # noqa: BLE001 — a computed column: only when declared
+                continue
+            if isinstance(field, _m.TextField):
+                out.add(name)
+        return out
+
     def _values_keys(self) -> list[str]:
         """The model fields a ``.values(...)`` queryset selects (DB-free)."""
         try:
@@ -823,7 +842,7 @@ class Dataset:
                     "to": (span[1] - timedelta(days=1)).isoformat() if span else None,
                 }
             )
-        col_types = dict(cols)
+        col_types = {**self.filter_column_types(), **dict(cols)}
         filter_names = set(self.filter_field_names())
         try:
             rows_qs: Optional[QuerySet] = self._queryset(request)
@@ -831,8 +850,14 @@ class Dataset:
             logger.debug("Dataset %s couldn't build its queryset for filter choices", self.key, exc_info=True)
             rows_qs = None
         coerced = set(self.value_coercers())
+        free_text = self.free_text_columns()
         filters = []
-        for name, typ in cols:
+        # Every filterable name, a declared column or not: a name that filters
+        # without being shown (an event's notes) is offered like the rest, as
+        # the MCP tool already offers it.
+        listed = {name for name, _ in cols}
+        hidden = [(n, t) for n, t in self.filter_column_types().items() if n not in listed]
+        for name, typ in [*cols, *hidden]:
             if name not in filter_names:
                 continue
             # _build_filter_meta needs a MODEL field, so a computed (annotated)
@@ -840,9 +865,15 @@ class Dataset:
             # UI could not offer the control even though the filter applies
             # (v0.21.11 fixed the applying half). Fall back to a synthesized
             # widget typed from the annotation.
-            meta = _build_filter_meta(
-                model, name, queryset=rows_qs, fk_ceiling=self._FK_CHOICE_MAX
-            ) or self._computed_filter_meta(name)
+            meta: Optional[dict[str, Any]]
+            if name in free_text:
+                # Free text: a box, never a distinct-value probe (a full scan
+                # of a log table, and its values aren't choices anyway).
+                meta = {"name": name, "label": _label_for(model, name), "type": "text"}
+            else:
+                meta = _build_filter_meta(
+                    model, name, queryset=rows_qs, fk_ceiling=self._FK_CHOICE_MAX
+                ) or self._computed_filter_meta(name)
             if meta:
                 # A box's type follows the column's, as a computed column's
                 # does: a time of day gets a time box, a number an exact-value
@@ -871,6 +902,10 @@ class Dataset:
                 # The flat-key suffixes it accepts (<col>__gt=…, <col>__period=mtd).
                 meta["lookups"] = list(self.column_lookups(name))
                 _domain_flags(model, name, meta)
+                if meta["column_type"] == "fk" and not meta.get("choices"):
+                    # Past the list ceiling: a builder finds a linked row by
+                    # its name through this endpoint and stores its id (T2-9).
+                    meta["search"] = self.related_search_url(name)
                 filters.append(meta)
         out = {
             "key": self.key,
@@ -904,6 +939,83 @@ class Dataset:
     #: Related rows a foreign-key dropdown lists; past it the filter is an
     #: id box rather than a dropdown that holds only some of them.
     _FK_CHOICE_MAX = 100
+
+    # -- finding a linked row by its name (T2-9) -----------------------------
+
+    #: Most matches one search answers with.
+    RELATED_SEARCH_MAX = 20
+    #: Most linked rows one search reads to compare labels (beyond it the
+    #: answer says ``partial``: type more, or declare ``search_labels``).
+    RELATED_SCAN_MAX = 5000
+
+    def related_search_url(self, name: str) -> str:
+        from django.urls import reverse
+
+        return reverse("datasets:filter-search", args=[self.key, name])
+
+    def related_search(
+        self,
+        name: str,
+        q: str = "",
+        *,
+        ids: list[str] | None = None,
+        request: HttpRequest | None = None,
+        limit: int = RELATED_SEARCH_MAX,
+    ) -> dict[str, Any]:
+        """Rows a foreign-key column *name* links to, as
+        ``{"results": [{value, label}], "partial": bool}``: those whose label
+        (``str()``, what the viewer is shown) contains *q*, or whose id is *q*;
+        or those with the given *ids*. Only rows this dataset's rows reference
+        for the viewer (``_queryset(request)``).
+
+        **It matches what it returns and nothing else**: never a column of the
+        linked row that isn't in its label (an email, a phone), which would let
+        typing confirm a hidden value. ``search_labels`` (the fields a label is
+        made of) only narrows the rows read; each is still checked against its
+        label. Without it, up to ``RELATED_SCAN_MAX`` linked rows are read; past
+        that ``partial`` is true. ``ValueError`` when *name* isn't a filterable
+        foreign key."""
+        from django.db.models import Q
+
+        if name not in self.fk_column_names() or name not in self.filter_field_names():
+            raise ValueError(f"{name!r} isn't a linked column you can filter on")
+        field = self.model._meta.get_field(name)
+        related = field.related_model
+        assert related is not None
+        referenced = self._queryset(request).exclude(**{f"{name}__isnull": True}).values(name)
+        found = related._default_manager.filter(pk__in=referenced).order_by("pk")
+        limit = max(1, min(int(limit), self.RELATED_SEARCH_MAX))
+        if ids is not None:
+            rows = found.filter(pk__in=[i for i in ids if i][: self.RELATED_SEARCH_MAX])
+            return {"results": [{"value": str(o.pk), "label": str(o)} for o in rows], "partial": False}
+        q = q.strip()
+        if not q:
+            return {"results": [], "partial": False}
+        try:
+            exact_pk = str(related._meta.pk.to_python(q))
+        except Exception:  # noqa: BLE001 — not an id
+            exact_pk = None
+        label_fields = (self.dfn.search_labels or {}).get(name)
+        if label_fields:
+            narrow = Q()
+            for f in label_fields:
+                narrow |= Q(**{f"{f}__icontains": q})
+            if exact_pk is not None:
+                narrow |= Q(pk=exact_pk)
+            found = found.filter(narrow)
+        needle = q.casefold()
+        out: list[dict[str, str]] = []
+        partial = False
+        for n, obj in enumerate(found.iterator(chunk_size=500)):
+            if n >= self.RELATED_SCAN_MAX:
+                partial = True
+                break
+            label = str(obj)
+            if needle in label.casefold() or str(obj.pk) == exact_pk:
+                out.append({"value": str(obj.pk), "label": label})
+                if len(out) >= limit:
+                    break
+        return {"results": sorted(out, key=lambda r: r["label"].casefold()), "partial": partial}
 
     def _computed_filter_meta(self, name: str) -> dict | None:
         """Filter-widget metadata for a COMPUTED (annotated) column.
@@ -1139,6 +1251,10 @@ class Dataset:
             if is_period(word):
                 return {"field": key, "op": "period", "value": word}
             return {"field": key, "op": "=", "value": text}
+        if typ == "string" and key in self.free_text_columns():
+            # A free-text column's box is "contains…", and so is its bare key
+            # (without the CRUD pipeline's distinct-value probe to decide it).
+            return {"field": key, "op": "contains", "value": raw.strip() if isinstance(raw, str) else raw}
         if typ == "string" and (key in self.text_column_names() or key not in self.value_coercers()):
             return None
         if typ not in _KNOWN_TYPES:

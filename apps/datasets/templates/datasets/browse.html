@@ -94,9 +94,9 @@ when there are some.
         <div class="ds-field">
             <label for="f-{{ w.name }}">{{ w.label }}</label>
             {% if w.type == "text" %}
-                <input id="f-{{ w.name }}" type="search" name="{{ w.param|default:w.name }}" value="{{ w.value }}" placeholder="{{ w.placeholder|default:'contains…' }}">
+                <input id="f-{{ w.name }}" type="search" name="{{ w.param|default:w.name }}" value="{{ w.value }}" placeholder="{{ w.placeholder|default:'contains…' }}"{% if w.search %} data-fk-search="{{ w.search }}" data-no-stepper{% endif %}>
             {% elif w.type == "number" %}
-                <input id="f-{{ w.name }}" type="number" step="any" name="{{ w.param|default:w.name }}" value="{{ w.value }}" placeholder="{{ w.placeholder|default:'equals…' }}">
+                <input id="f-{{ w.name }}" type="number" step="any" name="{{ w.param|default:w.name }}" value="{{ w.value }}" placeholder="{{ w.placeholder|default:'equals…' }}"{% if w.search %} data-fk-search="{{ w.search }}" data-no-stepper{% endif %}>
             {% elif w.type == "time" %}
                 <input id="f-{{ w.name }}" type="time" name="{{ w.param|default:w.name }}" value="{{ w.value }}">
             {% elif w.range %}
