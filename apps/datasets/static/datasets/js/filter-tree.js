@@ -32,6 +32,8 @@
     // Choices shown as buttons instead of a dropdown: one value from up to
     // SEGMENT_MAX short labels (a segmented bar); any of up to CHIP_MAX (chips).
     var SEGMENT_MAX = 4, SEGMENT_LABEL_MAX = 12, CHIP_MAX = 12;
+    // A dropdown's "(empty)" choice (core.EMPTY_CHOICE): the builder says it with "is empty".
+    var EMPTY_CHOICE = "__empty__";
 
     function el(tag, attrs, text) {
         var n = document.createElement(tag);
@@ -200,7 +202,7 @@
             p.addEventListener("change", function () { onChange(p.value); });
             return p;
         }
-        var choices = (f && f.choices || []).filter(function (c) { return c[0] !== ""; });
+        var choices = (f && f.choices || []).filter(function (c) { return c[0] !== "" && c[0] !== EMPTY_CHOICE; });
         if (f && f.is_date) choices = [];  // a date's choices are presets, not values
         if (t === "boolean" && !choices.length) choices = [["true", "Yes"], ["false", "No"]];
         var short = choices.every(function (c) { return String(c[1]).length <= SEGMENT_LABEL_MAX; });

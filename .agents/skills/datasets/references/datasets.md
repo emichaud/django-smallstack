@@ -122,7 +122,7 @@ call carries it in a query string:
 | `date`, `datetime` | `__gte` `__gt` `__lte` `__lt` | ISO date or datetime (`__gte`/`__lt` make a half-open range) |
 | `date`, `datetime` | `__period` | a period key (`mtd`, `last_30`, … — see Filter trees below), resolved at query time |
 | `integer`, `float`, `decimal` | `__gte` `__gt` `__lte` `__lt` | a number (an integer column takes whole numbers only) |
-| `time` | `__gte` `__gt` `__lte` `__lt` | a time of day, `HH:MM` or `HH:MM:SS` |
+| `time` | `__gte` `__gt` `__lte` `__lt` | a time of day, `H:MM`, `HH:MM` or `HH:MM:SS` (`18` and `9am` are refused) |
 | `string` | `__ne` (is not; rows without a value are kept), `__icontains` | text |
 
 ```python
@@ -134,7 +134,24 @@ A lookup on a column **wins** over its bare key if both are sent. A blank value 
 that won't parse (`2026-13-45`, an unknown period, `fast` for a number) raises ValueError, a 400
 over REST: ignoring it would drop the narrowing and return more rows than asked for.
 `ds.filter_problems(filters)` says the same thing without querying, for a page that shows the
-problem instead (the dataset browser does). `schema()`'s filter entry lists each column's
+problem instead (the dataset browser does).
+
+**The bare key** (`?due_on=…`, `?amount=…`) on a typed column compiles exactly like the filter
+tree's `=` leaf, so its value is coerced the one way that type's values are, on every road
+(in-process, REST, MCP, the browse page): a date takes an ISO date or datetime (that whole day), a
+relative day (`today-3d`, any case), any period key (`mtd`, `last_30`) or the legacy presets
+(`today`, `yesterday`, `week`, `month`, `year`); a time takes `H:MM[:SS]`; a number, a boolean
+(`true/false/1/0/yes/no`), a related row's key, a UUID or a duration must parse as one. A value
+that won't is a ValueError naming the key (a 400, an MCP error, the browse page's notice), never a
+500 and never every row. A text column's bare key keeps its widget's meaning: a dropdown's value
+exactly, a text box's substring. The value `__empty__` (a dropdown's **(empty)** choice) means
+"has no value" on any column: NULL, or `""` on text.
+
+**Unknown keys.** In-process, a key that isn't a filter is ignored. An API caller (a Bearer token,
+or `Accept: application/json`) gets a 400 naming it instead, and a value a choices column can never
+hold (`status=opne`), as does the MCP tool. Known keys are each filterable column's bare key and
+`<col>__<lookup>` for a lookup in its `lookups`; reserved parameters (`limit`, `ordering`,
+`format`, …) aren't filters. `schema()`'s filter entry lists each column's
 `lookups`, and a date column also carries `"range": true` for a range picker.
 
 ### Filter trees — nested AND/OR, stored
@@ -162,7 +179,7 @@ ds.scalar(filter_tree={"and": [
 |---|---|---|
 | `=` `!=` | one value (`!=` keeps NULLs) | all |
 | `>` `>=` `<` `<=` | number / ISO date / relative day / time of day (`09:30`) | numbers, dates, times |
-| `between` | `value` + `value2`, both included (times: a start later than the end runs past midnight, `22:00`–`06:00`) | numbers, dates, times |
+| `between` | `value` + `value2`, both included; reversed ends are refused (times: a start later than the end runs past midnight, `22:00`–`06:00`) | numbers, dates, times |
 | `in` | non-empty list | text, numbers, times, FKs |
 | `contains` | substring, case-insensitive | text |
 | `isnull` | `true` (default) / `false`; on a text column `""` counts as empty | all |
@@ -177,6 +194,12 @@ compares at that instant, and keeps its time when the filter is read back:
 "> 2026-01-31 00:00" (from the first instant after midnight). The flat lookups
 (`<col>__gte` / `__gt` / `__lte` / `__lt`) follow the same rule. A time-of-day
 column takes `HH:MM` or `HH:MM:SS`.
+
+**`between`** refuses ends in the wrong order (`10` and `2`, `today` and
+`today-30d`): the window would hold nothing. A fixed date against a relative
+day isn't refused, since the two pass each other as the days go by. On a
+**time** column a low end after the high end is an overnight window: `between
+22:00 and 02:00` is `>= 22:00 OR <= 02:00`.
 
 **Relative days** stand anywhere a date does, in a tree or a flat lookup:
 `today`, `today-30d`, `today+2w`, `today-3m`, `today-1y` (days, weeks,
@@ -382,12 +405,12 @@ Don't infer widgets. `schema()["filters"]` already tells you the control to rend
 
 | `type` | Render as | Notes |
 |---|---|---|
-| `choice` (with `choices`) | dropdown / segmented control | Auto-detected from FK targets, `choices=`, or ≤30 distinct values. `choices` is `[[value, label], …]`; the first is usually `["", "All"]` |
+| `choice` (with `choices`) | dropdown / segmented control | The related rows present (up to 100; `schema(request)` scopes them to that viewer's rows), `choices=`, or ≤30 distinct values. `choices` is `[[value, label], …]`; the first is `["", "All"]`, and blanks/NULLs are one `["__empty__", "(empty)"]` |
 | `choice` + `is_date: true` | date-range preset dropdown | Values are `today` / `yesterday` / `week` / `month` / `year` |
 | `boolean` | toggle (All / Yes / No) | |
-| `text` | free-text input | A model text field: matched with `icontains`. A computed string column: its `param` is `<col>__icontains` (the bare key is exact) |
-| `number` | number input | A computed number column with more than 30 values: an exact match |
-| `time` (via `column_type`) | time picker | `HH:MM`; compare with `<col>__gte` / `__lt` |
+| `text` | free-text input | A model text field: matched with `icontains`; a UUID or duration column's box (`placeholder: "equals…"`) compares exactly. A computed string column: its `param` is `<col>__icontains` (the bare key is exact) |
+| `number` | number input, exact | A number column past 30 values (model or computed); an FK past 100 related rows (its key, `placeholder: "id…"`) |
+| `time` | time input (`HH:MM`), exact | A time-of-day column past 30 values; compare with `<col>__gte` / `__lt` |
 
 **Send back each filter's `param`**, not its `name`: `param` is the key its
 control submits. It is the column name for every model field, and
@@ -423,7 +446,7 @@ ds.series("assignee", measure="hours_spent", agg="sum", filters=flt)   # filtere
 ds.scalar(measure="hours_spent", agg="sum", filters=flt)               # filtered KPI
 ```
 
-Over REST the contract is the same: any non-reserved query param on the rows, `series`, **or** `scalar` route is a filter. So `GET /<key>/series/?dimension=priority&status=open` groups by priority *within* the open rows, and `GET /<key>/scalar/?agg=count&status=open` counts only the open rows. Unknown filter keys are ignored; a known key whose value won't parse is a 400.
+Over REST the contract is the same: any non-reserved query param on the rows, `series`, **or** `scalar` route is a filter. So `GET /<key>/series/?dimension=priority&status=open` groups by priority *within* the open rows, and `GET /<key>/scalar/?agg=count&status=open` counts only the open rows. An unknown filter key is a 400 naming it for an API caller (Bearer, or `Accept: application/json`) and is ignored otherwise; it is never a 500.
 
 **Where the REST routes are.** The dataset routes live under `/smallstack/datasets/`
 (`<key>/`, `<key>/schema/`, `series/`, `scalar/`, `cells/`), not under `/api/`, and
@@ -431,7 +454,7 @@ aren't in the OpenAPI document at `/api/schema/` (which covers the CRUDView rout
 `/api/` itself is not an index). Discover datasets with `GET /smallstack/datasets/`
 or the `list_datasets` / `describe_dataset` MCP tools.
 
-So a builder can be fully data-driven: read schema → collect user choices keyed by `name` → post the same filter set to whichever endpoint the widget needs. No translation layer.
+So a builder can be fully data-driven: read schema → collect user choices keyed by each filter's `param` → post the same filter set to whichever endpoint the widget needs. No translation layer.
 
 **The flat-filter invariant (stable across releases).** A `filters` dict is always a **flat, string-keyed `{name: scalar}` mapping** — the serializable query-param shape. This is deliberate and guaranteed: stored slice descriptors, saved dashboard links, and agent calls all round-trip through `urlencode`, so the contract can't quietly become nested. Richer filtering arrives only as **new param spellings** (e.g. a future `created_at__gte=`), never as nested objects replacing existing keys.
 
@@ -455,26 +478,28 @@ def tickets_by_assignee(request=None):
 ```
 
 Model-field columns need nothing; only computed ones need the `(name, type)` hint.
+On a `.values(...)` dataset, the `values()` keys you don't list stay columns, typed
+from the model (rows carry them, so filters on them apply).
 The type is one of `string`, `integer`, `float`, `decimal`, `boolean`, `date`,
 `datetime`, `time`, `fk` (what a model field resolves to). Anything else
-(`"str"`, `"int"`) is read as text with no type rules, and an explicit lookup
-such as `<col>__icontains` or `<col>__gte` on it is an unknown key, ignored:
-the filter narrows nothing. `manage.py check` warns (`datasets.W002`) and
-names the type you meant, also for a case or whitespace variant (`"Integer"`,
+(`"str"`, `"int"`) is read as text, by the filter tree and the flat lookups
+alike (`<col>__icontains` and `<col>__ne` apply; `<col>__gte` is an unknown
+key). `manage.py check` warns (`datasets.W002`) and names the type you meant,
+also for a case or whitespace variant (`"Integer"`,
 `"float "`) and for `"number"` (the annotation's own `float`/`decimal`/`integer`).
 A real type that contradicts the field it reads (`("est_cost", "date")` over a
 `FloatField` annotation, `("team_name", "integer")` over a `CharField`) is
-`datasets.W003`: the type rules follow the declaration, so a filter on it is a
-500 or returns every row. Numbers may be declared as each other, and an FK as
-`integer`.
+`datasets.W003`: the type rules follow the declaration, so a filter on it misreads.
+Numbers may be declared as each other, and an FK as `integer`.
 
 Every operation works on a computed dataset: `list_datasets()`, `schema()`, `series()`, `scalar()`, and `rows()`.
 
 **Filtering a computed column.** List it in `filterable=` and the usual flat
 param works — `?hours_band=business`, `?answered=1` — on every read path
 (`rows`/`series`/`scalar`, REST, MCP, stored slices). The comparison is typed
-from the annotation's `output_field`: booleans take `1/0/true/false`,
-date/datetime take the same presets as model dates (`today`, `week`, …), and
+from the declared type, as a model column's is (above): booleans take
+`1/0/true/false` (anything else is refused), date/datetime take what model
+dates take (`today`, `week`, `mtd`, `2026-01-05`, `today-3d`, …), and
 everything else is an **exact** match — computed columns are overwhelmingly
 categorical (bands, routes, flags), so `?hours_band=busi` matches nothing
 rather than guessing. (Before v0.21.11 these filters were silently dropped and
