@@ -326,9 +326,14 @@
             $("mb-rows").textContent = data.row_count != null ? data.row_count.toLocaleString() : "—";
             lastPayload = payload;
             $("mb-see-rows").hidden = !(data.ok && data.row_count);
-            var reading = res && res.summary ? res.summary.replace(/ AND /g, " and ").replace(/ OR /g, " or ") : "All rows";
+            // A filter the server couldn't read isn't "All rows": say nothing
+            // the problem below contradicts.
+            var tree = payload.filter_tree;
+            var filtered = tree === "invalid" || (tree && typeof tree === "object" && Object.keys(tree).length > 0);
+            var unread = filtered && (!res || !res.summary || res.summary === "All rows") && (list.length > 0 || !data.ok);
+            var reading = unread ? "—" : res && res.summary ? res.summary.replace(/ AND /g, " and ").replace(/ OR /g, " or ") : "All rows";
             $("mb-summary").textContent = reading;
-            $("mb-tree-summary").textContent = res && res.summary ? "Reads as: " + reading : "";
+            $("mb-tree-summary").textContent = unread ? "Reads as: — (see the problem with this filter)" : res && res.summary ? "Reads as: " + reading : "";
             list.forEach(function (p) { problems.appendChild(el("li", {}, p)); });
             problems.hidden = !list.length;
             compare(payload, res);
