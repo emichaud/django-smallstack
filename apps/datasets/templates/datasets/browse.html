@@ -86,7 +86,7 @@ when there are some.
     {% endcomment %}
     <form id="ds-form" class="ds-filters" method="get" action="{% url 'datasets:browse' schema.key %}"
           hx-get="{% url 'datasets:browse' schema.key %}" hx-trigger="submit, change, ds-change"
-          hx-target="#ds-rows" hx-select="#ds-rows" hx-swap="outerHTML" hx-select-oob="#ds-rollup,#ds-live,#ds-csv"
+          hx-target="#ds-rows" hx-select="#ds-rows" hx-swap="outerHTML" hx-select-oob="#ds-rollup,#ds-live,#ds-csv,#ds-tree-reading,#ds-tree-error"
           hx-push-url="true" hx-indicator="#ds-live" hx-sync="this:replace" hx-disinherit="*">
         {% if ordering %}<input type="hidden" name="ordering" value="{{ ordering }}">{% endif %}
         {% if loaded_metric %}<input type="hidden" name="metric" value="{{ loaded_metric.key }}">{% endif %}
@@ -94,19 +94,21 @@ when there are some.
         <div class="ds-field">
             <label for="f-{{ w.name }}">{{ w.label }}</label>
             {% if w.type == "text" %}
-                <input id="f-{{ w.name }}" type="search" name="{{ w.param|default:w.name }}" value="{{ w.value }}" placeholder="contains…">
+                <input id="f-{{ w.name }}" type="search" name="{{ w.param|default:w.name }}" value="{{ w.value }}" placeholder="{{ w.placeholder|default:'contains…' }}">
             {% elif w.type == "number" %}
-                <input id="f-{{ w.name }}" type="number" step="any" name="{{ w.param|default:w.name }}" value="{{ w.value }}" placeholder="equals…">
+                <input id="f-{{ w.name }}" type="number" step="any" name="{{ w.param|default:w.name }}" value="{{ w.value }}" placeholder="{{ w.placeholder|default:'equals…' }}">
+            {% elif w.type == "time" %}
+                <input id="f-{{ w.name }}" type="time" name="{{ w.param|default:w.name }}" value="{{ w.value }}">
             {% elif w.range %}
                 <span class="ds-range">
                     <select id="f-{{ w.name }}" name="{{ w.name }}">
                         {% for val, label in w.choices %}<option value="{{ val }}" {% if val == w.value %}selected{% endif %}>{{ label }}</option>{% endfor %}
                     </select>
                     <label for="f-{{ w.name }}-gte" class="sr-only">{{ w.label }} from</label>
-                    <input id="f-{{ w.name }}-gte" type="date" name="{{ w.name }}__gte" value="{{ w.gte }}" style="max-width: 9.5rem;">
+                    <input id="f-{{ w.name }}-gte" type="{{ w.gte_type|default:'date' }}" name="{{ w.name }}__gte" value="{{ w.gte }}" style="max-width: 9.5rem;"{% if w.gte_type == "text" %} title="From {{ w.gte }}"{% endif %}>
                     <span aria-hidden="true" style="color: var(--body-quiet-color);">–</span>
                     <label for="f-{{ w.name }}-lt" class="sr-only">{{ w.label }} before</label>
-                    <input id="f-{{ w.name }}-lt" type="date" name="{{ w.name }}__lt" value="{{ w.lt }}" style="max-width: 9.5rem;">
+                    <input id="f-{{ w.name }}-lt" type="{{ w.lt_type|default:'date' }}" name="{{ w.name }}__lt" value="{{ w.lt }}" style="max-width: 9.5rem;"{% if w.lt_type == "text" %} title="Before {{ w.lt }}"{% endif %}>
                 </span>
             {% else %}
                 <select id="f-{{ w.name }}" name="{{ w.name }}">
@@ -115,6 +117,13 @@ when there are some.
             {% endif %}
         </div>
         {% endfor %}
+        {% if extra_filters %}
+        {% comment %}Conditions from the address that no control above shows (a pasted ?status__ne=open): said as chips, carried as hidden inputs so the next change keeps them. Clear drops them.{% endcomment %}
+        <div class="ds-field ds-extra" role="group" aria-label="Also applied, from the address">
+            <span class="ds-extra-label">Also applied</span>
+            {% for x in extra_filters %}<span class="ds-extra-chip" title="{{ x.name }}={{ x.value }}">{{ x.reading }}</span><input type="hidden" name="{{ x.name }}" value="{{ x.value }}">{% endfor %}
+        </div>
+        {% endif %}
         {% comment %}The right edge: how many rows the filters leave, and the way to keep them as a metric (the dashboards modal). Swapped in with every change.{% endcomment %}
         <div class="ds-actions ds-live" id="ds-live" role="status">
             {% if filter_error %}<p class="ds-tree-error" role="alert">{{ filter_error }} Fix or clear it and apply again.</p>{% endif %}
@@ -141,10 +150,11 @@ when there are some.
         <details class="ds-more"{% if tree_json or tree_error %} open{% endif %}>
             <summary>More conditions{% if tree_reading %} <span class="ds-more-on">on</span>{% endif %}</summary>
             <p class="ds-meta ds-more-help">Any column, any operator, grouped with ALL (and) or ANY (or). Added to the quick filters above. Apply runs them.</p>
-            {% if tree_error %}<p class="ds-tree-error" role="alert">{{ tree_error }} Fix or remove the condition and apply again.</p>{% endif %}
-            <div id="ds-tree" aria-live="polite"><p class="ft-help">Loading the conditions…</p></div>
+            {% comment %}Always here, by id, so each live apply redraws them (hx-select-oob): they were left showing the conditions of the first load.{% endcomment %}
+            <p class="ds-tree-error" id="ds-tree-error" role="alert"{% if not tree_error %} hidden{% endif %}>{% if tree_error %}{{ tree_error }} Fix or remove the condition and apply again.{% endif %}</p>
+            <div id="ds-tree"><p class="ft-help">Loading the conditions…</p></div>
             <input type="hidden" name="filter_tree" value="{{ tree_json }}">
-            {% if tree_reading %}<p class="ds-meta ds-tree-reading">Reads as: {{ tree_reading }}</p>{% endif %}
+            <p class="ds-meta ds-tree-reading" id="ds-tree-reading" aria-live="polite"{% if not tree_reading %} hidden{% endif %}>{% if tree_reading %}Reads as: {{ tree_reading }}{% endif %}</p>
         </details>
     </form>
 </div>

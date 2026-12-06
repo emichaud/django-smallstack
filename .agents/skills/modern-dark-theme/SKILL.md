@@ -81,6 +81,8 @@ Use for one thing only: things the user is acting on (numbers, buttons, links, a
 | `--button-bg` / `--button-fg` | Primary buttons |
 | `--sidebar-active-bg` | The pill behind the active sidebar item |
 | `--input-focus-border` | Form field focus ring |
+| `--pressed-bg` / `--pressed-fg` / `--pressed-border` | A pressed toggle (chip, segment, ALL/ANY): a tint of the accent with body text, ≥ 4.5:1 in every palette, and an accent edge. Not `--button-fg` on `--primary`, which falls below 4.5:1 on light accents |
+| `--toggle-border` | A toggle's resting edge, ≥ 3:1 against the surface (`--input-border` is ~1.6:1) |
 
 ### Text
 | Variable | Purpose |

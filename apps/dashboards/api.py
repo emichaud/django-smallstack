@@ -12,6 +12,8 @@ row can't express:
     GET  dashboards/api/metrics/<key>/trend/        the metric per bucket (?period=&grain=) — for charts
     GET  dashboards/api/metrics/<key>/rows/         the rows behind the number (?period=&order=&limit=&drill=)
     GET  dashboards/api/boards/<slug>/values/       every card on a dashboard, evaluated
+    GET  dashboards/api/boards/<slug>/cells/<id>/   one card, evaluated
+    PATCH dashboards/api/boards/<slug>/cells/<id>/  change one card in place (move, resize, options, source)
     POST dashboards/api/boards/<slug>/picture/      set the dashboard's picture (multipart: image, alt)
     DELETE dashboards/api/boards/<slug>/picture/    remove it
     GET  dashboards/api/reports/<slug>/values/      a report's matrix
@@ -47,7 +49,7 @@ from django.views.decorators.csrf import csrf_exempt
 from apps.datasets.core import GRAINS
 from apps.smallstack.api import authenticate_api_request
 
-from .boards import board_values, clear_picture, set_picture
+from .boards import board_values, clear_picture, set_picture, update_card
 from .comparison import compare_with_previous
 from .components import components_payload, link_warnings
 from .datasets import visible_entries
@@ -369,6 +371,41 @@ class BoardPictureApiView(_ApiView):
         return JsonResponse(clear_picture(dashboard))
 
 
+class BoardCellApiView(_ApiView):
+    """One card on a dashboard. ``GET`` reads it as the values route does (its
+    definition, options and source, and what it shows); ``PATCH`` changes it
+    in place (``boards.update_card``: move, resize, retitle, change its type,
+    source or options) with the same validation as a layout write, so an agent
+    needn't read, edit and resend the whole layout. A session caller sends
+    ``X-CSRFToken``; a read-only token is refused."""
+
+    def get(self, request: HttpRequest, slug: str, cell_id: str) -> JsonResponse:
+        dashboard = _visible(Dashboard, request.user, slug=slug)
+        refused = _period_refused(request)
+        if refused:
+            return refused
+        cells = board_values(dashboard, request, requested_period(request, dashboard.default_period), only=cell_id)
+        if not cells:
+            return JsonResponse({"error": f"no cell {cell_id!r} on this dashboard"}, status=404)
+        return JsonResponse(cells[0])
+
+    def patch(self, request: HttpRequest, slug: str, cell_id: str) -> JsonResponse:
+        refused = _write_refused(request)
+        if refused:
+            return refused
+        dashboard = _visible(Dashboard, request.user, slug=slug)
+        if not dashboard.can_edit(request.user):
+            return JsonResponse({"error": "you may not edit this dashboard"}, status=403)
+        try:
+            changes = json.loads(request.body or b"{}")
+        except ValueError:
+            return JsonResponse({"error": "body must be JSON"}, status=400)
+        if dashboard.cell(cell_id) is None:
+            return JsonResponse({"error": f"no cell {cell_id!r} on this dashboard"}, status=404)
+        out = update_card(dashboard, cell_id, changes)
+        return JsonResponse(out, status=400 if "error" in out else 200)
+
+
 class PlaylistSlidesApiView(_ApiView):
     def get(self, request: HttpRequest, slug: str) -> JsonResponse:
         return JsonResponse(playlist_payload(_visible(Playlist, request.user, slug=slug), request.user))
@@ -585,6 +622,8 @@ def register_openapi_paths() -> None:
             [key, period, query("order", "A column, - for descending"), query("limit", "1-200, default 25")],
         ),
         ("GET", "boards/{slug}/values/", "Every card on a dashboard, evaluated", [slug, period]),
+        ("GET", "boards/{slug}/cells/{cell_id}/", "One card, evaluated", [slug, path_param("cell_id"), period]),
+        ("PATCH", "boards/{slug}/cells/{cell_id}/", "Change one card in place", [slug, path_param("cell_id")]),
         ("GET", "reports/{slug}/values/", "A report's matrix", [slug, query("format", "csv for the CSV download")]),
         ("GET", "goals/{slug}/values/", "A goal list judged", [slug, period]),
         (
@@ -604,5 +643,5 @@ def register_openapi_paths() -> None:
             summary=summary,
             tags=["Dashboards"],
             parameters=parameters,
-            request_body=body if subpath.endswith("preview/") else None,
+            request_body=body if subpath.endswith("preview/") or method == "PATCH" else None,
         )

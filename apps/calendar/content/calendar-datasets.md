@@ -30,8 +30,10 @@ def ticket_due_dates(request):
 ```
 
 Every keyword `@dataset` accepts passes straight through (`label`,
-`description`, `columns`, `filterable`, `enable_api`, `enable_mcp`, `link` …), except
-`access`, which the calendar reads for itself.
+`description`, `columns`, `filterable`, `enable_api`, `enable_mcp`, `link` …). `access`
+is shared: it says who sees the calendar **and** who may build metrics and dashboards on
+the dataset (`"authenticated"` is the dataset's `"auth"`). Pass `dataset_access="staff"`
+to keep the dataset to staff while everyone sees the calendar.
 The calendar-specific ones are:
 
 | Keyword | Meaning |
@@ -41,7 +43,8 @@ The calendar-specific ones are:
 | `title` | What the chip says. An attribute name, a dotted path (`"blog.name"`) or a callable taking the row. Defaults to `str(row)`. |
 | `subtitle` | A second line in the day panel — the monitor, the queue, the cadence. |
 | `status` | Resolves to `"success"`, `"warning"`, `"danger"` or `None`; tints the chip's edge and shows a dot in the day panel. |
-| `access` | `"staff"` (default) or `"authenticated"`. |
+| `access` | `"staff"` (default) or `"authenticated"`, for the calendar and its dataset alike. |
+| `dataset_access` | The dataset's own tier when it should differ (`"staff"` or `"auth"`). |
 
 `start` and `end` must be **real columns** of the dataset, because they drive
 the month-window query; the protocol is checked the first time the calendar is
