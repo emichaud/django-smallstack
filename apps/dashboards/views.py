@@ -1950,7 +1950,7 @@ class MetricCRUDView(_OwnedCRUD):
     mcp_description = (
         "a metric: one named number (KPI). source says where it comes from: dataset (default: a stored filter "
         "over a dataset, rolled up), manual (values entered by hand with metric_record_value; agg is "
-        "latest|sum|avg|min|max, anything else reads as latest, and dataset, measure, filter_tree and period_field "
+        "latest|sum|avg|min|max, default latest, any other is refused; dataset, measure, filter_tree and period_field "
         "are set for you) or rate (numerator and denominator are metric keys, divided over the same period; the "
         "percent format multiplies by 100, so a goal's target on it is in percent: 2% is 2). Fields: key (stable "
         "slug), name, source, numerator, denominator, "

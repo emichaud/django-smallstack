@@ -138,7 +138,7 @@ reports and weeks need no special cases.
 | `source` | Fields you set | What the model sets |
 |---|---|---|
 | `dataset` (default) | `dataset`, `filter_tree`, `agg`, `measure`, `period_field` | |
-| `manual` | `agg`: `latest` (default), `sum`, `avg`, `min`, `max` | `dataset="metric_entries"`, `measure="value"`, `period_field="date"`, and a filter fixed to its own entries |
+| `manual` | `agg`: `latest` (default), `sum`, `avg`, `min`, `max`; any other (`count`) is refused | `dataset="metric_entries"`, `measure="value"`, `period_field="date"`, and a filter fixed to its own entries |
 | `rate` | `numerator`, `denominator` (metric keys) | blank `dataset`, and `period_field` copied from the numerator |
 
 **By hand.** One `MetricEntry` per metric per date. Write through `entries.record_entry` /
