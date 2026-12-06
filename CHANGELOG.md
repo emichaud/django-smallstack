@@ -57,7 +57,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - `make ui-test`: browser tests of the condition builder (Playwright against a live server, marker `ui`), opt-in so `make test` stays browser-free. The pattern for other pages is in `docs/skills/accessibility.md`.
 - `schema()` names the site's `time_zone`; a nullable yes/no or date filter has an "(empty)" choice.
 - `update_dashboard` and `PATCH …/boards/<id>/` take `version` (returned by `get_dashboard` and the REST read). A dashboard changed since is refused (REST 409, MCP `conflict`) instead of having that change undone.
-- `@dataset(per_user=…)`: says whether a dataset's rows depend on who asks. Unset, it is assumed for an `access="auth"` dataset whose function takes `request`.
+- `@dataset(per_user=…)`: says whether a dataset's rows depend on who asks. Unset, it is assumed for any dataset whose function takes `request`, whatever its access tier; declare `per_user=False` when the rows are the same for everyone who may read them.
 - The card routes' OpenAPI entries describe their responses and the filter grammar.
 - `apps.smallstack.exceptions.Conflict`: raised by a write whose row changed since it was read; REST answers 409 and MCP `conflict`.
 - `CRUDView.api_update_responses` adds a view's own refusals to its PUT/PATCH OpenAPI.
