@@ -144,6 +144,7 @@ filterwarnings = [
     "ignore:unclosed file:ResourceWarning",
 ]
 markers = [
+    "browser: drives the real page in headless Chromium through Playwright; skipped unless playwright is importable (`uv run --with playwright pytest -m browser`).",
     "starter_content: tests that assert upstream starter *copy/pages* (legal text, marketing/home, signup) a downstream replaces or disables — safe to skip downstream. Do NOT tag framework chrome (breadcrumbs, topbar nav) that downstream keeps.",
 ]
 

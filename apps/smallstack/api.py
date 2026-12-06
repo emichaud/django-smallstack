@@ -823,6 +823,14 @@ def _compute_aggregations(request: HttpRequest, qs, crud_config) -> tuple[dict, 
 # ---------------------------------------------------------------------------
 
 
+def _shown(crud_config, request, data: dict) -> dict:
+    """*data* as *request*'s user may see it: a CRUDView's ``api_row_for(request,
+    data)`` hook may hide what that person can't read (a dashboard's cards over
+    data they have no access to). Output only; never what is saved."""
+    hook = getattr(crud_config, "api_row_for", None)
+    return hook(request, data) if hook is not None else data
+
+
 def _serialize(
     obj,
     fields: list[str],
@@ -1204,7 +1212,8 @@ def _make_api_detail_view(crud_config):
 
         if request.method == "GET":
             fields = crud_config._get_detail_fields() or crud_config.fields
-            return JsonResponse(_serialize(obj, fields, crud_config.api_extra_fields, expand_fields))
+            data = _serialize(obj, fields, crud_config.api_extra_fields, expand_fields)
+            return JsonResponse(_shown(crud_config, request, data))
 
         elif request.method in ("PUT", "PATCH"):
             if Action.UPDATE not in crud_config.actions:
@@ -1381,7 +1390,10 @@ def _api_list(request, crud_config):
         qs = qs.only(*only_fields)
 
     items, page_meta = _paginate(request, qs, page_size=crud_config._resolve_paginate_by() or _DEFAULT_PAGE_SIZE)
-    results: list[dict] = [_serialize(obj, fields, crud_config.api_extra_fields, expand_fields) for obj in items]
+    results: list[dict] = [
+        _shown(crud_config, request, _serialize(obj, fields, crud_config.api_extra_fields, expand_fields))
+        for obj in items
+    ]
 
     # agg_extra (sum_*, avg_*, count_by, …) merges last, matching the prior .update() order.
     return JsonResponse({**page_meta, "results": results, **agg_extra})
@@ -1425,7 +1437,11 @@ def _api_create(request, crud_config):
         expand_fields = _resolve_expand_fields(request, crud_config)
         fields = crud_config._get_detail_fields() or crud_config.fields
         return JsonResponse(
-            _with_ignored(_serialize(obj, fields, crud_config.api_extra_fields, expand_fields), raw, form),
+            _with_ignored(
+                _shown(crud_config, request, _serialize(obj, fields, crud_config.api_extra_fields, expand_fields)),
+                raw,
+                form,
+            ),
             status=201,
         )
     return JsonResponse({"errors": form.errors}, status=400)
@@ -1464,7 +1480,11 @@ def _api_update(request, obj, crud_config):
         expand_fields = _resolve_expand_fields(request, crud_config)
         fields = crud_config._get_detail_fields() or crud_config.fields
         return JsonResponse(
-            _with_ignored(_serialize(obj, fields, crud_config.api_extra_fields, expand_fields), raw, form)
+            _with_ignored(
+                _shown(crud_config, request, _serialize(obj, fields, crud_config.api_extra_fields, expand_fields)),
+                raw,
+                form,
+            )
         )
     return JsonResponse({"errors": form.errors}, status=400)
 
@@ -1682,7 +1702,9 @@ def _make_api_bulk_update_view(crud_config):
                 crud_config.on_form_valid(request, form, obj, is_create=False)
                 log_write(request.user, obj, CHANGE, "REST API (bulk)")
                 fields = crud_config._get_detail_fields() or crud_config.fields
-                updated.append(_serialize(obj, fields, crud_config.api_extra_fields, expand_fields))
+                updated.append(
+                    _shown(crud_config, request, _serialize(obj, fields, crud_config.api_extra_fields, expand_fields))
+                )
             else:
                 errors[str(pk)] = {k: [str(e) for e in v] for k, v in form.errors.items()}
 

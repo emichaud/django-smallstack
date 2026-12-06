@@ -31,7 +31,7 @@
         return el ? el.value : "";
     }
 
-    function showErrors(list) {
+    function showErrors(list, reload) {
         var box = document.getElementById("dash-errors");
         if (!box) return;
         box.textContent = "";
@@ -46,6 +46,15 @@
         });
         box.appendChild(title);
         box.appendChild(ul);
+        if (reload) {
+            // The dashboard changed since the page loaded (a 409): the way on is its current state.
+            var again = document.createElement("button");
+            again.type = "button";
+            again.className = "btn-primary btn-sm";
+            again.textContent = "Reload the dashboard";
+            again.addEventListener("click", function () { window.location.reload(); });
+            box.appendChild(again);
+        }
         box.classList.add("open");
         box.scrollIntoView({ block: "nearest" });
     }
@@ -113,21 +122,37 @@
             return fetch(page.dataset.layoutUrl, {
                 method: "POST",
                 headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
-                body: JSON.stringify({ layout: collect(extra) }),
+                // The layout's version when the page loaded: a 409 if it changed since (V3-1).
+                body: JSON.stringify({ layout: collect(extra), version: editor.version || "" }),
                 credentials: "same-origin",
             }).then(function (resp) {
                 return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
             }).then(function (r) {
                 if (r.ok) { window.location.reload(); return true; }
-                showErrors(r.data.errors || ["Unknown error"]);
+                showErrors(r.data.errors || ["Unknown error"], !!r.data.conflict);
                 return false;
             }).catch(function () { showErrors(["Network error — try again."]); return false; });
         }
 
         editorApi = {
             arrange: function () { setEditing(true); },
-            // Straight from the menu: the layout as saved, minus this card.
-            removeNow: function (id) { removed[id] = true; return save(null); },
+            // Straight from the menu: take away this one card on the server and
+            // leave the rest as stored now, not as this page loaded them (V3-1).
+            removeNow: function (id) {
+                showErrors([]);
+                var url = page.dataset.removeUrl.replace("CELL", encodeURIComponent(id));
+                return fetch(url, {
+                    method: "POST",
+                    headers: { "X-CSRFToken": csrf(), "X-Requested-With": "XMLHttpRequest" },
+                    credentials: "same-origin",
+                }).then(function (resp) {
+                    return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
+                }).then(function (r) {
+                    if (r.ok) { window.location.reload(); return true; }
+                    showErrors(r.data.errors || ["The card wasn't removed."]);
+                    return false;
+                }).catch(function () { showErrors(["Network error — try again."]); return false; });
+            },
         };
 
         var editBtn = document.getElementById("dash-edit");

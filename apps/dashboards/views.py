@@ -74,6 +74,7 @@ from .boards import (
     board_cards,
     cell_value,
     keep_hidden_cells,
+    layout_version,
     make_card_unique,
     placement_counts,
     render_cell,
@@ -729,6 +730,9 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
             # Cards the page leaves out for this viewer stay out of edit mode too;
             # the save keeps them where they were (G3-1).
             "layout": visible_layout(dashboard, user),
+            # The stored layout's fingerprint: the save sends it back, and a 409
+            # says the dashboard changed meanwhile (V3-1).
+            "version": layout_version(dashboard.layout),
             "types": describe_types(user),
             # Saved cards this dashboard may place: shared ones, and its owner's.
             "components": [
@@ -771,12 +775,27 @@ class DashboardCellView(LoginRequiredMixin, View):
         return HttpResponse(render_cell(dashboard, cell, request, period, narrow=request.GET.get("narrow", "")))
 
 
+STALE_LAYOUT = (
+    "This dashboard changed since you opened it (someone else, or an agent, edited it), so your change "
+    "wasn't saved: saving would have put their cards back. Reload to see it as it is now, then make your "
+    "change again."
+)
+
+
 class DashboardLayoutView(LoginRequiredMixin, View):
     """Edit mode's Save: the client posts the whole layout; the model validates
-    it (``Dashboard.clean`` → ``normalize_layout``). Client state is
-    authoritative — one write, no per-cell endpoints to keep consistent."""
+    it (``Dashboard.clean`` → ``normalize_layout``). The post carries
+    ``version``, the layout's fingerprint when the page loaded
+    (``boards.layout_version``): if the dashboard has changed since (an
+    agent's ``dashboard_update_card``, another tab) the save is a 409 the page
+    explains, rather than silently undoing that change (V3-1). A post without
+    ``version`` (an older client) is still taken as the whole layout."""
 
     def post(self, request: HttpRequest, slug: str) -> JsonResponse:
+        from django.db import transaction
+
+        from .boards import layout_version
+
         dashboard = get_object_or_404(Dashboard, slug=slug)
         if not dashboard.can_edit(request.user):
             return JsonResponse({"errors": ["You may not edit this dashboard."]}, status=403)
@@ -787,12 +806,35 @@ class DashboardLayoutView(LoginRequiredMixin, View):
         layout = payload.get("layout") if isinstance(payload, dict) else None
         if not isinstance(layout, list):
             return JsonResponse({"errors": ['Send {"layout": [...]}.']}, status=400)
-        dashboard.layout = keep_hidden_cells(dashboard, layout, request.user)
-        try:
-            dashboard.save()
-        except ValidationError as exc:
-            return JsonResponse({"errors": exc.message_dict.get("layout", exc.messages)}, status=400)
-        return JsonResponse({"ok": True, "layout": dashboard.layout})
+        with transaction.atomic():
+            dashboard = Dashboard.objects.select_for_update().get(pk=dashboard.pk)
+            version = payload.get("version")
+            if version not in (None, "") and version != layout_version(dashboard.layout):
+                return JsonResponse({"errors": [STALE_LAYOUT], "conflict": True}, status=409)
+            dashboard.layout = keep_hidden_cells(dashboard, layout, request.user)
+            try:
+                dashboard.save()
+            except ValidationError as exc:
+                return JsonResponse({"errors": exc.message_dict.get("layout", exc.messages)}, status=400)
+        return JsonResponse({"ok": True, "layout": dashboard.layout, "version": layout_version(dashboard.layout)})
+
+
+class DashboardCellRemoveView(LoginRequiredMixin, View):
+    """The card menu's Remove: takes away this one card (``boards.remove_card``)
+    and leaves every other card as stored now, rather than resaving the
+    layout the page loaded with (which undid what an agent had changed
+    meanwhile: V3-1)."""
+
+    def post(self, request: HttpRequest, slug: str, cell_id: str) -> JsonResponse:
+        from .boards import remove_card
+
+        dashboard = visible_or_404(Dashboard.objects.all(), request, slug=slug)
+        if not dashboard.can_edit(request.user):
+            return JsonResponse({"errors": ["You may not edit this dashboard."]}, status=403)
+        out = remove_card(dashboard, cell_id)
+        if "error" in out:
+            return JsonResponse({"errors": [out["error"], *out.get("problems", [])]}, status=400)
+        return JsonResponse(out)
 
 
 class DashboardCardEditView(LoginRequiredMixin, View):
@@ -2119,6 +2161,16 @@ class DashboardCRUDView(_OwnedCRUD):
     # sharing: who a personal dashboard is shared with. description and layout: a
     # list row is enough to draw the dashboard without a detail read each (C3-4).
     api_extra_fields = [*_OwnedCRUD.api_extra_fields, "sharing", "description", "layout"]
+
+    @classmethod
+    def api_row_for(cls, request: HttpRequest, data: dict[str, Any]) -> dict[str, Any]:
+        """A card over data the reader can't open shows its placement, type and
+        title only, as on the page: not its filter values (V3-3)."""
+        from .boards import readable_layout
+
+        if "layout" in data:
+            data["layout"] = readable_layout(data["layout"], getattr(request, "user", None))
+        return data
     view_mixins = {Action.CREATE: [DashboardDuplicateMixin], Action.DELETE: [DashboardDeleteMixin]}
     displays = [DashboardLibraryDisplay, TableDisplay]
     search_fields = ["name", "slug", "description", "tags"]
