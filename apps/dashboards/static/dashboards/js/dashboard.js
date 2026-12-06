@@ -5,10 +5,13 @@
  * loads itself over htmx (hx-trigger="load[, every Ns]"), so this file has
  * nothing to do with values.
  *
- * Edit mode: the grid becomes draggable/resizable; Add/Remove mutate a local
+ * Edit mode: the grid becomes draggable/resizable; Remove mutates a local
  * copy of the layout; Save posts the WHOLE layout to d/<slug>/layout/, where
  * Dashboard.clean() validates it (one write, client state authoritative), and
- * reloads so every cell re-renders from the saved state.
+ * reloads so every cell re-renders from the saved state. Add card saves the
+ * moves made so far the same way (with the layout's version: a 409 if someone
+ * changed it), then adds the card on its own (POST .../cells/), and reloads
+ * back into edit mode at the new card (?arrange=<id>).
  *
  * A card's menu (the ⋯ at its corner) works without edit mode: Edit card opens
  * the component builder for that one card in a dialog (d/<slug>/cards/<id>/edit/)
@@ -141,6 +144,14 @@
             });
         }
 
+        // After adding a card the page reloads back in edit mode at it
+        // (?arrange=<id>; resumeArranging), so arranging goes on until Save layout.
+        function markArrange(cellId) {
+            var url = new URL(window.location.href);
+            url.searchParams.set("arrange", cellId || "1");
+            history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+        }
+
         function save(extra) {
             showErrors([]);
             return fetch(page.dataset.layoutUrl, {
@@ -153,20 +164,26 @@
                 return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
             }).then(function (r) {
                 if (r.ok) { window.location.reload(); return true; }
-                if (r.data.conflict && extra) {
-                    // The arrangement is stale, but the card the person built isn't
-                    // lost: it goes in on its own, and the page says so (W3-9).
-                    return addOne(extra).then(function (added) {
-                        var note = added.ok
-                            ? "Your new card was added; your other changes to the layout weren't saved."
-                            : "Your new card wasn't added either: " + (added.data.problems || [added.data.error]).join(" ");
-                        showErrors([].concat(r.data.errors || [], [note]), true);
-                        return false;
-                    });
-                }
                 showErrors(r.data.errors || ["Unknown error"], !!r.data.conflict);
                 return false;
             }).catch(function () { showErrors(["Network error — try again."]); return false; });
+        }
+
+        // Back from adding a card: edit mode on, the new card in view. The
+        // marker leaves the address at once, so Cancel or a refresh shows the
+        // dashboard as saved.
+        function resumeArranging() {
+            var url = new URL(window.location.href);
+            var added = url.searchParams.get("arrange");
+            if (added === null) return;
+            url.searchParams.delete("arrange");
+            history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+            setEditing(true);
+            var item = added && added !== "1" && gridEl().querySelector('.grid-stack-item[gs-id="' + CSS.escape(added) + '"]');
+            if (!item) return;
+            item.classList.add("dash-just-added");
+            item.scrollIntoView({ block: "center", behavior: "smooth" });
+            setTimeout(function () { item.classList.remove("dash-just-added"); }, 2400);
         }
 
         editorApi = {
@@ -207,6 +224,8 @@
         });
 
         function gridEl() { return document.getElementById("dash-grid"); }
+
+        resumeArranging();
 
         // -- Add card dialog -------------------------------------------------
         var dialog = document.getElementById("dash-add-dialog");
@@ -518,14 +537,50 @@
 
         // Nothing rearranged: add just the card. Rearranged too: save the layout
         // with it (a stale layout still keeps the card: see save).
+        // Adding a card: any unsaved moves are saved first, with the layout's
+        // version (a stale one is a 409 and the reload message), then the card is
+        // added on its own (POST .../cells/), so it never undoes someone else's
+        // change and is never lost to a 409. The page reloads back in edit mode,
+        // at the new card (resumeArranging).
         function place(cell) {
-            if (arranged()) return save(cell);
             showErrors([]);
-            return addOne(cell).then(function (r) {
-                if (r.ok) { window.location.reload(); return true; }
-                showErrors(r.data.problems || [r.data.error || "The card wasn't added."]);
-                return false;
+            var first = arranged() ? saveArrangement() : Promise.resolve({ ok: true });
+            return first.then(function (moved) {
+                if (!moved.ok && !moved.conflict) {
+                    showErrors(moved.errors || ["Unknown error"]);
+                    return false;
+                }
+                return addOne(cell).then(function (r) {
+                    if (r.ok) markArrange(r.data.cell && r.data.cell.id);
+                    if (moved.conflict) {
+                        // The moves were stale; the card isn't lost, and the reload
+                        // still lands at it in edit mode.
+                        var note = r.ok
+                            ? "Your new card was added; your other changes to the layout weren't saved."
+                            : "Your new card wasn't added either: " + (r.data.problems || [r.data.error]).join(" ");
+                        showErrors([].concat(moved.errors || [], [note]), true);
+                        return false;
+                    }
+                    if (r.ok) { window.location.reload(); return true; }
+                    showErrors(r.data.problems || [r.data.error || "The card wasn't added."]);
+                    return false;
+                });
             }).catch(function () { showErrors(["Network error — try again."]); return false; });
+        }
+
+        // The moves made so far, saved as the layout with its version: {ok} or
+        // {ok: false, conflict, errors}. No reload: the add comes next.
+        function saveArrangement() {
+            return fetch(page.dataset.layoutUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+                body: JSON.stringify({ layout: collect(null), version: editor.version || "" }),
+                credentials: "same-origin",
+            }).then(function (resp) {
+                return resp.json().then(function (data) {
+                    return { ok: resp.ok, conflict: !!data.conflict, errors: data.errors };
+                });
+            });
         }
     }
 
