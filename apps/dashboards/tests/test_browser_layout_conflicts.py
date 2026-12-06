@@ -217,3 +217,63 @@ def test_the_settings_page_saves_a_rename_beside_a_multi_line_description(browse
     again = Dashboard.objects.get(pk=board.pk)
     assert again.name == "Renamed again" and again.description == agents and "\r" not in again.description
     assert errors == []
+
+
+def _add_text_card(page, text):
+    page.click("#dash-add")
+    page.select_option("#dash-add-type", "text")
+    page.fill('#dash-add-form textarea[name="markdown"]', text)
+    page.click('#dash-add-form button[type="submit"]')
+
+
+def _resize(page, cell_id, w):
+    """Resize a card the way dragging its corner does: through the page's GridStack."""
+    page.evaluate(
+        """([id, w]) => {
+            const grid = document.querySelector('.grid-stack').gridstack;
+            grid.update(document.querySelector('.grid-stack-item[gs-id="' + id + '"]'), { w: w });
+        }""",
+        [cell_id, w],
+    )
+
+
+def test_adding_a_card_after_a_resize_saves_both_and_comes_back_arranging_at_it(browser_page):
+    # The user's 7e26dec (back in edit mode at the new card) with W3-9's safety
+    # (the moves saved with the version, the card added on its own).
+    page, quiet, errors = browser_page
+    page.click("#dash-edit")
+    _resize(page, "c1", 2)
+    with page.expect_navigation():
+        _add_text_card(page, "added while arranging")
+    quiet.settle()
+    page.wait_for_selector(".dash-just-added")
+    state = page.evaluate("""() => ({
+        editing: document.getElementById('dash-page').classList.contains('dash-editing'),
+        url: location.search,
+        added: document.querySelector('.dash-just-added').getAttribute('gs-id'),
+    })""")
+    assert state["editing"] and "arrange" not in state["url"], state
+    cells = _cells()
+    assert cells["c1"]["w"] == 2  # the unsaved resize was saved
+    new = next(c for c in cells.values() if (c.get("options") or {}).get("markdown") == "added while arranging")
+    assert state["added"] == new["id"]
+    assert errors == []
+
+
+def test_adding_a_card_after_a_resize_when_an_agent_changed_the_board_keeps_the_card(browser_page):
+    page, quiet, errors = browser_page
+    board = Dashboard.objects.get(slug="race-ui")
+    page.click("#dash-edit")
+    _resize(page, "c1", 2)
+    assert update_card(board, "c2", {"title": "AGENT"})["ok"]
+    _add_text_card(page, "added despite the conflict")
+    page.wait_for_selector("#dash-errors.open")
+    quiet.settle()
+    text = page.inner_text("#dash-errors")
+    assert "changed since you opened it" in text and "Your new card was added" in text
+    assert page.get_by_role("button", name="Reload the dashboard").is_visible()
+    cells = _cells()
+    assert cells["c2"]["title"] == "AGENT"  # the agent's change stays
+    assert cells["c1"]["w"] == 3  # the stale resize wasn't saved
+    assert any((c.get("options") or {}).get("markdown") == "added despite the conflict" for c in cells.values())
+    assert errors == []
