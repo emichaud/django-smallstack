@@ -157,6 +157,55 @@ def readable_layout(layout: Any, user: Any) -> Any:
     return [readable_cell(c, user) for c in layout]
 
 
+_PLACEMENT_KEYS = ("x", "y", "w", "h")
+
+
+def unreadable_problem(cell: dict[str, Any], what: Any = None) -> str:
+    name = f"{cell.get('id')!r}" + (f" (“{cell['title']}”)" if cell.get("title") else "")
+    changed = f" (you sent {', '.join(what)})" if what else ""
+    return (
+        f"card {name} draws data you can't open, so you can move, resize or remove it but not change it{changed}. "
+        "Someone who can read its data can edit it."
+    )
+
+
+def guard_unreadable(stored: Any, incoming: Any, user: Any) -> tuple[Any, list[str]]:
+    """A whole layout written by *user* (``update_dashboard``, a REST ``PATCH``
+    of ``layout``, the page's Save), made safe for the cards whose data *user*
+    can't read: those reads gave them only the card's place and name
+    (``readable_cell``), so a layout written back from such a read would
+    otherwise erase the card's filter without a word (W3-1). Each such card
+    (matched by id) is written back exactly as stored, keeping only the place
+    and size sent. Sending it changed in any other way — a different filter,
+    type, title or options — is refused with a problem naming it; leaving it
+    out removes it, as for any card. ``(layout, problems)``."""
+    if not isinstance(stored, list) or not isinstance(incoming, list) or user is None:
+        return incoming, []
+    hidden = {
+        c["id"]: c for c in stored if isinstance(c, dict) and c.get("id") is not None and cell_unreadable(c, user)
+    }
+    if not hidden:
+        return incoming, []
+    out: list[Any] = []
+    problems: list[str] = []
+
+    def bare(cell: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in cell.items() if k not in (*_PLACEMENT_KEYS, "restricted")}
+
+    for cell in incoming:
+        cell_id = cell.get("id") if isinstance(cell, dict) else None
+        if cell_id not in hidden:
+            out.append(cell)
+            continue
+        kept = hidden[cell_id]
+        sent = bare(cell)
+        if sent not in (bare(readable_cell(kept, user)), bare(kept)):
+            changed = sorted(k for k in set(sent) | set(bare(kept)) if sent.get(k) != kept.get(k))
+            problems.append(unreadable_problem(kept, changed))
+        out.append({**kept, **{k: cell[k] for k in _PLACEMENT_KEYS if k in cell}})
+    return out, problems
+
+
 def cell_definition(cell: dict[str, Any]) -> dict[str, Any]:
     """What a cell *is*, as stored: placement, type, title, its options, and its
     source (a saved metric's key, or the dataset definition an inline card
@@ -263,7 +312,7 @@ CARD_CHANGES = (*CARD_PLACEMENT_CHANGES, "type", "metric", *SOURCE_KEYS, "option
 CARD_ADD_KEYS = frozenset({*CARD_CHANGES, "component", "id"})
 
 
-def update_card(dashboard: Dashboard, cell_id: str, changes: Any) -> dict[str, Any]:
+def update_card(dashboard: Dashboard, cell_id: str, changes: Any, user: Any = None) -> dict[str, Any]:
     """Edit one card in place: the keys in *changes* replace the card's own
     (``null`` removes one), ``options`` merges key by key (an option set to
     ``null`` is removed), and the result is validated as a whole layout write
@@ -294,8 +343,16 @@ def update_card(dashboard: Dashboard, cell_id: str, changes: Any) -> dict[str, A
         layout = fresh.layout if isinstance(fresh.layout, list) else []
         index = next((i for i, c in enumerate(layout) if isinstance(c, dict) and c.get("id") == cell_id), None)
         if index is None:
-            return {"error": f"no cell {cell_id!r} on this dashboard — dashboard_snapshot lists them"}
+            return {
+                "error": f"no cell {cell_id!r} on this dashboard (the board's values, or dashboard_snapshot, list them)"
+            }
         cell = copy.deepcopy(layout[index])
+        if user is not None and cell_unreadable(cell, user):
+            # Its definition is hidden from this person (readable_cell), so they
+            # may move or resize it, never rewrite what it draws (W3-1).
+            design = [k for k in changes if k not in _PLACEMENT_KEYS]
+            if design:
+                return {"error": unreadable_problem(cell, design)}
         if cell.get("component"):
             design = [k for k in changes if k not in CARD_PLACEMENT_CHANGES]
             if design:
@@ -333,7 +390,8 @@ def update_card(dashboard: Dashboard, cell_id: str, changes: Any) -> dict[str, A
             }
     return {
         "ok": True,
-        "cell": fresh.cell(cell_id),
+        # As this person may see it: no definition of a card they can't read (W3-6).
+        "cell": readable_cell(fresh.cell(cell_id), user) if user is not None else fresh.cell(cell_id),
         "url": fresh.get_absolute_url(),
         "version": layout_version(fresh.layout),
         **({"warnings": warnings} if (warnings := link_warnings(fresh.layout)) else {}),
@@ -349,6 +407,13 @@ def layout_version(layout: Any) -> str:
 
     text = json.dumps(layout if isinstance(layout, list) else [], sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def card_version(cell: Any) -> str:
+    """One card's fingerprint without its place and size: what the Edit card
+    dialog opened on (W3-3). Moving a card meanwhile isn't a conflict."""
+    unplaced = {k: v for k, v in cell.items() if k not in ("x", "y", "w", "h")} if isinstance(cell, dict) else cell
+    return layout_version([unplaced])
 
 
 def add_card(dashboard: Dashboard, args: dict[str, Any], user: Any) -> dict[str, Any]:
@@ -367,12 +432,18 @@ def add_card(dashboard: Dashboard, args: dict[str, Any], user: Any) -> dict[str,
     if args.get("component"):
         component = Component.objects.filter(key=str(args["component"])).first()
         if component is None or not component.can_view(user):
-            return {"error": f"no saved card {args.get('component')!r} — use list_components"}
+            return {
+                "error": f"no saved card {args.get('component')!r} "
+                "(GET /smallstack/api/dashboards/components/, or list_components, lists them)"
+            }
     if component is None and not args.get("type"):
         return {"error": "give component (a saved card's key) or type (list_dashboard_components lists them)"}
     ct = get_component_type(component.type if component else str(args.get("type") or ""))
     if ct is None:
-        return {"error": f"unknown type {args.get('type')!r} — use list_dashboard_components"}
+        return {
+            "error": f"unknown type {args.get('type')!r} "
+            "(GET dashboards/api/components/, or list_dashboard_components, lists them)"
+        }
     sizes: dict[str, Optional[int]] = {}
     for name in ("w", "h", "x", "y"):
         value = args.get(name)
@@ -383,6 +454,9 @@ def add_card(dashboard: Dashboard, args: dict[str, Any], user: Any) -> dict[str,
             sizes[name] = int(value)
         except (TypeError, ValueError):
             return {"error": f"{name} must be a whole number, not {value!r}"}
+        if sizes[name] is not None and (sizes[name] or 0) < (0 if name in ("x", "y") else 1):
+            bounds = {"x": "0–11", "y": "0 or more", "w": "1–12", "h": "1–12"}[name]
+            return {"error": "the card was not added", "problems": [f"card.{name}: {bounds}, not {value!r}"]}
     with transaction.atomic():
         fresh = Dashboard.objects.select_for_update().get(pk=dashboard.pk)
         layout = fresh.layout if isinstance(fresh.layout, list) else []
@@ -412,11 +486,15 @@ def add_card(dashboard: Dashboard, args: dict[str, Any], user: Any) -> dict[str,
             fresh.save()
         except ValidationError as exc:
             problems = exc.message_dict.get("layout", exc.messages) if hasattr(exc, "error_dict") else exc.messages
-            return {"error": "the card was not added", "problems": problems}
+            # The new card is the last: name it as "card", not by a position the caller never sent.
+            return {
+                "error": "the card was not added",
+                "problems": [str(p).replace(f"layout[{len(layout)}]", "card") for p in problems],
+            }
     added = next(c for c in fresh.layout if c.get("id") not in before)
     return {
         "ok": True,
-        "cell": added,
+        "cell": readable_cell(added, user) if user is not None else added,
         "url": fresh.get_absolute_url(),
         "cells": len(fresh.layout),
         "version": layout_version(fresh.layout),

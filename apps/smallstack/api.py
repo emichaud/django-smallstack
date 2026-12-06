@@ -1486,7 +1486,8 @@ def _api_update(request, obj, crud_config):
                 form,
             )
         )
-    return JsonResponse({"errors": form.errors}, status=400)
+    # A form that found the row changed since the caller read it says so (409).
+    return JsonResponse({"errors": form.errors}, status=409 if getattr(form, "conflict", False) else 400)
 
 
 def _api_export(qs, crud_config, fmt):

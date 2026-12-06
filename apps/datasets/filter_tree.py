@@ -522,8 +522,13 @@ class _Compiler:
             # Reversed ends are refused when they're always reversed: two fixed
             # dates, or two relative days. A fixed date and a relative one can
             # pass each other as the days go by, and are then simply empty.
-            if is_relative_day(value) == is_relative_day(value2) and high.below(start):
-                raise _Bad(_reversed(value, value2))
+            # Judged on the values as written, before the calendar-edge clamp,
+            # so the answer doesn't depend on the site's zone.
+            if is_relative_day(value) == is_relative_day(value2):
+                written_start, _ = self.bounds(value, col_type, clamp=False)
+                _, written_high = self.bounds(value2, col_type, clamp=False)
+                if written_high.below(written_start):
+                    raise _Bad(_reversed(value, value2))
             return _cmp(field, "gte", start) & high.upper(field)
         if op in ("=", "!="):
             same = _cmp(field, "gte", start) & end.upper(field) if end.is_day else _cmp(field, "exact", start)
@@ -537,10 +542,13 @@ class _Compiler:
             return _cmp(field, "gte", end.value) if not end.inclusive else _cmp(field, "gt", start)
         return end.upper(field)  # "<="
 
-    def bounds(self, value: Any, col_type: str) -> tuple[Any, _Upper]:
+    def bounds(self, value: Any, col_type: str, *, clamp: bool = True) -> tuple[Any, _Upper]:
         """Where *value* starts, and how to say "up to and including it". A day
         on a date column is itself (``<=``); on a datetime column it runs to the
-        next local midnight (``<``); an instant is itself (``<=``)."""
+        next local midnight (``<``); an instant is itself (``<=``). ``clamp``
+        (the default) turns an instant past a calendar edge into the edge, as
+        the database needs; without it, the values as written."""
+        keep: Callable[[Any], Any] = _clamp if clamp else (lambda v: v)
         if value is None or (isinstance(value, str) and not value.strip()):
             raise _Bad("a value is required (use op 'isnull' to match empty)")
         day = relative_day(value, self.today)
@@ -559,9 +567,9 @@ class _Compiler:
             from .dateranges import _local_midnight
 
             # The calendar's last day has no next midnight: it runs to the end.
-            following: Any = _EDGE_MAX if day >= date.max else _clamp(_local_midnight(day + timedelta(days=1)))
-            return _clamp(_local_midnight(day)), _Upper(following, inclusive=False, is_day=True)
-        instant = _clamp(_coerce_date(value, col_type))
+            following: Any = _EDGE_MAX if day >= date.max else keep(_local_midnight(day + timedelta(days=1)))
+            return keep(_local_midnight(day)), _Upper(following, inclusive=False, is_day=True)
+        instant = keep(_coerce_date(value, col_type))
         return instant, _Upper(instant, inclusive=True, is_day=False)
 
 
@@ -580,7 +588,7 @@ class _Upper:
         """Whether this top lies under *start*, so nothing is between them."""
         try:
             return bool(start > self.value if self.inclusive else start >= self.value)
-        except TypeError:  # a date against a datetime: not comparable, not refused
+        except (TypeError, OverflowError):  # a date against a datetime; zones past an edge
             return False
 
 

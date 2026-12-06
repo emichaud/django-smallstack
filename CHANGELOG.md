@@ -30,6 +30,8 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - Cards whose stored filter the new value rules refuse stay on the dashboard as stored, and `dashboard_snapshot` / `GET …/values/` list their `problems`. Fix them one at a time with `dashboard_update_card` or Edit card.
 - `--pressed-border` is now a darker (light themes) or lighter (dark themes) mix of the accent. Pages that used it for a border keep working, with more contrast.
 - A filter tree stored with `"value": "__empty__"` (possible only on this unreleased branch) no longer saves; use `isnull`.
+- An agent that writes a whole layout should send the `version` it read; without it, the write still replaces the whole layout. `version` is optional in this release so existing clients keep working, and is planned to become required in the next minor release: send it now.
+- A goal list's saved history over an `access="auth"` dataset whose function takes `request` now hides values from everyone except the list's maker (or owner). Declare `@dataset(per_user=False)` if the rows are the same for everyone who may read them.
 
 ### Added
 - **Relative days in filters**: `today`, `today-30d`, `today+2w`, `today-3m`, `today-1y` wherever a date goes (a stored filter tree, `<col>__lt=today-30d`, REST, MCP), worked out each time the filter applies, so an "older than 30 days" or "overdue" metric never goes stale. The condition builder offers them: a date's value is *on a date*, *today*, or *N days / weeks / months / years ago or from now*. Filter descriptions read them as words that can't be turned around: `< today-30d` reads "Created more than 30 days ago", `>= today-7d` "7 days ago or later".
@@ -53,6 +55,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - A CRUDView may define `api_row_for(request, data)` to change what a REST or MCP read returns for that person (output only).
 - `make ui-test`: browser tests of the condition builder (Playwright against a live server, marker `ui`), opt-in so `make test` stays browser-free. The pattern for other pages is in `docs/skills/accessibility.md`.
 - `schema()` names the site's `time_zone`; a nullable yes/no or date filter has an "(empty)" choice.
+- `update_dashboard` and `PATCH …/boards/<id>/` take `version` (returned by `get_dashboard` and the REST read). A dashboard changed since is refused (REST 409, MCP `conflict`) instead of having that change undone.
+- `@dataset(per_user=…)`: says whether a dataset's rows depend on who asks. Unset, it is assumed for an `access="auth"` dataset whose function takes `request`.
+- The card routes' OpenAPI entries describe their responses and the filter grammar.
 
 ### Changed
 - **Datasets REST: unknown filter keys are refused for API callers.** A Bearer caller, or one sending `Accept: application/json`, gets a 400 naming a filter key the dataset doesn't take (`notes__isnull`, `status__in`, a typo) or a value its choices column can never hold; MCP refuses the latter too. A browser following a link is still tolerated.
@@ -121,6 +126,13 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **Datasets: a reversed `between` at a calendar edge** (`9999-12-31T23:59` … `9999-12-31T20:00`, or the mirror at `0001-01-01`) is refused ("swap them") in every site time zone, instead of counting 0 where both ends fall past the edge.
 - **Datasets: error messages** name the key the caller sent (`status__ne: 'opne' isn't one of status's values`) and call a duration or UUID column what it is, not "string".
 - A quick Tab out of the Make-a-metric modal's Name field is no longer pulled back to Name: the stat modal focuses its starting field (`data-modal-focus`) as soon as it arrives, not a beat later through `autofocus`.
+- Reading a dashboard with a card you can't open and writing the layout back no longer erases that card's filter. The card goes back as stored, and changing it is refused.
+- An editor who can't read a card's data no longer sees its definition in the page, the Edit card dialog or any write's answer.
+- A dashboard's Arrange → Save no longer fails when the grid moves a card stored before the stricter filter rules, and such a card can be moved over MCP and REST.
+- The Edit card dialog no longer puts back a card someone changed while it was open; it says so and keeps what was typed.
+- The page's Add card no longer loses the card when the dashboard changed since the page loaded.
+- A shared goal list's history over per-person data shows its saved numbers only to the person it was captured as.
+- Card route errors name the card's fields and the REST routes, not only MCP tools.
 
 ## [0.34.1] - 2026-12-05
 

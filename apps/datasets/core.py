@@ -27,7 +27,6 @@ from typing import Any, Callable, Optional
 from django.db.models import Aggregate, FloatField, Model, QuerySet
 from django.db.models.functions import Cast
 from django.http import HttpRequest, QueryDict
-from django.utils import timezone
 
 from .filter_tree import EMPTY_VALUE, FilterTreeError, compile_filter_tree, is_empty, ops_for_type
 from .registry import DatasetDef, all_defs, get_def
@@ -885,9 +884,14 @@ class Dataset:
             # How a filter value is written: whole days, relative days, HH:MM…
             "value_grammar": FILTER_GRAMMAR_DOC,
         }
-        # The site's zone: a naive date-and-time in a filter is read in it, so a
-        # builder draws and saves datetimes in it, not in the browser's zone.
-        out["time_zone"] = timezone.get_current_timezone_name()
+        # The zone a naive date-and-time in a stored filter is read in (the
+        # site's TIME_ZONE, dateranges.filter_timezone), so a builder draws and
+        # saves datetimes in it: not the browser's zone, and not the active zone,
+        # which a browser session sets to the viewer's profile (W1-1).
+        from .dateranges import filter_timezone
+
+        zone = filter_timezone()
+        out["time_zone"] = getattr(zone, "key", None) or str(zone)
         out["capabilities"] = sorted(capabilities(out))
         return out
 
@@ -1243,11 +1247,12 @@ class Dataset:
                 continue
             if sep and base in types and lookup in self.column_lookups(base):
                 if lookup == "ne":
-                    problems.extend(self._bad_choice(base, raw))
+                    problems.extend(self._bad_choice(base, raw, key=key))
                 continue
             if sep and base in types:
                 takes = ", ".join(f"{base}__{x}" for x in self.column_lookups(base)) or "none"
-                problems.append(f"{key}: {base!r} ({types[base]}) has no {lookup!r} lookup; it takes {takes}")
+                kind = self._column_kind(base, types[base])
+                problems.append(f"{key}: {base!r} ({kind}) has no {lookup!r} lookup; it takes {takes}")
             else:
                 problems.append(self._not_a_filter(key, types, options))
         return problems
@@ -1273,7 +1278,24 @@ class Dataset:
             + f"; filters: {', '.join(sorted(types))} (and their lookups); options: {', '.join(options)}"
         )
 
-    def _bad_choice(self, name: str, raw: Any) -> list[str]:
+    def _column_kind(self, name: str, typ: str) -> str:
+        """What a column holds, as a person would say it: its schema type,
+        except a duration or a UUID field, which the schema types "string"."""
+        from django.db import models as _m
+
+        try:
+            field = self.model._meta.get_field(name)
+        except Exception:  # noqa: BLE001 — a computed column: its declared type
+            return typ
+        if isinstance(field, _m.DurationField):
+            return "duration"
+        if isinstance(field, _m.UUIDField):
+            return "uuid"
+        return typ
+
+    def _bad_choice(self, name: str, raw: Any, *, key: Optional[str] = None) -> list[str]:
+        """A value column *name*'s choices can't hold, reported under the key
+        the caller sent (``status__ne``, not ``status``)."""
         if raw in (None, "") or (isinstance(raw, str) and raw.strip() == EMPTY_CHOICE):
             return []
         try:
@@ -1285,7 +1307,7 @@ class Dataset:
         allowed = [str(k) for k, _label in choices]
         if str(raw).strip() in allowed:
             return []
-        return [f"{name}: {raw!r} isn't one of its values ({', '.join(allowed)})"]
+        return [f"{key or name}: {raw!r} isn't one of {name}'s values ({', '.join(allowed)})"]
 
     def column_lookups(self, name: str) -> tuple[str, ...]:
         """The flat lookup suffixes column *name* takes (``schema()``'s

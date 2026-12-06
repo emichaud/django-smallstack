@@ -834,6 +834,19 @@ is owned, and its form checks the owner can read the dataset.
   the cells sent, so send every cell (read the board first, change it, send it all back). To change
   one card, use `dashboard_update_card` / `PATCH dashboards/api/boards/<slug>/cells/<id>/` (or
   `dashboard_add_card` / `dashboard_remove_card`). `{"layout": null}` is refused.
+- **Send `version` with a layout.** `get_dashboard` and the REST read carry the layout's `version`;
+  `update_dashboard {slug, layout, version}` / `PATCH …/boards/<id>/ {"layout": …, "version": …}` is
+  refused (MCP `conflict`, REST 409) when the dashboard changed since, instead of undoing that change.
+  Read again and reapply. (Without `version` the write is taken as the whole layout, as before.) The
+  page's Save, Remove, Add card and Edit card are guarded the same way.
+- **A card whose data you can't open** reads as placement, type, title and source name with
+  `restricted: true`. Writing the layout back keeps it exactly as stored (you may move, resize or leave
+  it out to remove it); sending it changed in any other way is refused, and so is `dashboard_update_card`
+  on anything but its `x`/`y`/`w`/`h`. Its Edit card dialog is refused for you.
+- **Goal history over per-person data.** A shared goal list is captured as its maker. A value over a
+  dataset whose rows differ by who asks (`@dataset(per_user=True)`, or an `access="auth"` dataset whose
+  function takes `request`) is shown only to that person; everyone else sees "captured as someone
+  else" (their live value is their own). `metric_entries` declares `per_user=False`.
 - **Archive with `"archived": true`** (`false` restores) on any metric, card, dashboard, report,
   playlist or goal list: `PATCH …/boards/<id>/ {"archived": true}` or the `update_*` MCP tool. An
   archived row leaves lists and pickers and is still drawn wherever it's used; `archived_at` reads
