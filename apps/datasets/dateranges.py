@@ -24,12 +24,18 @@ specifics removed. What changed for a spec stored against the original:
   days ending today, from local midnight.
 * ``relative_range()`` returned ``(None, None)`` for an unknown key and could
   return an open upper bound; it now returns ``None`` or two bounds.
+
+**One time zone.** "Today" and every day boundary a stored filter uses are
+worked out in the site's ``TIME_ZONE`` (:func:`filter_timezone`), never the
+viewer's: a shared dashboard card is one number whether it is read in a
+browser session (which activates the viewer's profile zone), with an API
+token, over MCP or by the scheduler.
 """
 
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
-from typing import Optional
+from typing import Any, Optional
 
 from django.utils import timezone
 
@@ -56,6 +62,48 @@ RELATIVE_PERIODS: list[tuple[str, str]] = [
     ("next_7", "Next 7 days"),
     ("next_30", "Next 30 days"),
 ]
+
+#: What each listed period covers, in words an agent can't misread: the days,
+#: today's place in them, and how it differs from the nearest relative day.
+#: ``schema()`` ships these beside each key with the dates they resolve to now.
+PERIOD_DESCRIPTIONS: dict[str, str] = {
+    "today": "Today, the whole day.",
+    "yesterday": "Yesterday, the whole day.",
+    "wtd": "Monday of this week through the end of today.",
+    "pwtd": "Last week, Monday through Sunday.",
+    "mtd": "The 1st of this month through the end of today.",
+    "this_month": "The whole of this month, days still to come included.",
+    "pmtd": "The whole of last month (not last month up to today's date).",
+    "qtd": "The first day of this quarter through the end of today.",
+    "pqtr": "The whole of last quarter.",
+    "ytd": "January 1st through the end of today.",
+    "this_year": "The whole of this year, days still to come included.",
+    "prev_year": "The whole of last year.",
+    "ppwtd": "The week before last, Monday through Sunday.",
+}
+
+
+def period_description(key: str) -> str:
+    """What a period key covers, in words (``last_7`` → "The 7 days ending
+    today, today included: the same days as >= today-6d. (>= today-7d is 8
+    days.)"). Unknown keys come back as ``""``."""
+    key = PERIOD_ALIASES.get(key, key)
+    if key in PERIOD_DESCRIPTIONS:
+        return PERIOD_DESCRIPTIONS[key]
+    days = _rolling_days(key, "last_")
+    if days is not None:
+        return (
+            f"The {days} day{'s' if days != 1 else ''} ending today, today included: the same days as "
+            f">= today-{days - 1}d. (>= today-{days}d is {days + 1} days.)"
+        )
+    days = _rolling_days(key, "next_")
+    if days is not None:
+        return (
+            f"The {days} day{'s' if days != 1 else ''} starting today, today included: "
+            f">= today and <= today+{days - 1}d."
+        )
+    return ""
+
 
 # Not offered in pickers: it exists so "last week" has a week to compare with.
 _PERIOD_LABELS = {**dict(RELATIVE_PERIODS), "ppwtd": "The week before last"}
@@ -110,8 +158,8 @@ def _shift_month(d: date, months: int) -> date:
 def relative_dates(key: str, today: Optional[date] = None) -> Optional[tuple[date, date]]:
     """``[since, until)`` as *dates* for a period key, or ``None`` if unknown.
 
-    ``today`` defaults to the local date. Pure — no database, no settings
-    beyond the active timezone.
+    ``today`` defaults to today in the site's time zone. Pure — no database, no
+    settings beyond ``TIME_ZONE``.
     """
     if not isinstance(key, str):
         return None
@@ -175,17 +223,33 @@ def relative_range(key: str, now: Optional[datetime] = None) -> Optional[tuple[d
     return _local_midnight(since), _local_midnight(until)
 
 
+def filter_timezone() -> Any:
+    """The zone "today" and a day's boundaries are worked out in for a stored
+    filter: the site's ``TIME_ZONE``, whoever reads it (see the module
+    docstring). Not the active zone, which a browser session sets to the
+    viewer's profile and a token request doesn't."""
+    return timezone.get_default_timezone()
+
+
 def _today(now: Optional[datetime] = None) -> date:
-    """The local date of *now* (default: the current instant)."""
+    """The date of *now* (default: the current instant) in the site's zone."""
     from django.conf import settings
 
     if not settings.USE_TZ:
         return (now or datetime.now()).date()
-    return timezone.localdate(now) if now is not None else timezone.localdate()
+    zone = filter_timezone()
+    return timezone.localdate(now, zone) if now is not None else timezone.localdate(timezone=zone)
+
+
+def site_today() -> date:
+    """Today in the site's time zone: what ``today`` in a filter means."""
+    return _today()
 
 
 def _local_midnight(d: date) -> datetime:
+    """The start of day *d* in the site's zone. A day that starts in a DST gap
+    starts at the first instant that exists (``make_aware`` with ``fold=0``)."""
     from django.conf import settings
 
     naive = datetime.combine(d, time.min)
-    return timezone.make_aware(naive) if settings.USE_TZ else naive
+    return timezone.make_aware(naive, filter_timezone()) if settings.USE_TZ else naive

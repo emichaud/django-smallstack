@@ -38,11 +38,39 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from django.db.models import Q
 
 from .dateranges import is_period, period_label, relative_dates
+
+#: The value grammar of a filter tree (and of the flat ``<col>__gte``-style
+#: lookups), in one paragraph an agent reads in a tool description, in
+#: ``schema()["value_grammar"]`` and behind a date error. Keep it the single
+#: source: the MCP tools that take a ``filter_tree``, ``describe_dataset`` and
+#: the docs all quote it.
+FILTER_GRAMMAR_DOC = (
+    "Values: a date YYYY-MM-DD means that whole day, on a date or datetime column alike "
+    "(= any time that day, > from the next day, <= through its end); a datetime YYYY-MM-DDTHH:MM "
+    "compares at that instant. A relative day stands wherever a date does: today, today-30d, "
+    "today+2w, today-3m, today-1y (d/w/m/y), worked out each time the filter is read, in the "
+    "site's time zone. < today-30d = more than 30 days ago; >= today-7d = 7 days ago or later "
+    "(8 days with today; period last_7 is 7). between(value, value2) includes both ends. A time "
+    "of day column takes HH:MM; a between whose start is later than its end runs past midnight "
+    '(22:00 to 06:00). isnull true = empty (NULL, and "" on a text column), false = has a '
+    "value. period takes a key (mtd, pmtd, last_30...): describe_dataset lists them with "
+    "their dates."
+)
+
+#: A ``filter_tree`` tool argument's description: the shape, the ops and the
+#: value grammar. Every MCP tool that takes a tree uses it (a test walks
+#: ``tools/list`` to hold that).
+FILTER_TREE_TOOL_DOC = (
+    'Nested AND/OR filter: {"and": [{"field": "status", "op": "=", "value": "open"}, {"or": [...]}, '
+    '{"field": "created_at", "op": "<", "value": "today-30d"}, {"field": "created_at", "op": "period", '
+    '"value": "mtd"}]}; {"not": node} negates. Ops: = != > >= < <= between(value,value2) in(list) contains '
+    "isnull period; describe_dataset lists each field's ops. " + FILTER_GRAMMAR_DOC
+)
 
 #: Canonical operators. ``=`` / ``!=`` compare exactly; ``contains`` is a
 #: case-insensitive substring; ``in`` takes a list; ``between`` takes ``value``
@@ -119,8 +147,10 @@ def ops_for_type(col_type: str) -> list[str]:
 
 
 #: A day relative to today: ``today``, ``today-30d``, ``today+2w``,
-#: ``today-3m``, ``today-1y`` (days, weeks, months, years).
-_RELATIVE_DAY = re.compile(r"^\s*today\s*(?:([+-])\s*(\d{1,5})\s*([dwmy]))?\s*$", re.IGNORECASE)
+#: ``today-3m``, ``today-1y`` (days, weeks, months, years). A space where the
+#: sign goes (``today 2w``) is a ``+`` a query string decoded: unencoded, ``+``
+#: arrives as a space, so it's read as one.
+_RELATIVE_DAY = re.compile(r"^\s*today\s*(?:(?:([+-])|\s)\s*(\d{1,5})\s*([dwmy]))?\s*$", re.IGNORECASE)
 _UNIT_WORDS = {"d": "day", "w": "week", "m": "month", "y": "year"}
 
 
@@ -131,18 +161,18 @@ def is_relative_day(value: object) -> bool:
 
 def relative_day(value: object, today: Optional[date] = None) -> Optional[date]:
     """The date a relative day stands for, worked out from *today* (default:
-    the local date) every time a filter is applied, so a stored "older than
+    today in the site's time zone) every time a filter is applied, so a stored "older than
     30 days" never goes stale. ``None`` when *value* isn't one. A month or
     year step keeps the day of the month where it can (Mar 31 - 1m is Feb 28)."""
     match = _RELATIVE_DAY.match(value) if isinstance(value, str) else None
     if match is None:
         return None
     if today is None:
-        from django.utils import timezone
+        from .dateranges import site_today
 
-        today = timezone.localdate()
+        today = site_today()
     sign, count, unit = match.groups()
-    if not sign:
+    if count is None:
         return today
     n = int(count) * (-1 if sign == "-" else 1)
     try:
@@ -162,15 +192,32 @@ def relative_day(value: object, today: Optional[date] = None) -> Optional[date]:
 
 
 def relative_day_label(value: str) -> str:
-    """``today-30d`` → ``30 days ago``; ``today+1w`` → ``in 1 week``."""
+    """``today-30d`` → ``30 days ago``; ``today+1w`` → ``1 week from now``."""
     match = _RELATIVE_DAY.match(value)
     if match is None:
         return value
     sign, count, unit = match.groups()
-    if not sign or int(count) == 0:
+    if count is None or int(count) == 0:
         return "today"
     word = _UNIT_WORDS[unit.lower()] + ("" if int(count) == 1 else "s")
-    return f"{int(count)} {word} ago" if sign == "-" else f"in {int(count)} {word}"
+    return f"{int(count)} {word} ago" if sign == "-" else f"{int(count)} {word} from now"
+
+
+def _relative_comparison(op: str, value: str) -> Optional[str]:
+    """A comparison with a relative day in words, so it can't be read
+    backwards: ``< today-30d`` is "more than 30 days ago" (not "< 30 days
+    ago", which reads as *less* than 30 days ago). None for other ops."""
+    label = relative_day_label(value)
+    past = label.endswith(" ago")
+    if op == "<":
+        return f"more than {label}" if past else f"before {label}"
+    if op == ">":
+        return f"less than {label}" if past else f"after {label}"
+    if op == "<=":
+        return f"{label} or earlier"
+    if op == ">=":
+        return f"{label} or later"
+    return None
 
 
 def is_empty(tree: object) -> bool:
@@ -209,12 +256,27 @@ def _coerce(value: Any, col_type: str) -> Any:
     return value if isinstance(value, (int, float, bool)) else str(value)
 
 
-def _coerce_time(value: Any) -> time:
-    """A time of day: a ``time`` or ``HH:MM`` / ``HH:MM:SS`` (raises ``_Bad``)."""
+#: The one time-of-day grammar, on every road (a tree, a flat lookup, a bare
+#: key): ``H:MM`` or ``HH:MM``, optionally ``:SS`` and a fraction. ``18`` or
+#: ``0930`` (which ``time.fromisoformat`` takes) and ``9am`` are refused.
+_TIME_OF_DAY = re.compile(r"^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?$")
+
+
+def parse_time(value: Any) -> time:
+    """A time of day from a ``time`` or ``H:MM[:SS]`` text; ValueError otherwise."""
     if isinstance(value, time):
         return value
+    match = _TIME_OF_DAY.match(str(value).strip())
+    if match is None:
+        raise ValueError(f"not a time of day: {value!r}")
+    hh, mm, ss, frac = match.groups()
+    return time(int(hh), int(mm), int(ss or 0), int((frac or "0").ljust(6, "0")))
+
+
+def _coerce_time(value: Any) -> time:
+    """A time of day: a ``time`` or ``HH:MM`` / ``HH:MM:SS`` (raises ``_Bad``)."""
     try:
-        return time.fromisoformat(str(value).strip())
+        return parse_time(value)
     except ValueError:
         raise _Bad(f"expected a time of day like 09:30, got {value!r}") from None
 
@@ -233,15 +295,24 @@ def _coerce_bool(value: Any) -> bool:
 def _coerce_number(value: Any, col_type: str) -> Any:
     if isinstance(value, bool):
         raise _Bad(f"expected a number, got {value!r}")
-    if isinstance(value, (int, float, Decimal)):
+    if isinstance(value, int) or (isinstance(value, (float, Decimal)) and col_type != "integer"):
         return value
     text = str(value).strip()
     try:
         if col_type == "decimal":
-            return Decimal(text)
-        return float(text) if any(c in text for c in ".eE") else int(text)
+            number: Any = Decimal(text)
+            if not number.is_finite():
+                raise InvalidOperation
+            return number
+        number = float(text) if any(c in text for c in ".eE") else int(text)
     except (ValueError, InvalidOperation):
         raise _Bad(f"expected a number, got {value!r}") from None
+    if col_type == "integer" and isinstance(number, float):
+        # The column would truncate it (= 1.5 meaning = 1), as a flat lookup refuses.
+        if not number.is_integer():
+            raise _Bad(f"expected a whole number, got {value!r}")
+        number = int(number)
+    return number
 
 
 def _coerce_date(value: Any, col_type: str) -> Any:
@@ -257,14 +328,23 @@ def _coerce_date(value: Any, col_type: str) -> Any:
         try:
             parsed = datetime.fromisoformat(text) if ("T" in text or " " in text) else date.fromisoformat(text)
         except ValueError:
-            raise _Bad(f"expected an ISO date/datetime, got {value!r}") from None
+            raise _Bad(
+                f"expected a date (2026-01-31, the whole day), a datetime (2026-01-31T14:00) or a "
+                f"relative day (today, today-30d, today+2w, today-3m, today-1y), got {value!r}"
+            ) from None
     if col_type == "date":
         return parsed.date() if isinstance(parsed, datetime) else parsed
     # datetime column: a bare date means local midnight.
     if not isinstance(parsed, datetime):
         parsed = datetime(parsed.year, parsed.month, parsed.day)
     if settings.USE_TZ and timezone.is_naive(parsed):
-        parsed = timezone.make_aware(parsed)
+        from .dateranges import filter_timezone
+
+        # The site's zone, whoever reads the filter (dateranges docstring). A
+        # wall time that doesn't exist (the hour a DST change skips) takes the
+        # offset before the change, so 02:30 reads as 03:30 after it; one that
+        # happens twice is its first occurrence (fold=0).
+        parsed = timezone.make_aware(parsed, filter_timezone())
     return parsed
 
 
@@ -290,11 +370,13 @@ class _Compiler:
         filterable: set[str],
         today: Optional[date],
         text_columns: Optional[set[str]] = None,
+        coercers: Optional[dict[str, Callable[[Any], Any]]] = None,
     ) -> None:
         self.columns = columns
         self.filterable = filterable
         self.today = today
         self.text_columns = text_columns or set()
+        self.coercers = coercers or {}
         self.problems: list[str] = []
         self.leaves = 0
 
@@ -369,6 +451,22 @@ class _Compiler:
             self.problems.append(f"{where}.value: {exc}")
             return None
 
+    def value(self, field: str, col_type: str, value: Any) -> Any:
+        """*value* as the column holds it: the type's coercion, then the
+        column's own (a model field's ``to_python``: a UUID, a duration, a
+        related row's key), so a value the database would refuse is refused
+        here, when the filter is saved, not when a page later runs it."""
+        coerced = _coerce(value, col_type)
+        coercer = self.coercers.get(field)
+        if coercer is None:
+            return coerced
+        try:
+            return coercer(coerced)
+        except Exception as exc:  # noqa: BLE001 — ValidationError, ValueError, TypeError…
+            detail = getattr(exc, "messages", None)
+            reason = "; ".join(str(m) for m in detail) if detail else str(exc)
+            raise _Bad(f"{value!r} isn't a value {field!r} can hold ({reason})") from None
+
     def condition(self, field: str, col_type: str, op: str, value: Any, value2: Any) -> Q:
         if op == "isnull":
             flag = True if value is None else _coerce_bool(value)
@@ -387,14 +485,18 @@ class _Compiler:
         if op == "in":
             if not isinstance(value, list) or not value:
                 raise _Bad("'in' takes a non-empty list")
-            return Q(**{f"{field}__in": [_coerce(v, col_type) for v in value]})
+            return Q(**{f"{field}__in": [self.value(field, col_type, v) for v in value]})
         if op == "contains":
             return Q(**{f"{field}__icontains": str(_coerce(value, col_type))})
         if op == "between":
-            lo, hi = _coerce(value, col_type), _coerce(value2, col_type)
-            upper = "lt" if col_type in _DATE_TYPES else "lte"
-            return Q(**{f"{field}__gte": lo, f"{field}__{upper}": hi})
-        coerced = _coerce(value, col_type)
+            lo, hi = self.value(field, col_type, value), self.value(field, col_type, value2)
+            if col_type == "time" and lo > hi:
+                # An overnight window (22:00 to 02:00) wraps midnight.
+                return Q(**{f"{field}__gte": lo}) | Q(**{f"{field}__lte": hi})
+            if lo > hi:
+                raise _Bad(_reversed(value, value2))
+            return Q(**{f"{field}__gte": lo, f"{field}__lte": hi})
+        coerced = self.value(field, col_type, value)
         if op == "=":
             return Q(**{field: coerced})
         if op == "!=":
@@ -407,6 +509,11 @@ class _Compiler:
         start, end = self.bounds(value, col_type)
         if op == "between":
             _, high = self.bounds(value2, col_type)
+            # Reversed ends are refused when they're always reversed: two fixed
+            # dates, or two relative days. A fixed date and a relative one can
+            # pass each other as the days go by, and are then simply empty.
+            if is_relative_day(value) == is_relative_day(value2) and high.below(start):
+                raise _Bad(_reversed(value, value2))
             return Q(**{f"{field}__gte": start}) & high.upper(field)
         if op in ("=", "!="):
             same = Q(**{f"{field}__gte": start}) & end.upper(field) if end.is_day else Q(**{field: start})
@@ -416,6 +523,8 @@ class _Compiler:
         if op == "<":
             return Q(**{f"{field}__lt": start})
         if op == ">":
+            if end.value is None:  # after the calendar's last day: nothing
+                return Q(**{f"{field}__in": []})
             # After a day on a datetime column: from the next midnight.
             return Q(**{f"{field}__gte": end.value}) if not end.inclusive else Q(**{f"{field}__gt": start})
         return end.upper(field)  # "<="
@@ -441,7 +550,13 @@ class _Compiler:
         if day is not None:
             from .dateranges import _local_midnight
 
-            return _local_midnight(day), _Upper(_local_midnight(day + timedelta(days=1)), inclusive=False, is_day=True)
+            try:
+                start = _local_midnight(day)
+            except OverflowError:
+                raise _Bad(f"{value!r} is outside the calendar") from None
+            # The calendar's last day has no next midnight: it runs to the end.
+            following = _local_midnight(day + timedelta(days=1)) if day < date.max else None
+            return start, _Upper(following, inclusive=False, is_day=True)
         instant = _coerce_date(value, col_type)
         return instant, _Upper(instant, inclusive=True, is_day=False)
 
@@ -455,7 +570,22 @@ class _Upper:
         self.is_day = is_day
 
     def upper(self, field: str) -> Q:
+        if self.value is None:  # through the calendar's last day: any value
+            return Q(**{f"{field}__isnull": False})
         return Q(**{f"{field}__{'lte' if self.inclusive else 'lt'}": self.value})
+
+    def below(self, start: Any) -> bool:
+        """Whether this top lies under *start*, so nothing is between them."""
+        if self.value is None:
+            return False
+        try:
+            return bool(start > self.value if self.inclusive else start >= self.value)
+        except TypeError:  # a date against a datetime: not comparable, not refused
+            return False
+
+
+def _reversed(value: Any, value2: Any) -> str:
+    return f"between {value!r} and {value2!r} holds nothing: the first end is after the second; swap them"
 
 
 def compile_filter_tree(
@@ -465,6 +595,7 @@ def compile_filter_tree(
     filterable: set[str],
     today: Optional[date] = None,
     text_columns: Optional[set[str]] = None,
+    coercers: Optional[dict[str, Callable[[Any], Any]]] = None,
 ) -> Optional[Q]:
     """Compile *tree* to a ``Q`` (``None`` for an empty tree).
 
@@ -476,20 +607,30 @@ def compile_filter_tree(
     ``text_columns`` names the string columns that really hold text, where
     ``isnull`` also matches ``""``; a "string" that is a UUID or JSON field
     can't be compared with ``""``, so it's left out.
+    ``coercers`` maps a column to a callable that turns a coerced value into
+    what the column holds, raising on one it can't (a model field's
+    ``to_python``): the proof, at save time, that a UUID, a duration or a
+    related row's key will run.
     """
     if is_empty(tree):
         return None
-    compiler = _Compiler(columns, filterable, today, text_columns)
+    compiler = _Compiler(columns, filterable, today, text_columns, coercers)
     q = compiler.node(tree, "", 0)
     if compiler.problems:
         raise FilterTreeError(compiler.problems)
     return q
 
 
-def validate_filter_tree(tree: Any, *, columns: dict[str, str], filterable: set[str]) -> list[str]:
+def validate_filter_tree(
+    tree: Any,
+    *,
+    columns: dict[str, str],
+    filterable: set[str],
+    coercers: Optional[dict[str, Callable[[Any], Any]]] = None,
+) -> list[str]:
     """Every problem with *tree* as a list of messages (empty = valid)."""
     try:
-        compile_filter_tree(tree, columns=columns, filterable=filterable)
+        compile_filter_tree(tree, columns=columns, filterable=filterable, coercers=coercers)
     except FilterTreeError as exc:
         return exc.problems
     return []
@@ -550,9 +691,12 @@ _OP_WORDS = {
 }
 
 
-def _fmt_value(value: Any) -> str:
+def _fmt_value(value: Any, choices: Optional[dict[str, str]] = None) -> str:
     if isinstance(value, bool):
         return "yes" if value else "no"
+    if choices and str(value) in choices:
+        label = choices[str(value)]
+        return f"“{label}”" if " " in label else label
     if is_relative_day(value):
         return relative_day_label(str(value))
     if isinstance(value, str):
@@ -564,9 +708,13 @@ def _fmt_value(value: Any) -> str:
 
 
 def _fmt_iso_datetime(text: str) -> Optional[str]:
-    """An ISO datetime as people read it, in local time: ``2026-10-19``
-    at midnight, ``2026-10-19 14:05`` otherwise. None for anything else."""
-    if len(text) < 16 or text[4:5] != "-" or "T" not in text:
+    """An ISO datetime as people read it, in the site's time zone:
+    ``2026-10-19 14:05``, and ``2026-10-19 00:00`` at midnight. The time is
+    always kept, because a date alone means the whole day (``OPS``): ``>
+    2026-10-19`` and ``> 2026-10-19T00:00`` are different filters and must
+    read differently. None for anything that isn't a datetime."""
+    text = text.strip()
+    if len(text) < 16 or text[4:5] != "-" or text[10:11] not in ("T", " "):
         return None
     try:
         parsed = datetime.fromisoformat(text)
@@ -575,21 +723,33 @@ def _fmt_iso_datetime(text: str) -> Optional[str]:
     if parsed.tzinfo is not None:
         from django.utils import timezone
 
-        parsed = timezone.localtime(parsed)
-    if (parsed.hour, parsed.minute, parsed.second) == (0, 0, 0):
-        return parsed.date().isoformat()
+        from .dateranges import filter_timezone
+
+        parsed = timezone.localtime(parsed, filter_timezone())
+    if parsed.second or parsed.microsecond:
+        return parsed.strftime("%Y-%m-%d %H:%M:%S")
     return parsed.strftime("%Y-%m-%d %H:%M")
 
 
-def describe_filter_tree(tree: Any, labels: Optional[dict[str, str]] = None) -> str:
+def describe_filter_tree(
+    tree: Any,
+    labels: Optional[dict[str, str]] = None,
+    value_labels: Optional[dict[str, dict[str, str]]] = None,
+) -> str:
     """A one-line human reading of *tree*, e.g.
-    ``Status = open AND (Priority in high, urgent OR Age > 30) AND Created: Month to date``.
+    ``Status = open AND (Priority in High, Urgent OR Age > 30) AND Created: Month to date``.
 
-    Display only — it never needs to parse back. ``labels`` maps column names
-    to display labels (falls back to the name). Malformed parts render as
+    Display only, but **faithful**: two trees that read the same compile to
+    the same condition. So a value with a time keeps it (``2026-01-31 00:00``
+    is not the day ``2026-01-31``), and a comparison with a relative day is
+    put in words that can't be read backwards (``< today-30d`` is "more than
+    30 days ago"). ``labels`` maps column names to display labels (falls back
+    to the name); ``value_labels`` maps a column to ``{stored value: label}``
+    for its choices (``Dataset.value_labels()``). Malformed parts render as
     ``?`` rather than raising, so a broken stored filter can still be shown.
     """
     labels = labels or {}
+    value_labels = value_labels or {}
     if is_empty(tree):
         return "All rows"
 
@@ -605,6 +765,7 @@ def describe_filter_tree(tree: Any, labels: Optional[dict[str, str]] = None) -> 
             return f"NOT {render(node['not'], False)}"
         field = node.get("field")
         name = labels.get(field, field) if isinstance(field, str) else "?"
+        choices = value_labels.get(field) if isinstance(field, str) else None
         op = normalize_op(node.get("op"))
         value = node.get("value")
         if op == "period":
@@ -614,11 +775,15 @@ def describe_filter_tree(tree: Any, labels: Optional[dict[str, str]] = None) -> 
             return f"{name} is {'empty' if empty else 'not empty'}"
         if op == "in":
             items = value if isinstance(value, list) else [value]
-            return f"{name} in {', '.join(_fmt_value(v) for v in items)}"
+            return f"{name} in {', '.join(_fmt_value(v, choices) for v in items)}"
         if op == "between":
-            return f"{name} between {_fmt_value(value)} and {_fmt_value(node.get('value2'))}"
+            return f"{name} between {_fmt_value(value, choices)} and {_fmt_value(node.get('value2'), choices)}"
         if op is None:
-            return f"{name} ? {_fmt_value(value)}"
-        return f"{name} {_OP_WORDS.get(op, op)} {_fmt_value(value)}"
+            return f"{name} ? {_fmt_value(value, choices)}"
+        if is_relative_day(value):
+            words = _relative_comparison(op, str(value))
+            if words is not None:
+                return f"{name} {words}"
+        return f"{name} {_OP_WORDS.get(op, op)} {_fmt_value(value, choices)}"
 
     return render(tree, True)

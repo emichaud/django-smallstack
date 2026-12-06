@@ -76,6 +76,8 @@ def merge_form_payload(
       from ``incoming`` fall back to the **model field default** when one
       exists — so ``BooleanField(default=True)`` stays True and a CharField
       default satisfies "required" exactly like an ORM ``.create()`` would.
+      A form lists in ``unfilled_defaults`` the fields whose absence it must
+      see (it picks the value from the rest), which are left out instead.
     - ``incoming`` wins over both. A ``QueryDict`` payload is flattened with
       multi-value keys preserved as lists.
     """
@@ -88,8 +90,9 @@ def merge_form_payload(
 
     if fill_defaults:
         model = form_class._meta.model
+        unfilled = set(getattr(form_class, "unfilled_defaults", ()))
         for name in base_fields:
-            if name in data:
+            if name in data or name in unfilled:
                 continue
             try:
                 model_field = model._meta.get_field(name)

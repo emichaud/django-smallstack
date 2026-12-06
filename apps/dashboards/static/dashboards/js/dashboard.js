@@ -154,7 +154,6 @@
         if (!dialog || !form) return;
         var typeSel = document.getElementById("dash-add-type");
         var metricSel = document.getElementById("dash-add-metric");
-        var dimSel = document.getElementById("dash-add-dimension");
         var widgetSel = document.getElementById("dash-add-widget");
         var typeHelp = document.getElementById("dash-add-type-help");
         var types = {};
@@ -211,29 +210,16 @@
         function field(name) { return form.querySelectorAll('[data-for="' + name + '"]'); }
         function toggle(name, on) { field(name).forEach(function (el) { el.hidden = !on; }); }
 
-        function loadDimensions() {
-            dimSel.textContent = "";
-            var m = (editor.metrics || []).find(function (x) { return x.key === metricSel.value; });
-            if (!m) return;
-            var url = page.dataset.schemaUrl.replace("DATASET", encodeURIComponent(m.dataset));
-            fetch(url, { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (schema) {
-                var filterable = {};
-                (schema.filters || []).forEach(function (f) { filterable[f.name] = true; });
-                (schema.columns || []).forEach(function (c) {
-                    var isDate = c.type === "date" || c.type === "datetime";  // one group per instant reads as noise
-                    if (c.role === "dimension" && !c.computed && !isDate) option(dimSel, c.name, c.label + (filterable[c.name] ? "" : " (no drill-down)"));
-                });
-            });
-        }
-
         // The built-in types have hand-built fields above; any other type (one an
         // app registered) gets its fields from its options_schema:
         // [{name, label, type: choice|multichoice|integer|number|text|boolean, choices?, default?, min?, max?, help?}].
         // The dialog's own fields for the framework types' first options (the
-        // metric, the group-by, the widget, the note's markdown); any other
-        // option a type has is drawn from its schema like an app type's.
-        var BUILTIN = { metric: 1, metric_group: 1, widget: 1, text: 1, __component: 1 };
-        var OWN_FIELDS = { metric: 1, dimension: 1, limit: 1, widget: 1, markdown: 1 };
+        // metric, the widget, the note's markdown); any other option a type has
+        // is drawn from its schema like an app type's. A split by a column
+        // (metric_group) filters a dataset of its own, so it isn't offered here:
+        // the builder makes one (REF25: its group-by fields here were dead).
+        var BUILTIN = { metric: 1, widget: 1, text: 1, __component: 1 };
+        var OWN_FIELDS = { metric: 1, widget: 1, markdown: 1 };
         var optionsBox = document.getElementById("dash-add-options");
         var customValues = {};   // what a project's own option editors set (readOptions adds them)
         function renderOptions(t) {
@@ -427,15 +413,11 @@
             typeHelp.textContent = t.description || "";
             toggle("component", t.type === "__component");
             toggle("metric", !!t.needs_metric);
-            toggle("dimension", t.type === "metric_group");
-            toggle("limit", t.type === "metric_group");
             toggle("widget", t.type === "widget");
             toggle("markdown", t.type === "text");
-            if (t.type === "metric_group") loadDimensions();
         }
 
         typeSel.addEventListener("change", syncType);
-        metricSel.addEventListener("change", function () { if (typeSel.value === "metric_group") loadDimensions(); });
 
         document.getElementById("dash-add").addEventListener("click", function () {
             syncType();
@@ -463,10 +445,6 @@
             var cell = { type: t.type, x: 0, y: bottom, w: t.default_size.w, h: t.default_size.h, options: {} };
             if (data.get("title")) cell.title = data.get("title");
             if (t.needs_metric) cell.metric = data.get("metric");
-            if (t.type === "metric_group") {
-                cell.options.dimension = data.get("dimension");
-                cell.options.limit = parseInt(data.get("limit") || "5", 10);
-            }
             if (t.type === "widget") {
                 cell.options.widget = data.get("widget");
                 var wsize = widgetSizes[cell.options.widget];

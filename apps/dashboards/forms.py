@@ -23,6 +23,7 @@ from .metrics import all_aggs_available
 from .models import (
     MANUAL_DATASET,
     SOURCE_DATASET,
+    SOURCE_MANUAL,
     SOURCE_RATE,
     Component,
     Dashboard,
@@ -194,6 +195,10 @@ class MetricForm(_OwnedForm):
             "thresholds": forms.Textarea(attrs={**_JSON_ATTRS, "rows": 3}),
         }
 
+    #: A scripted create (REST, MCP, sc) leaves agg out rather than filling in the
+    #: model's "count": its default depends on the source (clean_agg).
+    unfilled_defaults = ("agg",)
+
     def __init__(self, *args: Any, user: Any = None, **kwargs: Any) -> None:
         super().__init__(*args, user=user, **kwargs)
         choices = readable_datasets(user)
@@ -205,6 +210,9 @@ class MetricForm(_OwnedForm):
         )
         # Callers from before there were sources, and PATCHes, leave it out.
         self.fields["source"].required = False
+        # Left out, the roll-up follows the source (clean_agg): a scripted create
+        # doesn't fill in the model's "count" for it (unfilled_defaults).
+        self.fields["agg"].required = False
         parts = [
             (m.key, m.name)
             for m in Metric.objects.visible_to(user).active().exclude(source=SOURCE_RATE).exclude(pk=self.instance.pk)
@@ -242,6 +250,28 @@ class MetricForm(_OwnedForm):
 
     def clean_source(self) -> str:
         return self.cleaned_data.get("source") or self.instance.source or SOURCE_DATASET
+
+    def clean_agg(self) -> str:
+        """A hand-entered metric rolls up its entries with one of MANUAL_AGGS.
+        Asked for another (``count``), it was saved as ``latest`` without a
+        word (OPS51); now that's refused with the ones it takes. Left out, it is
+        ``latest`` for a hand-entered metric and ``count`` for the rest. A
+        source changed to manual keeps working: an agg it didn't send (the
+        stored one) still becomes ``latest``."""
+        from .metrics import MANUAL_AGGS
+
+        agg = self.cleaned_data.get("agg") or ""
+        source = self.cleaned_data.get("source") or self.instance.source or SOURCE_DATASET
+        if source != SOURCE_MANUAL:
+            return agg or "count"
+        allowed = [key for key, _label in MANUAL_AGGS]
+        asked = agg and (not self.instance.pk or agg != self.instance.agg)
+        if asked and agg not in allowed:
+            raise forms.ValidationError(
+                f"A metric entered by hand rolls up its values with {', '.join(allowed)}, not {agg!r} "
+                "(latest suits a reading such as CSAT or headcount, sum an amount such as spend)."
+            )
+        return agg if agg in allowed else "latest"
 
     def clean_dataset(self) -> str:
         from apps.datasets.registry import get_def, user_may_read
