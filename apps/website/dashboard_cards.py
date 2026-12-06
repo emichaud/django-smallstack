@@ -497,15 +497,22 @@ def _grouped_values(build: Any) -> Any:
 
 def trend_values(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
     """A trend card's buckets: ``{grain, series: [{label, lo, hi, value, display,
-    state, partial}]}`` (the card's own format and colour rules applied)."""
+    state, partial}]}`` (the card's own format and colour rules applied; ``lo``
+    and ``hi`` are the bucket's first day and the day after it, ``YYYY-MM-DD``)."""
     context = build_trend(cell, ctx)
     trend = context["trend"]
     if trend.get("restricted"):
         return {"restricted": True}
     if not trend.get("ok"):
         return {"error": trend.get("error") or "no series"}
-    keys = ("label", "lo", "hi", "value", "display", "state", "partial")
-    return {"grain": trend.get("grain"), "series": [{k: p.get(k) for k in keys} for p in context["points"]]}
+    keys = ("label", "value", "display", "state", "partial")
+    # lo/hi as dates, one format: a bucket with rows carried the database's
+    # datetime bound and an empty one a date (V3-4). Buckets are whole days.
+    series = [
+        {**{k: p.get(k) for k in keys}, "lo": str(p.get("lo"))[:10], "hi": str(p.get("hi"))[:10]}
+        for p in context["points"]
+    ]
+    return {"grain": trend.get("grain"), "series": series}
 
 
 def table_values(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
