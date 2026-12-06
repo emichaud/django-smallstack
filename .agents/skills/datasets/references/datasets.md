@@ -264,6 +264,12 @@ A model field's filter also says `nullable` (the column can hold NULL: the
 condition builder offers *is empty* only then, or on text, where `""` counts),
 and a filter whose `choices` were found in the data rather than declared says
 `probed: true` (another value is legitimate, it just has no rows yet).
+A foreign key past the dropdown ceiling (more than 100 linked rows in the data)
+has no `choices`; its filter says `search` instead: a URL
+(`/smallstack/datasets/browse/<key>/search/<column>/?q=…`, or `?id=3,7` to read
+names back) answering `{"results": [{"value", "label"}]}`, at most 20, listing
+only rows this viewer's rows link to. The condition builder and the browse box
+use it as a type-to-find combobox; the stored value stays the row's id.
 
 **Periods** (`apps/datasets/dateranges.py`) resolve *at query time*, so a saved
 "Month to date" stays current: `today`, `yesterday`, `wtd`, `pwtd`, `mtd`,

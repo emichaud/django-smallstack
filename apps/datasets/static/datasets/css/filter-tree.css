@@ -181,3 +181,22 @@
 }
 /* "+ other…": a value the probe didn't find, added as a chip. */
 .ft-chips .ft-other { flex: 0 1 9rem; min-width: 6rem; width: 9rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }
+
+/* A linked row found by its name: a combobox and its list of matches. */
+.ft-combo { position: relative; display: inline-flex; }
+.ft-values > .ft-combo, .ft-fk-many > .ft-combo { flex: 1 1 14rem; min-width: 10rem; }
+.ft-leaf .ft-cond .ft-combo > input { width: 100%; }
+.ft-combo-list {
+    position: absolute; top: 100%; left: 0; right: 0; z-index: 30;
+    margin: 2px 0 0; padding: 4px 0; list-style: none;
+    max-height: 15rem; overflow-y: auto;
+    background: var(--card-bg); border: 1px solid var(--toggle-border); border-radius: var(--radius-sm);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--body-fg) 18%, transparent);
+}
+.ft-combo-list[hidden] { display: none; }
+.ft-combo-list li { padding: 0.35rem 0.7rem; cursor: pointer; color: var(--body-fg); font-size: 0.9rem; }
+.ft-combo-list li[aria-selected="true"] {
+    background: var(--pressed-bg); color: var(--pressed-fg); box-shadow: inset 3px 0 0 var(--pressed-border);
+}
+.ft-fk-many { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: 1 1 14rem; min-width: 0; }
+.ft-fk-many > .ft-chips:empty { display: none; }

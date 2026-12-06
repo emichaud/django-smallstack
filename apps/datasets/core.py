@@ -871,6 +871,10 @@ class Dataset:
                 # The flat-key suffixes it accepts (<col>__gt=…, <col>__period=mtd).
                 meta["lookups"] = list(self.column_lookups(name))
                 _domain_flags(model, name, meta)
+                if meta["column_type"] == "fk" and not meta.get("choices"):
+                    # Past the list ceiling: a builder finds a linked row by
+                    # its name through this endpoint and stores its id (T2-9).
+                    meta["search"] = self.related_search_url(name)
                 filters.append(meta)
         out = {
             "key": self.key,
@@ -904,6 +908,67 @@ class Dataset:
     #: Related rows a foreign-key dropdown lists; past it the filter is an
     #: id box rather than a dropdown that holds only some of them.
     _FK_CHOICE_MAX = 100
+
+    # -- finding a linked row by its name (T2-9) -----------------------------
+
+    #: Most matches one search answers with.
+    RELATED_SEARCH_MAX = 20
+    #: Text columns of a linked model never searched: a typed prefix must not
+    #: be a way to read a secret one character at a time.
+    _UNSEARCHABLE = ("password", "token", "secret", "hash", "key", "salt", "otp")
+
+    def related_search_url(self, name: str) -> str:
+        from django.urls import reverse
+
+        return reverse("datasets:filter-search", args=[self.key, name])
+
+    def related_search(
+        self,
+        name: str,
+        q: str = "",
+        *,
+        ids: list[str] | None = None,
+        request: HttpRequest | None = None,
+        limit: int = RELATED_SEARCH_MAX,
+    ) -> list[dict[str, str]]:
+        """Rows a foreign-key column *name* links to, as ``[{value, label}]``:
+        those whose text columns contain *q* (or whose id is *q*), or those
+        with the given *ids*. Only rows this dataset's rows reference for the
+        viewer (``_queryset(request)``), so it lists nothing the viewer's
+        dropdown wouldn't. ``ValueError`` when *name* isn't a filterable
+        foreign key."""
+        from django.db import models as _m
+        from django.db.models import Q
+
+        if name not in self.fk_column_names() or name not in self.filter_field_names():
+            raise ValueError(f"{name!r} isn't a linked column you can filter on")
+        field = self.model._meta.get_field(name)
+        related = field.related_model
+        assert related is not None
+        rows = self._queryset(request)
+        referenced = rows.exclude(**{f"{name}__isnull": True}).values(name)
+        found = related._default_manager.filter(pk__in=referenced)
+        limit = max(1, min(int(limit), self.RELATED_SEARCH_MAX))
+        if ids is not None:
+            found = found.filter(pk__in=[i for i in ids if i][: self.RELATED_SEARCH_MAX])
+        else:
+            q = q.strip()
+            if not q:
+                return []
+            match = Q()
+            for f in related._meta.concrete_fields:
+                low = f.name.lower()
+                if isinstance(f, (_m.CharField, _m.TextField)) and not any(w in low for w in self._UNSEARCHABLE):
+                    match |= Q(**{f"{f.name}__icontains": q})
+            try:
+                match |= Q(pk=related._meta.pk.to_python(q))
+            except Exception:  # noqa: BLE001 — not an id: match by text only
+                pass
+            if not match:
+                return []
+            found = found.filter(match)
+        out = [{"value": str(obj.pk), "label": str(obj)} for obj in found.order_by("pk")[:limit]]
+        return sorted(out, key=lambda r: r["label"].casefold())
 
     def _computed_filter_meta(self, name: str) -> dict | None:
         """Filter-widget metadata for a COMPUTED (annotated) column.
