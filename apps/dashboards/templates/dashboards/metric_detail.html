@@ -185,7 +185,7 @@
         </dl>
         {% if metric.source == "dataset" %}
         <h3>Filter</h3>
-        <pre class="dash-code">{{ filter_json }}</pre>
+        {% if metric.definition_hidden %}<p class="dash-muted">{{ metric.filter_summary }}.</p>{% else %}<pre class="dash-code">{{ filter_json }}</pre>{% endif %}
         {% endif %}
         {% if metric.thresholds %}<h3>Colour rules</h3><pre class="dash-code">{{ thresholds_json }}</pre>{% endif %}
     </div>

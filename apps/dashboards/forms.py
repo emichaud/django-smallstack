@@ -725,6 +725,7 @@ def builder_payload(user: Any, owner_id: Any) -> dict[str, Any]:
     from apps.datasets.capabilities import REASONS, capabilities
     from apps.datasets.core import get_dataset
 
+    from .boards import definition_unreadable
     from .components import components_payload
 
     payload = components_payload(user)
@@ -776,7 +777,8 @@ def builder_payload(user: Any, owner_id: Any) -> dict[str, Any]:
                     "measure": m.measure,
                     "period_field": m.period_field,
                 }
-                if m.source == SOURCE_DATASET
+                # ...unless its data is closed to this person: no definition to copy (Y1-4).
+                if m.source == SOURCE_DATASET and not definition_unreadable(m, user)
                 else None,
             }
         )

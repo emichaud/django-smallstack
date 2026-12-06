@@ -51,6 +51,10 @@ def report_matrix(report: Report, request: HttpRequest) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     for item in report.items:
         metric = metrics.get(item.get("metric", ""))
+        if metric is not None:
+            from .boards import readable_definition
+
+            readable_definition(getattr(request, "user", None), metric)  # no filter reading they can't open (Y1-4)
         label = item.get("label") or (metric.name if metric else item.get("metric"))
         if metric is None:
             rows.append({"label": label, "metric": None, "missing": True, "cells": []})

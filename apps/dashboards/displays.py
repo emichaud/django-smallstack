@@ -86,6 +86,7 @@ class MetricLibraryDisplay(ListDisplay):
         from apps.datasets.registry import get_def
         from apps.smallstack.crud import Action
 
+        from .boards import readable_definition
         from .comparison import compare_with_previous
         from .metrics import evaluate
         from .models import Dashboard, Report
@@ -127,7 +128,7 @@ class MetricLibraryDisplay(ListDisplay):
                 {
                     "obj": m,
                     "url": m.get_absolute_url(),
-                    "reading": plain_reading(m.filter_summary),
+                    "reading": plain_reading(readable_definition(user, m).filter_summary),
                     "source": m.source_label if (dfn is not None or m.is_rate) else f"{m.dataset} (unavailable)",
                     "source_missing": dfn is None and not m.is_rate,
                     "how": "One metric divided by another"
