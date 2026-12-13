@@ -13,7 +13,7 @@ drill-down, its name, and the live preview. Two places draw it:
 In the dialog the preview is inert: a tap on its number would open the rows
 modal underneath.
 {% endcomment %}
-{% component_builder_data request.user form.instance as builder %}
+{% component_builder_data request.user form.instance dashboard cb_cell_id as builder %}
 {{ builder|json_script:"cb-data" }}
 <form method="POST" class="crud-form{% if cb_mode != "page" %} cb-in-dialog{% endif %}" id="cb-form" novalidate{% if cb_action %} action="{{ cb_action }}"{% endif %}
       data-preview-url="{% url 'dashboards_api_card_preview' %}"

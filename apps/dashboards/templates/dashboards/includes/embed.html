@@ -1,7 +1,7 @@
 {% load static dashboard_tags %}{% comment %}{% dashboard %} — a saved dashboard on any page: the same cards and cell endpoint as the dashboard page, laid out with CSS grid (no gridstack; nothing to drag here).{% endcomment %}
 {% if embed %}{% with d=embed.dashboard %}
 <link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
-{% component_media %}
+{% component_media embed.cells %}
 <section class="dash-embed" aria-labelledby="dash-embed-{{ d.slug }}">
     {% if title %}
     <header class="dash-embed-head">

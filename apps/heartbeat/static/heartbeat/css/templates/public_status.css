@@ -10,7 +10,8 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
 .status-brand .auth-logo { height: 34px; width: auto; }
 .status-brand-title { font-size: 1.45rem; font-weight: 500; letter-spacing: -0.01em; }
 .status-brand-title.muted { color: var(--body-quiet-color, #8b949e); }
-.status-admin-link { color: var(--body-quiet-color, #8b949e); text-decoration: none; font-size: 0.85rem; font-weight: 500; white-space: nowrap; padding: 6px 12px; border: 1px solid var(--card-border); border-radius: 8px; }
+/* Secondary text is 0.875rem (12.25px): under 12px fails Lighthouse's legible-font check on a phone. */
+.status-admin-link { color: var(--body-quiet-color, #8b949e); text-decoration: none; font-size: 0.875rem; font-weight: 500; white-space: nowrap; padding: 6px 12px; border: 1px solid var(--card-border); border-radius: 8px; }
 .status-admin-link:hover { color: var(--primary); border-color: var(--primary); }
 
 /* Overall status banner */
@@ -27,7 +28,7 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
 .status-overall.maintenance { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 38%, transparent); background: color-mix(in srgb, var(--primary) 10%, var(--body-bg)); }
 .status-overall.maintenance .dot { background: var(--primary); }
 
-.status-section-label { text-align: right; color: var(--body-quiet-color, #8b949e); font-size: 0.85rem; margin-bottom: 12px; }
+.status-section-label { text-align: right; color: var(--body-quiet-color, #8b949e); font-size: 0.875rem; margin-bottom: 12px; }
 
 /* Per-monitor card with the 90-day timeline */
 .status-monitors { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--card-border); border-radius: 12px; overflow: hidden; }
@@ -71,7 +72,7 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
 .cal-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; }
 .cal-month-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
 .cal-month-name { font-weight: 650; }
-.cal-month-pct { color: var(--body-quiet-color, #8b949e); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.cal-month-pct { color: var(--body-quiet-color, #8b949e); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .cal-grid { display: flex; flex-direction: column; gap: 5px; }
 .cal-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
 .cal-cell { aspect-ratio: 1 / 1; border-radius: 4px; background: transparent; }
@@ -84,7 +85,7 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
     color-mix(in srgb, var(--warning-fg) 34%, var(--body-bg)), color-mix(in srgb, var(--warning-fg) 34%, var(--body-bg)) 3px,
     color-mix(in srgb, var(--warning-fg) 12%, var(--body-bg)) 3px, color-mix(in srgb, var(--warning-fg) 12%, var(--body-bg)) 6px); }
 .cal-cell[data-tip]:hover { outline: 2px solid var(--primary); outline-offset: 1px; }
-.cal-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 18px; margin-top: 22px; color: var(--body-quiet-color, #8b949e); font-size: 0.8rem; }
+.cal-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 18px; margin-top: 22px; color: var(--body-quiet-color, #8b949e); font-size: 0.875rem; }
 .cal-legend-items { display: flex; flex-wrap: wrap; gap: 18px; }
 .cal-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .cal-maint-link { color: var(--primary); text-decoration: none; font-weight: 600; white-space: nowrap; }
@@ -98,18 +99,18 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
 .cal-legend .sw.maintenance { background: repeating-linear-gradient(45deg,
     color-mix(in srgb, var(--warning-fg) 34%, var(--body-bg)), color-mix(in srgb, var(--warning-fg) 34%, var(--body-bg)) 2px,
     color-mix(in srgb, var(--warning-fg) 12%, var(--body-bg)) 2px, color-mix(in srgb, var(--warning-fg) 12%, var(--body-bg)) 4px); }
-@media (max-width: 720px) { .cal-months { grid-template-columns: 1fr; gap: 24px; } }
+@media (max-width: 720px) { .cal-months { grid-template-columns: minmax(0, 1fr); gap: 24px; } }
 
-.status-timeline-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; color: var(--body-quiet-color, #8b949e); font-size: 0.82rem; }
+.status-timeline-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; color: var(--body-quiet-color, #8b949e); font-size: 0.875rem; }
 .status-timeline-foot .rule { flex: 1; height: 1px; background: var(--card-border); }
 .status-timeline-foot .pct { color: var(--body-fg); font-weight: 600; white-space: nowrap; }
 /* Stacked 1d / 7d / 90d windows inside the site card */
 .status-window { margin-top: 20px; }
 .status-window:first-of-type { margin-top: 2px; }
 .status-window-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
-.status-window-label { font-size: 0.85rem; color: var(--body-quiet-color, #8b949e); font-weight: 600; }
-.status-window-pct { font-size: 0.82rem; color: var(--body-fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.status-window-label { font-size: 0.875rem; color: var(--body-quiet-color, #8b949e); font-weight: 600; }
+.status-window-pct { font-size: 0.875rem; color: var(--body-fg); font-weight: 600; font-variant-numeric: tabular-nums; }
 
-.status-foot { margin-top: 36px; text-align: center; color: var(--body-quiet-color, #8b949e); font-size: 0.8rem; }
+.status-foot { margin-top: 36px; text-align: center; color: var(--body-quiet-color, #8b949e); font-size: 0.875rem; }
 .status-foot a { color: var(--primary); text-decoration: none; }
 @media (max-width: 560px) { .status-brand-title { font-size: 1.2rem; } .status-monitor { padding: 18px 16px; } }

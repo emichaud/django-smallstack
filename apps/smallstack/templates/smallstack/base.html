@@ -5,6 +5,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}{% endblock %} | {{ brand.name }}</title>
+    {# The snippet a search engine shows under the title. A page with its own summary overrides it (help articles do), and og_description too. #}
+    <meta name="description" content="{% block meta_description %}{{ brand.tagline }}{% endblock %}">
 
     <!-- Blocking theme/sidebar/palette script — prevents flash of wrong theme or sidebar state -->
     <script src="{% static 'smallstack/js/theme-init.js' %}"
@@ -27,6 +29,8 @@
     <link rel="stylesheet" href="{% static 'admin/css/forms.css' %}">
 
     <!-- Custom theme CSS -->
+    {# theme.css @imports core.css; preloading it fetches both at once instead of one after the other. #}
+    <link rel="preload" as="style" href="{% static 'smallstack/css/core.css' %}">
     <link rel="stylesheet" href="{% static 'smallstack/css/theme.css' %}">
     <link rel="stylesheet" href="{% static 'smallstack/css/palettes.css' %}">
     <link rel="stylesheet" href="{% static 'smallstack/css/components.css' %}">
@@ -91,7 +95,7 @@
     {% smallstack_modal %}
 
     <!-- Theme configuration (read by theme.js) -->
-    <script src="{% static 'smallstack/js/config.js' %}"
+    <script src="{% static 'smallstack/js/config.js' %}" defer
             data-user-theme="{% if user.is_authenticated and user.profile %}{{ user.profile.theme_preference }}{% endif %}"
             data-user-palette="{% if user.is_authenticated and user.profile %}{{ user.profile.color_palette }}{% endif %}"
             data-color-palette="{{ color_palette }}"
@@ -103,8 +107,10 @@
             data-palette-url="{% url 'palette_preference' %}"></script>
     <!-- htmx -->
     <script src="{% static 'smallstack/js/htmx.min.js' %}" defer></script>
-    <!-- Theme toggle script -->
-    <script src="{% static 'smallstack/js/theme.js' %}"></script>
+    <!-- Theme toggle script. Deferred, like config.js before it: theme-init.js in <head>
+         already set the theme, palette and sidebar before first paint; this only wires
+         up the controls, so it needn't hold up the page. Deferred scripts run in order. -->
+    <script src="{% static 'smallstack/js/theme.js' %}" defer></script>
     <script src="{% static 'search/js/omnibar.js' %}" defer></script>
     <!-- CRUD table column resize + wrap mode -->
     <script src="{% static 'smallstack/js/table-resize.js' %}" defer></script>

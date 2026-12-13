@@ -23,7 +23,7 @@ project to load.
     <link rel="stylesheet" href="{% static 'showcase/css/own-theme.css' %}">
     {% smallstack_assets %}
 
-    <script src="{% static 'smallstack/js/config.js' %}"
+    <script src="{% static 'smallstack/js/config.js' %}" defer
             data-user-theme="{% if user.is_authenticated and user.profile %}{{ user.profile.theme_preference }}{% endif %}"
             data-user-palette="{% if user.is_authenticated and user.profile %}{{ user.profile.color_palette }}{% endif %}"
             data-color-palette="{{ color_palette }}"
@@ -31,7 +31,7 @@ project to load.
             data-theme-url="{% url 'theme_preference' %}"
             data-palette-url="{% url 'palette_preference' %}"></script>
     <script src="{% static 'smallstack/js/htmx.min.js' %}" defer></script>
-    <script src="{% static 'smallstack/js/theme.js' %}"></script>
+    <script src="{% static 'smallstack/js/theme.js' %}" defer></script>
 
     {% block extra_css %}{% endblock %}
 </head>

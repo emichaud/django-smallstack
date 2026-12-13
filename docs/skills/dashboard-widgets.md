@@ -80,7 +80,7 @@ class ActivityDashboardWidget(DashboardWidget):
 | `order` | `int` | `50` | Sort order among widgets (lower = earlier) |
 | `widget_type` | `str` | `"card"` | The whole card's template, `smallstack/widgets/<type>.html`. `"card"`, the only one shipped, is the standard frame (border, status edge, icon, title, link) |
 | `template_name` | `str` | `""` | **The card's body**, rendered inside that frame in place of the headline and detail. See [A widget with its own card](#a-widget-with-its-own-card) |
-| `media` | `dict` | `{}` | `{"css": [...], "js": [...]}` static files the body needs, loaded on every dashboard page with the card types' (`component_media()`) |
+| `media` | `dict` | `{}` | `{"css": [...], "js": [...]}` static files the body needs, loaded with the card types' (`component_media()`) on a dashboard that shows the widget, and in edit mode |
 | `default_size` | `tuple[int, int] \| None` | `None` | `(columns, rows)` a new grid card of this widget takes (Add card, and the `/smallstack/` board's placement). `None`: 3 columns per `span`, 2 rows |
 | `span` | `int` | `1` | CSS grid column span (1 = normal, 2 = wide) |
 | `url_name` | `str \| None` | `None` | Named URL; overrides the auto-resolved Explorer list URL |

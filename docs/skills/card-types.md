@@ -84,6 +84,7 @@ access-checked, and drawn in previews, embeds and playlists.
 | `style_settings` | tuple[str, …] | Which styling settings apply; empty = all. A card whose headline is text has no number format or unit. |
 | `drillable` | bool | Its numbers open rows, so it takes a drill-down design (`options.drilldown`: columns, headings, formats, sort, limit). The builder shows a **Drill-down** step; the build must pass every rows URL through `rows_url(ctx, **drill_params(cell))` or `with_drill(url, cell)`. |
 | `publishes` | bool | Its clicks can narrow other cards (`options.publish`) though it draws no data itself: the calendar. An element with `data-day="YYYY-MM-DD"` (and `data-day-label`) sends that day on the field `date`; a listener maps it to its own date column, its period column by default. |
+| `sends_slices` | bool | Default `True`. For a `drillable` data card: its clicks pick a slice (a group, a bar, a bucket), so it can send them to linked cards. Set `False` when the only click opens all its rows (one number, a table): it then isn't offered *Send clicks to*, and a `publish` on it is refused, because it would send nothing. |
 | `shows_rows` | bool | Draws the rows itself (the table), so the drill-down design **is** its columns: the builder calls the step **Columns**, hides the design's row limit (it applies to the window *All rows* opens) and words the summary as pages. |
 | `values` | `(cell, ctx) -> dict` | What the card shows, as data, for an agent checking a dashboard: merged into the cell's entry in `dashboard_snapshot` / `GET dashboards/api/boards/<slug>/values/`. JSON-able, e.g. `{"groups": [...]}`, `{"series": [...]}`, `{"rows": [...]}`, `{"events": [...]}`. Called only when the viewer may read the card's source; read the same `build` the drawing does so the two can't disagree (the website's bars, pie, ranked, trend and table, and the calendar card, are the references). `None` = the entry carries the card's definition only (a one-number design gets `result` anyway). |
 
@@ -146,7 +147,8 @@ clickable things are rows links from `rows_url(ctx, narrow=…)` (cards.js reads
 the `narrow` off the clicked element's `hx-get` or `href`), and its numbers
 come from `ctx.metric`, which is already narrowed when the card is listening.
 `ctx.narrow` holds the slice itself, for a card that wants to say what it's
-showing. Mark the type `drillable` to be offered *Send clicks to*.
+showing. Mark the type `drillable` to be offered *Send clicks to*; if its only
+click opens all its rows (no `narrow` to send), also set `sends_slices=False`.
 
 ## Rows links (the drill-down modal)
 
@@ -258,6 +260,14 @@ page (gallery and the table's hover peek), the component builder and the Edit ca
 dialog. Vendor the library into your app's `static/`; the CSP allows `'self'` only
 (add an origin to `CONTENT_SECURITY_POLICY["DIRECTIVES"]["script-src"]` only if you must).
 
+A page that shows a fixed set of cards writes only theirs (`{% component_media cells %}`):
+a dashboard doesn't hold up its first paint on the stylesheet of a type it doesn't
+show. Someone who can edit the dashboard gets the rest the first time they open edit
+mode or the Edit card dialog, added to the page then, scripts in order. So your
+script may run **after** `DOMContentLoaded`: register option editors and the
+`dashboards:card-drawn` listener at the top level of the file, not inside a
+`DOMContentLoaded` handler, which by then has already fired.
+
 Ahead of your files it writes `dashboards/js/cards.js`, which fires
 **`dashboards:card-drawn`** on the element that now holds a card's HTML, however it got
 there — an htmx cell, an eager embed, the builder's preview, the gallery — once per
@@ -304,7 +314,7 @@ the editor is a convenience, `validate` is the check.
 and Add card read) lists each type as `{type, label, description, needs_metric,
 single_value, requires, options, default_size, group, icon, media, stylable, style_settings,
 drillable, shows_rows, publishes, staff_only}` (`publishes` is true for any drillable data card
-as well; the MCP tool drops `icon` and `media` and adds `shared_options`) with `choices(user)` resolved for the caller. An
+whose clicks pick a slice as well, `components.can_publish`; the MCP tool drops `icon` and `media` and adds `shared_options`) with `choices(user)` resolved for the caller. An
 agent then places one with `dashboard_add_card {type, dataset, filter_tree, …, options}`
 or `{type, metric, options}`, saves one as a component with `create_component`, or
 dry-runs it with `card_preview` (`POST dashboards/api/card-preview/`), all through the

@@ -1551,9 +1551,10 @@ a:hover .tz-tip::after {
     min-width: 0;
 }
 
-/* Palette row: all swatches in one horizontal line */
+/* Palette row: all swatches in one horizontal line, wrapping where they don't fit (a phone) */
 .palette-row {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-bottom: 10px;
 }
@@ -2188,13 +2189,15 @@ a.button.button-secondary:hover {
 
 /* Responsive */
 @media (max-width: 900px) {
+    /* minmax(0, 1fr) throughout, as .form-row-2col: a bare 1fr is never
+       narrower than its content, which pushed this page off a 360px phone. */
     .profile-edit-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .profile-edit-sidebar {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         gap: 20px;
     }
 
@@ -2215,7 +2218,7 @@ a.button.button-secondary:hover {
 
 @media (max-width: 600px) {
     .profile-edit-sidebar {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .form-row-2col {
@@ -2955,7 +2958,7 @@ a.button.button-secondary:hover {
     }
 
     .features-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .best-practices-grid {
@@ -2974,7 +2977,7 @@ a.button.button-secondary:hover {
 
 @media (max-width: 480px) {
     .best-practices-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 
@@ -3173,7 +3176,7 @@ a.paginator-btn:hover {
 
 @media (max-width: 640px) {
     .theme-usage-row {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         gap: 10px;
     }
 }

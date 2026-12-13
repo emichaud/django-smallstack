@@ -6,7 +6,7 @@
     margin-bottom: 24px;
 }
 @media (max-width: 768px) {
-    .detail-grid { grid-template-columns: 1fr; }
+    .detail-grid { grid-template-columns: minmax(0, 1fr); }
 }
 .detail-table { width: 100%; }
 .detail-table td {

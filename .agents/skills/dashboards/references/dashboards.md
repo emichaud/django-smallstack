@@ -360,10 +360,22 @@ A channel with only one end on the dashboard (published and never heard, or hear
   same way: `ComponentType(publishes=True)` and a `data-day="YYYY-MM-DD"` (plus
   `data-day-label`) on what's clickable.
 - **Checked on save** (`components.link_problems`): channel names are
-  `[a-z0-9_-]`, up to 40; only a drillable card or a `publishes` type (the calendar)
-  may publish; a data-free card never listens; a card can't listen to the channel it publishes to; `map` targets
+  `[a-z0-9_-]`, up to 40; only a card whose clicks pick a slice (a group, bar,
+  bucket: `components.can_publish`, not a single stat, gauge or table, whose click
+  opens all its rows) or a `publishes` type (the calendar) may publish; a data-free
+  card never listens; a card can't listen to the channel it publishes to; `map` targets
   must be columns of the card's own data. The builder's **What it shows** step
   has a *Linked cards* block for both.
+- **The builder suggests and checks names.** Its data carries `channels`
+  (`components.channel_directory` over the dashboards and saved cards the person can
+  read): each channel's senders, with the column each sends
+  (`components.sent_column`: a calendar's `date`, a grouping card's `dimension`, else
+  its period column), and its listeners. The Listen and Send fields suggest them, say
+  who's at the other end or that no card is, offer the sender's column for *Match their
+  column*, and flag a match with only one half, or a sent column this card's data lacks. In
+  the Edit card dialog, the dashboard's own cards are the ones that count. While
+  arranging, the dashboard lists every channel with only one end on it
+  (`components.link_gaps`, the data behind `link_warnings`).
 - **Your own card type** publishes and listens for free if its clickable things
   are rows links built with `rows_url(ctx, narrow=…)`, and its numbers come
   from `ctx.metric` (already narrowed). `ctx.narrow` is the slice, if you need it.

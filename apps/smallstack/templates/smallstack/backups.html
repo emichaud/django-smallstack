@@ -17,7 +17,7 @@
             <span style="color: var(--body-fg);">Backups</span>
         </nav>
     </div>
-    <div style="display: flex; gap: 12px; align-items: stretch;">
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch;">
         <!-- Scheduled Backups Status -->
         {% if not is_sqlite %}
         <div class="action-card action-card-danger">

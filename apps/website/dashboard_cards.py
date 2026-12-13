@@ -586,6 +586,7 @@ def register() -> None:
             group="Stats",
             stylable=True,
             drillable=True,
+            sends_slices=False,  # its one click opens all its rows
             single_value=True,
             icon=(
                 "M12 4a10 10 0 0 0-10 10h2a8 8 0 0 1 16 0h2A10 10 0 0 0 12 4z"
@@ -614,6 +615,7 @@ def register() -> None:
             group="Charts",
             drillable=True,
             shows_rows=True,
+            sends_slices=False,  # its rows are the slice; All rows opens them all
             icon="M3 4h18v16H3V4zm2 2v3h14V6H5zm0 5v3h6v-3H5zm8 0v3h6v-3h-6zm-8 5v3h6v-3H5zm8 0v3h6v-3h-6z",
             media={"css": ["website/css/dashboard-cards.css"]},
             template="website/cells/table.html",

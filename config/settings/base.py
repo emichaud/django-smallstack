@@ -104,6 +104,11 @@ MIDDLEWARE = [
     "apps.smallstack.middleware.RequestIDMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    # Gzips HTML/JSON (kamal-proxy doesn't compress). Below WhiteNoise, which
+    # serves static files pre-compressed and never reaches it; above everything
+    # that reads or rewrites a response body. BREACH: Django masks the CSRF
+    # token per response and pads gzip output with random bytes (4.2+).
+    "django.middleware.gzip.GZipMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",

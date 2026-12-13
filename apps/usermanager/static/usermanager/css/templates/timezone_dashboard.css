@@ -7,7 +7,7 @@
     margin-bottom: 1.5rem;
 }
 @media (max-width: 640px) {
-    .tz-clocks { grid-template-columns: 1fr; }
+    .tz-clocks { grid-template-columns: minmax(0, 1fr); }
 }
 .tz-clock-card {
     background: color-mix(in srgb, var(--body-fg) 5%, var(--body-bg));

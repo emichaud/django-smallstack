@@ -95,10 +95,12 @@ from .comparison import compare_with_previous
 from .components import (
     SOURCE_KEYS,
     cell_source,
+    channel_directory,
     component_types,
     describe_types,
     get_component_type,
     is_inline,
+    link_gaps,
     widget_choices,
     widget_refused,
 )
@@ -713,6 +715,11 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
                     else "",
                 }
             )
+        # In reading order, top row first and left to right: gridstack places each
+        # card by its own x/y on a wide grid, but stacks them in page order in one
+        # column (a phone), and so does the CSS grid painted before it starts. Keyboard
+        # and screen-reader order then follow what's on screen too.
+        cells.sort(key=lambda c: (c.get("y", 0), c.get("x", 0)))
         context.update(
             {
                 "dashboard": dashboard,
@@ -726,6 +733,8 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
         )
         if can_edit:
             context["editor"] = self.editor(dashboard, user)
+            # Said while arranging: a channel name with one end here is a broken click.
+            context["link_gaps"] = link_gaps(dashboard.layout, shown={str(c["id"]) for c in cells if c.get("id")})
         return context
 
     @staticmethod
@@ -761,6 +770,12 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
                 if may_read(m, user)
             ],
             "widgets": widget_choices() if getattr(user, "is_staff", False) else [],
+            # The channels this dashboard's cards use, for the Add card dialog's suggestions.
+            "channels": channel_directory(
+                (str(c.get("title") or c.get("name") or c.get("id")), c, True)
+                for c in readable_layout(visible_layout(dashboard, user), user)
+                if isinstance(c, dict)
+            ),
         }
 
 
@@ -905,6 +920,7 @@ class DashboardCardEditView(LoginRequiredMixin, View):
             "form": form,
             "object": saved,
             "cb_mode": "placed" if saved is not None else "cell",
+            "cb_cell_id": cell["id"],
             "cb_action": reverse("dashboards_card_edit", kwargs={"slug": dashboard.slug, "cell_id": cell["id"]}),
             "cb_visibility": "shared" if dashboard.is_shared else "personal",
             "cell_errors": getattr(form, "cell_errors", []),

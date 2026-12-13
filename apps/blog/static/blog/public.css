@@ -341,6 +341,6 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
 .blog-toc a { color: var(--body-quiet-color); text-decoration: none; }
 .blog-toc a:hover, .blog-toc a:focus-visible { color: var(--primary); }
 @media (max-width: 960px) {
-    .blog-post-layout.has-toc { grid-template-columns: 1fr; }
+    .blog-post-layout.has-toc { grid-template-columns: minmax(0, 1fr); }
     .blog-toc { position: static; order: -1; margin-bottom: 20px; }
 }

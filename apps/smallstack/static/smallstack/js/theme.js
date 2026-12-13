@@ -101,7 +101,9 @@
         return 'dark';
     }
 
-    function setTheme(theme) {
+    // save: the person chose it (a toggle or a button), so store it on their
+    // profile. Applying it on page load doesn't: the profile is where it came from.
+    function setTheme(theme, save) {
         document.documentElement.setAttribute('data-theme', theme);
         setStoredTheme(theme);
 
@@ -121,7 +123,7 @@
         });
 
         // Save theme preference to profile via htmx (if authenticated and htmx available)
-        if (config.isAuthenticated && typeof htmx !== 'undefined' && config.urls && config.urls.themePreference) {
+        if (save && config.isAuthenticated && typeof htmx !== 'undefined' && config.urls && config.urls.themePreference) {
             htmx.ajax('POST', config.urls.themePreference, {
                 values: { theme: theme },
                 swap: 'none'
@@ -132,7 +134,7 @@
     function toggleTheme() {
         const current = document.documentElement.getAttribute('data-theme');
         const newTheme = current === 'dark' ? 'light' : 'dark';
-        setTheme(newTheme);
+        setTheme(newTheme, true);
     }
 
     // Initialize theme on page load
@@ -157,7 +159,7 @@
             btn.addEventListener('click', function(e) {
                 e.preventDefault();
                 e.stopPropagation();
-                setTheme(this.dataset.theme);
+                setTheme(this.dataset.theme, true);
             });
         });
     }
@@ -182,7 +184,9 @@
         return config.colorPalette || 'django';
     }
 
-    function setPalette(palette) {
+    // save: as setTheme. Saving on page load also pinned someone who never chose a
+    // palette (profile blank = the site default) to whichever one was showing.
+    function setPalette(palette, save) {
         // Always set data-palette (including for the default "django"
         // palette) so palette-specific CSS rules can target every state.
         // Removing the attribute meant the django palette inherited the
@@ -208,7 +212,7 @@
         });
 
         // Save palette preference to profile via htmx (if authenticated and htmx available)
-        if (config.isAuthenticated && typeof htmx !== 'undefined' && config.urls && config.urls.palettePreference) {
+        if (save && config.isAuthenticated && typeof htmx !== 'undefined' && config.urls && config.urls.palettePreference) {
             htmx.ajax('POST', config.urls.palettePreference, {
                 values: { palette: palette || '' },
                 swap: 'none'
@@ -223,7 +227,7 @@
         document.querySelectorAll('.palette-swatch, .palette-swatch-inline').forEach(function(btn) {
             btn.addEventListener('click', function(e) {
                 e.preventDefault();
-                setPalette(this.dataset.palette);
+                setPalette(this.dataset.palette, true);
             });
         });
     }

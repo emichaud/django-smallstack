@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="{% static 'dashboards/vendor/gridstack/gridstack.min.css' %}">
 <link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
 {% if can_edit %}<link rel="stylesheet" href="{% static 'datasets/css/filter-tree.css' %}">{% endif %}
-{% component_media %}
+{% component_media cells %}
 {% endblock %}
 
 {% block page_header %}
@@ -56,7 +56,16 @@
     {% endif %}
     {% if can_edit %}
     <div class="dash-edit-band" role="region" aria-label="Arranging cards">
-        <p><strong>Arranging cards.</strong> Drag a card to move it, drag its corner to resize. Changes apply when you save; adding a card saves the layout so far.</p>
+        <div class="dash-edit-note">
+            <p><strong>Arranging cards.</strong> Drag a card to move it, drag its corner to resize. Changes apply when you save; adding a card saves the layout so far.</p>
+            {% if link_gaps %}
+            <ul class="dash-link-gaps" aria-label="Linked cards with nothing at the other end">
+                {% for gap in link_gaps %}
+                <li>{{ gap.names|join:", " }} {% if gap.sends %}sends clicks to “{{ gap.channel }}”, but no card here listens to it.{% else %}listens to “{{ gap.channel }}”, but no card here sends clicks to it.{% endif %} Check the name with Edit card.</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </div>
         <span class="dash-edit-bar">
             <button type="button" class="btn-outline btn-sm" id="dash-add">Add card</button>
             <button type="button" class="btn-outline btn-sm" id="dash-cancel">Cancel</button>
@@ -70,7 +79,7 @@
     {% if cells %}
     <div class="grid-stack" id="dash-grid">
         {% for cell in cells %}
-        <div class="grid-stack-item" gs-id="{{ cell.id }}" gs-x="{{ cell.x }}" gs-y="{{ cell.y }}" gs-w="{{ cell.w }}" gs-h="{{ cell.h }}">
+        <div class="grid-stack-item" gs-id="{{ cell.id }}" gs-x="{{ cell.x }}" gs-y="{{ cell.y }}" gs-w="{{ cell.w }}" gs-h="{{ cell.h }}" style="--dash-x: {{ cell.x|add:1 }}; --dash-y: {{ cell.y|add:1 }}; --dash-w: {{ cell.w }}; --dash-h: {{ cell.h }};">
             <div class="grid-stack-item-content">
                 <div class="dash-cell dash-cell--{{ cell.type }}{% if cell.linked %} dash-cell--linked{% endif %}" data-cell-id="{{ cell.id }}"{% include "dashboards/partials/cell_links.html" with url="" %}>
                     {% comment %}The card's menu: one #dash-card-menu for the page, opened at this button (dashboard.js). What it offers depends on the links this button carries.{% endcomment %}
@@ -132,6 +141,7 @@
     <div class="dash-card-dialog-body" id="dash-card-dialog-body"></div>
 </dialog>
 {{ editor|json_script:"dash-editor-data" }}
+{% component_media_urls as card_media %}{{ card_media|json_script:"dash-card-media" }}
 <dialog class="dash-dialog" id="dash-add-dialog" aria-labelledby="dash-add-title">
     <form method="dialog" id="dash-add-form">
         <h2 id="dash-add-title">Add a card</h2>

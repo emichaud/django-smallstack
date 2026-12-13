@@ -70,7 +70,7 @@
 }
 .toc-grid {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0 2.5rem;
 }
 @media (min-width: 768px) {

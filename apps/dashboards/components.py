@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
@@ -325,6 +326,11 @@ class ComponentType:
     #: ``data-day`` as a one-day range on the field ``date`` (cards.js), which a
     #: listening card maps to its own date column — its period column by default.
     publishes: bool = False
+    #: For a drillable data card: its clicks pick a slice (a group, a bar, a
+    #: bucket — a rows link carrying ``narrow``), so it can send them to linked
+    #: cards. False for one whose only click opens all its rows (one number, a
+    #: table), which would have nothing to send. See :func:`can_publish`.
+    sends_slices: bool = True
     #: Boils down to one number, so it may draw a saved metric (the only
     #: designs that may: a metric is one value, a chart needs the rows), and a
     #: saved card of this type over a metric can be a goal (``goals.py``); the
@@ -388,20 +394,41 @@ def describe_types(user: Any = None) -> list[dict[str, Any]]:
             "style_settings": list(ct.style_settings) or [spec["name"] for spec in CARD_STYLE],
             "drillable": ct.drillable,
             "shows_rows": ct.shows_rows,
-            "publishes": ct.publishes or (ct.needs_metric and ct.drillable),
+            "publishes": can_publish(ct),
             "single_value": ct.single_value,
         }
         for ct in component_types()
     ]
 
 
-def component_media() -> dict[str, list[str]]:
+def component_media(cells: Optional[Iterable[Any]] = None) -> dict[str, list[str]]:
     """Every registered card type's static files, then every widget's
     (``DashboardWidget.media``), de-duplicated, in registration order — what
-    ``{% component_media %}`` writes out."""
+    ``{% component_media %}`` writes out. With *cells*, only what those cells
+    draw needs, so a page doesn't block on the CSS of card types it never
+    shows. A widget cell that doesn't say which widget it is brings every
+    widget's files: when unsure, load more, never less."""
+    types: Optional[set[str]] = None
+    widgets: Optional[set[str]] = None
+    if cells is not None:
+        types, widgets = set(), set()
+        for cell in cells:
+            if not isinstance(cell, Mapping):
+                continue
+            types.add(str(cell.get("type", "")))
+            if cell.get("type") == "widget" and widgets is not None:
+                key = (cell.get("options") or {}).get("widget")
+                if key:
+                    widgets.add(str(key))
+                else:
+                    widgets = None
     out: dict[str, list[str]] = {"css": [], "js": []}
-    sources = [ct.media for ct in component_types()]
-    sources += [getattr(w, "media", None) or {} for _k, w, _i in available_widgets()]
+    sources = [ct.media for ct in component_types() if types is None or ct.key in types]
+    sources += [
+        getattr(w, "media", None) or {}
+        for k, w, _i in available_widgets()
+        if (types is None or "widget" in types) and (widgets is None or k in widgets)
+    ]
     for media in sources:
         for kind in ("css", "js"):
             for path in media.get(kind, []):
@@ -750,29 +777,93 @@ def link_warnings(layout: Any) -> list[str]:
     no card listens to, or listening to one no card publishes. Saved as is (a
     layout is built a card at a time), but said: a typo in a channel name
     otherwise breaks the click with no sign."""
+    return [
+        f"{', '.join(gap['names'])} {'publishes' if gap['sends'] else 'listens'} to {gap['channel']!r}, "
+        f"which no card {'listens' if gap['sends'] else 'publishes'} to"
+        for gap in link_gaps(layout)
+    ]
+
+
+def link_gaps(layout: Any, *, shown: Optional[set[str]] = None) -> list[dict[str, Any]]:
+    """The one-ended channels :func:`link_warnings` words, as data:
+    ``[{"channel", "names", "sends"}]`` (``sends``: the cards named send on it,
+    and nothing listens). With *shown* (the ids of the cards a reader sees),
+    every card still counts as an end but only those are named, and a gap
+    between cards they can't see is left out."""
     published: dict[str, list[str]] = {}
     heard: dict[str, list[str]] = {}
     for cell in layout or []:
         if not isinstance(cell, dict):
             continue
         options = cell.get("options") or {}
-        name = str(cell.get("title") or cell.get("id") or "a card")
+        named = shown is None or cell.get("id") in shown
+        name = str(cell.get("title") or cell.get("name") or cell.get("id") or "a card")
         if isinstance(options.get("publish"), str) and options["publish"]:
-            published.setdefault(options["publish"], []).append(name)
+            published.setdefault(options["publish"], []).extend([name] if named else [])
         listen = options.get("listen")
         if isinstance(listen, dict) and isinstance(listen.get("channel"), str):
-            heard.setdefault(listen["channel"], []).append(name)
-    out = [
-        f"{', '.join(who)} publishes to {ch!r}, which no card listens to"
-        for ch, who in published.items()
-        if ch not in heard
-    ]
-    out += [
-        f"{', '.join(who)} listens to {ch!r}, which no card publishes to"
-        for ch, who in heard.items()
-        if ch not in published
-    ]
+            heard.setdefault(listen["channel"], []).extend([name] if named else [])
+    out = [{"channel": ch, "names": who, "sends": True} for ch, who in published.items() if ch not in heard and who]
+    out += [{"channel": ch, "names": who, "sends": False} for ch, who in heard.items() if ch not in published and who]
     return out
+
+
+def can_publish(ct: ComponentType) -> bool:
+    """Whether a card of this type can send its clicks to linked cards
+    (``options.publish``): a day-sending card (a calendar), or a drillable data
+    card whose clicks pick a slice."""
+    return ct.publishes or (ct.needs_metric and ct.drillable and ct.sends_slices)
+
+
+def sent_column(cell: dict[str, Any], ct: Optional[ComponentType], source: Optional["Metric"]) -> str:
+    """The column a sending card's clicks narrow on, so a listener can be
+    matched to it: ``date`` for a card that sends days, the group-by
+    (``options.dimension``) for a grouping card, else the period column its
+    buckets are read over (a trend). "" when it can't be told."""
+    if ct is not None and ct.publishes and not ct.needs_metric:
+        return "date"
+    options = cell.get("options") or {}
+    if isinstance(options.get("dimension"), str) and options["dimension"]:
+        return options["dimension"]
+    return source.period_field if source is not None and source.period_field else ""
+
+
+def channel_directory(cards: Iterable[tuple[str, dict[str, Any], bool]]) -> list[dict[str, Any]]:
+    """Every channel the given cards use, for the builder's suggestions and its
+    checks: ``[{"channel", "senders": [{"name", "column", "here"}], "listeners":
+    [{"name", "here"}]}]``. *cards* are ``(name, cell, here)``, *here* for a card on
+    the dashboard being edited; the same card named twice (a saved card and its
+    placements) is listed once, here winning."""
+    from .models import Metric
+
+    cards = list(cards)
+    keys = {c.get("metric") for _, c, _ in cards if isinstance(c.get("metric"), str) and c.get("metric")}
+    metrics = {m.key: m for m in Metric.objects.filter(key__in=keys)} if keys else {}
+    found: dict[str, dict[str, dict[tuple[str, str], dict[str, Any]]]] = {}
+
+    def note(channel: str, end: str, name: str, column: str, here: bool) -> None:
+        rows = found.setdefault(channel, {"senders": {}, "listeners": {}})[end]
+        extra = {"column": column} if end == "senders" else {}
+        row = rows.setdefault((name, column), {"name": name, "here": here, **extra})
+        row["here"] = row["here"] or here
+
+    for name, cell, here in cards:
+        options = cell.get("options") or {}
+        publish, listen = options.get("publish"), options.get("listen")
+        if isinstance(publish, str) and publish:
+            ct = get_component_type(str(cell.get("type", "")))
+            source = cell_source(cell, metrics=metrics) if ct is not None and ct.needs_metric else None
+            note(publish, "senders", name, sent_column(cell, ct, source), here)
+        if isinstance(listen, dict) and isinstance(listen.get("channel"), str) and listen["channel"]:
+            note(listen["channel"], "listeners", name, "", here)
+
+    def ordered(rows: dict[tuple[str, str], dict[str, Any]]) -> list[dict[str, Any]]:
+        return sorted(rows.values(), key=lambda r: (not r["here"], r["name"].lower()))
+
+    return [
+        {"channel": ch, "senders": ordered(ends["senders"]), "listeners": ordered(ends["listeners"])}
+        for ch, ends in sorted(found.items())
+    ]
 
 
 def link_problems(ct: ComponentType, options: dict[str, Any], source: Optional["Metric"]) -> list[str]:
@@ -788,8 +879,8 @@ def link_problems(ct: ComponentType, options: dict[str, Any], source: Optional["
     if publish not in (None, ""):
         if not isinstance(publish, str) or not CHANNEL_RE.match(publish):
             problems.append("publish: a channel name — lower-case letters, digits, - or _, up to 40")
-        elif not (ct.publishes or ct.drillable):
-            problems.append(f"publish: a {ct.label} card has nothing to click")
+        elif not can_publish(ct):
+            problems.append(f"publish: a {ct.label} card's clicks open its rows, so it has nothing to send")
     if listen not in (None, "", {}):
         if not isinstance(listen, dict) or not isinstance(listen.get("channel"), str):
             return [*problems, 'listen: {"channel": "<name>", "map"?: {"their_column": "my_column"}}']
@@ -1544,6 +1635,7 @@ def register_builtins() -> None:
             label="Single stat",
             stylable=True,
             drillable=True,
+            sends_slices=False,  # its one click opens all its rows
             single_value=True,
             description="One number, a saved metric or a filter of your own, coloured by its rules; click for rows.",
             group="Stats",
