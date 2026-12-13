@@ -428,6 +428,11 @@
     font-size: 1.125rem; /* 18px */
     line-height: 1.8;
     color: var(--body-fg);
+    /* A long URL, path or dotted name breaks where it would overflow its line
+       instead of widening a phone's page. break-word, not anywhere: it leaves
+       min-content alone, so a table keeps its width and scrolls in .md-table
+       rather than splitting names mid-word; <pre> doesn't wrap at all. */
+    overflow-wrap: break-word;
 }
 
 .markdown-body h2 {
@@ -785,7 +790,7 @@
 }
 
 .help-focus-mode .help-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     max-width: 800px;
     margin: 0 auto;
 }
@@ -808,7 +813,7 @@
 /* Mobile: single column */
 @media (max-width: 900px) {
     .help-layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .help-sidebar {
@@ -860,8 +865,10 @@
 }
 
 @media (max-width: 600px) {
+    /* minmax(0, 1fr), not 1fr: a bare 1fr floors at the card's min-content,
+       and the nowrap description made that ~860px, widening the page on phones. */
     .help-cards-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .help-article-header h1 {

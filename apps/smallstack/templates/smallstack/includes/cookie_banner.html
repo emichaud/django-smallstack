@@ -1,10 +1,11 @@
 {% load static %}
-{% if brand.cookie_banner %}
-<div id="cookie-banner" class="cookie-banner" style="display:none;">
+{% comment %}Shown from the server, so it paints with the page instead of after the scripts at the end of <body> (a late paint made it the page's LCP). Left out once the cookie_consent cookie set by Accept comes back; cookie_banner.js covers a consent kept only in localStorage.{% endcomment %}
+{% if brand.cookie_banner and not request.COOKIES.cookie_consent %}
+<div id="cookie-banner" class="cookie-banner">
     <div class="cookie-banner-content">
-        <p>This site uses cookies to ensure you get the best experience.{% if brand.privacy_url %} <a href="{{ brand.privacy_url }}">Learn more</a>{% endif %}</p>
+        <p>This site uses cookies to ensure you get the best experience.{% if brand.privacy_url %} <a href="{{ brand.privacy_url }}">Privacy policy</a>{% endif %}</p>
         <button class="btn-primary cookie-banner-accept" data-ss-action="acceptCookies">Accept</button>
     </div>
 </div>
-<script src="{% static 'smallstack/js/templates/includes/cookie_banner.js' %}"></script>
+<script src="{% static 'smallstack/js/templates/includes/cookie_banner.js' %}" defer></script>
 {% endif %}

@@ -169,7 +169,7 @@ Sets `data-theme` / `data-palette` before first paint: the signed-in user's save
 `config.js` builds `window.SMALLSTACK` for `theme.js`. **`data-theme-url` and `data-palette-url` are where the toggle saves a signed-in user's choice.** Leave them out and the toggle changes only this browser; on the next page load the profile's saved theme wins and the choice flips back. The save is an htmx POST, so keep `hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'` on `<body>`.
 
 ```html
-<script src="{% static 'smallstack/js/config.js' %}"
+<script src="{% static 'smallstack/js/config.js' %}" defer
         data-user-theme="{% if user.is_authenticated and user.profile %}{{ user.profile.theme_preference }}{% endif %}"
         data-user-palette="{% if user.is_authenticated and user.profile %}{{ user.profile.color_palette }}{% endif %}"
         data-color-palette="{{ color_palette }}"
@@ -177,7 +177,7 @@ Sets `data-theme` / `data-palette` before first paint: the signed-in user's save
         data-theme-url="{% url 'theme_preference' %}"
         data-palette-url="{% url 'palette_preference' %}"></script>
 <script src="{% static 'smallstack/js/htmx.min.js' %}" defer></script>
-<script src="{% static 'smallstack/js/theme.js' %}"></script>
+<script src="{% static 'smallstack/js/theme.js' %}" defer></script>
 ```
 
 ### Optional but recommended

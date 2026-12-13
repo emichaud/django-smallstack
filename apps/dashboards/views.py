@@ -713,6 +713,11 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
                     else "",
                 }
             )
+        # In reading order, top row first and left to right: gridstack places each
+        # card by its own x/y on a wide grid, but stacks them in page order in one
+        # column (a phone), and so does the CSS grid painted before it starts. Keyboard
+        # and screen-reader order then follow what's on screen too.
+        cells.sort(key=lambda c: (c.get("y", 0), c.get("x", 0)))
         context.update(
             {
                 "dashboard": dashboard,

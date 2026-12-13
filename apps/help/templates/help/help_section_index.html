@@ -2,6 +2,8 @@
 {% load static theme_tags %}
 
 {% block title %}{{ page_title }}{% endblock %}
+{% block meta_description %}{{ section.description|default:brand.tagline }}{% endblock %}
+{% block og_description %}{{ section.description|default:brand.tagline }}{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'smallstack/help/css/help.css' %}">

@@ -5,9 +5,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}{% endblock %} | {{ brand.name }}</title>
+    <meta name="description" content="{% block meta_description %}{{ brand.tagline }}{% endblock %}">
     <link rel="icon" type="image/svg+xml" href="{% static brand.favicon %}">
     <script src="{% static 'smallstack/js/theme-init.js' %}"></script>
     <link rel="stylesheet" href="{% static 'admin/css/base.css' %}">
+    <link rel="preload" as="style" href="{% static 'smallstack/css/core.css' %}">
     <link rel="stylesheet" href="{% static 'smallstack/css/theme.css' %}">
     <link rel="stylesheet" href="{% static 'smallstack/css/palettes.css' %}">
     <link rel="stylesheet" href="{% static 'smallstack/css/components.css' %}">
@@ -22,6 +24,6 @@
         </div>
     </main>
 
-    <script src="{% static 'smallstack/js/theme.js' %}"></script>
+    <script src="{% static 'smallstack/js/theme.js' %}" defer></script>
 </body>
 </html>

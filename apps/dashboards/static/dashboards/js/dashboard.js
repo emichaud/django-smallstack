@@ -73,12 +73,51 @@
             staticGrid: true,
             float: false,
             animate: true,
-            columnOpts: { breakpoints: [{ w: 700, c: 1 }] },
+            // One column in reading order (top row first, left to right) when the grid
+            // narrows to it too, as on load (the view sends the cards in that order).
+            // The default ("moveScale") restacks by collision, bottom card first.
+            columnOpts: { breakpoints: [{ w: 700, c: 1, layout: "list" }] },
         }, gridEl);
     }
 
     // What a card's menu may ask of the editor (set by initEditor, for someone who can edit).
     var editorApi = null;
+
+    // The page links only its own cards' files ({% component_media cells %}). Edit
+    // mode and the card builder can place or preview any type, so the rest come in
+    // the first time either opens: stylesheets, then scripts in order, as the
+    // page's own deferred ones ran (a type's script registers its option editors).
+    var cardMediaReady = null;
+    function loadCardMedia() {
+        if (cardMediaReady) return cardMediaReady;
+        var el = document.getElementById("dash-card-media");
+        var files = el ? JSON.parse(el.textContent) : {};
+        var have = {};
+        document.querySelectorAll("link[href], script[src]").forEach(function (n) {
+            have[n.getAttribute("href") || n.getAttribute("src")] = true;
+        });
+        var waits = [];
+        function add(node) {
+            waits.push(new Promise(function (done) { node.onload = node.onerror = done; }));
+            document.head.appendChild(node);
+        }
+        (files.css || []).forEach(function (href) {
+            if (have[href]) return;
+            var link = document.createElement("link");
+            link.rel = "stylesheet";
+            link.href = href;
+            add(link);
+        });
+        (files.js || []).forEach(function (src) {
+            if (have[src]) return;
+            var script = document.createElement("script");
+            script.src = src;
+            script.async = false;
+            add(script);
+        });
+        cardMediaReady = Promise.all(waits);
+        return cardMediaReady;
+    }
 
     function initEditor(grid) {
         var dataEl = document.getElementById("dash-editor-data");
@@ -89,6 +128,7 @@
         var removed = {};
 
         function setEditing(on) {
+            if (on) loadCardMedia();
             grid.setStatic(!on);
             page.classList.toggle("dash-editing", on);
             document.body.classList.toggle("dash-editing-page", on);
@@ -499,8 +539,10 @@
         typeSel.addEventListener("change", syncType);
 
         document.getElementById("dash-add").addEventListener("click", function () {
-            syncType();
-            dialog.showModal();
+            loadCardMedia().then(function () {
+                syncType();
+                dialog.showModal();
+            });
         });
         document.getElementById("dash-add-cancel").addEventListener("click", function () { dialog.close(); });
 
@@ -658,12 +700,13 @@
         return function open(url) {
             note("Loading the card…");
             dialog.showModal();
-            fetch(url, { credentials: "same-origin", headers: { "X-Requested-With": "XMLHttpRequest" } })
+            var html = fetch(url, { credentials: "same-origin", headers: { "X-Requested-With": "XMLHttpRequest" } })
                 .then(function (resp) {
                     if (!resp.ok) throw new Error("not found");
                     return resp.text();
-                })
-                .then(mount)
+                });
+            Promise.all([html, loadCardMedia()])
+                .then(function (got) { mount(got[0]); })
                 .catch(function () { note("This card couldn't be opened for editing."); });
         };
     }

@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
@@ -395,13 +396,34 @@ def describe_types(user: Any = None) -> list[dict[str, Any]]:
     ]
 
 
-def component_media() -> dict[str, list[str]]:
+def component_media(cells: Optional[Iterable[Any]] = None) -> dict[str, list[str]]:
     """Every registered card type's static files, then every widget's
     (``DashboardWidget.media``), de-duplicated, in registration order — what
-    ``{% component_media %}`` writes out."""
+    ``{% component_media %}`` writes out. With *cells*, only what those cells
+    draw needs, so a page doesn't block on the CSS of card types it never
+    shows. A widget cell that doesn't say which widget it is brings every
+    widget's files: when unsure, load more, never less."""
+    types: Optional[set[str]] = None
+    widgets: Optional[set[str]] = None
+    if cells is not None:
+        types, widgets = set(), set()
+        for cell in cells:
+            if not isinstance(cell, Mapping):
+                continue
+            types.add(str(cell.get("type", "")))
+            if cell.get("type") == "widget" and widgets is not None:
+                key = (cell.get("options") or {}).get("widget")
+                if key:
+                    widgets.add(str(key))
+                else:
+                    widgets = None
     out: dict[str, list[str]] = {"css": [], "js": []}
-    sources = [ct.media for ct in component_types()]
-    sources += [getattr(w, "media", None) or {} for _k, w, _i in available_widgets()]
+    sources = [ct.media for ct in component_types() if types is None or ct.key in types]
+    sources += [
+        getattr(w, "media", None) or {}
+        for k, w, _i in available_widgets()
+        if (types is None or "widget" in types) and (widgets is None or k in widgets)
+    ]
     for media in sources:
         for kind in ("css", "js"):
             for path in media.get(kind, []):

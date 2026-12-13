@@ -200,7 +200,7 @@
 
 /* RangeBoardDisplay inside a CRUDView list page: board + day column */
 .cal-display-board-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
-@media (max-width: 960px) { .cal-display-board-layout { grid-template-columns: 1fr; } }
+@media (max-width: 960px) { .cal-display-board-layout { grid-template-columns: minmax(0, 1fr); } }
 
 /* --- Entries and saved views: the CRUD pages ------------------------------
    One signature element — the tear-off leaf (month over a large day number) —
@@ -367,12 +367,13 @@
     .cal-pick { flex: 0 1 auto; padding: 4px 10px; }
     .cal-pick { gap: 7px; }
     .cal-pick-meta { display: none; }
-    .cal-pick-label { font-size: 0.78rem; }
+    .cal-pick-label { font-size: 0.875rem; }  /* 12px+: legible on a phone */
+    .cal-day-foot { font-size: 0.875rem; }
 }
 @media (max-width: 700px) {
-    .cal-layout { grid-template-columns: 1fr; }
+    .cal-layout { grid-template-columns: minmax(0, 1fr); }
     .cal-right { position: static; }
-    .cal-row2, .cal-choices { grid-template-columns: 1fr; }
+    .cal-row2, .cal-choices { grid-template-columns: minmax(0, 1fr); }
     .cal-agenda-row, .cal-views-row { grid-template-columns: minmax(0, 1fr) auto; }
     .cal-agenda-side, .cal-views-meta { display: none; }
     .cal-entry-hero { gap: 14px; padding: 16px; }

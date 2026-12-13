@@ -426,24 +426,40 @@ def goal_editor_data(user: Any, goal_list: Any = None) -> dict[str, Any]:
 
 
 @register.simple_tag
-def component_media() -> Any:
+def component_media(cells: Any = None) -> Any:
     """``{% component_media %}`` — the ``<link>``/``<script>`` tags every
     registered card type declares (``ComponentType.media``), each once, after
     ``dashboards/js/cards.js``, which fires ``dashboards:card-drawn`` wherever a
     card's HTML lands and holds the option-editor registry. Put it on any page
     that shows cards; the dashboard page, ``{% dashboard %}``, the playlist
     player, the components page and the component builder do. Scripts are
-    ``defer``, in order, so a type's script can register before the builder runs."""
+    ``defer``, in order, so a type's script can register before the builder runs.
+
+    ``{% component_media cells %}`` writes only what those cells' types need: a
+    page that can't add or change a card. Where it can, the rest loads when the
+    editor opens (``{% component_media_urls %}``)."""
     from django.templatetags.static import static
     from django.utils.html import format_html, format_html_join
 
     from ..components import component_media as media
 
-    files = media()
+    files = media(cells)
     css = format_html_join("\n", '<link rel="stylesheet" href="{}">', ((static(p),) for p in files["css"]))
     scripts = ["dashboards/js/cards.js", *files["js"]]
     js = format_html_join("\n", '<script src="{}" defer></script>', ((static(p),) for p in scripts))
     return format_html("{}\n{}", css, js)
+
+
+@register.simple_tag
+def component_media_urls() -> dict[str, list[str]]:
+    """``{% component_media_urls as media %}`` — every card type's and widget's
+    files as URLs, for a page that wrote only its own cells' (``{% component_media
+    cells %}``) to load the rest when its editor opens."""
+    from django.templatetags.static import static
+
+    from ..components import component_media as media
+
+    return {kind: [static(p) for p in paths] for kind, paths in media().items()}
 
 
 @register.simple_tag(takes_context=True)
@@ -592,6 +608,7 @@ def card(context: Any, card: Any, period: Optional[str] = None, height: Optional
     rows = ct.default_size[1] if ct is not None else 2
     return {
         "card": obj,
+        "cells": [cell],
         "html": render_cell(board, cell, request, _period(period) or None),
         "height": height or rows * 70,
     }

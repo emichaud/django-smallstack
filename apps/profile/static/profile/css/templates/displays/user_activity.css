@@ -5,7 +5,7 @@
     gap: 1.5rem;
     align-items: start;
 }
-@media (max-width: 768px) { .ua-grid { grid-template-columns: 1fr; } }
+@media (max-width: 768px) { .ua-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* ── Period bars ─────────────────────────────────────── */
 .ua-bars {

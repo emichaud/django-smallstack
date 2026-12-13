@@ -114,6 +114,8 @@ templates/
 | Block | Purpose | Location |
 |-------|---------|----------|
 | `title` | Page title (before " \| SmallStack") | `<title>` |
+| `meta_description` | The search-result snippet (default: `BRAND_TAGLINE`); set it on a public page with its own summary | `<meta name="description">` |
+| `og_title` / `og_description` | The social-preview title and text (default: brand name / tagline) | `<meta property="og:…">` |
 | `extra_css` | Additional stylesheets | `<head>` |
 | `breadcrumbs` | Breadcrumb navigation | Before content |
 | `page_header` | Full-bleed colored header bar (outside `.content-wrapper`) | Before content wrapper |

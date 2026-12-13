@@ -35,5 +35,5 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
 .tl-note { color: var(--body-quiet-color, #8b949e); font-size: 0.92rem; line-height: 1.5; margin-top: 6px; }
 .tl-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 11px; color: var(--body-quiet-color, #8b949e); font-size: 0.82rem; }
 .maint-empty { border: 1px dashed var(--card-border); border-radius: 12px; padding: 40px 22px; text-align: center; color: var(--body-quiet-color, #8b949e); }
-.status-foot { margin-top: 36px; text-align: center; color: var(--body-quiet-color, #8b949e); font-size: 0.8rem; }
+.status-foot { margin-top: 36px; text-align: center; color: var(--body-quiet-color, #8b949e); font-size: 0.875rem; }
 .status-foot a { color: var(--primary); text-decoration: none; }

@@ -3,10 +3,10 @@
     display: grid;
     gap: 1.25rem;
 }
-.sf-grid-1 { grid-template-columns: 1fr; }
+.sf-grid-1 { grid-template-columns: minmax(0, 1fr); }
 .sf-grid-2 { grid-template-columns: 1fr 1fr; }
 @media (max-width: 768px) {
-    .sf-grid-2 { grid-template-columns: 1fr; }
+    .sf-grid-2 { grid-template-columns: minmax(0, 1fr); }
 }
 .sf-section-full { grid-column: 1 / -1; }
 .sf-section {

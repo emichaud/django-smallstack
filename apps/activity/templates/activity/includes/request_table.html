@@ -32,7 +32,7 @@ user → user, IP → the request log filtered to that address.
             <tbody>
                 {% for log in rows %}
                 <tr>
-                    <td style="font-size: 0.82rem;" title="{{ log.timestamp }}">{% localtime_tooltip log.timestamp "M d g:i:s A" %}</td>
+                    <td title="{{ log.timestamp }}">{% localtime_tooltip log.timestamp "M d g:i:s A" %}</td>
                     <td><code style="font-weight: 600; font-size: 0.78rem;">{{ log.method }}</code></td>
                     <td class="activity-mono" title="{{ log.path }}{% if log.route and log.route != log.path %} → {{ log.route }}{% endif %}">
                         <a href="{% url 'activity:resource_detail' %}?r={{ log.resource_key|urlencode }}&window={{ window.key }}">{{ log.path }}</a>{% if log.probe_reasons %}<span class="probe-flag" title="{{ log.probe_reasons|join:', ' }}" aria-label="Flagged: {{ log.probe_reasons|join:', ' }}">!</span>{% endif %}
@@ -43,7 +43,7 @@ user → user, IP → the request log filtered to that address.
                     <td style="font-size: 0.85rem;">{% if log.user_id %}<a href="{% url 'activity:user_detail' log.user_id %}?window={{ window.key }}">{{ log.user.username }}</a>{% else %}<span style="color: var(--body-quiet-color);">anon</span>{% endif %}</td>
                     {% endif %}
                     <td class="num"{% if log.response_time_ms >= 1000 %} style="color: var(--warning-fg); font-weight: 600;"{% endif %}>{{ log.response_time_ms }}</td>
-                    <td style="font-size: 0.82rem;">{% if log.ip_address %}<a href="{% url 'activity:requests' %}?tab=recent&window={{ window.key }}&ip={{ log.ip_address|urlencode }}" title="All requests from {{ log.ip_address }}">{{ log.ip_address }}</a>{% else %}&mdash;{% endif %}</td>
+                    <td>{% if log.ip_address %}<a href="{% url 'activity:requests' %}?tab=recent&window={{ window.key }}&ip={{ log.ip_address|urlencode }}" title="All requests from {{ log.ip_address }}">{{ log.ip_address }}</a>{% else %}&mdash;{% endif %}</td>
                 </tr>
                 {% endfor %}
             </tbody>

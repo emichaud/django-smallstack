@@ -141,7 +141,7 @@
 .main-content table tbody th {
     border: none !important;
     padding: 10px 16px;
-    font-size: 0.85rem;
+    font-size: 0.875rem;  /* 12.25px: 0.85rem was 11.9, under the 12px legible line on a phone */
     text-align: left;
 }
 
@@ -841,7 +841,7 @@ ul.pagination li.active span {
 
 @media (max-width: 600px) {
     .crud-form .crud-row {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 
@@ -954,7 +954,7 @@ ul.pagination li.active span {
 
 @media (max-width: 600px) {
     .crud-form-grid .crud-field {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
     .crud-form-grid .crud-field-label {
         border-right: none;
@@ -3258,6 +3258,10 @@ a.dashboard-widget:hover,
     color: var(--body-quiet-color);
     line-height: 1.45;
 }
+@media (max-width: 600px) {
+    /* A phone's card spans the screen: room for the detail line at a legible 12px+. */
+    .dashboard-widget .widget-detail { font-size: 0.875rem; }
+}
 
 /* A widget's own body (template_name), in place of the headline and detail. */
 .dashboard-widget .widget-body {
@@ -3477,7 +3481,7 @@ a.dashboard-widget.widget-status-error,
 .activity-kv li:last-child { border-bottom: none; }
 .activity-kv .k { color: var(--body-quiet-color); flex: 0 0 auto; }
 .activity-kv .v { text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.activity-mono { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; font-size: 0.85rem; }
+.activity-mono { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; font-size: 0.875rem; }
 
 /* Section tabs in a page header (the Status and Access areas): the sections
    of one admin area, the current one filled. */
@@ -3634,7 +3638,7 @@ a.resource-path-open:hover, a.resource-path-open:focus-visible { color: var(--pr
 .activity-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 24px; margin-bottom: 24px; }
 .activity-grid-even { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-bottom: 24px; }
 @media (max-width: 900px) {
-    .activity-grid, .activity-grid-even { grid-template-columns: 1fr; }
+    .activity-grid, .activity-grid-even { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ==========================================================================

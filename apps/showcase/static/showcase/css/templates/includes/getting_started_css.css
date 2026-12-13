@@ -134,7 +134,7 @@
 .gs-spec-row dt { margin: 0; font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
   font-size: 0.82rem; font-weight: 600; color: var(--primary); }
 .gs-spec-row dd { margin: 0; font-size: 0.86rem; color: var(--body-quiet-color); line-height: 1.45; }
-@media (max-width: 560px) { .gs-spec-row { grid-template-columns: 1fr; gap: 0.1rem; } }
+@media (max-width: 560px) { .gs-spec-row { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; } }
 
 /* code block (palette-safe; mirrors Home's pipeline card) */
 .gs-code {
@@ -166,7 +166,7 @@
 
 /* ── Build bridge (one model → every surface) ───────────── */
 .gs-build { display: grid; grid-template-columns: 1.1fr 1fr; gap: clamp(1.5rem, 4vw, 3rem); align-items: center; }
-@media (max-width: 800px) { .gs-build { grid-template-columns: 1fr; } }
+@media (max-width: 800px) { .gs-build { grid-template-columns: minmax(0, 1fr); } }
 .gs-build h2 { font-size: clamp(1.7rem, 3.2vw, 2.4rem); margin-bottom: 0.6rem; }
 .gs-build p { color: var(--body-quiet-color); line-height: 1.6; margin: 0 0 1.4rem 0; max-width: 34rem; }
 .gs-surfaces { display: grid; gap: 1px; background: var(--gs-hair);
@@ -189,7 +189,7 @@
   background: var(--gs-hair); border-top: 1px solid var(--gs-hair); border-bottom: 1px solid var(--gs-hair);
 }
 @media (max-width: 900px) { .gs-ref { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 480px) { .gs-ref { grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .gs-ref { grid-template-columns: minmax(0, 1fr); } }
 .gs-ref-item {
   background: var(--card-bg); padding: 1.1rem 1.15rem; text-decoration: none;
   color: var(--body-fg); display: flex; flex-direction: column; gap: 0.3rem;
@@ -202,7 +202,7 @@
 
 /* ── Next steps (mirror Home's two-column footer) ────────── */
 .gs-next { display: grid; grid-template-columns: 2fr 1fr; gap: 32px; align-items: start; }
-@media (max-width: 720px) { .gs-next { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .gs-next { grid-template-columns: minmax(0, 1fr); } }
 .gs-next-links { display: flex; flex-direction: column; gap: 0.6rem; }
 .gs-next-link {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;

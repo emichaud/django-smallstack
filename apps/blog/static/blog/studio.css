@@ -155,7 +155,7 @@ textarea.studio-body::placeholder { color: var(--text-muted); }
 .studio-danger { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--card-border); }
 
 @media (max-width: 1000px) {
-    .studio-grid { grid-template-columns: 1fr; }
+    .studio-grid { grid-template-columns: minmax(0, 1fr); }
     .studio-rail { position: static; }
     textarea.studio-body { min-height: 40vh; }
 }

@@ -114,64 +114,68 @@
         <div class="card" style="margin: 0;">
             <div class="card-header"><h2 style="font-size: 0.95rem;">Database</h2></div>
             <div class="card-body" style="padding: 0;">
-                <table class="table-plain" style="width: 100%;">
-                    <tbody>
-                        <tr>
-                            <td class="config-label">Engine</td>
-                            <td>{{ engine }}</td>
-                        </tr>
-                        {% if is_sqlite %}
-                        <tr>
-                            <td class="config-label">Path</td>
-                            <td><code style="font-size: 0.8rem;">{{ db_path }}</code> <button type="button" data-copy-text="{{ db_path }}" title="Copy path" class="config-copy-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg></button></td>
-                        </tr>
-                        <tr>
-                            <td class="config-label">Size</td>
-                            <td>{{ db_size|filesizeformat }}</td>
-                        </tr>
-                        {% endif %}
-                    </tbody>
-                </table>
+                <div class="crud-table-wrap">
+                    <table class="table-plain" style="width: 100%;">
+                        <tbody>
+                            <tr>
+                                <td class="config-label">Engine</td>
+                                <td>{{ engine }}</td>
+                            </tr>
+                            {% if is_sqlite %}
+                            <tr>
+                                <td class="config-label">Path</td>
+                                <td><code style="font-size: 0.8rem;">{{ db_path }}</code> <button type="button" data-copy-text="{{ db_path }}" title="Copy path" class="config-copy-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg></button></td>
+                            </tr>
+                            <tr>
+                                <td class="config-label">Size</td>
+                                <td>{{ db_size|filesizeformat }}</td>
+                            </tr>
+                            {% endif %}
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
 
         <div class="card" style="margin: 0;">
             <div class="card-header"><h2 style="font-size: 0.95rem;">Backup Settings</h2></div>
             <div class="card-body" style="padding: 0;">
-                <table class="table-plain" style="width: 100%;">
-                    <tbody>
-                        <tr>
-                            <td class="config-label">Directory</td>
-                            <td><code style="font-size: 0.8rem;">{{ backup_dir }}</code> <button type="button" data-copy-text="{{ backup_dir }}" title="Copy path" class="config-copy-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg></button></td>
-                        </tr>
-                        <tr>
-                            <td class="config-label">Retention</td>
-                            <td>{{ settings_info.backup_retention }} files</td>
-                        </tr>
-                        <tr>
-                            <td class="config-label">Scheduled</td>
-                            <td>
-                                {% if not is_sqlite %}
-                                <span style="color: var(--error-fg);">Not effective (SQLite-only)</span>
-                                {% elif settings_info.backup_cron_enabled %}
-                                <span style="color: var(--success-fg);">Enabled</span>
-                                {% else %}
-                                <span style="color: var(--body-quiet-color);">Disabled</span>
-                                {% endif %}
-                            </td>
-                        </tr>
-                        <tr>
-                            <td class="config-label">Downloads</td>
-                            <td>
-                                {% if settings_info.backup_download_enabled %}
-                                <span style="color: var(--success-fg);">Enabled</span>
-                                {% else %}
-                                <span style="color: var(--body-quiet-color);">Disabled</span>
-                                {% endif %}
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
+                <div class="crud-table-wrap">
+                    <table class="table-plain" style="width: 100%;">
+                        <tbody>
+                            <tr>
+                                <td class="config-label">Directory</td>
+                                <td><code style="font-size: 0.8rem;">{{ backup_dir }}</code> <button type="button" data-copy-text="{{ backup_dir }}" title="Copy path" class="config-copy-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg></button></td>
+                            </tr>
+                            <tr>
+                                <td class="config-label">Retention</td>
+                                <td>{{ settings_info.backup_retention }} files</td>
+                            </tr>
+                            <tr>
+                                <td class="config-label">Scheduled</td>
+                                <td>
+                                    {% if not is_sqlite %}
+                                    <span style="color: var(--error-fg);">Not effective (SQLite-only)</span>
+                                    {% elif settings_info.backup_cron_enabled %}
+                                    <span style="color: var(--success-fg);">Enabled</span>
+                                    {% else %}
+                                    <span style="color: var(--body-quiet-color);">Disabled</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            <tr>
+                                <td class="config-label">Downloads</td>
+                                <td>
+                                    {% if settings_info.backup_download_enabled %}
+                                    <span style="color: var(--success-fg);">Enabled</span>
+                                    {% else %}
+                                    <span style="color: var(--body-quiet-color);">Disabled</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
     </div>

@@ -768,6 +768,18 @@ class TestLegalPages:
         content = response.content.decode()
         assert "cookie-banner" in content
 
+    def test_cookie_banner_is_shown_from_the_server(self, client, db):
+        """Visible in the HTML, not revealed by script after the page has painted:
+        a late reveal made the banner the page's largest contentful paint (PX-5)."""
+        content = client.get(reverse("help:index")).content.decode()
+        assert 'id="cookie-banner" class="cookie-banner">' in content
+
+    def test_cookie_banner_left_out_once_accepted(self, client, db):
+        """Accept sets the cookie_consent cookie; the server then leaves the banner out."""
+        client.cookies["cookie_consent"] = "accepted"
+        content = client.get(reverse("help:index")).content.decode()
+        assert "cookie-banner" not in content
+
     @override_settings(BRAND_COOKIE_BANNER=False)
     def test_cookie_banner_hidden_when_disabled(self, client, db):
         """Cookie banner should not render when disabled."""

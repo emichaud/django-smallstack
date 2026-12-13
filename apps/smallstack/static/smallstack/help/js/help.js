@@ -11,6 +11,7 @@
     // ===========================================
 
     let searchIndex = null;
+    let indexRequest = null;   // in-flight or finished load; reset on failure so it retries
     let activeIndex = -1;   // keyboard-highlighted result in the dropdown
 
     function getResultItems(resultsContainer) {
@@ -40,6 +41,7 @@
         } catch (error) {
             console.error('Failed to load search index:', error);
         }
+        if (!searchIndex) indexRequest = null;
     }
 
     function initSearch() {
@@ -53,17 +55,26 @@
         // page-relative path for safety.
         const indexUrl = searchInput.dataset.indexUrl || 'search-index.json';
 
-        // Load search index; if the user already typed while it was loading,
-        // re-run the search once it's ready (avoids an empty first result set).
-        loadSearchIndex(indexUrl).then(() => {
-            if (searchInput.value.trim().length >= 2) {
-                performSearch(searchInput.value, resultsContainer);
-            }
-        });
+        // The index is a few hundred KB, so fetch it only once someone reaches
+        // for search, not on every help page load. If they typed while it was
+        // loading, re-run the search once it's ready (avoids an empty first result).
+        function ensureIndex() {
+            if (searchIndex || indexRequest) return;
+            indexRequest = loadSearchIndex(indexUrl).then(() => {
+                if (searchInput.value.trim().length >= 2) {
+                    performSearch(searchInput.value, resultsContainer);
+                }
+            });
+        }
+
+        searchInput.addEventListener('focus', ensureIndex);
+        // Already focused (autofocus) or holding a restored query (back button).
+        if (document.activeElement === searchInput || searchInput.value) ensureIndex();
 
         // Debounce search input
         let debounceTimer;
         searchInput.addEventListener('input', (e) => {
+            ensureIndex();
             clearTimeout(debounceTimer);
             debounceTimer = setTimeout(() => {
                 performSearch(e.target.value, resultsContainer);

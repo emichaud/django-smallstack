@@ -258,6 +258,14 @@ page (gallery and the table's hover peek), the component builder and the Edit ca
 dialog. Vendor the library into your app's `static/`; the CSP allows `'self'` only
 (add an origin to `CONTENT_SECURITY_POLICY["DIRECTIVES"]["script-src"]` only if you must).
 
+A page that shows a fixed set of cards writes only theirs (`{% component_media cells %}`):
+a dashboard doesn't hold up its first paint on the stylesheet of a type it doesn't
+show. Someone who can edit the dashboard gets the rest the first time they open edit
+mode or the Edit card dialog, added to the page then, scripts in order. So your
+script may run **after** `DOMContentLoaded`: register option editors and the
+`dashboards:card-drawn` listener at the top level of the file, not inside a
+`DOMContentLoaded` handler, which by then has already fired.
+
 Ahead of your files it writes `dashboards/js/cards.js`, which fires
 **`dashboards:card-drawn`** on the element that now holds a card's HTML, however it got
 there — an htmx cell, an eager embed, the builder's preview, the gallery — once per
