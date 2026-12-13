@@ -1265,7 +1265,10 @@ a.ix-metric-main:hover .ix-metric-name { text-decoration: underline; }
     border-radius: var(--radius-md, 10px);
     background: color-mix(in srgb, var(--primary) 7%, var(--card-bg));
 }
+.dash-edit-note { flex: 1 1 20rem; min-width: 0; }
 .dash-edit-band p { margin: 0; flex: 1; font-size: 0.85rem; color: var(--body-quiet-color); }
+/* A linked card whose channel has nothing at the other end: a click that does nothing. */
+.dash-link-gaps { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.85rem; color: var(--warning-fg); }
 .dash-edit-band strong { color: var(--body-fg); }
 .dash-editing-page .dash-edit-band { display: flex; }
 .dash-edit-band .dash-edit-bar { display: inline-flex; }
@@ -3287,6 +3290,9 @@ a.cc-name::after { content: ""; position: absolute; inset: 0; }
 .cb-links-grid { display: flex; flex-wrap: wrap; gap: 0.6rem 1.1rem; margin-top: 0.35rem; }
 .cb-links-grid .mb-field { flex: 1 1 12rem; max-width: 18rem; margin-bottom: 0; }
 .cb-link-to-label { margin-top: 0.35rem; font-size: 0.82rem; color: var(--body-quiet-color); }
+/* What a channel name reaches, under its field; a name nothing answers is a warning. */
+.cb-link-status { margin-top: 0.3rem; }
+.cb-link-status.is-warning { color: var(--warning-fg); }
 
 /* the builder's links editor (a "links" option: the menu card) */
 .cb-links-label { display: block; margin-bottom: 0.35rem; font-weight: 500; }

@@ -683,31 +683,66 @@
                 return f;
             };
             var clean = function (v) { return v.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40); };
-            if (t.publishes && !t.shows_rows) {
-                var pub = el("input", { id: "cb-link-publish", type: "text", class: "vTextField", placeholder: "e.g. day", maxlength: "40" });
+            // A line under a field saying what the name it holds reaches, or what's wrong.
+            var statusLine = function (f) {
+                var p = el("p", { class: "mb-help cb-link-status", "aria-live": "polite" });
+                p.hidden = true;
+                f.appendChild(p);
+                return function (said) {
+                    p.hidden = !said;
+                    p.textContent = said ? said[1] : "";
+                    p.classList.toggle("is-warning", !!said && said[0] === "warn");
+                };
+            };
+            if (t.publishes) {
+                var pub = el("input", { id: "cb-link-publish", type: "text", class: "vTextField", placeholder: "e.g. day", maxlength: "40", list: "cb-link-heard", autocomplete: "off" });
                 pub.value = options.publish || "";
-                pub.addEventListener("change", function () {
+                row.appendChild(channelList("cb-link-heard", "listeners", "heard by "));
+                var pubField = field("Send clicks to", pub, t.needs_metric
+                    ? "A click on a group, bar or bucket narrows the cards listening here, instead of opening its rows."
+                    : "A click on a day narrows the cards listening here to that day: their own date column, unless they say otherwise.");
+                var pubSays = statusLine(pubField);
+                var pubSync = function () {
                     var v = clean(pub.value);
                     pub.value = v;
                     if (v) options.publish = v; else delete options.publish;
+                    pubSays(publishStatus(v));
                     writeLinks();
-                });
-                field("Send clicks to", pub, t.needs_metric
-                    ? "A click on a group, bar or bucket narrows the cards listening here, instead of opening its rows."
-                    : "A click on a day narrows the cards listening here to that day: their own date column, unless they say otherwise.");
+                };
+                pub.addEventListener("change", pubSync);
+                pubSays(publishStatus(pub.value));
             }
             if (!t.needs_metric) { box.appendChild(row); optionsBox.appendChild(box); return; }   // sends only; nothing of its own to narrow
             var listen = options.listen || {};
             var mapping = listen.map || {};
             var theirs = Object.keys(mapping)[0] || "";
-            var lis = el("input", { id: "cb-link-listen", type: "text", class: "vTextField", placeholder: "e.g. day", maxlength: "40" });
+            var lis = el("input", { id: "cb-link-listen", type: "text", class: "vTextField", placeholder: "e.g. day", maxlength: "40", list: "cb-link-sent", autocomplete: "off" });
             lis.value = listen.channel || "";
-            var from = el("input", { id: "cb-link-from", type: "text", class: "vTextField", placeholder: "their column", maxlength: "60" });
+            row.appendChild(channelList("cb-link-sent", "senders", "sent by "));
+            var from = el("input", { id: "cb-link-from", type: "text", class: "vTextField", placeholder: "their column", maxlength: "60", list: "cb-link-cols", autocomplete: "off" });
             from.value = theirs;
+            var fromCols = el("datalist", { id: "cb-link-cols" });
+            row.appendChild(fromCols);
             var to = el("select", { id: "cb-link-to", class: "vTextField" });
+            var mine = null;   // this card's columns, once its schema is in
+            var lisField = field("Listen to", lis, CHANNEL_HELP + " This card shows only what the other card's click selects.");
+            var lisSays = statusLine(lisField);
+            var mapField = field("Match their column", from, "Only when the cards read different data: the column the other card filters (a calendar sends date)…");
+            mapField.appendChild(el("label", { for: "cb-link-to", class: "cb-link-to-label" }, "…to this card's column"));
+            mapField.appendChild(to);
+            var mapSays = statusLine(mapField);
+            var check = function () {
+                var ch = lis.value;
+                lisSays(listenStatus(ch));
+                // Their column: what the senders on this channel send.
+                fromCols.replaceChildren();
+                sentColumns(ch).forEach(function (c) { fromCols.appendChild(el("option", { value: c })); });
+                mapSays(mapStatus(ch, from.value.trim(), to.value, mine));
+            };
             var sync = function () {
                 var ch = clean(lis.value);
                 lis.value = ch;
+                check();
                 if (!ch) { delete options.listen; writeLinks(); return; }
                 var next = { channel: ch };
                 if (from.value.trim() && to.value) { next.map = {}; next.map[from.value.trim()] = to.value; }
@@ -715,20 +750,91 @@
                 writeLinks();
             };
             [lis, from, to].forEach(function (x) { x.addEventListener("change", sync); });
-            field("Listen to", lis, CHANNEL_HELP + " This card shows only what the other card's click selects.");
-            var mapField = field("Match their column", from, "Only when the cards read different data: the column the other card filters (a calendar sends date)…");
-            mapField.appendChild(el("label", { for: "cb-link-to", class: "cb-link-to-label" }, "…to this card's column"));
-            mapField.appendChild(to);
             allColumns(function (cols) {
+                mine = cols;
                 to.appendChild(el("option", { value: "" }, "The same name"));
                 cols.forEach(function (c) {
                     var o = el("option", { value: c.name }, c.label || c.name);
                     if (mapping[theirs] === c.name) o.selected = true;
                     to.appendChild(o);
                 });
+                check();
             });
+            check();
             box.appendChild(row);
             optionsBox.appendChild(box);
+        }
+
+        // -- what the Linked cards fields know: the channels in use ---------------
+        // data.channels (dashboard_tags._channels_for): every channel on the
+        // dashboards and saved cards this person can see, its senders (with the
+        // column each sends) and listeners; "here" marks a card on the dashboard
+        // the Edit card dialog was opened from (data.on_dashboard).
+        var CHANNELS = {};
+        (data.channels || []).forEach(function (c) { CHANNELS[c.channel] = c; });
+        function who(list) {
+            var names = list.map(function (x) { return x.name; });
+            if (names.length <= 2) return names.join(" and ");
+            return names.slice(0, 2).join(", ") + " and " + (names.length - 2) + " more";
+        }
+        function channelList(id, end, lead) {
+            var dl = el("datalist", { id: id });
+            (data.channels || []).forEach(function (c) {
+                var ends = c[end] || [];
+                if (end === "senders" && !ends.length) return;   // nothing to hear on it yet
+                var here = ends.filter(function (x) { return x.here; });
+                var label = ends.length ? lead + who(here.length ? here : ends) + (here.length ? " (this dashboard)" : "") : "used by no card yet";
+                dl.appendChild(el("option", { value: c.channel, label: label }));
+            });
+            return dl;
+        }
+        // On a dashboard, the cards on it are the ones a click reaches; elsewhere, any.
+        function reach(list) {
+            var here = list.filter(function (x) { return x.here; });
+            return data.on_dashboard ? here : list;
+        }
+        function sentColumns(ch) {
+            var c = CHANNELS[ch];
+            if (!c) return [];
+            var senders = reach(c.senders).length ? reach(c.senders) : c.senders;
+            var seen = {};
+            return senders.map(function (s) { return s.column; }).filter(function (col) {
+                if (!col || seen[col]) return false;
+                seen[col] = true;
+                return true;
+            });
+        }
+        function listenStatus(ch) {
+            if (!ch) return null;
+            var senders = (CHANNELS[ch] || {}).senders || [];
+            var reached = reach(senders);
+            if (reached.length) return ["ok", "Sent by " + who(reached) + (data.on_dashboard ? " on this dashboard." : ".")];
+            var fix = " Check the name, or give a card “Send clicks to: " + ch + "”.";
+            if (senders.length) return ["warn", "No card on this dashboard sends on “" + ch + "”; " + who(senders) + " does, elsewhere." + fix];
+            return ["warn", "No card sends on “" + ch + "” yet." + fix];
+        }
+        function publishStatus(ch) {
+            if (!ch) return null;
+            var listeners = (CHANNELS[ch] || {}).listeners || [];
+            var reached = reach(listeners);
+            if (reached.length) return ["ok", "Heard by " + who(reached) + (data.on_dashboard ? " on this dashboard." : ".")];
+            return ["ok", "No card listens on “" + ch + "” yet: give one “Listen to: " + ch + "”."];
+        }
+        // A match needs both columns: one half alone matches nothing and isn't
+        // saved, so say so. With no match, check what the senders send against
+        // this card's columns (a day lands on the period column).
+        function mapStatus(ch, theirs, mineCol, cols) {
+            if (!ch) return null;
+            if (mineCol && !theirs) return ["warn", "Name their column too: on its own, this card's column matches nothing and isn't saved."];
+            if (theirs && !mineCol) return ["warn", "Pick this card's column for “" + theirs + "”, or clear their column: a match needs both."];
+            if (theirs || !cols) return null;
+            var have = {};
+            cols.forEach(function (c) { have[c.name] = true; });
+            var src = currentSource();
+            var hasPeriod = !!src && src.caps.indexOf("date") >= 0;
+            var missing = sentColumns(ch).filter(function (c) { return !have[c] && !(c === "date" && hasPeriod); });
+            if (!missing.length) return null;
+            return ["warn", "The sender filters " + missing.join(", ") + ", which this card's data doesn't have: match it to one of this card's columns."];
         }
 
         // -- Style it: the shared card styling (components.CARD_STYLE) ----------

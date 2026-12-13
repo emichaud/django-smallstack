@@ -56,7 +56,16 @@
     {% endif %}
     {% if can_edit %}
     <div class="dash-edit-band" role="region" aria-label="Arranging cards">
-        <p><strong>Arranging cards.</strong> Drag a card to move it, drag its corner to resize. Changes apply when you save; adding a card saves the layout so far.</p>
+        <div class="dash-edit-note">
+            <p><strong>Arranging cards.</strong> Drag a card to move it, drag its corner to resize. Changes apply when you save; adding a card saves the layout so far.</p>
+            {% if link_gaps %}
+            <ul class="dash-link-gaps" aria-label="Linked cards with nothing at the other end">
+                {% for gap in link_gaps %}
+                <li>{{ gap.names|join:", " }} {% if gap.sends %}sends clicks to “{{ gap.channel }}”, but no card here listens to it.{% else %}listens to “{{ gap.channel }}”, but no card here sends clicks to it.{% endif %} Check the name with Edit card.</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </div>
         <span class="dash-edit-bar">
             <button type="button" class="btn-outline btn-sm" id="dash-add">Add card</button>
             <button type="button" class="btn-outline btn-sm" id="dash-cancel">Cancel</button>

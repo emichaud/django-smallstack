@@ -457,7 +457,22 @@
         // clicks gets "Send clicks to"; a card that draws data gets "Listen to".
         // Channel names are cleaned as typed; the server checks them on save
         // (components.link_problems). A column mapping is the builder's job.
-        function linkField(id, labelText, hint) {
+        // Suggestions: the channels this dashboard's cards already use
+        // (editor.channels, components.channel_directory), each with who's on it.
+        function channelList(id, end, lead) {
+            var list = document.createElement("datalist");
+            list.id = id;
+            (editor.channels || []).forEach(function (c) {
+                var ends = c[end] || [];
+                if (!ends.length) return;
+                var o = document.createElement("option");
+                o.value = c.channel;
+                o.label = lead + ends.map(function (x) { return x.name; }).join(", ");
+                list.appendChild(o);
+            });
+            return list;
+        }
+        function linkField(id, labelText, hint, suggest) {
             var field = document.createElement("div");
             field.className = "dash-opt-field";
             var label = document.createElement("label");
@@ -468,6 +483,11 @@
             input.className = "vTextField";
             input.maxLength = 40;
             input.placeholder = "e.g. day";
+            input.autocomplete = "off";
+            if (suggest) {
+                input.setAttribute("list", suggest.id);
+                field.appendChild(suggest);
+            }
             input.addEventListener("change", function () {
                 input.value = input.value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
             });
@@ -490,10 +510,12 @@
             var row = document.createElement("div");
             row.className = "dash-link-row";
             if (t.publishes && !t.needs_metric) {   // the calendar; charts link in the builder
-                row.appendChild(linkField("dash-add-publish", "Send clicks to", "A click on a day narrows the cards listening here to that day."));
+                row.appendChild(linkField("dash-add-publish", "Send clicks to", "A click on a day narrows the cards listening here to that day.",
+                    channelList("dash-add-heard", "listeners", "heard by ")));
             }
             if (t.needs_metric) {
-                row.appendChild(linkField("dash-add-listen", "Listen to", "Show only what a click on that channel selects. To match a different column, use Edit card."));
+                row.appendChild(linkField("dash-add-listen", "Listen to", "Show only what a click on that channel selects. To match a different column, use Edit card.",
+                    channelList("dash-add-sent", "senders", "sent by ")));
             }
             group.appendChild(row);
             optionsBox.appendChild(group);

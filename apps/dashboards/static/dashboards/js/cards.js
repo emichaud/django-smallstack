@@ -171,6 +171,9 @@
         if (!body || !body.contains(ev.target)) return;
         if (document.querySelector(".dash-editing")) return;   // arranging cards: clicks are for that
         var target = ev.target.closest("[hx-get], a[href]");
+        // The body's own hx-get is how it redraws: narrowed, it carries ?narrow= too, but a
+        // click on its title or blank space picked nothing.
+        if (target && (target === body || !body.contains(target))) target = null;
         var day = ev.target.closest("[data-day]");
         // A day, unless the click was on something inside it with a link of its own (an event).
         if (day && body.contains(day) && (!target || target === day || !day.contains(target))) {

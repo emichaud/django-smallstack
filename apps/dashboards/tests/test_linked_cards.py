@@ -159,3 +159,91 @@ def test_a_day_lands_on_the_listeners_own_date_column(client, staff):
     assert ">1<" in _cell(client, "n", DAY)  # its period column, by default
     assert ">1<" in _cell(client, "m", DAY)  # the column its map names
     assert "no period column" in _cell(client, "none", DAY)
+
+
+# -- who can send, and what the builder knows about channels -------------------------
+
+
+@pytest.mark.parametrize("kind", ["metric", "gauge", "table"])
+def test_a_card_whose_click_opens_all_its_rows_cant_send(kind):
+    """One number and a table have no slice to send: their click opens every row."""
+    with pytest.raises(ValidationError, match="nothing to send"):
+        Dashboard(name="B", slug="b", layout=[{"type": kind, **SRC, "options": {"publish": "a"}}]).full_clean()
+
+
+def test_the_builder_offers_send_clicks_to_only_on_cards_that_pick_a_slice():
+    from apps.dashboards.components import components_payload
+
+    sends = {t["type"] for t in components_payload(None)["types"] if t["publishes"]}
+    assert {"metric_group", "bars", "pie", "ranked", "trend", "calendar"} <= sends
+    assert not sends & {"metric", "gauge", "table", "text", "menu"}
+
+
+def test_the_channel_directory_says_what_each_sender_sends():
+    from apps.dashboards.components import channel_directory
+
+    pie = {"type": "pie", **SRC, "options": {"dimension": "method", "publish": "verb"}}
+    trend = {"type": "trend", **SRC, "options": {"publish": "when"}}
+    cal = {"type": "calendar", "options": {"calendars": "x", "publish": "day"}}
+    table = {"type": "table", **SRC, "options": {"listen": {"channel": "verb"}}}
+    found = channel_directory(
+        [("Elsewhere pie", pie, False), ("By method", pie, True), ("By method", pie, False),
+         ("Requests over time", trend, True), ("Calendar", cal, True), ("Rows", table, True)]
+    )
+    by = {c["channel"]: c for c in found}
+    assert by["verb"]["senders"] == [  # this dashboard's first; a card named twice, once
+        {"name": "By method", "here": True, "column": "method"},
+        {"name": "Elsewhere pie", "here": False, "column": "method"},
+    ]
+    assert by["verb"]["listeners"] == [{"name": "Rows", "here": True}]
+    assert by["when"]["senders"][0]["column"] == "timestamp"  # a trend's buckets: its period column
+    assert by["day"]["senders"][0]["column"] == "date"  # a calendar sends days
+
+
+def test_the_edit_card_dialog_knows_this_dashboards_channels(client, staff):
+    _board(
+        {"id": "by", "type": "pie", **SRC, "x": 0, "y": 0, "w": 4, "h": 3, "title": "By method",
+         "options": {"dimension": "method", "publish": "verb"}},
+        {"id": "n", "type": "metric", **SRC, "x": 4, "y": 0, "w": 3, "h": 2,
+         "options": {"listen": {"channel": "verb"}}},
+    )
+    html = client.get("/smallstack/dashboards/d/linked/cards/n/edit/").content.decode()
+    data = json.loads(html.split('id="cb-data" type="application/json">')[1].split("</script>")[0])
+    assert data["on_dashboard"] is True
+    verb = next(c for c in data["channels"] if c["channel"] == "verb")
+    assert verb["senders"] == [{"name": "By method", "here": True, "column": "method"}]
+    assert verb["listeners"] == []  # the card being edited isn't listed as its own listener
+
+
+def test_the_builder_doesnt_list_a_sender_over_data_the_reader_cant_read(client):
+    reader = get_user_model().objects.create_user("lk-reader", password="x")
+    client.force_login(reader)
+    d = _board({"id": "by", "type": "pie", **SRC, "options": {"dimension": "method", "publish": "verb"}})
+    Dashboard.objects.filter(pk=d.pk).update(shared_with_everyone=True)
+    from apps.dashboards.templatetags.dashboard_tags import _channels_for
+
+    assert _channels_for(reader, None, None, "") == []  # DS_STAFF: its column would name staff data
+
+
+def test_arranging_names_a_channel_with_nothing_at_the_other_end(client, staff):
+    _board(
+        {"id": "by", "type": "pie", **SRC, "x": 0, "y": 0, "w": 4, "h": 3, "title": "By method",
+         "options": {"dimension": "method", "publish": "verb"}},
+        {"id": "n", "type": "metric", **SRC, "x": 4, "y": 0, "w": 3, "h": 2, "title": "Total",
+         "options": {"listen": {"channel": "verbs"}}},
+    )
+    page = client.get("/smallstack/dashboards/d/linked/").content.decode()
+    assert "By method sends clicks to “verb”, but no card here listens to it." in page
+    assert "Total listens to “verbs”, but no card here sends clicks to it." in page
+
+
+def test_a_gap_between_cards_the_reader_cant_see_isnt_named():
+    from apps.dashboards.components import link_gaps
+
+    layout = [
+        {"id": "a", "title": "Hidden", "options": {"publish": "x"}},
+        {"id": "b", "title": "Seen", "options": {"listen": {"channel": "y"}}},
+        {"id": "c", "title": "Hidden too", "options": {"publish": "y"}},
+    ]
+    assert link_gaps(layout, shown={"b"}) == []  # x's only end is hidden; y has both ends
+    assert [g["names"] for g in link_gaps(layout)] == [["Hidden"]]

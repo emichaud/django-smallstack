@@ -482,10 +482,13 @@ PALETTE_ORDER = ("Stats", "Info", "Charts")
 
 
 @register.simple_tag
-def component_builder_data(user: Any, component: Any) -> dict[str, Any]:
+def component_builder_data(user: Any, component: Any, dashboard: Any = None, cell_id: str = "") -> dict[str, Any]:
     """The component builder's data: the palette (card types grouped by
     ``ComponentType.group``), the metrics a card owned by the component's owner
-    may draw (``forms.builder_payload``), and the dashboards already showing it."""
+    may draw (``forms.builder_payload``), the dashboards already showing it, and
+    the linked-card channels in use (``channels``). In the Edit card dialog,
+    *dashboard* and *cell_id* say which board the card is on, so its cards come
+    first and the card itself isn't listed."""
     from ..forms import builder_payload
     from ..models import Dashboard
 
@@ -502,7 +505,40 @@ def component_builder_data(user: Any, component: Any) -> dict[str, Any]:
             if any(isinstance(c, dict) and c.get("component") == component.key for c in board.layout or []):
                 used.append({"name": board.name, "url": board.get_absolute_url()})
     data["used_on"] = used
+    data["channels"] = _channels_for(user, component, dashboard, cell_id)
+    data["on_dashboard"] = getattr(dashboard, "pk", None) is not None
     return data
+
+
+def _channels_for(user: Any, component: Any, dashboard: Any, cell_id: str) -> list[dict[str, Any]]:
+    """The channels on the dashboards and saved cards *user* can see, for the
+    builder's Linked cards block (``components.channel_directory``)."""
+    from ..boards import definition_unreadable
+    from ..components import channel_directory, get_component_type
+    from ..models import Component, Dashboard
+
+    editing = component.key if getattr(component, "pk", None) else ""
+    board_pk = getattr(dashboard, "pk", None)
+
+    def name_of(cell: dict[str, Any]) -> str:
+        ct = get_component_type(str(cell.get("type", "")))
+        return str(cell.get("title") or cell.get("name") or (ct.label if ct else "") or "A card")
+
+    cards: list[tuple[str, dict[str, Any], bool]] = []
+    for board in Dashboard.objects.visible_to(user).active().only("pk", "layout"):
+        here = board.pk == board_pk
+        for cell in board.layout or []:
+            if not isinstance(cell, dict) or (editing and cell.get("component") == editing):
+                continue
+            if here and cell_id and cell.get("id") == cell_id:
+                continue
+            if definition_unreadable(cell, user):
+                continue  # what it sends would name a column of data they can't read
+            cards.append((name_of(cell), cell, here))
+    for saved in Component.objects.visible_to(user).active():
+        if saved.key != editing and not definition_unreadable(saved, user):
+            cards.append((saved.name, saved.as_cell(), False))
+    return channel_directory(cards)
 
 
 @register.filter
