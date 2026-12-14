@@ -392,3 +392,36 @@ def test_placing_a_saved_card_you_cant_read_is_refused_in_a_plain_sentence():
     assert "card the new card" not in out["error"] and "pick a dataset" not in out["error"]
     out = add_card(d, {"type": "metric", **SRC}, reader)
     assert out["error"].startswith("the new card would draw data you can't open"), out
+
+
+# -- round 5 (gate G5) ------------------------------------------------------------------
+
+
+def test_options_sent_as_a_json_string_merge_too_and_a_non_object_is_refused(rest, call, staff):
+    """G5-4: options as a JSON *string* (a form-encoded body, a client that
+    stringifies) replaced the saved card's options instead of merging."""
+    opts = {"dimension": "method", "limit": 7}
+    card = Component(name="Ranked", type="ranked", **SRC, options=opts)
+    card.save()
+    url = f"/smallstack/api/dashboards/components/{card.pk}/"
+    resp = rest.patch(url, json.dumps({"options": json.dumps({"dimension": "path"})}), "application/json")
+    assert resp.status_code == 200, resp.content.decode()[:400]
+    card.refresh_from_db()
+    assert card.options == {"dimension": "path", "limit": 7}
+    error, out = call("update_component", key=card.key, options=json.dumps({"limit": 3}))
+    assert not error, out
+    card.refresh_from_db()
+    assert card.options == {"dimension": "path", "limit": 3}
+    for bad in ("[1, 2]", "not json", "3"):
+        resp = rest.patch(url, json.dumps({"options": bad}), "application/json")
+        assert resp.status_code == 400 and "options" in resp.json()["errors"], (bad, resp.content)
+        assert "JSON object" in json.dumps(resp.json()), resp.json()
+    card.refresh_from_db()
+    assert card.options == {"dimension": "path", "limit": 3}
+    # A dashboard card's options, the same rule.
+    d = Dashboard(name="Cmp", slug="cmp", layout=[{"id": "r", "type": "ranked", **SRC, "options": opts}])
+    d.save()
+    assert update_card(d, "r", {"options": json.dumps({"dimension": "path"})}, staff).get("ok")
+    assert _cell("cmp", "r")["options"] == {"dimension": "path", "limit": 7}
+    out = update_card(d, "r", {"options": "[1]"}, staff)
+    assert "JSON object" in out.get("error", ""), out

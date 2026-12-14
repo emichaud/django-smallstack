@@ -413,8 +413,15 @@ def update_card(dashboard: Dashboard, cell_id: str, changes: Any, user: Any = No
     if changes.get("metric") not in (None, "") and changes.get("dataset") not in (None, ""):
         return {"error": "give metric (a saved metric) or dataset (the card's own source), not both"}
     options = changes.get("options")
+    if isinstance(options, str):  # a JSON object sent as a string merges too (G5-4)
+        try:
+            options = json.loads(options)
+        except ValueError:
+            pass
+        else:
+            changes = {**changes, "options": options}
     if "options" in changes and options is not None and not isinstance(options, dict):
-        return {"error": "options must be an object; an option set to null is removed"}
+        return {"error": 'options must be a JSON object, e.g. {"limit": 8}; an option set to null is removed'}
     with transaction.atomic():
         fresh = Dashboard.objects.select_for_update().get(pk=dashboard.pk)
         layout = fresh.layout if isinstance(fresh.layout, list) else []

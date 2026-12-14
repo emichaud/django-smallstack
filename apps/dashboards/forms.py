@@ -914,6 +914,7 @@ class ComponentForm(_OwnedForm):
             "measure": forms.HiddenInput(attrs={"id": "cb-measure"}),
             "period_field": forms.HiddenInput(attrs={"id": "cb-period-field"}),
         }
+        error_messages = {"options": {"invalid": 'Options must be a JSON object, e.g. {"limit": 8}.'}}
 
     def __init__(self, *args: Any, user: Any = None, **kwargs: Any) -> None:
         super().__init__(*args, user=user, **kwargs)
@@ -960,6 +961,14 @@ class ComponentForm(_OwnedForm):
 
     def clean_options(self) -> Any:
         options = self.cleaned_data.get("options") or {}
+        if isinstance(options, str):  # a JSON object sent as a string, double-encoded
+            try:
+                options = json.loads(options)
+            except ValueError:
+                pass
+        if not isinstance(options, dict):
+            # A list, a number or text would be stored as the card's options (G5-4).
+            raise forms.ValidationError('Options must be a JSON object, e.g. {"limit": 8}.')
         if isinstance(options, dict):
             # An option set to null is removed, as on a dashboard card (G2-2).
             options = {k: v for k, v in options.items() if v is not None}

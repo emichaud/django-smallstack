@@ -535,6 +535,9 @@ posting the definition: `dashboards/preview-rows/` (the modal fragment, with `na
   `options` key by key, as `dashboard_update_card` does on a dashboard's card: a key left
   out stays, `{"limit": null}` removes one, `options: null` clears them all
   (`ComponentForm.merged_json_fields`). `PUT` sends the whole card, options included.
+  Options sent as a JSON string (`"{\"limit\": 8}"`, as a form-encoded body or a client
+  that stringifies sends them) are read as that object, on a saved card and on
+  `dashboard_update_card`; anything but a JSON object is refused.
 
 `dashboards/card-preview/<pk>/` draws one saved card through `render_cell`, with the same access
 checks as a dashboard. The components page opens on the gallery (`ComponentCardsDisplay`, its
