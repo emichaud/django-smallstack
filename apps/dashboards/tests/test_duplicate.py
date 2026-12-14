@@ -158,3 +158,76 @@ def test_the_slug_keyed_types_duplicate_the_same_way(client, staff, model, url_b
     cls(name="Original (copy)", slug="original-copy", **carried).save()
     assert client.get(create, {"from": "original"}).context["form"].initial["slug"] == "original-copy-2"
     assert "slug" not in client.get(create, {"from": "nope"}).context["form"].initial
+
+
+def _posted_by_the_page(html: str, form_id: str) -> dict[str, str]:
+    """What a browser submits from the form *form_id* as rendered: every named
+    input (radios and checkboxes only when checked), textarea and selected
+    option, so a field the page doesn't render isn't sent either."""
+    from html.parser import HTMLParser
+
+    class Form(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.inside, self.data, self.textarea, self.select = False, {}, None, None
+
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            if tag == "form":
+                self.inside = a.get("id") == form_id
+            if not self.inside or not a.get("name") and tag != "option":
+                return
+            if tag == "input" and a.get("type") not in ("submit", "button", "file"):
+                if a.get("type") in ("radio", "checkbox") and "checked" not in a:
+                    return
+                self.data[a["name"]] = a.get("value") or ""
+            elif tag == "textarea":
+                self.textarea = a["name"]
+                self.data[a["name"]] = ""
+            elif tag == "select":
+                self.select = a["name"]
+            elif tag == "option" and self.select and "selected" in a:
+                self.data[self.select] = a.get("value") or ""
+
+        def handle_endtag(self, tag):
+            if tag == "form":
+                self.inside = False
+            elif tag == "textarea":
+                self.textarea = None
+            elif tag == "select":
+                self.select = None
+
+        def handle_data(self, data):
+            if self.textarea:
+                self.data[self.textarea] += data
+
+    parser = Form()
+    parser.feed(html)
+    return parser.data
+
+
+def test_a_duplicated_dashboard_is_saved_with_its_cards(client, staff):
+    """T2-2: the create page rendered no layout field, and the form drops a layout
+    it isn't sent, so Save made a copy with no cards. Asserted on the saved row."""
+    from apps.dashboards.models import Dashboard
+
+    Metric(key="m", name="M", dataset=DS).save()
+    layout = [
+        {"id": "a", "type": "metric", "metric": "m", "x": 0, "y": 0, "w": 3, "h": 2},
+        {"id": "b", "type": "text", "x": 3, "y": 0, "w": 4, "h": 2, "options": {"markdown": "hello"}},
+    ]
+    Dashboard(name="Original", slug="original", layout=layout).save()
+    create = reverse("dashboards/boards-create")
+    html = client.get(create, {"from": "original"}).content.decode()
+    assert html.count('class="df-mini-cell') == 2  # the preview shows what the copy will have
+    posted = _posted_by_the_page(html, "df-form")
+    resp = client.post(f"{create}?from=original", posted)
+    assert resp.status_code == 302, resp.content.decode()[:600]
+    copy = Dashboard.objects.get(slug="original-copy")
+    original = Dashboard.objects.get(slug="original")
+    assert [c["id"] for c in copy.layout] == ["a", "b"] and copy.layout == original.layout
+    assert copy.owner == staff
+    # A new dashboard that isn't a copy posts an empty layout and starts with no cards.
+    plain = _posted_by_the_page(client.get(create).content.decode(), "df-form")
+    assert client.post(create, {**plain, "name": "Fresh", "slug": "fresh"}).status_code == 302
+    assert Dashboard.objects.get(slug="fresh").layout == []

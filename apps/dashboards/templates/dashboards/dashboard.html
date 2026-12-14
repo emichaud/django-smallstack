@@ -61,7 +61,7 @@
             {% if link_gaps %}
             <ul class="dash-link-gaps" aria-label="Linked cards with nothing at the other end">
                 {% for gap in link_gaps %}
-                <li>{{ gap.names|join:", " }} {% if gap.sends %}sends clicks to “{{ gap.channel }}”, but no card here listens to it.{% else %}listens to “{{ gap.channel }}”, but no card here sends clicks to it.{% endif %} Check the name with Edit card.</li>
+                <li>{{ gap.names|join:", " }} {% if gap.sends %}{{ gap.names|length|pluralize:"sends,send" }} clicks to “{{ gap.channel }}”, but no card here listens to it.{% else %}{{ gap.names|length|pluralize:"listens,listen" }} to “{{ gap.channel }}”, but no card here sends clicks to it.{% endif %} Check the name with Edit card.</li>
                 {% endfor %}
             </ul>
             {% endif %}

@@ -157,7 +157,7 @@ def _dashboard(user: Any, slug: Any) -> Any:
 
 
 def _snapshot(args: dict[str, Any]) -> dict[str, Any]:
-    from .boards import board_values
+    from .boards import board_values, board_warnings
     from .metrics import request_for
     from .periods import period_problem
 
@@ -176,15 +176,8 @@ def _snapshot(args: dict[str, Any]) -> dict[str, Any]:
         "url": dashboard.get_absolute_url(),
         "period": period,
         "cells": board_values(dashboard, request_for(user), period),
-        **_link_warnings(dashboard.layout),
+        **board_warnings(dashboard, user),
     }
-
-
-def _link_warnings(layout: Any) -> dict[str, Any]:
-    from .components import link_warnings
-
-    found = link_warnings(layout)
-    return {"warnings": found} if found else {}
 
 
 def _add_card(args: dict[str, Any]) -> dict[str, Any]:

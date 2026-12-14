@@ -34,10 +34,12 @@ from .components import (
     cell_source,
     cell_title,
     get_component_type,
+    heard_channel,
     inline_source,
     is_inline,
     link_warnings,
     listened_narrow,
+    sent_channel,
     source_rows_url,
 )
 from .forms import DashboardPictureForm
@@ -464,7 +466,7 @@ def update_card(dashboard: Dashboard, cell_id: str, changes: Any, user: Any = No
         "cell": readable_cell(fresh.cell(cell_id), user) if user is not None else fresh.cell(cell_id),
         "url": fresh.get_absolute_url(),
         "version": layout_version(fresh.layout),
-        **({"warnings": warnings} if (warnings := link_warnings(fresh.layout)) else {}),
+        **board_warnings(fresh, user),
     }
 
 
@@ -585,7 +587,7 @@ def add_card(dashboard: Dashboard, args: dict[str, Any], user: Any) -> dict[str,
         "url": fresh.get_absolute_url(),
         "cells": len(fresh.layout),
         "version": layout_version(fresh.layout),
-        **({"warnings": warnings} if (warnings := link_warnings(fresh.layout)) else {}),
+        **board_warnings(fresh, user),
     }
 
 
@@ -650,6 +652,41 @@ def board_attention(dashboard: Dashboard, request: HttpRequest, period: Optional
     }
 
 
+def packed_rows(cells: Any) -> dict[str, int]:
+    """``{cell id: row}``: where gridstack (``float: false``, dashboard.js) puts
+    each card once it starts, packing every card up into the empty rows above
+    it, in its own order (top row first, left to right; the first card to the
+    top). The page's first paint (a CSS grid, before gridstack's deferred
+    script) and an embed (no gridstack) place cards here, so a stored layout
+    with a gap — a card removed from the card menu leaves the rest as stored —
+    doesn't paint the gap and then jump (T1-1). The stored layout is unchanged."""
+
+    def place(c: dict[str, Any]) -> tuple[int, int, int, int]:
+        try:
+            return int(c.get("x", 0)), int(c.get("y", 0)), max(int(c.get("w", 3)), 1), max(int(c.get("h", 2)), 1)
+        except (TypeError, ValueError):
+            return 0, 0, 3, 2
+
+    # [x, y, w, h] per card, with its id; y is what packing changes.
+    nodes: list[tuple[str, list[int]]] = [(str(c.get("id")), list(place(c))) for c in cells if isinstance(c, dict)]
+    nodes.sort(key=lambda n: (n[1][1], n[1][0]))
+
+    def collides(me: list[int], y: int) -> bool:
+        x, _y, w, h = me
+        return any(
+            box is not me and x < box[0] + box[2] and box[0] < x + w and y < box[1] + box[3] and box[1] < y + h
+            for _id, box in nodes
+        )
+
+    for i, (_id, box) in enumerate(nodes):
+        while box[1] > 0:
+            up = 0 if i == 0 else box[1] - 1
+            if i != 0 and collides(box, up):
+                break
+            box[1] = up
+    return {cell_id: box[1] for cell_id, box in nodes}
+
+
 def board_embed(
     dashboard: Dashboard, request: HttpRequest, *, period: Optional[str] = None, lazy: bool = True
 ) -> dict[str, Any]:
@@ -664,11 +701,13 @@ def board_embed(
     cells = []
     from .components import widget_refused
 
-    for cell in sorted(
-        (c for c in dashboard.layout if isinstance(c, dict)), key=lambda c: (c.get("y", 0), c.get("x", 0))
-    ):
-        if dashboard.system_key and widget_refused(cell, request.user):
-            continue  # as the page does (T5-9)
+    shown = [
+        c
+        for c in dashboard.layout
+        if isinstance(c, dict) and not (dashboard.system_key and widget_refused(c, request.user))  # as the page (T5-9)
+    ]
+    rows = packed_rows(shown)  # no empty rows, as on the page (T1-1)
+    for cell in sorted(shown, key=lambda c: (rows.get(str(c.get("id")), 0), c.get("x", 0))):
         url = reverse("dashboards_cell", kwargs={"slug": dashboard.slug, "cell_id": cell["id"]})
         html: SafeString | None = None
         if not lazy:
@@ -678,12 +717,12 @@ def board_embed(
                 "id": cell["id"],
                 "type": cell.get("type"),
                 "x": int(cell.get("x", 0)),
-                "y": int(cell.get("y", 0)),
+                "y": rows.get(str(cell.get("id")), 0),
                 "w": int(cell.get("w", 3)),
                 "h": int(cell.get("h", 2)),
                 "url": f"{url}?period={period or 'all'}",
                 "html": html,
-                "options": cell.get("options") or {},  # publish / listen: linked cards (cards.js)
+                "ends": cell_ends(cell, request.user),  # publish / listen: linked cards (cards.js)
             }
         )
     return {
@@ -1181,6 +1220,32 @@ def make_card_unique(dashboard: Dashboard, cell_id: str, user: Any, *, copy_metr
         dashboard.layout = [fresh if c.get("id") == cell_id else c for c in dashboard.layout]
         dashboard.save(update_fields=["layout", "updated_at"])
     return {"metric": created.key if created is not None else ""}
+
+
+def readable_ids(dashboard: Dashboard, user: Any) -> set[str]:
+    """The ids of the cards *user* sees on *dashboard* and may read: the ones
+    a warning may name (T2-7)."""
+    return {str(c.get("id")) for c in visible_layout(dashboard, user) if not cell_unreadable(c, user)}
+
+
+def board_warnings(dashboard: Dashboard, user: Any = None) -> dict[str, Any]:
+    """``{"warnings": [...]}`` (or ``{}``): the dashboard's one-ended channels
+    (``components.link_warnings``), naming only cards *user* may read — a
+    card whose definition is hidden from them is still an end, never named
+    (T2-7). Without *user* (an in-process caller), every card is named."""
+    shown = readable_ids(dashboard, user) if user is not None else None
+    found = link_warnings(dashboard.layout, shown=shown)
+    return {"warnings": found} if found else {}
+
+
+def cell_ends(cell: dict[str, Any], user: Any) -> dict[str, str]:
+    """What the page writes on a card for cards.js: the channel its clicks
+    are sent to (only for a type that can send, ``sent_channel``) and the one
+    it listens to — neither for a card whose data *user* can't read, which
+    draws nothing to click and whose options stay hidden (T2-6, T2-7)."""
+    if cell_unreadable(cell, user):
+        return {"publish": "", "listen": ""}
+    return {"publish": sent_channel(cell), "listen": heard_channel(cell)}
 
 
 def visible_layout(dashboard: Dashboard, user: Any) -> list[dict[str, Any]]:

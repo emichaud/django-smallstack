@@ -29,6 +29,8 @@
 <form method="POST" class="crud-form" id="df-form" enctype="multipart/form-data" novalidate data-creating="{% if object %}0{% else %}1{% endif %}"{% if object %} data-values-url="{% url 'dashboards_api_board_values' object.slug %}" data-rows-url="{% url 'dashboards_metric_rows' 'METRIC' %}"{% endif %}>
     {% csrf_token %}
     {% if form.version %}{{ form.version }}{% endif %}
+    {% comment %}A new dashboard posts its layout: a duplicate's cards (?from=), or none. Without it the form treats the layout as not this save's and the copy had no cards (T2-2). An existing one's cards are arranged on the dashboard, so its settings page leaves the field out.{% endcomment %}
+    {% if not object and form.layout %}{{ form.layout.as_hidden }}{% endif %}
     {% if form.opened_value %}<input type="hidden" name="opened" value="{{ form.opened_value }}">{% elif form.data.opened %}<input type="hidden" name="opened" value="{{ form.data.opened }}">{% endif %}
     {% comment %}A stale version is refused on the hidden field: say so where it's seen, with the way on (Z1-2).{% endcomment %}
     {% if form.version.errors %}<div class="crud-form-errors" role="alert">{% for e in form.version.errors %}<p class="crud-error">{{ e }} <a href="{{ request.path }}">Reload this page</a> to see it as it is now.</p>{% endfor %}</div>{% endif %}
@@ -181,7 +183,7 @@
                         </div>
                     </div>
 
-                    {% layout_preview form.instance.layout as lp %}
+                    {% if not object and not form.is_bound and form.initial.layout %}{% layout_preview form.initial.layout as lp %}{% else %}{% layout_preview form.instance.layout as lp %}{% endif %}
                     {% if object %}<p class="df-digest" id="df-digest" hidden></p>{% endif %}
                     <div class="df-mini-head">
                         <span>Layout</span>

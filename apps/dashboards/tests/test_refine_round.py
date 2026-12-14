@@ -257,8 +257,8 @@ def test_a_link_channel_with_one_end_is_said(board, staff):
     pie = {"id": "p", "type": "pie", **src, "options": {"dimension": "method", "publish": "m"}, "x": 0, "w": 4}
     listen = {"dimension": "path", "listen": {"channel": "n"}}
     bars = {"id": "b", "type": "bars", **src, "options": listen, "x": 4, "w": 4}
-    assert link_warnings([pie, bars]) == ["p publishes to 'm', which no card listens to",
-                                          "b listens to 'n', which no card publishes to"]
+    assert link_warnings([pie, bars]) == ["Pie chart (p) publishes to 'm', which no card listens to",
+                                          "Bar chart (b) listens to 'n', which no card publishes to"]
     bars["options"]["listen"]["channel"] = "m"
     assert link_warnings([pie, bars]) == []
     board.layout = [pie]

@@ -8,6 +8,64 @@ listed, no downstream migration is required.
 
 ---
 
+## Unreleased (after v0.35.1) — stricter group rules, gzip, linked-card publishes
+
+Not released yet: this section takes the next version's number when it is cut. The CHANGELOG's
+*Upgrading from 0.35.1* says the same in brief.
+
+**Group names and role keys are compared ignoring case.**
+- *Who is affected:* a project that declares groups with `register_group`.
+- `register_group` raises `ValueError` **at import** for a declaration whose name or
+  `directory_role` differs from another declaration's only by case, so the project won't start.
+  Rename one of them. On the next `migrate`, a declaration whose group already exists under another
+  case or spacing adopts that group and renames it to the declared spelling (logged). Existing
+  groups whose names now collide stay as they are, but can't be renamed into each other.
+
+**Changing a group's permissions or directory link needs more.**
+- *Who is affected:* staff who edit groups with `auth.change_group` but don't hold
+  `accounts.change_user`.
+- Marking a group directory-managed, changing its role or *Members are staff*, or making it local
+  now needs `accounts.change_user` (and every permission the group grants). Django admin's group
+  form, like the Access pages, offers and accepts only the permissions the editor holds, and
+  taking a permission off a group needs holding it.
+- *Migration:* give the people who do this `accounts.change_user` (and the permissions their
+  groups grant), or have a superuser do it.
+
+**Gzip.**
+- *Who is affected:* a project whose settings define their own `MIDDLEWARE` list instead of
+  extending the base one.
+- *Migration:* add `"django.middleware.gzip.GZipMiddleware"` right after
+  `"whitenoise.middleware.WhiteNoiseMiddleware"`. Leave it out if a proxy in front of the app
+  already compresses responses. Check with
+  `curl -sI -H 'Accept-Encoding: gzip' https://<host>/ | grep -i content-encoding`.
+
+**Linked cards: a single stat, gauge or table can't *send clicks*.**
+- *Who is affected:* dashboards and saved cards with `options.publish` on a `metric`, `gauge` or
+  `table` card; app defaults (`Defaults`) that ship one; card types of your own.
+- A write that adds or changes such a `publish` is refused. One already stored is inert: no click
+  sends on it, the page writes no `data-publish`, and the arrange list, `warnings` and the
+  builder's suggestions don't count it as a sender. It stays as stored while the card is left
+  alone, and the card's next design change drops it (the Edit card dialog, `dashboard_update_card`,
+  a layout write or a saved card's edit) instead of refusing the edit.
+- An **app default** is a new write: a default dashboard or saved card that ships such a publish
+  now syncs as `error` (nothing is created; `sync_defaults` reports it). Remove the `publish` from
+  the declaration. A card listening on that channel then has no sender, which is what it already
+  had in practice.
+- A **card type of your own** whose only click opens all its rows can set
+  `ComponentType(sends_slices=False)` to stop offering *Send clicks to*.
+- `listen.map` now also refuses a target column the card's data can't filter (it failed on every
+  click before), and channel names with a trailing newline are refused.
+
+**Optional, for a base template of your own.**
+- If it links `theme.css`, add
+  `<link rel="preload" as="style" href="{% static 'smallstack/css/core.css' %}">` before it.
+- Load `theme.js` (and `config.js`, if you load it) with `defer`.
+- A card type's script can now arrive after `DOMContentLoaded` (`{% component_media %}` loads only
+  the types a page shows), so it should register at the top level of its file
+  (`card-types.md`, *Scripts*).
+
+---
+
 ## v0.35.0 — stored date filters count whole days
 
 **Who is affected:** a project with saved metrics, saved cards or dashboard cards whose filter
