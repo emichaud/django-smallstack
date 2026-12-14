@@ -953,6 +953,11 @@ class ComponentForm(_OwnedForm):
             raise forms.ValidationError("Pick a card type you can use.")
         return key
 
+    #: REST PATCH and MCP update_component merge ``options`` key by key, as
+    #: ``dashboard_update_card`` does on a dashboard's card (G4-1): a key left out
+    #: stays, ``null`` removes one, ``options: null`` clears them. PUT replaces.
+    merged_json_fields = ("options",)
+
     def clean_options(self) -> Any:
         options = self.cleaned_data.get("options") or {}
         if isinstance(options, dict):

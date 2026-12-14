@@ -386,9 +386,8 @@ A channel with only one end on the dashboard (published and never heard, or hear
   (`components.drop_carried_publish`); so does switching a sending pie to one of those
   designs. A retitle or rename keeps it: the builder (the Edit card dialog, a saved card's
   page) has no field for it and marks its form `builder=1`, so not sending it isn't a
-  change. Over REST or MCP the options sent are what's stored: `options: {}` on a saved card
-  clears it, and an option set to `null` is removed (on a saved card and in a layout write,
-  as `dashboard_update_card` merges), never stored as null. Placing a saved card stored with one, and duplicating a
+  change. Over REST or MCP, `{"publish": null}` removes it: an option set to `null` is
+  removed and never stored as null, on a saved card, a dashboard card and in a layout write. Placing a saved card stored with one, and duplicating a
   dashboard, leave it out of the copy (`components.drop_inert_publish`). A publish the write *adds*, or a channel it changes, is refused. App defaults
   (`Defaults`) are a new write: one that ships such a publish syncs as `error` until the
   app drops it.
@@ -532,7 +531,10 @@ posting the definition: `dashboards/preview-rows/` (the modal fragment, with `na
   options → live preview → save). The editor's **Add card → Saved card** places one.
 - **Agents:** `create_component` / `update_component`, `card_preview` (a dry run), and
   `dashboard_add_card {component: key}`. REST: `/smallstack/api/dashboards/components/`
-  and `POST dashboards/api/card-preview/`.
+  and `POST dashboards/api/card-preview/`. `update_component` and REST `PATCH` merge
+  `options` key by key, as `dashboard_update_card` does on a dashboard's card: a key left
+  out stays, `{"limit": null}` removes one, `options: null` clears them all
+  (`ComponentForm.merged_json_fields`). `PUT` sends the whole card, options included.
 
 `dashboards/card-preview/<pk>/` draws one saved card through `render_cell`, with the same access
 checks as a dashboard. The components page opens on the gallery (`ComponentCardsDisplay`, its
