@@ -117,6 +117,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **A page that turns the sidebar off with `{% block sidebar_state %}disabled{% endblock %}` gets the Menu too**, as navigation.md recommends; the topbar include couldn't see the block, so such a page lost its links on a phone and a superuser's user menu at 800 px. The Menu is now in every top bar and shown by CSS wherever `<body data-sidebar-state="disabled">`. Main review, G8-1.
 - **The keyboard focus ring is visible on the top bar in the light theme.** The global ring is `--primary`, which on a light theme is the bar itself (1.00:1); on the bar it is now the bar's text colour (≥ 4.5:1 on all 6 palettes, both themes), and the accent again inside the bar's dropdowns. Main review, G8-2.
 - **The Menu works without JavaScript, groups included.** In the Menu a group (Dashboards, Resources, Admin) was the bar's script-driven dropdown button, so with scripts off its links were unreachable; there it is now a label over its links, always open. The bar keeps its dropdowns. Main review, G8-3.
+- **The public blog passes Lighthouse's mobile legible-font audit.** Once `/blog/` listed posts it scored 49–56% (60% needed): the footer, section labels, post meta, tag chips, channel counts, form labels, fine print and the contents list in `blog/public.css` were 10–11.9 px. All are 12 px now (0.86rem); /blog/, a blog, a post, its archive and newsletter pages score 100% on a production server. Main review, G12-1.
 
 ## [0.35.1] - 2026-12-06
 

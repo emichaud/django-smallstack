@@ -3,6 +3,10 @@
  * A standalone shell (no admin sidebar or topbar) that still uses the
  * framework's theme variables, so a visitor's palette and light/dark choice
  * carry over from the console. No hex literals — see blog.css.
+ *
+ * No text under 12px (0.86rem on the 14px root): Lighthouse's mobile
+ * legible-font audit failed /blog/ at 49-56% once it listed short posts
+ * (main-review G12-1). tests/test_public_css_legible.py holds it.
  */
 
 body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
@@ -60,7 +64,7 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
     padding-top: 20px;
     border-top: 1px solid var(--card-border);
     color: var(--text-muted);
-    font-size: 0.82rem;
+    font-size: 0.86rem;
 }
 
 .blog-site-footer p { margin: 0; }
@@ -84,7 +88,7 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
 
 .blog-section-label {
     margin: 40px 0 14px;
-    font-size: 0.72rem;
+    font-size: 0.86rem;
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -129,7 +133,7 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
     gap: 8px;
     flex-wrap: wrap;
     color: var(--text-muted);
-    font-size: 0.8rem;
+    font-size: 0.86rem;
 }
 
 .blog-post-cover {
@@ -146,7 +150,7 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
 
 .blog-tag-chip {
     padding: 2px 9px;
-    font-size: 0.74rem;
+    font-size: 0.86rem;
     font-weight: 600;
     color: var(--body-quiet-color);
     background: var(--card-bg);
@@ -256,7 +260,7 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
     display: block;
     margin-top: 10px;
     color: var(--text-muted);
-    font-size: 0.76rem;
+    font-size: 0.86rem;
 }
 
 /* --- archive ------------------------------------------------------------- */
@@ -277,7 +281,7 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
 .blog-field label {
     display: block;
     margin-bottom: 5px;
-    font-size: 0.85rem;
+    font-size: 0.86rem;
     font-weight: 600;
     color: var(--body-fg);
 }
@@ -315,7 +319,7 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
     max-width: 52ch;
     margin-top: 18px;
     color: var(--text-muted);
-    font-size: 0.82rem;
+    font-size: 0.86rem;
     line-height: 1.6;
 }
 
@@ -333,7 +337,7 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
 /* --- "On this page" rail — the same device Runbook and Help use ---------- */
 
 .blog-post-layout.has-toc { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 40px; align-items: start; }
-.blog-toc { position: sticky; top: 24px; font-size: 0.84rem; }
+.blog-toc { position: sticky; top: 24px; font-size: 0.86rem; }
 .blog-toc-h { margin: 0 0 8px; font-weight: 600; color: var(--body-fg); }
 .blog-toc ul { list-style: none; margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--card-border); }
 .blog-toc ul ul { border-left: 0; padding-left: 12px; }
