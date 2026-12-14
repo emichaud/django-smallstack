@@ -54,6 +54,16 @@ Not released yet: this section takes the next version's number when it is cut. T
 - The shipped `gunicorn.conf` no longer sends `Server: gunicorn`; set `GUNICORN_SERVER_HEADER=1`
   to keep it. A project with its own gunicorn config is unaffected.
 
+**`/sitemap.xml` and `/robots.txt`.**
+- *Who is affected:* a project whose settings define their own `INSTALLED_APPS`, or whose
+  `config/urls.py` already serves `robots.txt` or a sitemap.
+- `/sitemap.xml` lists the pages an anonymous visitor can read (home, status, privacy, terms,
+  every help page, live posts of public blogs), and `/robots.txt` is now a view that serves your
+  `static/robots.txt` and adds a `Sitemap:` line unless it has one.
+- *Migration:* add `"django.contrib.sitemaps"` to your own `INSTALLED_APPS`. If you serve your own
+  robots.txt or sitemap, keep your route ahead of the base's, or set
+  `SMALLSTACK_SITEMAP_ENABLED = False` to turn both off.
+
 **Palettes remembered in the browser.**
 - *Who is affected:* anonymous visitors who picked a palette from the user menu on an earlier
   version.
