@@ -8,10 +8,19 @@ listed, no downstream migration is required.
 
 ---
 
-## Unreleased (after v0.35.1) — stricter group rules, gzip, linked-card publishes
+## v0.36.0 — stricter group rules, gzip, linked-card publishes, session CSRF always on
 
-Not released yet: this section takes the next version's number when it is cut. The CHANGELOG's
-*Upgrading from 0.35.1* says the same in brief.
+The CHANGELOG's *Upgrading from 0.35.1* says the same in brief.
+
+**`SMALLSTACK_API_SESSION_CSRF` is removed.**
+- *Who is affected:* a project that set it to `False` (in settings or the environment) so that
+  its own scripts could write to the REST API on a browser session without `X-CSRFToken`.
+- The setting is no longer read: such a write is refused (403), whatever it says. Token
+  (Bearer/Basic) callers are unaffected. `manage.py check` warns `smallstack.W002` while the
+  setting is still present.
+- *Migration:* find the callers in the log ("allowed because SMALLSTACK_API_SESSION_CSRF=False"),
+  make them send `X-CSRFToken` (the `csrftoken` cookie) or use an API token, then remove the
+  setting.
 
 **Group names and role keys are compared ignoring case.**
 - *Who is affected:* a project that declares groups with `register_group`.

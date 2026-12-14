@@ -147,13 +147,10 @@ a session and no token is refused with 403. Reads don't need it, and token
 callers (Bearer/Basic) are unaffected: scripts, SPAs on another origin and other
 servers should use a token.
 
-**Upgrading a project whose scripts don't send the header yet:** set
-`SMALLSTACK_API_SESSION_CSRF=False` for one release. Those writes are then
-allowed, each logged as a WARNING from `apps.smallstack.api` with the method,
-path and reason (a route that runs its own CSRF check, such as the dashboard
-picture upload, keeps refusing), so you can find every caller; `manage.py check` warns
-(`smallstack.W002`) while it's off. Fix the callers, remove the setting. The
-switch is removed in 0.34.0.
+There is no switch to turn this off: the `SMALLSTACK_API_SESSION_CSRF` escape
+hatch was removed in 0.36.0, and a project that still sets it gets a
+`manage.py check` warning (`smallstack.W002`). A script that writes on a session
+sends the header or moves to a token.
 
 ## Token Types & Access Levels
 
