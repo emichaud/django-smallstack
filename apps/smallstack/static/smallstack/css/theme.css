@@ -1025,10 +1025,10 @@ a.topbar-nav-link.active::after {
     overflow-y: auto;
 }
 @media (max-width: 1279px) {
-    .topbar-menu {
+    body[data-sidebar-state="disabled"] .topbar-menu {
         display: block;
     }
-    .topbar:has(.topbar-menu) .topbar-nav-auto {
+    body[data-sidebar-state="disabled"] .topbar:has(.topbar-menu) .topbar-nav-auto {
         display: none !important;
     }
 }

@@ -34,3 +34,50 @@ def test_the_menu_has_the_topbar_navs_links(settings, role) -> None:
     menu = _hrefs(html, '<nav class="topbar-menu-panel"')
     bar = _hrefs(html, '<nav class="topbar-nav-auto"')
     assert bar and menu == bar, (menu, bar)
+
+
+def _render_with_block(user) -> str:
+    from django.contrib.sessions.middleware import SessionMiddleware
+    from django.template import engines
+    from django.test import RequestFactory
+
+    request = RequestFactory().get("/smallstack/help/", SERVER_NAME="localhost")
+    SessionMiddleware(lambda r: None).process_request(request)
+    request.user = user
+    template = engines["django"].from_string(
+        '{% extends "smallstack/base.html" %}{% block sidebar_state %}disabled{% endblock %}'
+        "{% block content %}x{% endblock %}"
+    )
+    return template.render({}, request)
+
+
+@pytest.mark.parametrize("role", ["super", "user"])
+def test_a_page_disabling_the_sidebar_with_the_block_gets_the_menu(role) -> None:
+    """G8-1: navigation.md recommends ``{% block sidebar_state %}disabled{% endblock %}``;
+    such a page got no Menu, because the topbar include can't see the block."""
+    flags = {"is_staff": True, "is_superuser": True} if role == "super" else {}
+    user = get_user_model().objects.create_user(f"c3_blk_{role}", f"b{role}@x.test", "x", **flags)
+    html = _render_with_block(user)
+    assert 'data-sidebar-state="disabled"' in html
+    assert '<details class="topbar-menu">' in html
+    menu = _hrefs(html, '<nav class="topbar-menu-panel"')
+    bar = _hrefs(html, '<nav class="topbar-nav-auto"')
+    assert bar and menu == bar
+
+
+def test_the_menu_shows_only_where_the_sidebar_is_disabled() -> None:
+    """The Menu is in every top bar; CSS shows it below 1280px only on a page whose
+    body says the sidebar is disabled (the setting, a view, or the block)."""
+    from pathlib import Path
+
+    css = (Path(__file__).resolve().parents[1] / "static/smallstack/css/theme.css").read_text()
+    start = css.index("--- Topbar Menu:")
+    block = re.search(r"@media \(max-width: 1279px\) \{(.*?)\n\}", css[start:], re.S)
+    assert block
+    body = block.group(1)
+    assert re.search(r'body\[data-sidebar-state="disabled"\] \.topbar-menu\s*\{\s*display: block;', body), body
+    hide_nav = (
+        r'body\[data-sidebar-state="disabled"\] \.topbar:has\(\.topbar-menu\) \.topbar-nav-auto'
+        r"\s*\{\s*display: none !important;"
+    )
+    assert re.search(hide_nav, body), body
