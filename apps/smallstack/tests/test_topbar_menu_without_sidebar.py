@@ -13,13 +13,13 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.test import Client
 
+from apps.smallstack.tests.html_support import element, has_element
+
 pytestmark = pytest.mark.django_db
 
 
-def _hrefs(html: str, start: str) -> list[str]:
-    i = html.index(start)
-    block = html[i : html.index("</nav>", i)]
-    return re.findall(r'<a href="([^"]+)"', block)
+def _hrefs(html: str, cls: str) -> list[str]:
+    return re.findall(r'<a href="([^"]+)"', element(html, "nav", cls))
 
 
 @pytest.mark.parametrize("role", ["super", "staff", "user"])
@@ -30,9 +30,9 @@ def test_the_menu_has_the_topbar_navs_links(settings, role) -> None:
     client.force_login(get_user_model().objects.create_user(f"c3_ns_{role}", f"{role}@x.test", "x", **flags))
     html = client.get("/smallstack/help/").content.decode()
     assert 'data-sidebar-state="disabled"' in html
-    assert '<details class="topbar-menu">' in html
-    menu = _hrefs(html, '<nav class="topbar-menu-panel"')
-    bar = _hrefs(html, '<nav class="topbar-nav-auto"')
+    assert has_element(html, "details", "topbar-menu")
+    menu = _hrefs(html, "topbar-menu-panel")
+    bar = _hrefs(html, "topbar-nav-auto")
     assert bar and menu == bar, (menu, bar)
 
 
@@ -59,9 +59,9 @@ def test_a_page_disabling_the_sidebar_with_the_block_gets_the_menu(role) -> None
     user = get_user_model().objects.create_user(f"c3_blk_{role}", f"b{role}@x.test", "x", **flags)
     html = _render_with_block(user)
     assert 'data-sidebar-state="disabled"' in html
-    assert '<details class="topbar-menu">' in html
-    menu = _hrefs(html, '<nav class="topbar-menu-panel"')
-    bar = _hrefs(html, '<nav class="topbar-nav-auto"')
+    assert has_element(html, "details", "topbar-menu")
+    menu = _hrefs(html, "topbar-menu-panel")
+    bar = _hrefs(html, "topbar-nav-auto")
     assert bar and menu == bar
 
 
@@ -92,10 +92,8 @@ def test_groups_in_the_menu_need_no_script(settings) -> None:
     client = Client(SERVER_NAME="localhost")
     client.force_login(get_user_model().objects.create_superuser("c3_grp", "grp@x.test", "x"))
     html = client.get("/smallstack/help/").content.decode()
-    i = html.index('<nav class="topbar-menu-panel"')
-    menu = html[i : html.index("</nav>", i)]
-    j = html.index('<nav class="topbar-nav-auto"')
-    bar = html[j : html.index("</nav>", j)]
+    menu = element(html, "nav", "topbar-menu-panel")
+    bar = element(html, "nav", "topbar-nav-auto")
     assert "<button" not in menu and "has-submenu" not in menu
     labels = re.findall(r'<span class="topbar-menu-group-label" id="([^"]+)">([^<]+)</span>', menu)
     assert {"Resources", "Admin"} <= {label.strip() for _, label in labels}

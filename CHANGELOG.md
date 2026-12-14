@@ -9,6 +9,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Fixed
+- **The topbar Menu and sidebar tests no longer fail on a project that adds a class to its header.** They found the bar, the Menu and the sidebar by exact markup (`<nav class="topbar-nav-auto"`), so a `templates/website/base.html` whose nav carried a class of its own failed `test_the_menu_has_the_bars_links` though the Menu worked. They now match the class as a token (`apps/smallstack/tests/html_support.py`). Reported from a downstream upgrade to 0.36.0.
+
 ## [0.36.0] - 2026-12-14
 
 ### Upgrading from 0.35.1
