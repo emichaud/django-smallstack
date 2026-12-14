@@ -205,8 +205,11 @@ MEMBERSHIP_KIND = ApprovalKind(
     can_decide=_can_decide,
     decide_refusal=_decide_refusal,
     can_cancel=_can_cancel,
-    # Reading it is reading access; deciding it needs change_user.
-    view_permission=("accounts.view_user", CHANGE_MEMBERSHIP),
+    # Reading it is reading access (who, which group, what it grants), so
+    # seeing it needs the read bar; change_user alone no longer does (main
+    # review, after G4-2). Deciding needs both. The requester (and an assignee)
+    # always see their own.
+    view_permission=READ_ACCESS,
     check_approve=_check_approve,
     default_expires_in=timedelta(days=3),
     # Only access_request_membership files this kind: the generic REST/MCP
