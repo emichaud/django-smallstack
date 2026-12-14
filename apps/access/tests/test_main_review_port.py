@@ -697,3 +697,54 @@ def test_g7_5_cli_rename_refuses_before_any_lookup():
     with pytest.raises(CommandError) as exc:
         call_command("access", "group", "rename", "no_such", "x", "--user", "gn")
     assert "accounts.view_user" in str(exc.value) and "SECRETGROUP" not in str(exc.value)
+
+
+# --- Round 7 (gate G9) ---------------------------------------------------------------
+# G9-2: a failed notice or email about an approval request is logged by kind
+# and subject, not by its title ("Add <user> to <group>"): the log viewer is
+# open to every staff account.
+
+
+def test_g9_2_a_failed_notice_logs_no_title(caplog, plain_and_member, django_capture_on_commit_callbacks):
+    import logging
+    from unittest import mock
+
+    from apps.access import approvals as access_approvals
+    from apps.notifications.models import Notification
+
+    plain, member = plain_and_member
+    plain.name = "NOTIFYSECRET"
+    plain.save()
+    staff_with("reader", "accounts.view_user", "accounts.change_user")  # an approver, so a notice is written
+    with mock.patch.object(Notification.objects, "bulk_create", side_effect=RuntimeError("db down")):
+        with caplog.at_level(logging.ERROR, logger="apps.notifications.services"), django_capture_on_commit_callbacks(
+            execute=True
+        ):
+            req = access_approvals.request_membership_change(
+                member, plain, True, actor=staff_with("agent", "accounts.view_user"), reason="x"
+            )
+    assert "notify" in caplog.text and "NOTIFYSECRET" not in caplog.text
+    assert f"approvals.request:{req.pk}" in caplog.text
+
+
+def test_g9_2_a_failed_email_logs_no_title(caplog, plain_and_member, settings):
+    import logging
+    from unittest import mock
+
+    from apps.access import approvals as access_approvals
+    from apps.approvals import emails
+
+    plain, member = plain_and_member
+    plain.name = "MAILSECRET"
+    plain.save()
+    User.objects.filter(username="member").update(email="m@example.com")
+    staff_with("reader", "accounts.view_user", "accounts.change_user")
+    User.objects.filter(username="reader").update(email="r@example.com")
+    with mock.patch("apps.approvals.receivers._enqueue"):
+        req = access_approvals.request_membership_change(
+            member, plain, True, actor=staff_with("agent", "accounts.view_user"), reason="x"
+        )
+    with mock.patch("apps.accounts.emails.send_branded_email", side_effect=RuntimeError("smtp down")):
+        with caplog.at_level(logging.ERROR, logger="apps.approvals.emails"):
+            emails.send_requested(req.pk)
+    assert "email" in caplog.text and "MAILSECRET" not in caplog.text and str(req.pk) in caplog.text

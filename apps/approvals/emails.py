@@ -142,8 +142,10 @@ def _extra_emails(req: ApprovalRequest) -> list[str]:
     return extras
 
 
-def _send(subject: str, template: str, context: dict[str, Any], to: list[str]) -> int:
-    """Branded multipart send; returns recipients reached (0 on any failure)."""
+def _send(subject: str, template: str, context: dict[str, Any], to: list[str], *, about: str = "") -> int:
+    """Branded multipart send; returns recipients reached (0 on any failure).
+    A failure is logged by ``about`` (the request's id and kind), never by the
+    subject, which carries the title (main review G9-2)."""
     to = sorted({e for e in to if e})
     if not to:
         return 0
@@ -152,7 +154,7 @@ def _send(subject: str, template: str, context: dict[str, Any], to: list[str]) -
 
         return send_branded_email(subject=subject, template=template, context=context, to=to)
     except Exception:  # noqa: BLE001 — email must never break the transition
-        logger.exception("approvals: email %r failed", subject)
+        logger.exception("approvals: email (%s) failed", about or template)
         return 0
 
 
@@ -168,6 +170,7 @@ def send_requested(pk: int) -> int:
         template="email/approval_requested.html",
         context={"req": req, "console_path": landing_path(req)},
         to=recipients,
+        about=f"request {req.pk}, kind {req.kind}",
     )
 
 
@@ -193,4 +196,5 @@ def send_decided(pk: int) -> int:
         template="email/approval_decided.html",
         context={"req": req, "console_path": landing_path(req)},
         to=recipients,
+        about=f"request {req.pk}, kind {req.kind}",
     )
