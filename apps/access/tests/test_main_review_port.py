@@ -379,3 +379,58 @@ def test_g2_1_a_requester_without_the_read_bar_may_still_propose(plain_and_membe
         member, plain, True, actor=staff_with("agent", "auth.view_group"), reason="x"
     )
     assert req.status == "pending"
+
+
+# --- Round 4 (gate G4) ---------------------------------------------------------------
+# G4-2: an approver refused for lacking the read bar is told why, on every
+# surface, without the membership details they can't read.
+
+BAR_REASON = "accounts.view_user"
+
+
+@pytest.fixture
+def blind_approver_and_request(plain_and_member):
+    from apps.access import approvals as access_approvals
+
+    plain, member = plain_and_member
+    req = access_approvals.request_membership_change(
+        member, plain, True, actor=staff_with("agent", "accounts.view_user"), reason="x"
+    )
+    return staff_with("cu", *CHANGER), req
+
+
+def test_g4_2_the_service_names_the_read_bar(blind_approver_and_request):
+    from apps.approvals import services as approvals
+
+    blind, req = blind_approver_and_request
+    with pytest.raises(approvals.NotEligible, match=BAR_REASON) as exc:
+        approvals.approve(req, actor=blind)
+    said = str(exc.value)
+    assert "member " not in said and "Plain" not in said  # names neither the account nor the group
+
+
+def test_g4_2_rest_names_the_read_bar(client, blind_approver_and_request):
+    import json
+
+    from apps.smallstack.models import APIToken
+
+    blind, req = blind_approver_and_request
+    _token, raw = APIToken.create_token(user=blind, name="t", access_level="auth")
+    resp = client.post(
+        f"/smallstack/api/approvals/requests/{req.pk}/decide/",
+        json.dumps({"approved": True}),
+        content_type="application/json",
+        HTTP_AUTHORIZATION=f"Bearer {raw}",
+    )
+    assert resp.status_code == 403 and BAR_REASON in resp.content.decode()
+
+
+def test_g4_2_the_web_decide_and_the_page_say_why(client, blind_approver_and_request):
+    blind, req = blind_approver_and_request
+    client.force_login(blind)
+    resp = client.post(f"/smallstack/approvals/requests/{req.pk}/decide/", {"decision": "approve"}, follow=True)
+    assert any(BAR_REASON in str(m) for m in resp.context["messages"])
+    page = client.get(f"/smallstack/approvals/requests/{req.pk}/").content.decode()
+    assert BAR_REASON in page and 'value="approve"' not in page
+    req.refresh_from_db()
+    assert req.status == "pending"

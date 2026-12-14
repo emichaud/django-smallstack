@@ -49,7 +49,11 @@ def on_publish_decision(req):
 > (`"apps.calendar.approvals.on_publish_decision"`) when import order is tricky.
 
 Other `@approval_kind` kwargs: `description`, `can_decide=fn(user, req)`
-(eligibility hook — **narrows only**, see below), `can_cancel=fn(user, req)`
+(eligibility hook — **narrows only**, see below), `decide_refusal=fn(user, req) -> str`
+(why `can_decide` refused, in words the person can act on: the request page
+shows it where the Decide buttons would be, and the web, REST and MCP decide
+return it instead of "not eligible"; never name what the person can't read;
+`permissions.decide_refusal(user, req)` reads it), `can_cancel=fn(user, req)`
 (narrows who may withdraw a pending request, ANDed with the default and
 failing closed; `access.review_remove` uses it so the account being removed
 can't cancel its own removal), `view_permission="app.codename"` (or a tuple, any one of them: the

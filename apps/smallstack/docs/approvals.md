@@ -61,7 +61,7 @@ One rule set, enforced identically on every surface:
 
 - Any **staff** user decides by default; **self-approval is blocked** (`SMALLSTACK_APPROVALS_ALLOW_SELF_APPROVE` flips it).
 - Naming **assignees** on a request narrows deciding to them — staff can still step in unless you turn off `SMALLSTACK_APPROVALS_STAFF_OVERRIDE`.
-- A kind's `can_decide` hook can narrow further ("only the finance team") but can never widen past those gates.
+- A kind's `can_decide` hook can narrow further ("only the finance team") but can never widen past those gates. When it refuses you, the request page says why where the Decide buttons would be (a membership request: deciding needs `accounts.view_user` and `accounts.change_user`).
 
 Assignees don't need to be staff, and **deactivating an account removes its approval authority immediately** — on the web, over REST, and over MCP, even if it still holds a valid API token.
 
