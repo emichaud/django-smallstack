@@ -347,6 +347,8 @@ def _report(
 def group_members(request: HttpRequest, pk: int) -> HttpResponse:
     """Add or remove members (one, or several from the picker). The m2m signal
     records each change. An htmx request gets the Members card back."""
+    if not can_read_access(request.user):
+        raise PermissionDenied(READ_ACCESS_REFUSAL)  # the page this posts from asks it too (G2-1)
     if not can_change(request.user):
         raise PermissionDenied("You need the change_user permission to change group membership.")
     group = get_object_or_404(Group, pk=pk)
@@ -682,6 +684,8 @@ def user_permissions(request: HttpRequest, pk: int) -> HttpResponse:
 @staff_required
 def user_groups(request: HttpRequest, pk: int) -> HttpResponse:
     """Add the account to groups (several from the picker) or remove it from one."""
+    if not can_read_access(request.user):
+        raise PermissionDenied(READ_ACCESS_REFUSAL)  # the page this posts from asks it too (G2-1)
     if not can_change(request.user):
         raise PermissionDenied("You need the change_user permission to change group membership.")
     user = get_object_or_404(User, pk=pk)
