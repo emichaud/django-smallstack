@@ -103,6 +103,8 @@ MIDDLEWARE = [
     "apps.smallstack.middleware.HealthCheckMiddleware",
     "apps.smallstack.middleware.RequestIDMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    # Permissions-Policy (SMALLSTACK_PERMISSIONS_POLICY) on every response.
+    "apps.smallstack.middleware.PermissionsPolicyMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     # Gzips HTML/JSON (kamal-proxy doesn't compress). Below WhiteNoise, which
     # serves static files pre-compressed and never reaches it; above everything
@@ -269,6 +271,16 @@ CONTENT_SECURITY_POLICY = {
     }
 }
 
+# Permissions-Policy header (apps.smallstack.middleware.PermissionsPolicyMiddleware):
+# turns off powerful browser features SmallStack never uses, so an injected or
+# third-party script can't ask for them. Fullscreen and clipboard stay allowed
+# (the dashboard playlist and copy buttons use them). Allow one for your own
+# feature, e.g. "geolocation=(self)"; blank sends no header.
+SMALLSTACK_PERMISSIONS_POLICY = config(
+    "SMALLSTACK_PERMISSIONS_POLICY",
+    default="accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), "
+    "microphone=(), payment=(), usb=()",
+)
 
 # CORS (django-cors-headers)
 # By default, no cross-origin requests are allowed. To enable a frontend on a

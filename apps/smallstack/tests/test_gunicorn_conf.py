@@ -1,0 +1,52 @@
+"""The shipped gunicorn.conf leaves out the ``Server: gunicorn`` header (main-review T1-10).
+
+Runs the config in a child process (it patches gunicorn) and builds the status
+line and default headers through gunicorn's own ``Response``.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+
+from apps.smallstack import template_hygiene
+
+CONF = template_hygiene.REPO_ROOT / "gunicorn.conf"
+
+_PROBE = r"""
+import json, runpy, sys
+runpy.run_path(sys.argv[1])
+from gunicorn.http.wsgi import Response
+
+class Req:
+    version = (1, 1)
+    def should_close(self):
+        return False
+
+resp = Response(Req(), None, None)
+resp.status = "200 OK"
+resp.response_length = 2
+print(json.dumps([h.split(":")[0] for h in resp.default_headers()]))
+"""
+
+
+def _default_headers(env: dict[str, str] | None = None) -> list[str]:
+    result = subprocess.run(
+        [sys.executable, "-c", _PROBE, str(CONF)], capture_output=True, text=True, timeout=60, env=env
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def test_gunicorn_sends_no_server_header() -> None:
+    headers = _default_headers()
+    assert headers[0].startswith("HTTP/1.1 200 OK")
+    assert "Date" in headers and "Connection" in headers
+    assert "Server" not in headers
+
+
+def test_the_server_header_can_be_kept() -> None:
+    import os
+
+    assert "Server" in _default_headers({**os.environ, "GUNICORN_SERVER_HEADER": "1"})

@@ -211,6 +211,15 @@ If you put a CDN or proxy in front that compresses (Cloudflare, nginx, Caddy), y
 
 Check it: `curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' https://your-domain/ | grep -i content-encoding` should print `content-encoding: gzip`.
 
+## Response Headers
+
+Besides the CSP (`CONTENT_SECURITY_POLICY`) and the HSTS, `X-Frame-Options` and `nosniff` headers in `config/settings/production.py`:
+
+- **Permissions-Policy:** every response carries `SMALLSTACK_PERMISSIONS_POLICY` (`apps.smallstack.middleware.PermissionsPolicyMiddleware`). The default turns off the camera, microphone, geolocation, payment, USB and motion sensors, which SmallStack never uses; fullscreen and the clipboard stay allowed. Allow a feature your own pages use (e.g. `SMALLSTACK_PERMISSIONS_POLICY=...geolocation=(self)...` in `.env`), or set it blank to send none.
+- **No `Server` header:** the shipped `gunicorn.conf` drops gunicorn's `Server: gunicorn` line (gunicorn has no setting for it, so the config patches the headers it writes; `GUNICORN_SERVER_HEADER=1` keeps it). If you run gunicorn with a config of your own, copy that block. A proxy or CDN in front may add its own `Server` header; remove it there.
+
+Check them: `curl -s -o /dev/null -D - https://your-domain/ | grep -iE '^(server|permissions-policy):'` should print only the `permissions-policy` line.
+
 ## Data Persistence
 
 SmallStack uses SQLite by default, stored in a mounted volume:

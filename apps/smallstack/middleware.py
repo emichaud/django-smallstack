@@ -202,3 +202,18 @@ class CompressionMiddleware(GZipMiddleware):
         if content_type.startswith(_COMPRESSED_TYPES):
             return response
         return super().process_response(request, response)
+
+
+class PermissionsPolicyMiddleware:
+    """Send ``settings.SMALLSTACK_PERMISSIONS_POLICY`` as the Permissions-Policy
+    header on every response that doesn't set its own. Blank sends none."""
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        response = self.get_response(request)
+        policy = getattr(settings, "SMALLSTACK_PERMISSIONS_POLICY", "")
+        if policy and not response.has_header("Permissions-Policy"):
+            response["Permissions-Policy"] = policy
+        return response
