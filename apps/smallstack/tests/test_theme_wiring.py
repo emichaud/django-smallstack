@@ -96,7 +96,7 @@ for (const c of JSON.parse(casesJson)) {
     const root = { setAttribute: (k, v) => { attrs[k] = v; }, classList: { add() {} } };
     const storage = c.storage === null
         ? { getItem() { throw new Error('blocked'); } }
-        : { getItem: (k) => (k in c.storage ? c.storage[k] : null) };
+        : { getItem: (k) => (k in c.storage ? c.storage[k] : null), removeItem: (k) => { delete c.storage[k]; } };
     new Function('document', 'localStorage', code)(
         { documentElement: root, currentScript: { dataset: c.dataset } }, storage);
     out.push([attrs['data-theme'], attrs['data-palette']]);
@@ -108,7 +108,9 @@ process.stdout.write(JSON.stringify(out));
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run theme-init.js")
 def test_theme_init_paints_the_profile_choice_first():
     site = {"palette": "purple", "defaultPalette": "django"}
-    stored_dark = {"smallstack-theme": "dark", "smallstack-palette": "gold"}
+    stored_dark = {"smallstack-theme": "dark", "smallstack-palette": "gold", "smallstack-palette-chosen": "1"}
+    # What every page load stored before main-review T1-4: not a choice, so dropped.
+    pinned = {"smallstack-theme": "dark", "smallstack-palette": "django"}
     cases = [
         # (dataset, storage) -> (theme, palette)
         ({**site, "userTheme": "light", "userPalette": "orange"}, stored_dark, ["light", "orange"]),
@@ -118,6 +120,8 @@ def test_theme_init_paints_the_profile_choice_first():
         (site, stored_dark, ["dark", "gold"]),
         (site, {}, ["dark", "purple"]),
         ({"defaultPalette": "django"}, None, ["dark", "django"]),
+        (site, pinned, ["dark", "purple"]),
+        ({**site, "userTheme": "", "userPalette": ""}, pinned, ["dark", "purple"]),
     ]
     payload = [{"dataset": d, "storage": s} for d, s, _ in cases]
     result = subprocess.run(
@@ -128,3 +132,66 @@ def test_theme_init_paints_the_profile_choice_first():
         timeout=30,
     )
     assert json.loads(result.stdout) == [want for _, _, want in cases]
+
+
+THEME_JS = REPO / "apps/smallstack/static/smallstack/js/theme.js"
+
+# Runs theme.js against a stub page: <html> with the attributes theme-init.js
+# left, window.SMALLSTACK as config.js sets it (or none, as on the sign-in
+# pages), and a localStorage. Clicks a palette swatch when the case says so.
+_THEME_JS_HARNESS = r"""
+const fs = require('fs');
+const [src, casesJson] = process.argv.slice(1);
+const code = fs.readFileSync(src, 'utf8');
+const out = [];
+for (const c of JSON.parse(casesJson)) {
+    const attrs = Object.assign({}, c.html);
+    const store = Object.assign({}, c.storage);
+    const noop = () => {};
+    const swatch = { dataset: { palette: c.click }, classList: { add: noop, remove: noop },
+                     addEventListener(type, fn) { this.onclick = fn; } };
+    const root = { getAttribute: (k) => (k in attrs ? attrs[k] : null), setAttribute: (k, v) => { attrs[k] = v; },
+                   hasAttribute: (k) => k in attrs, removeAttribute: (k) => { delete attrs[k]; },
+                   dataset: {}, classList: { add: noop, remove: noop, contains: () => false, toggle: noop } };
+    const document = {
+        readyState: 'complete', documentElement: root, body: root,
+        addEventListener: noop, getElementById: () => null, querySelector: () => null,
+        querySelectorAll: (sel) => (c.click && sel.includes('palette-swatch') ? [swatch] : []),
+    };
+    const window = { SMALLSTACK: c.config, matchMedia: () => ({ matches: false, addEventListener: noop }),
+                     addEventListener: noop, innerWidth: 1280 };
+    const localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); },
+                           removeItem: (k) => { delete store[k]; } };
+    new Function('window', 'document', 'localStorage', 'htmx', 'requestAnimationFrame', code)(
+        window, document, localStorage, undefined, noop);
+    if (c.click) swatch.onclick.call(swatch, { preventDefault: noop });
+    out.push([attrs['data-palette'], store['smallstack-palette'] || null]);
+}
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run theme.js")
+def test_theme_js_stores_a_palette_only_when_one_is_chosen():
+    """main-review T1-4: the sign-in pages load theme.js without config.js, so it
+    fell back to 'django' and stored it; every later page showed django instead
+    of the site's palette. Every page load stored the palette showing, too."""
+    signed_in = {"isAuthenticated": True, "userPalette": None, "colorPalette": "purple", "urls": {}}
+    chosen = {"smallstack-palette": "orange", "smallstack-palette-chosen": "1"}
+    cases = [
+        # (config, <html> attrs, storage, click) -> (data-palette, stored palette)
+        (None, {"data-palette": "purple"}, {}, None, ["purple", None]),  # sign-in page
+        (signed_in, {"data-palette": "purple"}, {}, None, ["purple", None]),
+        (signed_in, {"data-palette": "purple"}, {"smallstack-palette": "django"}, None, ["purple", "django"]),
+        (None, {"data-palette": "purple"}, chosen, None, ["orange", "orange"]),
+        (None, {"data-palette": "purple"}, {}, "blue", ["blue", "blue"]),
+    ]
+    payload = [{"config": cfg, "html": html, "storage": st, "click": click} for cfg, html, st, click, _ in cases]
+    result = subprocess.run(
+        ["node", "-e", _THEME_JS_HARNESS, str(THEME_JS), json.dumps(payload)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [want for *_, want in cases]

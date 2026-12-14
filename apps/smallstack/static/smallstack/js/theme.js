@@ -71,6 +71,11 @@
 
     const THEME_KEY = 'smallstack-theme';
     const PALETTE_KEY = 'smallstack-palette';
+    // Set beside PALETTE_KEY when someone picks a palette. Before it existed,
+    // every page load stored whichever palette was showing (the sign-in pages,
+    // which have no config.js, stored 'django'), so a stored palette without it
+    // was never chosen and is ignored, here and in theme-init.js.
+    const PALETTE_CHOSEN_KEY = 'smallstack-palette-chosen';
 
     // Get config from window object (set in base template)
     const config = window.SMALLSTACK || {};
@@ -174,14 +179,20 @@
             return config.userPalette;
         }
 
-        // Priority 2: localStorage
-        var stored = localStorage.getItem(PALETTE_KEY);
+        // Priority 2: this browser's choice
+        var stored = null;
+        try {
+            if (localStorage.getItem(PALETTE_CHOSEN_KEY) === '1') {
+                stored = localStorage.getItem(PALETTE_KEY);
+            }
+        } catch (e) { /* storage unavailable */ }
         if (stored) {
             return stored;
         }
 
-        // Priority 3: System default from context
-        return config.colorPalette || 'django';
+        // Priority 3: the site's palette — from config.js, else the one the
+        // server rendered on <html> (pages without config.js: sign-in, errors)
+        return config.colorPalette || document.documentElement.getAttribute('data-palette') || 'django';
     }
 
     // save: as setTheme. Saving on page load also pinned someone who never chose a
@@ -192,9 +203,22 @@
         // Removing the attribute meant the django palette inherited the
         // base [data-theme="dark"] surfaces (warm-gray) instead of the
         // explicit modern-black override defined for data-palette="django".
-        var effective = palette || 'django';
+        var effective = palette || config.colorPalette || 'django';
         document.documentElement.setAttribute('data-palette', effective);
-        localStorage.setItem(PALETTE_KEY, effective);
+        // Only a choice is remembered: storing the palette on every page load
+        // pinned the browser to it, so a later change of the site's palette (or
+        // a visit to a page without config.js, which stored 'django') stuck.
+        if (save) {
+            try {
+                if (palette) {
+                    localStorage.setItem(PALETTE_KEY, palette);
+                    localStorage.setItem(PALETTE_CHOSEN_KEY, '1');
+                } else {
+                    localStorage.removeItem(PALETTE_KEY);
+                    localStorage.removeItem(PALETTE_CHOSEN_KEY);
+                }
+            } catch (e) { /* storage unavailable */ }
+        }
 
         // Update the hidden input on profile edit page
         var paletteInput = document.getElementById('id_color_palette');
