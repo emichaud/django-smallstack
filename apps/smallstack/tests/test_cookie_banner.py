@@ -91,8 +91,8 @@ def test_the_unseen_banner_takes_no_taps_and_reduced_motion_has_no_fade():
     css = THEME_CSS.read_text()
     keyframes = re.search(r"@keyframes cookie-banner-in\s*\{(.*?)\}\s*\}", css, re.S)
     assert keyframes
-    start = re.search(r"from\s*\{([^}]*)\}", keyframes.group(1)).group(1)
-    end = re.search(r"to\s*\{([^}]*)\}", keyframes.group(1)).group(1)
+    start = re.search(r"from\s*\{([^}]*)\}", keyframes.group(0)).group(1)
+    end = re.search(r"to\s*\{([^}]*)\}", keyframes.group(0)).group(1)
     assert "pointer-events: none" in start and "pointer-events: auto" in end
     reduced = re.search(
         r"@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.cookie-banner\s*\{([^}]*)\}", css
