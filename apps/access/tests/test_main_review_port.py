@@ -200,3 +200,114 @@ def test_t4_1_a_legacy_request_with_its_group_unchanged_still_approves(root):
     req = legacy_request(carol, support)
     approvals.approve(req, actor=root)
     assert support.user_set.filter(pk=carol.pk).exists()
+
+
+# --- Round 2 (gate G1) ---------------------------------------------------------------
+# G1-4: the read bar (accounts.view_user) on group writes holds in Django admin
+# and Explorer too, as on the Access pages, REST and the CLI.
+
+BLIND = ("auth.view_group", "auth.add_group", "auth.change_group", "auth.delete_group")  # no accounts.view_user
+
+
+@pytest.fixture
+def blind_explorer(client, settings):
+    settings.ROOT_URLCONF = "apps.access.tests.explorer_group_urls"
+    blind = staff_with("gn", *BLIND)
+    client.force_login(blind)
+    return client
+
+
+def test_g1_4_explorer_refuses_group_writes_without_the_read_bar(blind_explorer):
+    client = blind_explorer
+    client.post(f"{EXPLORER}new/", {"name": "Made blind"})
+    assert not Group.objects.filter(name="Made blind").exists()
+    victim = Group.objects.create(name="Victim")
+    client.post(f"{EXPLORER}{victim.pk}/edit/", {"name": "Renamed blind"})
+    client.post(f"{EXPLORER}{victim.pk}/delete/")
+    client.post(f"{EXPLORER}bulk/", {"action": "delete", "ids": [victim.pk]})
+    assert Group.objects.get(pk=victim.pk).name == "Victim"
+
+
+def test_g1_4_admin_refuses_group_writes_without_the_read_bar(client):
+    client.force_login(staff_with("gn", *BLIND))
+    client.post("/admin/auth/group/add/", {"name": "Made blind"})
+    assert not Group.objects.filter(name="Made blind").exists()
+    victim = Group.objects.create(name="Victim")
+    client.post(f"/admin/auth/group/{victim.pk}/change/", {"name": "Renamed blind"})
+    client.post(f"/admin/auth/group/{victim.pk}/delete/", {"post": "yes"})
+    client.post(
+        "/admin/auth/group/", {"action": "delete_selected", "_selected_action": [victim.pk], "post": "yes"}
+    )
+    assert Group.objects.get(pk=victim.pk).name == "Victim"
+
+
+def test_g1_4_the_rules_form_refuses_without_the_read_bar():
+    from apps.access.group_forms import GroupRulesForm
+
+    form = GroupRulesForm({"name": "Made blind"}, user=staff_with("gn", *BLIND))
+    assert not form.is_valid() and "accounts.view_user" in str(form.errors)
+
+
+def test_g1_4_admin_and_explorer_still_work_with_the_read_bar(client):
+    client.force_login(staff_with("ge", *EDITOR))
+    client.post("/admin/auth/group/add/", {"name": "Made sighted"})
+    assert Group.objects.filter(name="Made sighted").exists()
+
+
+# G1-5: a legacy request whose name a different group took (the original
+# deleted, another renamed into the name) is not trusted.
+
+
+def test_g1_5_a_name_renamed_into_after_the_original_was_deleted_is_refused(root):
+    from apps.approvals import services as approvals
+
+    original = Group.objects.create(name="Support")
+    carol = User.objects.create_user("carol", password="p")
+    req = legacy_request(carol, original)
+    services.delete_group(original, actor=root, source="web:/x/")
+    strong = services.create_group("Strong", actor=root, source="web:/x/")
+    strong.permissions.add(perm("accounts.change_user"))
+    services.rename_group(strong, "Support", actor=root, source="web:/x/")
+    run_backfill()
+    req.refresh_from_db()
+    assert "group_id" not in req.context
+    with pytest.raises(approvals.ApprovalError, match="since then"):
+        approvals.approve(req, actor=root)
+    assert not strong.user_set.exists()
+
+
+def test_g1_5_a_deleted_original_alone_is_refused_too(root):
+    from apps.access import approvals as access_approvals
+
+    original = Group.objects.create(name="Support")
+    req = legacy_request(User.objects.create_user("carol", password="p"), original)
+    services.delete_group(original, actor=root, source="web:/x/")
+    assert "deleted" in access_approvals.proposal(req)["problem"]
+
+
+# G1-8 / G1-9: the script rule reads the name as uniqueness does (after NFKC),
+# and Greek letters that don't look like Latin ones are symbols, not a script.
+
+
+@pytest.mark.parametrize("name", ["g1a_с\U0001d432\U0001d42b", "g1a_р\U0001d41a\U0001d432", "g1a_сｙｒ"])
+def test_g1_8_a_word_mixing_scripts_after_nfkc_is_refused(root, name):
+    with pytest.raises(services.GroupRefused, match="mixes"):
+        services.create_group(name, actor=root, source="web:/x/")
+
+
+@pytest.mark.parametrize("name", ["μService", "µService", "Ωmega", "Δteam", "λ-calc", "Kubernetes-Ω"])
+def test_g1_9_greek_symbols_in_a_latin_word_are_allowed(root, name):
+    assert services.create_group(name, actor=root, source="web:/x/")
+
+
+def test_g1_9_a_greek_lookalike_is_refused_and_named(root):
+    with pytest.raises(services.GroupRefused, match="'Α' is GREEK"):
+        services.create_group("Αdmins", actor=root, source="web:/x/")
+
+
+# The T2-4 class: '$' also matches before a trailing newline.
+
+
+def test_a_role_key_pattern_refuses_a_trailing_newline():
+    assert registry.DIRECTORY_ROLE_PATTERN.match("Blog.Editors")
+    assert not registry.DIRECTORY_ROLE_PATTERN.match("Blog.Editors\n")

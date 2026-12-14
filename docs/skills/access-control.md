@@ -290,8 +290,11 @@ or id), and unique after `services.group_name_key`: invisible characters
 dropped, whitespace collapsed, compatibility-folded and casefolded, so
 *Blog editors*, *BLOG  editors* and *Ｂlog editors* are one name; and no word
 may mix Latin, Cyrillic, Greek or another script drawn alike
-(`services.mixed_script_word`: *t3_сyr* with a Cyrillic *с* is refused; *Ops
-Москва* is fine). Role keys a
+(`services.mixed_script_word`, read after NFKC as uniqueness is: *t3_сyr*
+with a Cyrillic *с* is refused, and so is *t3_с𝐲𝐫* with math-bold letters;
+*Ops Москва* is fine). Greek letters that look like no Latin one (μ, Ω, Δ, λ,
+π, Σ, ...) are symbols, so *μService* and *Ωmega* are fine; *Αdmins* with a
+Greek capital alpha is refused, and the message names the odd letter. Role keys a
 page sets are unique ignoring case too, and `register_group` refuses a name or
 role key that differs from another declaration's only by case (a `ValueError`
 at import). A declaration naming a group that exists under another case or
@@ -305,7 +308,10 @@ directory; one **marked** on the page keeps a name and permissions the page
 changes, but not its members, and with members it can't be deleted until
 it's made local (deleting would remove people the directory put there).
 Taking a permission off a group needs holding it, as granting does. Every
-group write also needs the read bar (`accounts.view_user`), on every surface.
+group write also needs the read bar (`accounts.view_user`), on every surface:
+the Access pages, REST, the CLI, and Django admin and Explorer
+(`GroupAdmin.has_add/change/delete_permission`, which Explorer's pages and
+bulk delete ask, and `GroupRulesForm`).
 A local group can be **marked directory-managed** on its
 page, over REST or with `access group role` (`services.set_directory_role`; see
 `directory-sso.md`); its members then come from the directory at sign-in.
@@ -555,9 +561,10 @@ keeps the group by id (`context.group_id`), so a rename, or a new group taking
 the old name, doesn't change what it would do; any rename retitles the pending
 requests (`approvals.retitle_pending`, from the Group signal). A request filed
 before requests carried the id got it from migration `access 0010` when its
-group still had the name; one whose group name was renamed away or re-created
-since can't be approved (`approvals.name_moved_since`): reject it and file it
-again. Only that tool
+group still had the name; one whose group name moved since it was filed (a
+group renamed away from it or into it, or created or deleted under it, in the
+access log) can't be approved (`approvals.name_moved_since`): reject it and
+file it again. Only that tool
 files the kind (it is registered with `remote_filing=False`, so the generic
 REST create endpoint and MCP `request_approval` refuse it). A person holding
 `accounts.change_user` decides it in the console (never the account it acts

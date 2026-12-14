@@ -111,7 +111,8 @@ group's page. On its page:
   accounts stay. A name is at most 150 characters, isn't only digits, and can't
   match another group's ignoring case and spacing (*Blog editors* and
   *blog  editors* are the same name), and no word in it may mix alphabets
-  that look alike (a Cyrillic *с* in *t3_сyr* reads as Latin *c*). Renaming
+  that look alike (a Cyrillic *с* in *t3_сyr* reads as Latin *c*; Greek
+  symbols such as *μService* or *Ωmega* are fine). Renaming
   updates the title of any membership request still waiting on the group.
 
 A group **declared in code** (an app's `groups.py`, including the six
