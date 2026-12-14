@@ -203,7 +203,7 @@ Without a domain (IP-only access), set `ssl: false`.
 kamal-proxy doesn't compress responses, so the app does it:
 
 - **Static files:** WhiteNoise serves the gzipped copies that `collectstatic` writes (`CompressedManifestStaticFilesStorage`).
-- **HTML and JSON:** `django.middleware.gzip.GZipMiddleware` sits in `MIDDLEWARE` below WhiteNoise and gzips any response a client accepts gzip for. A 100 KB dashboard page goes out at about 15 KB.
+- **HTML and JSON:** `apps.smallstack.middleware.CompressionMiddleware` (Django's `GZipMiddleware`, minus file downloads and already-compressed formats) sits in `MIDDLEWARE` below WhiteNoise and gzips any response a client accepts gzip for. A 100 KB dashboard page goes out at about 15 KB. A `FileResponse` (a backup download) keeps its `Content-Length`, so the browser shows progress, and PNG/JPEG/WebP, video, audio, WOFF and archives go out as they are.
 
 That's safe from BREACH (a secret in a compressed page leaking through its size): Django masks the CSRF token per response, gzip output is padded with random bytes (Django 4.2+), and `SameSite=Lax` session cookies stop another site from sending the signed-in requests the attack needs.
 

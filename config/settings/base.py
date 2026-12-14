@@ -108,7 +108,8 @@ MIDDLEWARE = [
     # serves static files pre-compressed and never reaches it; above everything
     # that reads or rewrites a response body. BREACH: Django masks the CSRF
     # token per response and pads gzip output with random bytes (4.2+).
-    "django.middleware.gzip.GZipMiddleware",
+    # Django's GZipMiddleware, minus file downloads and compressed formats.
+    "apps.smallstack.middleware.CompressionMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
