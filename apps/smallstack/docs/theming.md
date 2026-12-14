@@ -176,7 +176,7 @@ Options: `django`, `light-blue`, `dark-blue`, `orange`, `purple`
 
 Authenticated users can choose their own palette on the **Profile Edit** page. A swatch selector shows all available palettes with preview colors. The user's choice overrides the system default and persists across sessions.
 
-If a user clears their selection (sets it to blank), they fall back to the system default.
+If a user clears their selection (the **Site default** swatch, in the user menu and on Profile Edit), they fall back to the system default; that swatch is the one marked for someone who never picked a palette.
 
 ### Palette Precedence
 

@@ -919,6 +919,87 @@ a.topbar-nav-link.active::after {
     }
 }
 
+/* --- Topbar Menu: a page's links in a disclosure, for a bar with no sidebar ---
+   The public site (website/base.html) has no sidebar, so where its links don't
+   fit beside the name and the controls (below 1180px; on a phone they were
+   simply hidden) they move into this Menu: <details>/<summary>, so keyboard and
+   screen readers work without script (main-review D38). Styled as the topbar's
+   dropdowns. */
+.topbar-menu {
+    display: none;
+    position: relative;
+    flex-shrink: 0;
+}
+.topbar-menu-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-sm);
+    color: var(--header-fg);
+    cursor: pointer;
+    list-style: none;
+}
+.topbar-menu-toggle::-webkit-details-marker {
+    display: none;
+}
+.topbar-menu-toggle:hover {
+    background-color: color-mix(in srgb, var(--header-fg) 12%, transparent);
+}
+.topbar-menu-toggle:focus-visible {
+    outline: 2px solid var(--header-fg);
+    outline-offset: 2px;
+}
+.topbar-menu-panel {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    min-width: 220px;
+    max-width: calc(100vw - 24px);
+    padding: 6px 0;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+    z-index: 1001;
+}
+.topbar-menu-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.topbar-menu-list .topbar-nav-item {
+    display: block;
+}
+.topbar-menu-list .topbar-nav-link,
+.topbar-menu-list .topbar-nav-link:link,
+.topbar-menu-list .topbar-nav-link:visited {
+    display: block;
+    padding: 10px 16px;
+    color: var(--body-fg);
+    border-radius: 0;
+}
+.topbar-menu-list .topbar-nav-link:hover {
+    background-color: var(--sidebar-hover-bg);
+    color: var(--primary);
+}
+.topbar-menu-list .topbar-nav-link.active {
+    background-color: var(--sidebar-active-bg);
+    color: var(--sidebar-active-fg);
+}
+.topbar-menu-list a.topbar-nav-link.active::after {
+    display: none;
+}
+@media (max-width: 1179px) {
+    .topbar-menu {
+        display: block;
+    }
+    .topbar:has(.topbar-menu) .topbar-nav-auto {
+        display: none !important;
+    }
+}
+
 /* ============================================
    Sidebar Navigation
    ============================================ */
@@ -1126,6 +1207,23 @@ body[data-topbar-nav="hidden"] .topbar-nav-auto {
     display: none !important;
 }
 
+/* Below 1280px the topbar nav gives way to the sidebar, which carries the same
+   links (the topbar section's too, as .nav-topbar-item; the brand mark opens a
+   closed sidebar). A superuser's seven menus, the wordmark and the controls need
+   about 1,190px, so 1280 is the first width they all fit (main-review T1-6).
+   With the sidebar disabled the topbar nav is the only nav, so it stays. */
+.sidebar .nav-topbar-item {
+    display: none;
+}
+@media (max-width: 1279px) {
+    body:not([data-sidebar-state="disabled"]) .topbar-nav-auto {
+        display: none;
+    }
+    .sidebar .nav-topbar-item {
+        display: block;
+    }
+}
+
 /* With the topbar nav showing, the bar is full: the user menu's name (it varies
    in length; the avatar stays and the menu names the account) and then the
    search hint make room, so the user menu isn't pushed off the right edge. A
@@ -1137,10 +1235,6 @@ body[data-topbar-nav="hidden"] .topbar-nav-auto {
 }
 @media (max-width: 1279px) {
     body:is([data-sidebar-state="closed"], [data-sidebar-state="disabled"], .sidebar-closed, [data-topbar-nav="always"]):not([data-topbar-nav="hidden"]) .omnibar-trigger :is(.omnibar-hint, .omnibar-kbd) {
-        display: none;
-    }
-    /* ...then the wordmark (the brand mark stays, and the nav and sidebar lead home). */
-    body:is([data-sidebar-state="closed"], [data-sidebar-state="disabled"], .sidebar-closed, [data-topbar-nav="always"]):not([data-topbar-nav="hidden"]) .topbar-left .site-logo {
         display: none;
     }
 }
@@ -2479,11 +2573,43 @@ a.button.button-secondary:hover {
     }
 }
 
-/* A phone has no room for the wordmark beside the controls: the mark stays
-   (it opens the sidebar, which links home) and the bar no longer scrolls sideways.
-   Without a sidebar there is no mark, so the name stays. */
+/* The site name is on every page (main-review D39): the controls keep their
+   size and the name takes what is left, ending in an ellipsis when it doesn't
+   fit (a long BRAND name; a logo image scales down). */
+.topbar-left {
+    min-width: 0;
+}
+.topbar-right {
+    flex-shrink: 0;
+}
+.topbar .site-logo {
+    min-width: 0;
+    overflow: hidden;
+}
+.topbar .site-logo .brand-word {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.25; /* room for descenders (the g, the j) inside the clip */
+}
+.topbar .site-logo .logo-img {
+    max-width: 100%;
+    object-fit: contain;
+    object-position: left center;
+}
+
+/* On a phone the name is smaller and gets more room: a signed-in visitor's
+   light/dark switch folds into the user menu, which has the same switch, and
+   the apps menu goes where a sidebar carries the same admin links. */
 @media (max-width: 560px) {
-    .sidebar-toggle ~ .site-logo .brand-word {
+    .topbar-left {
+        flex: 1 1 auto;
+    }
+    .topbar .site-logo .brand-word {
+        font-size: 1.2rem;
+    }
+    .topbar-right:has(.user-menu-toggle) > .theme-toggle,
+    .topbar:has(.sidebar-toggle) .topbar-right > .apps-menu {
         display: none;
     }
 }

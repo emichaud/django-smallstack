@@ -90,8 +90,17 @@
         <div class="dropdown-palette-section">
             <div class="dropdown-palette-label">Palette</div>
             <div class="dropdown-palette-swatches">
+                {% for palette in palettes %}{% if palette.id == system_color_palette %}
+                <button type="button" class="palette-swatch {% if not chosen_palette %}active{% endif %}" data-palette="" title="Site default ({{ palette.label }})">
+                    <span class="palette-swatch-dots">
+                        <span class="palette-swatch-dot" style="background-color: {{ palette.preview.light }};"></span>
+                        <span class="palette-swatch-dot" style="background-color: {{ palette.preview.dark }};"></span>
+                    </span>
+                    <span class="palette-swatch-label">Site default</span>
+                </button>
+                {% endif %}{% endfor %}
                 {% for palette in palettes %}
-                <button type="button" class="palette-swatch {% if color_palette == palette.id %}active{% endif %}" data-palette="{{ palette.id }}" title="{{ palette.label }}">
+                <button type="button" class="palette-swatch {% if chosen_palette == palette.id %}active{% endif %}" data-palette="{{ palette.id }}" title="{{ palette.label }}">
                     <span class="palette-swatch-dots">
                         <span class="palette-swatch-dot" style="background-color: {{ palette.preview.light }};"></span>
                         <span class="palette-swatch-dot" style="background-color: {{ palette.preview.dark }};"></span>

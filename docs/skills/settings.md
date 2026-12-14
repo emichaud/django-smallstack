@@ -99,6 +99,9 @@ SMALLSTACK_PERMISSIONS_POLICY = config("SMALLSTACK_PERMISSIONS_POLICY", default=
 # posts of public blogs) and a "Sitemap:" line in /robots.txt (which serves
 # static/robots.txt). Add your own public pages to
 # apps.smallstack.sitemaps.SITEMAPS (a dict of django.contrib.sitemaps.Sitemap classes).
+# Only switched-on surfaces are listed (SMALLSTACK_PUBLIC_STATUS_ENABLED, _DOCS_, _BLOG_*).
+# False: /sitemap.xml is a 404 and robots.txt has no Sitemap line (robots.txt is still
+# served). Needs "django.contrib.sitemaps" in INSTALLED_APPS (check smallstack.W004).
 SMALLSTACK_SITEMAP_ENABLED = config("SMALLSTACK_SITEMAP_ENABLED", default=True, cast=bool)
 
 # Show/hide bundled SmallStack reference docs in /smallstack/help/

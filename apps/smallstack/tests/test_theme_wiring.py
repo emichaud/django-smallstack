@@ -148,8 +148,14 @@ for (const c of JSON.parse(casesJson)) {
     const attrs = Object.assign({}, c.html);
     const store = Object.assign({}, c.storage);
     const noop = () => {};
-    const swatch = { dataset: { palette: c.click }, classList: { add: noop, remove: noop },
-                     addEventListener(type, fn) { this.onclick = fn; } };
+    // Swatches: the case's list (c.swatches), else one for the swatch it clicks.
+    const values = c.swatches || (c.click !== null && c.click !== undefined ? [c.click] : []);
+    const swatches = values.map((p) => {
+        const cls = new Set();
+        return { dataset: { palette: p }, cls,
+                 classList: { add: (k) => cls.add(k), remove: (k) => cls.delete(k) },
+                 addEventListener(type, fn) { this.onclick = fn; } };
+    });
     const root = { getAttribute: (k) => (k in attrs ? attrs[k] : null), setAttribute: (k, v) => { attrs[k] = v; },
                    hasAttribute: (k) => k in attrs, removeAttribute: (k) => { delete attrs[k]; },
                    dataset: {}, classList: { add: noop, remove: noop, contains: () => false, toggle: noop } };
@@ -157,7 +163,7 @@ for (const c of JSON.parse(casesJson)) {
         readyState: 'complete', documentElement: root, body: root,
         addEventListener: noop, querySelector: () => null,
         getElementById: (id) => (c.inputs && id in c.inputs ? c.inputs[id] : null),
-        querySelectorAll: (sel) => (c.click && sel.includes('palette-swatch') ? [swatch] : []),
+        querySelectorAll: (sel) => (sel.includes('palette-swatch') ? swatches : []),
     };
     const window = { SMALLSTACK: c.config, matchMedia: () => ({ matches: false, addEventListener: noop }),
                      addEventListener: noop, innerWidth: 1280 };
@@ -165,9 +171,14 @@ for (const c of JSON.parse(casesJson)) {
                            removeItem: (k) => { delete store[k]; } };
     new Function('window', 'document', 'localStorage', 'htmx', 'requestAnimationFrame', code)(
         window, document, localStorage, undefined, noop);
-    if (c.click) swatch.onclick.call(swatch, { preventDefault: noop });
-    out.push(c.inputs ? [attrs['data-palette'], c.inputs.id_color_palette.value, c.inputs.id_theme_preference.value]
-                      : [attrs['data-palette'], store['smallstack-palette'] || null]);
+    if (c.click !== null && c.click !== undefined) {
+        const target = swatches.find((sw) => sw.dataset.palette === c.click);
+        target.onclick.call(target, { preventDefault: noop });
+    }
+    const active = swatches.filter((sw) => sw.cls.has('active')).map((sw) => sw.dataset.palette);
+    out.push(c.swatches ? [attrs['data-palette'], store['smallstack-palette'] || null, active]
+             : c.inputs ? [attrs['data-palette'], c.inputs.id_color_palette.value, c.inputs.id_theme_preference.value]
+             : [attrs['data-palette'], store['smallstack-palette'] || null]);
 }
 process.stdout.write(JSON.stringify(out));
 """
@@ -227,7 +238,14 @@ def test_profile_form_keeps_no_palette_choice_as_none():
 
 def _run_theme_js(cases: list) -> list:
     payload = [
-        {"config": c[0], "html": c[1], "storage": c[2], "click": c[3], "inputs": c[4] if len(c) == 6 else None}
+        {
+            "config": c[0],
+            "html": c[1],
+            "storage": c[2],
+            "click": c[3],
+            "inputs": c[4] if len(c) == 6 and isinstance(c[4], dict) else None,
+            "swatches": c[4] if len(c) == 6 and isinstance(c[4], list) else None,
+        }
         for c in cases
     ]
     result = subprocess.run(
@@ -238,3 +256,28 @@ def _run_theme_js(cases: list) -> list:
     )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run theme.js")
+def test_site_default_is_a_choice_and_marked_when_nothing_was_picked():
+    """main-review G3-7: once a palette was picked there was no way back to
+    following the site's, and the site palette's swatch showed as picked for
+    someone who never chose one. A "Site default" swatch (data-palette="")
+    stores no palette, and is the one marked when none was picked."""
+    swatches = ["", "django", "orange", "purple"]
+    # Swatches live in the user menu and the profile page, which load config.js.
+    anon = {"isAuthenticated": False, "userPalette": None, "colorPalette": "purple", "sitePalette": "purple"}
+    signed_in = {**anon, "isAuthenticated": True}
+    chose_orange = {**signed_in, "userPalette": "orange", "colorPalette": "orange"}
+    stored_orange = {"smallstack-palette": "orange", "smallstack-palette-chosen": "1"}
+    cases = [
+        # (config, <html> attrs, storage, click, swatches) -> (data-palette, stored palette, active swatches)
+        (anon, {"data-palette": "purple"}, {}, None, swatches, ["purple", None, [""]]),
+        (signed_in, {"data-palette": "purple"}, {}, None, swatches, ["purple", None, [""]]),
+        (chose_orange, {"data-palette": "orange"}, {}, None, swatches, ["orange", None, ["orange"]]),
+        (anon, {"data-palette": "orange"}, stored_orange, None, swatches, ["orange", "orange", ["orange"]]),
+        # Back to the site's palette: nothing stored, the site's palette shows.
+        (anon, {"data-palette": "orange"}, stored_orange, "", swatches, ["purple", None, [""]]),
+        (chose_orange, {"data-palette": "orange"}, {}, "", swatches, ["purple", None, [""]]),
+    ]
+    assert _run_theme_js(cases) == [want for *_, want in cases]

@@ -53,15 +53,28 @@ def _get_effective_palette(request: HttpRequest) -> str:
     """Resolve effective palette: user override > system default."""
     system_default = getattr(settings, "SMALLSTACK_COLOR_PALETTE", "django")
 
-    if request.user.is_authenticated:
+    # No request.user when the request failed before AuthenticationMiddleware ran
+    # (a Host not in ALLOWED_HOSTS: Django renders the 400 page from there).
+    user = getattr(request, "user", None)
+    if user is not None and user.is_authenticated:
         try:
-            user_palette = request.user.profile.color_palette
+            user_palette = user.profile.color_palette
             if user_palette:
                 return user_palette
         except Exception:
             pass
 
     return system_default
+
+
+def _get_chosen_palette(request: HttpRequest) -> str:
+    user = getattr(request, "user", None)
+    if user is not None and user.is_authenticated:
+        try:
+            return user.profile.color_palette or ""
+        except Exception:
+            return ""
+    return ""
 
 
 def _is_active(resolved_url: str, request_path: str) -> bool:
@@ -232,6 +245,10 @@ def branding(request: HttpRequest) -> dict[str, Any]:
         "sidebar_state_forced": sidebar_state_forced,
         "palettes": _load_palettes(),
         "color_palette": effective_palette,
+        # What the signed-in user picked ('' = follow the site's): marks the
+        # palette menus' swatch ("Site default" for ''). JS corrects it for a
+        # choice kept only in this browser.
+        "chosen_palette": _get_chosen_palette(request),
         "system_color_palette": system_palette,
         "brand": {
             "name": getattr(settings, "BRAND_NAME", "SmallStack"),

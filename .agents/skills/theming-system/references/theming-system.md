@@ -157,7 +157,7 @@ The effective palette is resolved differently on the server and client, but they
 
 1. `window.SMALLSTACK.userPalette` (set from server-resolved profile value)
 2. `localStorage('smallstack-palette')` (a choice made in this browser; stored only on a pick, with `smallstack-palette-chosen`)
-3. `window.SMALLSTACK.colorPalette` (system default from context), else the `data-palette` the server rendered on `<html>` (pages without `config.js`: sign-in, errors)
+3. `window.SMALLSTACK.sitePalette` (`data-site-palette`, the system default; `colorPalette` for a base template that doesn't pass it), else the `data-palette` the server rendered on `<html>` (pages without `config.js`: sign-in, errors)
 4. `"django"` (hardcoded fallback)
 
 For authenticated users, JS priority 1 (`userPalette`) is the server-resolved value, so server and client stay in sync. `theme.js` stores the palette only when someone picks one, so a change of `SMALLSTACK_COLOR_PALETTE` reaches everyone who hasn't. A `smallstack-palette` without `smallstack-palette-chosen` was written by 0.35.1 or earlier on page load, and `theme-init.js` drops it.
