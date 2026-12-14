@@ -2102,11 +2102,21 @@ class TestDailyTimelineTodayColoring:
         assert today_slot["status"] == "up"  # was "down" under the elapsed-time denominator
         assert today_slot["uptime"] == 100.0
 
-    def test_today_with_failures_still_degraded(self, db):
+    def test_today_with_failures_still_degraded(self, db, monkeypatch):
         # A real outage today (mixed ok/fail) must still read as degraded/down, not up.
+        # The clock is pinned to local noon: with the wall clock, a run in the
+        # first three minutes after local midnight put the failures on yesterday
+        # (correctly, by the timeline's local days) and today read "up" (G9-3).
+        from datetime import datetime, time
+
+        import django.utils.timezone as dj_timezone
+
+        noon = dj_timezone.make_aware(datetime.combine(localdate(), time(12)))
+        monkeypatch.setattr(dj_timezone, "now", lambda: noon)
+        monkeypatch.setattr(status_mod, "now", lambda: noon, raising=False)
         key = "sm_today_fail"
-        HeartbeatEpoch.objects.create(monitor_key=key, started_at=now() - timedelta(days=3))
-        base = now().replace(second=0, microsecond=0)
+        HeartbeatEpoch.objects.create(monitor_key=key, started_at=noon - timedelta(days=3))
+        base = noon
         Heartbeat.objects.create(monitor_key=key, timestamp=base, status="ok")
         for i in range(1, 4):
             Heartbeat.objects.create(monitor_key=key, timestamp=base - timedelta(minutes=i), status="fail")
