@@ -864,6 +864,10 @@ creates the same row as `create_metric` ([`sc-cli.md`](sc-cli.md)). `--user` is 
 is owned, and its form checks the owner can read the dataset.
 
 **Writing over REST: what replaces, what's final.**
+- **Empty rows close up on the page, not in storage.** Removing a card leaves the others where they
+  were stored; gridstack (`float: false`) packs cards up into empty rows, and so do the page's first
+  paint and `{% dashboard %}` embeds (`boards.packed_rows`, the same packing), so nothing jumps when
+  gridstack starts. The stored `y` stays as written until a layout save writes the packed one.
 - **A `layout` write replaces the whole list.** `PATCH …/boards/<id>/ {"layout": [...]}` keeps only
   the cells sent, so send every cell (read the board first, change it, send it all back). To change
   one card, use `dashboard_update_card` / `PATCH dashboards/api/boards/<slug>/cells/<id>/` (or

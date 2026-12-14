@@ -652,6 +652,41 @@ def board_attention(dashboard: Dashboard, request: HttpRequest, period: Optional
     }
 
 
+def packed_rows(cells: Any) -> dict[str, int]:
+    """``{cell id: row}``: where gridstack (``float: false``, dashboard.js) puts
+    each card once it starts, packing every card up into the empty rows above
+    it, in its own order (top row first, left to right; the first card to the
+    top). The page's first paint (a CSS grid, before gridstack's deferred
+    script) and an embed (no gridstack) place cards here, so a stored layout
+    with a gap — a card removed from the card menu leaves the rest as stored —
+    doesn't paint the gap and then jump (T1-1). The stored layout is unchanged."""
+
+    def place(c: dict[str, Any]) -> tuple[int, int, int, int]:
+        try:
+            return int(c.get("x", 0)), int(c.get("y", 0)), max(int(c.get("w", 3)), 1), max(int(c.get("h", 2)), 1)
+        except (TypeError, ValueError):
+            return 0, 0, 3, 2
+
+    # [x, y, w, h] per card, with its id; y is what packing changes.
+    nodes: list[tuple[str, list[int]]] = [(str(c.get("id")), list(place(c))) for c in cells if isinstance(c, dict)]
+    nodes.sort(key=lambda n: (n[1][1], n[1][0]))
+
+    def collides(me: list[int], y: int) -> bool:
+        x, _y, w, h = me
+        return any(
+            box is not me and x < box[0] + box[2] and box[0] < x + w and y < box[1] + box[3] and box[1] < y + h
+            for _id, box in nodes
+        )
+
+    for i, (_id, box) in enumerate(nodes):
+        while box[1] > 0:
+            up = 0 if i == 0 else box[1] - 1
+            if i != 0 and collides(box, up):
+                break
+            box[1] = up
+    return {cell_id: box[1] for cell_id, box in nodes}
+
+
 def board_embed(
     dashboard: Dashboard, request: HttpRequest, *, period: Optional[str] = None, lazy: bool = True
 ) -> dict[str, Any]:
@@ -666,11 +701,13 @@ def board_embed(
     cells = []
     from .components import widget_refused
 
-    for cell in sorted(
-        (c for c in dashboard.layout if isinstance(c, dict)), key=lambda c: (c.get("y", 0), c.get("x", 0))
-    ):
-        if dashboard.system_key and widget_refused(cell, request.user):
-            continue  # as the page does (T5-9)
+    shown = [
+        c
+        for c in dashboard.layout
+        if isinstance(c, dict) and not (dashboard.system_key and widget_refused(c, request.user))  # as the page (T5-9)
+    ]
+    rows = packed_rows(shown)  # no empty rows, as on the page (T1-1)
+    for cell in sorted(shown, key=lambda c: (rows.get(str(c.get("id")), 0), c.get("x", 0))):
         url = reverse("dashboards_cell", kwargs={"slug": dashboard.slug, "cell_id": cell["id"]})
         html: SafeString | None = None
         if not lazy:
@@ -680,7 +717,7 @@ def board_embed(
                 "id": cell["id"],
                 "type": cell.get("type"),
                 "x": int(cell.get("x", 0)),
-                "y": int(cell.get("y", 0)),
+                "y": rows.get(str(cell.get("id")), 0),
                 "w": int(cell.get("w", 3)),
                 "h": int(cell.get("h", 2)),
                 "url": f"{url}?period={period or 'all'}",

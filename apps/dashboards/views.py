@@ -81,6 +81,7 @@ from .boards import (
     keep_hidden_cells,
     layout_version,
     make_card_unique,
+    packed_rows,
     placement_counts,
     readable_definition,
     readable_ids,
@@ -722,6 +723,11 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
         # card by its own x/y on a wide grid, but stacks them in page order in one
         # column (a phone), and so does the CSS grid painted before it starts. Keyboard
         # and screen-reader order then follow what's on screen too.
+        # Rows packed as gridstack packs them (float: false): a stored gap (a card
+        # removed) isn't painted and then closed when gridstack starts (T1-1).
+        rows = packed_rows(cells)
+        for c in cells:
+            c["y"] = rows.get(str(c.get("id")), c.get("y", 0))
         cells.sort(key=lambda c: (c.get("y", 0), c.get("x", 0)))
         context.update(
             {
