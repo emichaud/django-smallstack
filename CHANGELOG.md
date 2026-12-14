@@ -79,6 +79,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **The topbar Menu closes on Escape (focus back on its button) and on a click outside**, like the other topbar dropdowns; without script it still opens and closes. Main review, G6-2.
 - **With the sidebar disabled, the admin top bar fits and its links stay reachable.** At 769–999 px a superuser's user menu (and Sign out) was off-screen and the site name 0 px wide; on a phone the main links were reachable nowhere. Such pages now get the public site's Menu below 1280 px: one shared `smallstack/includes/topbar_menu.html`, rendering the same items partial as the bar (`topbar_nav_items.html`; the public site's `website/includes/nav_links.html`), so the lists can't drift. Main review, G6-1.
 - **A page that turns the sidebar off with `{% block sidebar_state %}disabled{% endblock %}` gets the Menu too**, as navigation.md recommends; the topbar include couldn't see the block, so such a page lost its links on a phone and a superuser's user menu at 800 px. The Menu is now in every top bar and shown by CSS wherever `<body data-sidebar-state="disabled">`. Main review, G8-1.
+- **The keyboard focus ring is visible on the top bar in the light theme.** The global ring is `--primary`, which on a light theme is the bar itself (1.00:1); on the bar it is now the bar's text colour (≥ 4.5:1 on all 6 palettes, both themes), and the accent again inside the bar's dropdowns. Main review, G8-2.
 
 ## [0.35.1] - 2026-12-06
 

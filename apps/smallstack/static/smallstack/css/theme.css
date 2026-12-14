@@ -3762,6 +3762,18 @@ a.dashboard-widget.widget-status-down,
     outline-offset: 2px;
 }
 
+/* On the top bar the ring is the bar's text colour: --primary is the bar itself
+   on a light theme (1.00:1, invisible). --header-fg is >= 4.5:1 against the bar
+   on every palette and theme (test_topbar_contrast.py). Inside the bar's
+   dropdowns, on the card background, the ring is the accent again
+   (main-review G8-2). */
+.topbar :focus-visible {
+    outline-color: var(--header-fg);
+}
+.topbar :is(.user-dropdown, .apps-dropdown, .topbar-submenu, .topbar-menu-panel) :focus-visible {
+    outline-color: var(--primary);
+}
+
 /* Form fields suppress the native outline for aesthetics (see the :focus rules
    above), so re-add a keyboard ring via box-shadow. The transparent outline
    keeps a ring visible in Windows High Contrast / forced-colors mode, where
