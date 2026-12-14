@@ -434,3 +434,14 @@ def test_g4_2_the_web_decide_and_the_page_say_why(client, blind_approver_and_req
     assert BAR_REASON in page and 'value="approve"' not in page
     req.refresh_from_db()
     assert req.status == "pending"
+
+
+def test_g4_2_the_embedded_approval_card_says_why(rf, blind_approver_and_request):
+    from django.template import Context, Template
+
+    blind, req = blind_approver_and_request
+    request = rf.get("/")
+    request.user = blind
+    card = Template("{% load approvals_tags %}{% approval_card req %}")
+    html = card.render(Context({"req": req, "request": request}))
+    assert BAR_REASON in html and 'name="decision"' not in html

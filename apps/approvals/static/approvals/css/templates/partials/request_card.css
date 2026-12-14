@@ -20,6 +20,7 @@
 }
 .approval-embed-desc { margin: 0; font-size: 0.85rem; color: var(--body-quiet-color); }
 .approval-embed-outcome { font-size: 0.85rem; color: var(--body-quiet-color); }
+.approval-embed-refusal { margin: 0; font-size: 0.85rem; color: var(--body-quiet-color); }
 .approval-context-card {
     background: color-mix(in srgb, var(--body-fg) 4%, var(--card-bg));
     border: 1px solid var(--card-border); border-radius: var(--radius-sm, 6px);
