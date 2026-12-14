@@ -73,6 +73,7 @@ from .boards import (
     board_attention,
     board_cards,
     card_version,
+    cell_ends,
     cell_unreadable,
     cell_value,
     definition_unreadable,
@@ -82,6 +83,7 @@ from .boards import (
     make_card_unique,
     placement_counts,
     readable_definition,
+    readable_ids,
     readable_layout,
     render_cell,
     same_design,
@@ -706,6 +708,7 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
                     "metric_name": metric.name if metric is not None else "",
                     "metric_copyable": own_metric,
                     "linked": linked,
+                    "ends": cell_ends(cell, user),  # data-publish / data-listen (cell_links.html)
                     "saved_name": card.name if card is not None else "",
                     "saved_count": shown_on.get(card.key, 0) if card is not None else 0,
                     # "Make a unique copy" for a card other dashboards show too; "Give it
@@ -734,7 +737,7 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
         if can_edit:
             context["editor"] = self.editor(dashboard, user)
             # Said while arranging: a channel name with one end here is a broken click.
-            context["link_gaps"] = link_gaps(dashboard.layout, shown={str(c["id"]) for c in cells if c.get("id")})
+            context["link_gaps"] = link_gaps(dashboard.layout, shown=readable_ids(dashboard, user))
         return context
 
     @staticmethod

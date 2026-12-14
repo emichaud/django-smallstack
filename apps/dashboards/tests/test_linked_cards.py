@@ -241,9 +241,9 @@ def test_a_gap_between_cards_the_reader_cant_see_isnt_named():
     from apps.dashboards.components import link_gaps
 
     layout = [
-        {"id": "a", "title": "Hidden", "options": {"publish": "x"}},
-        {"id": "b", "title": "Seen", "options": {"listen": {"channel": "y"}}},
-        {"id": "c", "title": "Hidden too", "options": {"publish": "y"}},
+        {"id": "a", "type": "pie", "title": "Hidden", "options": {"publish": "x"}},
+        {"id": "b", "type": "metric", "title": "Seen", "options": {"listen": {"channel": "y"}}},
+        {"id": "c", "type": "pie", "title": "Hidden too", "options": {"publish": "y"}},
     ]
     assert link_gaps(layout, shown={"b"}) == []  # x's only end is hidden; y has both ends
     assert [g["names"] for g in link_gaps(layout)] == [["Hidden"]]

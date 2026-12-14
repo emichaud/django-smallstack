@@ -521,13 +521,17 @@
             var names = (t.options || []).map(function (s) { return s.name; });
             if (t.stylable) names.push("style", "thresholds");   // the shared styling (Style it)
             if (t.drillable) names.push("drilldown");            // Drill-down
-            if (t.needs_metric) names.push("publish", "listen");  // Linked cards
-            else if (t.publishes) names.push("publish");
+            // Linked cards: Send clicks to only on a design that can send (t.publishes,
+            // components.can_publish), so a pie switched to a single stat sets its
+            // channel aside rather than keeping one no field shows and Save refuses
+            // (T4-2). A card stored with one on such a design loses it the same way.
+            if (t.publishes) names.push("publish");
+            if (t.needs_metric) names.push("listen");
             Object.keys(options).forEach(function (k) { if (names.indexOf(k) < 0) { stash[k] = options[k]; delete options[k]; } });
             (t.options || []).forEach(function (spec) {
                 if (options[spec.name] == null && stashed(spec) != null) options[spec.name] = stashed(spec);
             });
-            ["style", "thresholds", "drilldown"].forEach(function (k) {
+            ["style", "thresholds", "drilldown", "publish", "listen"].forEach(function (k) {
                 if (names.indexOf(k) >= 0 && options[k] == null && stash[k] != null) options[k] = stash[k];
             });
             noOptions.hidden = !!(t.options || []).length;
@@ -750,7 +754,7 @@
                 writeLinks();
             };
             [lis, from, to].forEach(function (x) { x.addEventListener("change", sync); });
-            allColumns(function (cols) {
+            filterColumns(function (cols) {
                 mine = cols;
                 to.appendChild(el("option", { value: "" }, "The same name"));
                 cols.forEach(function (c) {
@@ -798,7 +802,10 @@
             if (!c) return [];
             var senders = reach(c.senders).length ? reach(c.senders) : c.senders;
             var seen = {};
-            return senders.map(function (s) { return s.column; }).filter(function (col) {
+            // A card that listens and sends passes on what it was sent too (s.also).
+            var cols = [];
+            senders.forEach(function (s) { cols.push(s.column); (s.also || []).forEach(function (c) { cols.push(c); }); });
+            return cols.filter(function (col) {
                 if (!col || seen[col]) return false;
                 seen[col] = true;
                 return true;
@@ -827,14 +834,16 @@
             if (!ch) return null;
             if (mineCol && !theirs) return ["warn", "Name their column too: on its own, this card's column matches nothing and isn't saved."];
             if (theirs && !mineCol) return ["warn", "Pick this card's column for “" + theirs + "”, or clear their column: a match needs both."];
-            if (theirs || !cols) return null;
+            if (!cols) return null;
             var have = {};
             cols.forEach(function (c) { have[c.name] = true; });
             var src = currentSource();
             var hasPeriod = !!src && src.caps.indexOf("date") >= 0;
-            var missing = sentColumns(ch).filter(function (c) { return !have[c] && !(c === "date" && hasPeriod); });
+            // Every column the slice carries but the one matched: a chained sender's too.
+            var missing = sentColumns(ch).filter(function (c) { return c !== theirs && !have[c] && !(c === "date" && hasPeriod); });
             if (!missing.length) return null;
-            return ["warn", "The sender filters " + missing.join(", ") + ", which this card's data doesn't have: match it to one of this card's columns."];
+            if (theirs) return ["warn", "The slice also filters " + missing.join(", ") + ", which this card's data can't filter: a click will show an error here."];
+            return ["warn", "The sender filters " + missing.join(", ") + ", which this card's data can't filter: match it to one of this card's columns."];
         }
 
         // -- Style it: the shared card styling (components.CARD_STYLE) ----------
@@ -1103,6 +1112,18 @@
             schemaFor(key, function (schema) {
                 fullSchema[key] = ((schema && schema.columns) || []).filter(function (c) { return !c.computed; });
                 done(fullSchema[key]);
+            });
+        }
+        // What a slice sent to this card can land on: the dataset's filters, not
+        // every column (a log line can't be filtered; listen.map refuses it, T2-5).
+        var filterSchema = {};
+        function filterColumns(done) {
+            var key = datasetKey();
+            if (!key) { done([]); return; }
+            if (filterSchema[key]) { done(filterSchema[key]); return; }
+            schemaFor(key, function (schema) {
+                filterSchema[key] = ((schema && schema.filters) || []).map(function (f) { return { name: f.name, label: f.label }; });
+                done(filterSchema[key]);
             });
         }
         function writeDrill() {

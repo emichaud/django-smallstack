@@ -50,9 +50,18 @@ from apps.datasets.core import GRAINS
 from apps.datasets.filter_tree import FILTER_TREE_TOOL_DOC
 from apps.smallstack.api import authenticate_api_request
 
-from .boards import CARD_ADD_KEYS, add_card, board_values, clear_picture, remove_card, set_picture, update_card
+from .boards import (
+    CARD_ADD_KEYS,
+    add_card,
+    board_values,
+    board_warnings,
+    clear_picture,
+    remove_card,
+    set_picture,
+    update_card,
+)
 from .comparison import compare_with_previous
-from .components import components_payload, link_warnings
+from .components import components_payload
 from .datasets import visible_entries
 from .entries import parse_entry, record_entry
 from .forms import readable_datasets
@@ -316,7 +325,7 @@ class BoardValuesApiView(_ApiView):
                 "period": period,
                 "url": dashboard.get_absolute_url(),
                 "cells": board_values(dashboard, request, period),
-                **({"warnings": warnings} if (warnings := link_warnings(dashboard.layout)) else {}),
+                **board_warnings(dashboard, request.user),
             }
         )
 

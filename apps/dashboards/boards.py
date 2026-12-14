@@ -34,10 +34,12 @@ from .components import (
     cell_source,
     cell_title,
     get_component_type,
+    heard_channel,
     inline_source,
     is_inline,
     link_warnings,
     listened_narrow,
+    sent_channel,
     source_rows_url,
 )
 from .forms import DashboardPictureForm
@@ -464,7 +466,7 @@ def update_card(dashboard: Dashboard, cell_id: str, changes: Any, user: Any = No
         "cell": readable_cell(fresh.cell(cell_id), user) if user is not None else fresh.cell(cell_id),
         "url": fresh.get_absolute_url(),
         "version": layout_version(fresh.layout),
-        **({"warnings": warnings} if (warnings := link_warnings(fresh.layout)) else {}),
+        **board_warnings(fresh, user),
     }
 
 
@@ -585,7 +587,7 @@ def add_card(dashboard: Dashboard, args: dict[str, Any], user: Any) -> dict[str,
         "url": fresh.get_absolute_url(),
         "cells": len(fresh.layout),
         "version": layout_version(fresh.layout),
-        **({"warnings": warnings} if (warnings := link_warnings(fresh.layout)) else {}),
+        **board_warnings(fresh, user),
     }
 
 
@@ -683,7 +685,7 @@ def board_embed(
                 "h": int(cell.get("h", 2)),
                 "url": f"{url}?period={period or 'all'}",
                 "html": html,
-                "options": cell.get("options") or {},  # publish / listen: linked cards (cards.js)
+                "ends": cell_ends(cell, request.user),  # publish / listen: linked cards (cards.js)
             }
         )
     return {
@@ -1181,6 +1183,32 @@ def make_card_unique(dashboard: Dashboard, cell_id: str, user: Any, *, copy_metr
         dashboard.layout = [fresh if c.get("id") == cell_id else c for c in dashboard.layout]
         dashboard.save(update_fields=["layout", "updated_at"])
     return {"metric": created.key if created is not None else ""}
+
+
+def readable_ids(dashboard: Dashboard, user: Any) -> set[str]:
+    """The ids of the cards *user* sees on *dashboard* and may read: the ones
+    a warning may name (T2-7)."""
+    return {str(c.get("id")) for c in visible_layout(dashboard, user) if not cell_unreadable(c, user)}
+
+
+def board_warnings(dashboard: Dashboard, user: Any = None) -> dict[str, Any]:
+    """``{"warnings": [...]}`` (or ``{}``): the dashboard's one-ended channels
+    (``components.link_warnings``), naming only cards *user* may read — a
+    card whose definition is hidden from them is still an end, never named
+    (T2-7). Without *user* (an in-process caller), every card is named."""
+    shown = readable_ids(dashboard, user) if user is not None else None
+    found = link_warnings(dashboard.layout, shown=shown)
+    return {"warnings": found} if found else {}
+
+
+def cell_ends(cell: dict[str, Any], user: Any) -> dict[str, str]:
+    """What the page writes on a card for cards.js: the channel its clicks
+    are sent to (only for a type that can send, ``sent_channel``) and the one
+    it listens to — neither for a card whose data *user* can't read, which
+    draws nothing to click and whose options stay hidden (T2-6, T2-7)."""
+    if cell_unreadable(cell, user):
+        return {"publish": "", "listen": ""}
+    return {"publish": sent_channel(cell), "listen": heard_channel(cell)}
 
 
 def visible_layout(dashboard: Dashboard, user: Any) -> list[dict[str, Any]]:
