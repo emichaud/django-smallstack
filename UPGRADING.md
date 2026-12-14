@@ -30,6 +30,11 @@ listed, no downstream migration is required.
   `smallstack_approvals 0003` cuts deliveries already stored the same way (one-way). Review the
   endpoints subscribed to `smallstack_approvals.*` or `*`: any staff account can create one, and
   until this release they received membership requests in full.
+- **Webhooks:** `access.review.signed` now carries only `{id, scope, period_start, period_end,
+  status, signed_at, "restricted": true}` in `data`. A GRC integration that read the signer, the
+  note or the counts from the event fetches `resource.url` (`/smallstack/api/access/reviews/<id>/`)
+  with a token whose owner holds `accounts.view_user`. `access 0012` cuts deliveries stored
+  before (one-way).
 
 ---
 
