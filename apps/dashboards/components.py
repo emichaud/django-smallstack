@@ -730,7 +730,7 @@ def problems_by_cell(raw: Any, problems: list[str], *, keep_original: bool = Fal
         if match:
             n = int(match.group(1))
             cell = cells[n] if n < len(cells) else None
-            cell_id = cell.get("id") if isinstance(cell, dict) else None
+            cell_id = cell_key(cell)
             text = "card" + problem[match.end() :]
         found.append((cell_id, text, problem))
     if keep_original:
@@ -818,6 +818,14 @@ def heard_channel(cell: Any) -> str:
     listen = options.get("listen") if isinstance(options, dict) else None
     channel = listen.get("channel") if isinstance(listen, dict) else None
     return channel if isinstance(channel, str) else ""
+
+
+def cell_key(cell: Any) -> Any:
+    """*cell*'s ``id`` for looking it up, or None when it has none or it can't
+    be one: an object or a list sent as an id crashed the lookups that run
+    before ``normalize_layout`` refuses it (G9-1)."""
+    cell_id = cell.get("id") if isinstance(cell, dict) else None
+    return cell_id if isinstance(cell_id, (str, int, float)) else None
 
 
 def drop_inert_publish(cell: Any) -> Any:
