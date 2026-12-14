@@ -425,3 +425,42 @@ def test_options_sent_as_a_json_string_merge_too_and_a_non_object_is_refused(res
     assert _cell("cmp", "r")["options"] == {"dimension": "path", "limit": 7}
     out = update_card(d, "r", {"options": "[1]"}, staff)
     assert "JSON object" in out.get("error", ""), out
+
+
+# -- round 6 (gate G7) ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sent",
+    ["", "[]", [], json.dumps(json.dumps({"style": {"format": "percent"}}))],
+    ids=["empty-text", "empty-list-text", "empty-list", "double-encoded"],
+)
+def test_a_saved_cards_options_that_arent_an_object_are_refused_and_nothing_is_written(rest, call, sent):
+    """G7-2: '', '[]' and [] wiped every option, and a double-encoded object
+    replaced them whole. Anything that isn't a JSON object after one decode is
+    refused; only options: null clears."""
+    opts = {"listen": {"channel": "g7"}, "style": {"format": "number"}}
+    card = Component(name="Stat", type="metric", **SRC, options=opts)
+    card.save()
+    url = f"/smallstack/api/dashboards/components/{card.pk}/"
+    resp = rest.patch(url, json.dumps({"options": sent}), "application/json")
+    assert resp.status_code == 400 and "JSON object" in json.dumps(resp.json()), resp.content.decode()[:300]
+    error, out = call("update_component", key=card.key, options=sent)
+    assert error and "JSON object" in json.dumps(out), out
+    card.refresh_from_db()
+    assert card.options == opts
+
+
+@pytest.mark.parametrize("bad", ['{"dimension": "method"}', ["a"], 5, "x"])
+def test_a_layout_write_with_a_card_whose_options_arent_an_object_is_refused_not_a_500(rest, call, bad):
+    """G7-3: a dataset card's non-object options crashed the layout check
+    (AttributeError: 500 over REST, an internal error over MCP)."""
+    d = Dashboard(name="Lay", slug="lay", layout=[])
+    d.save()
+    cell = {"id": "s", "type": "ranked", **SRC, "options": bad}
+    resp = rest.patch(f"/smallstack/api/dashboards/boards/{d.pk}/", json.dumps({"layout": [cell]}), "application/json")
+    assert resp.status_code == 400, resp.content.decode()[:300]
+    assert "layout[0].options: expected an object" in json.dumps(resp.json())
+    error, out = call("create_dashboard", name="Lay two", slug="lay-two", layout=[cell])
+    assert error and "layout[0].options: expected an object" in json.dumps(out), out
+    assert Dashboard.objects.get(slug="lay").layout == [] and not Dashboard.objects.filter(slug="lay-two").exists()

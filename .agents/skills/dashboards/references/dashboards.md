@@ -537,7 +537,10 @@ posting the definition: `dashboards/preview-rows/` (the modal fragment, with `na
   (`ComponentForm.merged_json_fields`). `PUT` sends the whole card, options included.
   Options sent as a JSON string (`"{\"limit\": 8}"`, as a form-encoded body or a client
   that stringifies sends them) are read as that object, on a saved card and on
-  `dashboard_update_card`; anything but a JSON object is refused.
+  `dashboard_update_card`; anything that isn't a JSON object after that one reading (`""`,
+  `[]`, a number, an object encoded twice) is refused and nothing is written. Only
+  `options: null` clears them. A layout write refuses such a card too
+  (`layout[n].options: expected an object`).
 
 `dashboards/card-preview/<pk>/` draws one saved card through `render_cell`, with the same access
 checks as a dashboard. The components page opens on the gallery (`ComponentCardsDisplay`, its

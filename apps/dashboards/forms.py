@@ -960,14 +960,15 @@ class ComponentForm(_OwnedForm):
     merged_json_fields = ("options",)
 
     def clean_options(self) -> Any:
-        options = self.cleaned_data.get("options") or {}
-        if isinstance(options, str):  # a JSON object sent as a string, double-encoded
-            try:
-                options = json.loads(options)
-            except ValueError:
-                pass
+        options = self.cleaned_data.get("options")
+        # The field has already read the JSON text once (a string sent over REST
+        # or MCP is that text). Whatever isn't an object now — a list, even an
+        # empty one, a number, text, an object encoded twice — is refused, not
+        # stored or taken as "no options" (G5-4, G7-2). Only null clears them.
+        sent_blank = self.instance.pk and self.data.get("options") == ""
+        if options is None and not sent_blank:
+            options = {}
         if not isinstance(options, dict):
-            # A list, a number or text would be stored as the card's options (G5-4).
             raise forms.ValidationError('Options must be a JSON object, e.g. {"limit": 8}.')
         if isinstance(options, dict):
             # An option set to null is removed, as on a dashboard card (G2-2).

@@ -626,8 +626,10 @@ def normalize_layout(raw: Any, *, owner_id: Any = None) -> tuple[list[dict[str, 
             elif cell["use_period"] is False:
                 c["use_period"] = False
 
-        options = cell.get("options") or {}
-        if not isinstance(options, dict):
+        options = cell.get("options")
+        if options is None:
+            options = {}
+        elif not isinstance(options, dict):  # "", [] too: never taken as "no options" (G7-3)
             problems.append(f"{where}.options: expected an object")
             options = {}
         # An option set to null is removed, never stored as null (G2-2), as
@@ -663,7 +665,9 @@ def normalize_layout(raw: Any, *, owner_id: Any = None) -> tuple[list[dict[str, 
                 # dataset's columns (the card saved, then drew "no access").
                 problems.append(f"{where}.dataset: No dataset named {cell['dataset']!r} is registered.")
             elif cell.get("dataset"):
-                source, source_problems = _source_problems(cell)
+                # With its options as checked above: a non-object crashed the
+                # source check (G7-3).
+                source, source_problems = _source_problems({**cell, "options": options})
                 problems.extend(f"{where}.{p}" for p in source_problems)
                 if source is not None:
                     c["dataset"] = source.dataset
@@ -1099,7 +1103,8 @@ def inline_source(cell: dict[str, Any], *, name: str = "") -> Optional["Metric"]
     if not name and not cell_title(cell):
         dfn = get_def(str(cell["dataset"]))  # untitled: named after its data, as a metric's card is after the metric
         name = str(getattr(dfn, "label", "") or "") if dfn is not None else ""
-    options: dict[str, Any] = cell.get("options") or {}
+    found = cell.get("options")
+    options: dict[str, Any] = found if isinstance(found, dict) else {}
     raw_style = options.get("style")
     style: dict[str, Any] = raw_style if isinstance(raw_style, dict) else {}
     thresholds = options.get("thresholds")
