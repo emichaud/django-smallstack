@@ -49,7 +49,12 @@ def on_publish_decision(req):
 > (`"apps.calendar.approvals.on_publish_decision"`) when import order is tricky.
 
 Other `@approval_kind` kwargs: `description`, `can_decide=fn(user, req)`
-(eligibility hook — **narrows only**, see below), `can_cancel=fn(user, req)`
+(eligibility hook — **narrows only**, see below), `decide_refusal=fn(user, req) -> str`
+(why `can_decide` refused, in words the person can act on: the request page
+and the embedded `{% approval_card %}` show it where the Decide buttons would
+be (a kind without the hook keeps the card as it was), and the web, REST and MCP decide
+return it instead of "not eligible"; never name what the person can't read;
+`permissions.decide_refusal(user, req)` reads it), `can_cancel=fn(user, req)`
 (narrows who may withdraw a pending request, ANDed with the default and
 failing closed; `access.review_remove` uses it so the account being removed
 can't cancel its own removal), `view_permission="app.codename"` (or a tuple, any one of them: the
@@ -155,11 +160,18 @@ the people who could decide it.
 
 | Kind | Filed by | Decided by | Expires | On approve |
 |---|---|---|---|---|
-| `access.membership` | the MCP tool `access_request_membership` | staff holding `accounts.change_user` (and every permission the group grants, to add), never the account itself | 3 days | `set_membership` in the approver's name |
+| `access.membership` | the MCP tool `access_request_membership` | staff holding `accounts.view_user` and `accounts.change_user` (and every permission the group grants, to add), never the account itself | 3 days | `set_membership` in the approver's name |
 | `access.review_remove` | an attester deciding *remove* on an access review | staff holding `accounts.change_user`, never the account itself | 14 days | the account is deactivated in the approver's name (tokens revoked, sessions ended) |
 
-Both are seen only by staff holding `accounts.view_user` or `change_user`, and
-canceled only by their requester or someone who could decide them.
+Besides their requester (and any assignee), an `access.membership` request is
+seen only by staff holding `accounts.view_user` (it says who joins which
+group); an `access.review_remove` by staff holding `accounts.view_user` or
+`change_user`. Both are canceled only by their requester or someone who could
+decide them. The view rule holds on every read surface, since they all go
+through `permissions.viewable_requests` / `can_view`: the console list, its
+filters and counts, the request page, the embedded card, REST, MCP, search, the
+approvals dataset and the dashboard widget. In-app notices already sent to
+someone who may no longer see one were redacted by migration `access 0011`.
 
 **Deactivating an account (`is_active=False`) removes approval authority
 everywhere, immediately.** This is enforced twice on purpose, because approvals

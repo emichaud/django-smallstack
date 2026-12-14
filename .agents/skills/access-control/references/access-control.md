@@ -568,10 +568,14 @@ access log) can't be approved (`approvals.name_moved_since`): reject it and
 file it again. Only that tool
 files the kind (it is registered with `remote_filing=False`, so the generic
 REST create endpoint and MCP `request_approval` refuse it). A person holding
-`accounts.view_user` and `accounts.change_user` decides it (the approver makes
-the write, so the approver needs the read bar; the requester only proposes) in the console (never the account it acts
-on, which also can't cancel it); only staff holding `accounts.view_user` or
-`change_user` see it, and its notices go to the people who could decide it; the card shows the account
+`accounts.view_user` and `accounts.change_user` decides it in the console
+(never the account it acts on, which also can't cancel it; the approver makes
+the write, so the approver needs the read bar, while the requester only
+proposes). Someone refused is told which of the two they lack, on the request
+page and by every decide surface (`decide_refusal`), without the account or
+the group; besides its requester, only staff holding `accounts.view_user` see
+it (on every approvals surface: the console, the request page, the embedded
+card, REST, MCP, search), and its notices go to the people who could decide it; the card shows the account
 and group the approval will change, read from the database, the reason and the
 agent that asked. Approving runs `set_membership` **in the
 approver's name**, recorded as `mcp:approval:<id>`; rejecting, canceling or

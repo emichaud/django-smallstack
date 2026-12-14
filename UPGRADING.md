@@ -31,6 +31,19 @@ Not released yet: this section takes the next version's number when it is cut. T
 - *Migration:* give the people who do this `accounts.change_user` (and the permissions their
   groups grant), or have a superuser do it.
 
+**Access writes and membership requests need `accounts.view_user`.**
+- *Who is affected:* a project with a role (a group, or direct permissions) holding
+  `accounts.change_user` but not `accounts.view_user`, or scripts whose token owner holds only
+  `auth.*_group`.
+- Changing membership (the Access pages, REST, `manage.py access grant`/`revoke`), deciding a
+  membership approval, and seeing one at all now need `accounts.view_user`, the read bar the
+  Access pages always asked. So do group writes (REST, the CLI, Django admin and Explorer). Such a
+  role loses sight of pending membership requests. Give it `accounts.view_user` (the shipped
+  *User manager* group has it) or add its people to *Access reviewer*.
+- *Migration:* `access 0010` gives old pending membership requests their group's id (one
+  whose group name has moved since is refused on approval instead); `access 0011` redacts the
+  in-app notices about membership requests that such a role already received.
+
 **Pending membership requests get their group's id.**
 - *Who is affected:* a project with `access.membership` approval requests still pending from v0.35.1
   or earlier (they named their group only by name).

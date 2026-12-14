@@ -102,3 +102,41 @@ def test_eligibility_simple_tags(requester, staff, sample_kind):
         user=staff, req=req,
     )
     assert out == "True|True"
+
+
+# --- the embed says why someone can't decide (main review G4-2) -----------------
+
+
+def test_approval_card_shows_the_kinds_decide_refusal(requester, staff, rf):
+    """A kind with a decide_refusal hook: where the buttons would be, the card
+    says why, in the hook's words, as the request page does."""
+    register_kind(
+        ApprovalKind(
+            key="test.worded",
+            can_decide=lambda user, req: False,
+            decide_refusal=lambda user, req: "Deciding these needs the finance.approve permission.",
+        )
+    )
+    try:
+        req = _file(requester, kind="test.worded")
+        request = rf.get("/")
+        request.user = staff
+        html = _render("{% approval_card req %}", req=req, request=request)
+        assert "Deciding these needs the finance.approve permission." in html
+        assert 'name="decision"' not in html
+    finally:
+        unregister("test.worded")
+
+
+def test_approval_card_without_a_hook_is_as_before(requester, staff, rf):
+    """A kind with no decide_refusal hook: no note, no buttons, as before."""
+    register_kind(ApprovalKind(key="test.silent", can_decide=lambda user, req: False))
+    try:
+        req = _file(requester, kind="test.silent")
+        request = rf.get("/")
+        request.user = staff
+        html = _render("{% approval_card req %}", req=req, request=request)
+        assert 'name="decision"' not in html and "approval-embed-refusal" not in html
+        assert "not eligible" not in html
+    finally:
+        unregister("test.silent")
