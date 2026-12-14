@@ -9,6 +9,11 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.36.1] - 2026-12-14
+
+### Upgrading from 0.36.0
+- No changes to a downstream build. If you removed a class from your header's nav (`templates/website/base.html`) to get `test_the_menu_has_the_bars_links` passing on 0.36.0, you can put it back.
+
 ### Fixed
 - **The topbar Menu and sidebar tests no longer fail on a project that adds a class to its header.** They found the bar, the Menu and the sidebar by exact markup (`<nav class="topbar-nav-auto"`), so a `templates/website/base.html` whose nav carried a class of its own failed `test_the_menu_has_the_bars_links` though the Menu worked. They now match the class as a token (`apps/smallstack/tests/html_support.py`). Reported from a downstream upgrade to 0.36.0.
 
@@ -4025,7 +4030,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.36.1...HEAD
+[0.36.1]: https://github.com/emichaud/django-smallstack/compare/v0.36.0...v0.36.1
 [0.36.0]: https://github.com/emichaud/django-smallstack/compare/v0.35.1...v0.36.0
 [0.35.1]: https://github.com/emichaud/django-smallstack/compare/v0.35.0...v0.35.1
 [0.35.0]: https://github.com/emichaud/django-smallstack/compare/v0.34.1...v0.35.0
