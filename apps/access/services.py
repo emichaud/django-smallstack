@@ -621,15 +621,59 @@ def _permission(name: str) -> Permission:
         raise GroupRefused(f"No permission {name!r} (app_label.codename).", 404) from exc
 
 
+GROUP_NAME_MAX = 150  # auth.Group.name
+
+
+def normalize_group_name(name: str) -> str:
+    """A group name as stored: NFC, without invisible format characters
+    (zero-width spaces and joiners), trimmed, every run of whitespace (a
+    non-breaking space included) one space."""
+    import unicodedata
+
+    text = unicodedata.normalize("NFC", name or "")
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    return " ".join(text.split())
+
+
+def group_name_key(name: str) -> str:
+    """What two group names must not share: the stored form, compatibility-
+    folded (fullwidth letters, decomposed accents) and casefolded (G9-7, G11-3)."""
+    import unicodedata
+
+    return unicodedata.normalize("NFKC", normalize_group_name(name)).casefold()
+
+
+def group_name_refusal(name: str, *, group: Group | None = None) -> str:
+    """Why ``name`` can't name a group (``group`` when renaming it), or "":
+    empty, longer than the column (SQLite would store it, Postgres refuses),
+    only digits (it would read as an id on REST and the CLI, which accept a
+    group by name or pk), or the name of another group, ignoring case (so
+    *Blog editors* and *blog editors* can't both exist)."""
+    if not name:
+        return "A group needs a name."
+    if len(name) > GROUP_NAME_MAX:
+        return f"A group name is at most {GROUP_NAME_MAX} characters (this one is {len(name)})."
+    if name.isdigit():
+        return f"{name!r} is only digits, which reads as a group id; add a word."
+    # Compared in Python: SQLite's iexact folds ASCII only, and lookalikes
+    # (non-breaking or doubled spaces, Unicode case) must collide too (G9-7).
+    key = group_name_key(name)
+    others = Group.objects.exclude(pk=group.pk) if group is not None else Group.objects.all()
+    taken = next((g for g in others.only("pk", "name") if group_name_key(g.name) == key), None)
+    if taken is not None:
+        same = taken.name == name
+        return f"A group named {taken.name!r} already exists." + ("" if same else " Names are matched ignoring case.")
+    return ""
+
+
 def create_group(name: str, *, actor: Any, source: str) -> Group:
     refusal = group_refusal(actor, action="create")
     if refusal:
         raise GroupRefused(refusal)
-    name = (name or "").strip()
-    if not name:
-        raise GroupRefused("A group needs a name.", 400)
-    if Group.objects.filter(name=name).exists():
-        raise GroupRefused(f"A group named {name!r} already exists.", 400)
+    name = normalize_group_name(name)
+    bad = group_name_refusal(name)
+    if bad:
+        raise GroupRefused(bad, 400)
     with acting_as(actor, source):
         return Group.objects.create(name=name)
 
@@ -639,13 +683,12 @@ def rename_group(group: Group, name: str, *, actor: Any, source: str) -> bool:
     refusal = group_refusal(actor, group, action="rename")
     if refusal:
         raise GroupRefused(refusal)
-    name = (name or "").strip()
-    if not name:
-        raise GroupRefused("A group needs a name.", 400)
+    name = normalize_group_name(name)
     if name == group.name:
         return False
-    if Group.objects.filter(name=name).exclude(pk=group.pk).exists():
-        raise GroupRefused(f"A group named {name!r} already exists.", 400)
+    bad = group_name_refusal(name, group=group)
+    if bad:
+        raise GroupRefused(bad, 400)
     with acting_as(actor, source):
         group.name = name
         group.save(update_fields=["name"])
@@ -777,14 +820,25 @@ def set_directory_role(group: Group, role: str, *, staff: bool = False, actor: A
         raise GroupRefused(str(exc), 400) from exc
     staff = bool(role) and staff
     if role:
-        taken = directory_groups().get(role)
-        if taken is not None and taken.group_id != group.pk:
-            raise GroupRefused(f"Role {role!r} already belongs to group {taken.group.name!r}.", 400)
+        # Matched ignoring case (T6-6): Blog.Editors on one group and blog.editors
+        # on another would let a directory's casing pick the group.
+        key = role.casefold()
+        taken = next(
+            (m for value, m in directory_groups().items() if value.casefold() == key and m.group_id != group.pk), None
+        )
+        if taken is not None:
+            same = taken.directory_role == role
+            raise GroupRefused(
+                f"Role {role!r} already belongs to group {taken.group.name!r}."
+                + ("" if same else " Role keys are matched ignoring case."),
+                400,
+            )
         for value, owner, how in role_claims():
-            if value == role and owner != group.name:
+            if value.casefold() == key and owner != group.name:
                 # One value, one group (T2-1): an accepts= alias counts as much as a directory_role.
                 raise GroupRefused(
-                    f"Role {role!r} is already {how} in code by group {owner!r}; one role value means one group.",
+                    f"Role {role!r} is already {how} in code by group {owner!r}; one role value means one group"
+                    + ("." if value == role else " (role keys are matched ignoring case)."),
                     400,
                 )
     managed = managed_for(group)

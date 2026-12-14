@@ -110,11 +110,27 @@ def _check_role_unique(name: str, roles: Iterable[str]) -> None:
     an ``accepts`` alias: the sync couldn't tell which the directory meant.
     Checked against every claim made so far (declarations and overlays,
     declared or not); the system check ``access.E001`` and the sign-in look
-    again once everything is registered."""
-    wanted = set(roles)
+    again once everything is registered.
+
+    Compared ignoring case (G9-3): ``Blog.Editors`` and ``blog.editors`` on two
+    groups would let a directory's casing pick the group."""
+    wanted = {r.casefold() for r in roles}
     for value, group, how in role_claims():
-        if group != name and value in wanted:
-            raise ValueError(f"directory_role {value!r} is already {how} by group {group!r}.")
+        if group != name and value.casefold() in wanted:
+            raise ValueError(
+                f"directory_role {value!r} is already {how} by group {group!r} (role keys are matched ignoring case)."
+            )
+
+
+def _check_name_unique(name: str) -> None:
+    """Two declarations whose names differ only by case or spacing would be
+    two groups to the sync but one to anyone reading them (G9-3)."""
+    from .services import group_name_key
+
+    key = group_name_key(name)
+    for other in _groups:
+        if other != name and group_name_key(other) == key:
+            raise ValueError(f"Group {name!r} differs from the declared group {other!r} only by case or spacing.")
 
 
 def register_group(
@@ -141,6 +157,7 @@ def register_group(
     ``SMALLSTACK_DIRECTORY_ROLE_MAP``, which rewrites a value for everything."""
     role = validate_directory_role(directory_role)
     aliases = _validate_accepts(role, accepts)
+    _check_name_unique(name)
     _check_role_unique(name, (role, *aliases) if role else ())
     spec = GroupSpec(
         name=name,
@@ -251,7 +268,7 @@ def sync_groups(*, source: str = "migrate") -> dict[str, Any]:
         logger.warning("access: map_directory_role(%r, …) names a group no declaration matches", name)
     with acting_as(None, source):
         for spec in declared_groups():
-            group, created = Group.objects.get_or_create(name=spec.name)
+            group, created = _declared_group(spec.name)
             managed, _ = ManagedGroup.objects.get_or_create(group=group)
             perms, missing = resolve_permissions(spec.permissions)
             if missing:
@@ -280,6 +297,25 @@ def sync_groups(*, source: str = "migrate") -> dict[str, Any]:
             managed.save()
             (summary["created"] if created else summary["updated"]).append(spec.name)
     return summary
+
+
+def _declared_group(name: str) -> tuple[Group, bool]:
+    """The group a declaration names: by exact name, else one whose name
+    differs only by case or spacing (renamed to the declared spelling, so two
+    groups never differ only by case; G9-3), else a new one."""
+    from .services import group_name_key
+
+    group = Group.objects.filter(name=name).first()
+    if group is not None:
+        return group, False
+    key = group_name_key(name)
+    lookalike = next((g for g in Group.objects.only("pk", "name") if group_name_key(g.name) == key), None)
+    if lookalike is not None:
+        logger.warning("access: group %r is renamed %r to match its declaration", lookalike.name, name)
+        lookalike.name = name
+        lookalike.save(update_fields=["name"])
+        return lookalike, False
+    return Group.objects.create(name=name), True
 
 
 def _take_role(role: str, declared: Group, summary: dict[str, Any]) -> bool:

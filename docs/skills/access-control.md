@@ -282,7 +282,16 @@ group a permission or take one off it**, the actor must hold it themselves —
 the same subset rule as adding a member, so nobody changes what a group grants
 beyond what they have (the picker only offers what the viewer holds; a
 superuser holds all). Django admin's group form keeps the same rule
-(`apps.access.group_forms.GroupRulesForm`). A group
+(`apps.access.group_forms.GroupRulesForm`). **Group names**
+(`services.group_name_refusal`, on every surface and in admin's form) are at
+most 150 characters, never only digits (REST and the CLI take a group by name
+or id), and unique after `services.group_name_key`: invisible characters
+dropped, whitespace collapsed, compatibility-folded and casefolded, so
+*Blog editors*, *BLOG  editors* and *Ｂlog editors* are one name. Role keys a
+page sets are unique ignoring case too, and `register_group` refuses a name or
+role key that differs from another declaration's only by case (a `ValueError`
+at import). A declaration naming a group that exists under another case or
+spacing adopts it and renames it to the declared spelling. A group
 **declared in code** can't be renamed or deleted on the page (the sync would
 make it again; change `groups.py`), though its permissions can, shown as
 drift. A **directory-managed** group changes nowhere but its declaration and
@@ -524,7 +533,10 @@ callers holding `accounts.view_user` (hidden from, and refusing with
 `forbidden`, anyone else),
 `access_explain_user`, `access_check_permission`, `access_findings`, and one write tool that only
 *proposes*: `access_request_membership(username, group, member, reason)` files
-an `access.membership` approval (`apps/access/approvals.py`). Only that tool
+an `access.membership` approval (`apps/access/approvals.py`). The request
+keeps the group by id (`context.group_id`), so a rename, or a new group taking
+the old name, doesn't change what it would do; any rename retitles the pending
+requests (`approvals.retitle_pending`, from the Group signal). Only that tool
 files the kind (it is registered with `remote_filing=False`, so the generic
 REST create endpoint and MCP `request_approval` refuse it). A person holding
 `accounts.change_user` decides it in the console (never the account it acts

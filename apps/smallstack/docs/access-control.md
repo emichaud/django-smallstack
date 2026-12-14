@@ -108,7 +108,10 @@ group's page. On its page:
   holds them all).
 - **Rename** or **Delete** the group (`auth.change_group`,
   `auth.delete_group`). Deleting takes what it granted from its members; their
-  accounts stay.
+  accounts stay. A name is at most 150 characters, isn't only digits, and can't
+  match another group's ignoring case and spacing (*Blog editors* and
+  *blog  editors* are the same name). Renaming updates the title of any
+  membership request still waiting on the group.
 
 A group **declared in code** (an app's `groups.py`, including the six
 SmallStack ships: **Access reviewer**, **Access attester**, **User manager**,

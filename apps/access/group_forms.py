@@ -6,8 +6,9 @@ any permission, so an editor could hand their own group what they don't hold.
 Here the list offers what ``user`` holds (and what the group already grants, so
 it can be read), and adding or removing a permission ``user`` doesn't hold is
 refused, as :func:`apps.access.services.set_group_permission` does (a superuser
-holds all). A group declared in code keeps its name (the sync would make it
-again).
+holds all). The name takes :func:`apps.access.services.group_name_refusal`
+(unique ignoring case, at most 150 characters, not only digits; G9-2), and a
+group declared in code keeps its name (the sync would make it again).
 
 Without a ``user`` it fails closed: nothing changes."""
 
@@ -40,6 +41,15 @@ class GroupRulesForm(forms.ModelForm):
             name = self.fields["name"]
             name.disabled = True
             name.help_text = "Declared in code (groups.py): the sync would make it again under its declared name."
+
+    def clean_name(self) -> str:
+        name = services.normalize_group_name(self.cleaned_data.get("name") or "")
+        if self.instance.pk and name == self.instance.name:
+            return name
+        refusal = services.group_name_refusal(name, group=self.instance if self.instance.pk else None)
+        if refusal:
+            raise forms.ValidationError(refusal)
+        return name
 
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean() or {}
