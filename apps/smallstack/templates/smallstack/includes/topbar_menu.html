@@ -12,7 +12,7 @@ one the bar's nav renders, so the two lists can't drift apart.
     </summary>
     <nav class="topbar-menu-panel" aria-label="Main navigation">
         <ul class="topbar-menu-list">
-            {% include links_template %}
+            {% include links_template with in_menu=True %}
         </ul>
     </nav>
 </details>

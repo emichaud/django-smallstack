@@ -9,8 +9,8 @@
         </button>
         {% endif %}
         {% endblock %}
-        {# With the sidebar disabled there is nothing to fall back on: the Menu (shown below 1280px by theme.css). #}
-        {% if not smallstack_sidebar_enabled or sidebar_state == "disabled" %}{% include "smallstack/includes/topbar_menu.html" with links_template="smallstack/includes/topbar_nav_items.html" %}{% endif %}
+        {# The Menu for a page with no sidebar to fall back on. Always rendered: theme.css shows it below 1280px only when <body data-sidebar-state="disabled">, however the sidebar was turned off (the setting, a view, or {% block sidebar_state %}), which this include can't see. #}
+        {% include "smallstack/includes/topbar_menu.html" with links_template="smallstack/includes/topbar_nav_items.html" %}
         <!-- Site logo (text only) -->
         <a href="{% url 'website:home' %}" class="site-logo">
             {% include "smallstack/includes/brand_wordmark.html" %}

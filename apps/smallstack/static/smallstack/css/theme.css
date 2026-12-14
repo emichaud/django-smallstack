@@ -1005,12 +1005,19 @@ a.topbar-nav-link.active::after {
 .topbar-menu-list a.topbar-nav-link.active::after {
     display: none;
 }
-/* A group (Dashboards, Resources, Admin) opens in place, below its name. */
-.topbar-menu-list button.topbar-nav-link {
-    display: flex;
-    justify-content: space-between;
-    width: 100%;
-    text-align: left;
+/* A group (Dashboards, Resources, Admin) is a label over its links, always
+   open: no script needed (main-review G8-3). */
+.topbar-menu-group-label {
+    display: block;
+    padding: 12px 16px 4px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--body-quiet-color);
+}
+.topbar-menu-list .topbar-menu-group .topbar-submenu {
+    display: block;
 }
 .topbar-menu-list .topbar-submenu {
     position: static;
@@ -1025,10 +1032,10 @@ a.topbar-nav-link.active::after {
     overflow-y: auto;
 }
 @media (max-width: 1279px) {
-    .topbar-menu {
+    body[data-sidebar-state="disabled"] .topbar-menu {
         display: block;
     }
-    .topbar:has(.topbar-menu) .topbar-nav-auto {
+    body[data-sidebar-state="disabled"] .topbar:has(.topbar-menu) .topbar-nav-auto {
         display: none !important;
     }
 }
@@ -3760,6 +3767,18 @@ a.dashboard-widget.widget-status-down,
 :focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
+}
+
+/* On the top bar the ring is the bar's text colour: --primary is the bar itself
+   on a light theme (1.00:1, invisible). --header-fg is >= 4.5:1 against the bar
+   on every palette and theme (test_topbar_contrast.py). Inside the bar's
+   dropdowns, on the card background, the ring is the accent again
+   (main-review G8-2). */
+.topbar :focus-visible {
+    outline-color: var(--header-fg);
+}
+.topbar :is(.user-dropdown, .apps-dropdown, .topbar-submenu, .topbar-menu-panel) :focus-visible {
+    outline-color: var(--primary);
 }
 
 /* Form fields suppress the native outline for aesthetics (see the :focus rules

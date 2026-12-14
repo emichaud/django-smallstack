@@ -72,3 +72,31 @@ def test_light_sign_up_is_the_bar_inverted() -> None:
     assert rule, "no light-theme Sign Up rule"
     assert "background-color: var(--header-fg)" in rule.group(1)
     assert "color: var(--header-bg)" in rule.group(1)
+
+
+def _dark_tokens(palette: str) -> dict[str, str]:
+    core = (CSS / "core.css").read_text()
+    pal = (CSS / "palettes.css").read_text()
+    tokens = _block(core, ":root")
+    tokens.update(_block(core, '[data-theme="dark"]'))
+    tokens.update(_block(pal, f'html[data-palette="{palette}"]'))
+    tokens.update(_block(pal, f'html[data-palette="{palette}"][data-theme="dark"]'))
+    return tokens
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("palette", PALETTES)
+def test_the_focus_ring_on_the_bar_is_visible(palette, theme) -> None:
+    """G8-2: the global ring is --primary, which on a light theme is the bar
+    itself (1.00:1). On the bar it is the bar's text colour (>= 3:1, WCAG 1.4.11);
+    inside the bar's dropdowns, on the card background, it stays the accent."""
+    css = (CSS / "theme.css").read_text()
+    assert re.search(r"\.topbar :focus-visible\s*\{\s*outline-color: var\(--header-fg\);", css)
+    assert re.search(
+        r"\.topbar :is\(\.user-dropdown, \.apps-dropdown, \.topbar-submenu, \.topbar-menu-panel\) :focus-visible\s*\{"
+        r"\s*outline-color: var\(--primary\);",
+        css,
+    )
+    t = _light_tokens(palette) if theme == "light" else _dark_tokens(palette)
+    ring, bar = _resolve(t, t["--header-fg"]), _resolve(t, t["--header-bg"])
+    assert _ratio(ring, bar) >= 3, (palette, theme, ring, bar, round(_ratio(ring, bar), 2))

@@ -160,7 +160,7 @@ Longest matching URL wins:
 - Hidden on mobile (below 768px)
 - The current page's link (class `active`) also carries `aria-current="page"`, in the bar, its menus, the sidebar and the public header
 - The site name is never hidden: it ends in an ellipsis when it doesn't fit (a long `BRAND_NAME`, a phone). On phones (≤560px) a signed-in visitor's light/dark switch is in the user menu only, and the apps menu is left to the sidebar
-- A bar with no sidebar to fall back on — the public site (`templates/website/base.html`) and admin pages with the sidebar disabled — moves its links into a **Menu** below 1280px, phones included: `smallstack/includes/topbar_menu.html` (`<details class="topbar-menu">`; Escape and a click outside close it), included with `links_template`, the same `<li>` partial the bar renders (`website/includes/nav_links.html`, `smallstack/includes/topbar_nav_items.html`)
+- A bar with no sidebar to fall back on — the public site (`templates/website/base.html`) and admin pages with the sidebar disabled, however it was turned off (`SMALLSTACK_SIDEBAR_ENABLED=False`, a view, or `{% block sidebar_state %}disabled{% endblock %}`: the Menu is in every top bar, and CSS shows it on `body[data-sidebar-state="disabled"]`) — moves its links into a **Menu** below 1280px, phones included: `smallstack/includes/topbar_menu.html` (`<details class="topbar-menu">`; Escape and a click outside close it), included with `links_template`, the same `<li>` partial the bar renders (`website/includes/nav_links.html`, `smallstack/includes/topbar_nav_items.html`); in the Menu a group (Dashboards, Resources, Admin) is a label over its links, always open, so the Menu works without JavaScript
 
 ## Template Blocks
 
