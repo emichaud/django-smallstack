@@ -53,9 +53,12 @@ def _get_effective_palette(request: HttpRequest) -> str:
     """Resolve effective palette: user override > system default."""
     system_default = getattr(settings, "SMALLSTACK_COLOR_PALETTE", "django")
 
-    if request.user.is_authenticated:
+    # No request.user when the request failed before AuthenticationMiddleware ran
+    # (a Host not in ALLOWED_HOSTS: Django renders the 400 page from there).
+    user = getattr(request, "user", None)
+    if user is not None and user.is_authenticated:
         try:
-            user_palette = request.user.profile.color_palette
+            user_palette = user.profile.color_palette
             if user_palette:
                 return user_palette
         except Exception:
