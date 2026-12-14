@@ -172,12 +172,27 @@ def _group_members_removed(sender: Any, instance: Group, **kwargs: Any) -> None:
     each account's removal while the members can still be read."""
     for user in instance.user_set.all():
         record(Kind.GROUP_REMOVED, subject=user, group=None, group_label=instance.name, detail={"group_deleted": True})
+    # What the group was, for the group_deleted record (its rows are gone by post_delete).
+    from .models import ManagedGroup
+
+    managed = ManagedGroup.objects.filter(group=instance).first()
+    instance._access_deleted = {  # type: ignore[attr-defined]
+        "permissions": sorted(
+            f"{p.content_type.app_label}.{p.codename}" for p in instance.permissions.select_related("content_type")
+        ),
+        "directory_role": (managed.directory_role or "") if managed else "",
+        "members": instance.user_set.count(),
+    }
 
 
 @receiver(post_delete, sender=Group, dispatch_uid="access_group_deleted")
 def _group_deleted(sender: Any, instance: Group, **kwargs: Any) -> None:
+    was = getattr(instance, "_access_deleted", {})
     record(
-        Kind.GROUP_DELETED, group=None, group_label=instance.name, detail={"group": instance.name, "pk": instance.pk}
+        Kind.GROUP_DELETED,
+        group=None,
+        group_label=instance.name,
+        detail={"group": instance.name, "pk": instance.pk, **was},
     )
 
 

@@ -343,6 +343,9 @@ def changes_sheet(start: datetime, end: datetime, scope: str) -> Sheet:
                 "permission": e.permission,
                 "source": e.source,
                 "request_id": e.request_id,
+                # What a row alone doesn't say: a rename's old name, a role's from/to and staff flag,
+                # what a deleted group granted.
+                "detail": json.dumps(e.detail, sort_keys=True, default=str) if e.detail else "",
             }
         )
     return Sheet(
@@ -351,7 +354,7 @@ def changes_sheet(start: datetime, end: datetime, scope: str) -> Sheet:
         "Every change to access in the period, with who made it and from where. "
         "Grants with no actor came from a shell or a script; a local change to a directory-managed group is one "
         "the directory will undo.",
-        ("at", "kind", "grant", "actor", "subject", "group", "permission", "source", "request_id"),
+        ("at", "kind", "grant", "actor", "subject", "group", "permission", "source", "request_id", "detail"),
         rows,
         {
             "changes": len(rows),
