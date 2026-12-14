@@ -97,10 +97,12 @@ from .boards import (
 from .comparison import compare_with_previous
 from .components import (
     SOURCE_KEYS,
+    card_name,
     cell_source,
     channel_directory,
     component_types,
     describe_types,
+    drop_inert_publish,
     get_component_type,
     is_inline,
     link_gaps,
@@ -781,7 +783,7 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
             "widgets": widget_choices() if getattr(user, "is_staff", False) else [],
             # The channels this dashboard's cards use, for the Add card dialog's suggestions.
             "channels": channel_directory(
-                (str(c.get("title") or c.get("name") or c.get("id")), c, True)
+                (card_name(c), c, True)
                 for c in readable_layout(visible_layout(dashboard, user), user)
                 if isinstance(c, dict)
             ),
@@ -2207,13 +2209,28 @@ class DashboardDuplicateMixin(_DuplicateMixin):
     def get_initial(self) -> dict[str, Any]:
         initial = super().get_initial()
         if initial.get("layout"):
-            initial["layout"], changed, dropped = _layout_for(self.request.user, initial["layout"])
-            if changed or dropped:
+            user = self.request.user
+            # What the person sees of the original, as the board page shows it: on a
+            # system board, not the widgets hidden from them (T5-9).
+            original = Dashboard.objects.filter(slug=self.request.GET.get("from", "").strip()).first()
+            seen = visible_layout(original, user) if original is not None else initial["layout"]
+            # A card whose data they can't open is left out: the page shows them only
+            # its place and title, and a copy of theirs couldn't draw it anyway
+            # ("would draw data you can't open"). Its definition — filter values,
+            # channels — never reaches the create page's hidden layout (G1-1, G1-2).
+            readable = [c for c in seen if not cell_unreadable(c, user)]
+            unreadable = len(seen) - len(readable)
+            # A publish a card can't send (stored before that rule) isn't copied (G1-2).
+            readable = [drop_inert_publish(c) for c in readable]
+            initial["layout"], changed, dropped = _layout_for(user, readable)
+            if changed or dropped or unreadable:
                 said = []
                 if changed:
                     said.append(f"{changed} card(s) over someone else's personal metric now filter its data themselves")
                 if dropped:
                     said.append(f"{dropped} card(s) over a metric you can't use were left out")
+                if unreadable:
+                    said.append(f"{unreadable} card(s) whose data you can't open were left out")
                 messages.info(self.request, "; ".join(said) + ".")
         return initial
 

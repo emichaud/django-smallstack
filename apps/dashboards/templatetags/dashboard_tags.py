@@ -514,15 +514,11 @@ def _channels_for(user: Any, component: Any, dashboard: Any, cell_id: str) -> li
     """The channels on the dashboards and saved cards *user* can see, for the
     builder's Linked cards block (``components.channel_directory``)."""
     from ..boards import definition_unreadable
-    from ..components import channel_directory, get_component_type
+    from ..components import card_name, channel_directory
     from ..models import Component, Dashboard
 
     editing = component.key if getattr(component, "pk", None) else ""
     board_pk = getattr(dashboard, "pk", None)
-
-    def name_of(cell: dict[str, Any]) -> str:
-        ct = get_component_type(str(cell.get("type", "")))
-        return str(cell.get("title") or cell.get("name") or (ct.label if ct else "") or "A card")
 
     cards: list[tuple[str, dict[str, Any], bool]] = []
     for board in Dashboard.objects.visible_to(user).active().only("pk", "layout"):
@@ -534,7 +530,7 @@ def _channels_for(user: Any, component: Any, dashboard: Any, cell_id: str) -> li
                 continue
             if definition_unreadable(cell, user):
                 continue  # what it sends would name a column of data they can't read
-            cards.append((name_of(cell), cell, here))
+            cards.append((card_name(cell), cell, here))
     for saved in Component.objects.visible_to(user).active():
         if saved.key != editing and not definition_unreadable(saved, user):
             cards.append((saved.name, saved.as_cell(), False))

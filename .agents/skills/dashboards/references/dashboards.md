@@ -81,8 +81,12 @@ playlists, reports, goal lists) has `tags` and `archived_at`.
   fields and tags, the name "… (copy)", visibility personal, nothing saved until Save. The
   original is untouched. `MetricCreateMixin.COPIED` and each `*DuplicateMixin.duplicate_fields`
   say what's carried over (a dashboard's cards ride in the create page's hidden `layout`
-  field, and its miniature shows them). Over REST or MCP a duplicate is a get followed by
-  a create.
+  field, and its miniature shows them). A dashboard's copy holds only the cards the person
+  can read, as the board page shows them: a card whose data they can't open is left out
+  (its definition never reaches the page), and so are a system board's widgets hidden from
+  them; a publish a card can't send isn't copied; a message says what was left out. A
+  copied layout the save refuses says why above the form. Over REST or MCP a duplicate is
+  a get followed by a create.
 
 **Finding by tag.** `models.tag_cloud(*querysets, current=)` is the tags in use with their row
 counts (any case counted together, the 30 most used, the current one always kept). The
@@ -380,12 +384,16 @@ A channel with only one end on the dashboard (published and never heard, or hear
   card dialog, `dashboard_update_card`, a layout write, a saved card's own edit) drops
   the publish it carries over instead of refusing the edit
   (`components.drop_carried_publish`); so does switching a sending pie to one of those
-  designs. A publish the write *adds*, or a channel it changes, is refused. App defaults
+  designs. A retitle or rename keeps it on every surface (the builder never sends it, and
+  that alone isn't a change). Placing a saved card stored with one, and duplicating a
+  dashboard, leave it out of the copy (`components.drop_inert_publish`). A publish the write *adds*, or a channel it changes, is refused. App defaults
   (`Defaults`) are a new write: one that ships such a publish syncs as `error` until the
   app drops it.
 - **The builder suggests and checks names.** Its data carries `channels`
   (`components.channel_directory` over the dashboards and saved cards the person can
-  read): each channel's senders, with the column each sends
+  read; each card named by `components.card_name`: its title, a saved card's name, or
+  "Pie chart (p1)" for an untitled one, as the arrange list and `warnings` name it): each
+  channel's senders, with the column each sends
   (`components.sent_column`: a calendar's `date`, a grouping card's `dimension`, else
   its period column) plus, for a card that listens and sends, `also`: the columns it
   passes on from what it was sent (after its `map`), and its listeners. The Listen and
