@@ -92,25 +92,37 @@ def proposal(req: Any) -> dict[str, Any]:
     }
 
 
+def name_events_since(since: Any) -> Any:
+    """The access-log events that move a group name, since ``since``: a group
+    renamed, created or deleted. Shared with migration ``access 0010``."""
+    from .models import AccessEvent
+
+    kinds = [AccessEvent.Kind.GROUP_RENAMED, AccessEvent.Kind.GROUP_CREATED, AccessEvent.Kind.GROUP_DELETED]
+    return AccessEvent.objects.filter(kind__in=kinds, at__gte=since).order_by("at", "pk")
+
+
 def name_moved_since(name: str, since: Any) -> str:
     """How the group name ``name`` changed hands since ``since``, or "": a
-    group renamed away from it, or a group created with it (the access log
-    records both on every surface). A request filed before requests carried a
-    group id can't follow such a change, so it's refused, not guessed (T4-1)."""
+    group renamed away from it or into it, created with it, or deleted under
+    it (the access log records each on every surface). A request filed before
+    requests carried a group id knows its group only by name, so after any of
+    these the group now holding the name may not be the one it was filed for
+    (G1-5: the original deleted, another renamed into the name). It's refused,
+    not guessed (T4-1)."""
     from .models import AccessEvent
 
     if not name:
         return ""
-    renamed = (
-        AccessEvent.objects.filter(kind=AccessEvent.Kind.GROUP_RENAMED, at__gte=since, detail__from=name)
-        .order_by("at")
-        .first()
-    )
-    if renamed is not None:
-        return f"the group {name!r} was renamed {str((renamed.detail or {}).get('to', ''))!r}"
-    created = AccessEvent.objects.filter(kind=AccessEvent.Kind.GROUP_CREATED, at__gte=since, group_label=name).first()
-    if created is not None:
-        return f"a group named {name!r} was created"
+    for event in name_events_since(since):
+        detail = event.detail or {}
+        if event.kind == AccessEvent.Kind.GROUP_RENAMED:
+            if detail.get("from") == name:
+                return f"the group {name!r} was renamed {str(detail.get('to', ''))!r}"
+            if detail.get("to") == name:
+                return f"the group {str(detail.get('from', ''))!r} was renamed {name!r}"
+        elif event.group_label == name or detail.get("group") == name:
+            how = "created" if event.kind == AccessEvent.Kind.GROUP_CREATED else "deleted"
+            return f"a group named {name!r} was {how}"
     return ""
 
 

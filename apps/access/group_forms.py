@@ -4,6 +4,8 @@ rules on a ModelForm over ``auth.Group``, given the ``user`` filling it in.
 - **Permissions:** the list offers what ``user`` holds (and what the group
   already grants, so it can be read); adding or removing one ``user`` doesn't
   hold is refused, as on the Access pages (a superuser holds all).
+- **Read bar:** ``user`` must read access (``accounts.view_user``), as on
+  the Access pages, REST and the CLI.
 - **Name:** :func:`apps.access.services.group_name_refusal` (unique ignoring
   case, at most 150 characters, not only digits); a group declared in code
   keeps its name (the sync would make it again).
@@ -54,6 +56,9 @@ class GroupRulesForm(forms.ModelForm):
         user = self._rules_user
         if user is None:
             raise forms.ValidationError("Changing a group needs to know who is asking.")
+        if not services.can_read_access(user):
+            # The read bar every surface asks of a group write (G1-4).
+            raise forms.ValidationError(services.READ_ACCESS_REFUSAL)
         if "permissions" not in cleaned:
             return cleaned
         before = set(self.instance.permissions.all()) if self.instance.pk else set()

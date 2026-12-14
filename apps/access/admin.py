@@ -152,8 +152,20 @@ class GroupAdmin(BaseGroupAdmin):
 
         return obj is not None and bool(directory_refusal(obj))
 
+    @staticmethod
+    def _reads_access(request: HttpRequest) -> bool:
+        """The read bar every group write asks on the Access pages, REST and
+        the CLI (``services.group_refusal``): ``accounts.view_user`` (G1-4).
+        Explorer asks these same methods, for its pages and bulk actions."""
+        from .services import can_read_access
+
+        return can_read_access(request.user)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return self._reads_access(request) and super().has_add_permission(request)
+
     def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        if self._directory_managed(obj):
+        if self._directory_managed(obj) or not self._reads_access(request):
             return False
         return super().has_change_permission(request, obj)
 
@@ -162,7 +174,7 @@ class GroupAdmin(BaseGroupAdmin):
 
         if self._directory_managed(obj) or (obj is not None and declared_in_code(obj)):
             return False
-        return super().has_delete_permission(request, obj)
+        return self._reads_access(request) and super().has_delete_permission(request, obj)
 
     def delete_queryset(self, request: HttpRequest, queryset: Any) -> None:
         """*Delete selected* skips directory-managed groups."""

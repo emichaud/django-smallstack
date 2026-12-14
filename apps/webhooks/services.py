@@ -416,7 +416,8 @@ _WILDCARD_HINTS = {
 }
 
 
-_PATTERN_RE = re.compile(r"^[A-Za-z0-9_*?\[\]!-]+(\.[A-Za-z0-9_*?\[\]!-]+)*$")
+# \Z, not $: "$" also matches before a final newline ("support.*\n").
+_PATTERN_RE = re.compile(r"^[A-Za-z0-9_*?\[\]!-]+(\.[A-Za-z0-9_*?\[\]!-]+)*\Z")
 
 
 def validate_event_patterns(patterns: Any) -> list[str]:
