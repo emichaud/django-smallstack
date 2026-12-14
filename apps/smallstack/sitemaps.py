@@ -8,6 +8,8 @@ adds its own public pages by extending ``SITEMAPS`` (see docs/skills/settings.md
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Any
 
 from django.apps import apps
@@ -19,18 +21,40 @@ from django.http import Http404, HttpRequest, HttpResponse
 from django.urls import NoReverseMatch, reverse
 
 
+def sitemaps_app_installed() -> bool:
+    """``django.contrib.sitemaps`` renders the XML; without it the view would 500."""
+    return apps.is_installed("django.contrib.sitemaps")
+
+
 def sitemap_enabled() -> bool:
-    return getattr(settings, "SMALLSTACK_SITEMAP_ENABLED", True)
+    """On, and able to render (see ``smallstack.W004`` in checks.py)."""
+    return getattr(settings, "SMALLSTACK_SITEMAP_ENABLED", True) and sitemaps_app_installed()
+
+
+def _public_status_enabled() -> bool:
+    return getattr(settings, "SMALLSTACK_PUBLIC_STATUS_ENABLED", True)
+
+
+def _legal_page_exists(page: str) -> bool:
+    """config.views.legal_page_view 404s when the page's markdown is missing."""
+    return (Path(settings.BASE_DIR) / "apps" / "website" / "content" / "legal" / f"{page}.md").exists()
 
 
 class PublicPagesSitemap(Sitemap):
-    """The fixed public pages: those whose route exists."""
-
-    names = ("website:home", "public_status", "privacy_policy", "terms_of_service")
+    """The fixed public pages whose route exists and whose surface is on, so
+    every URL listed answers an anonymous visitor (main-review G3-2)."""
 
     def items(self) -> list[str]:
+        candidates = [
+            ("website:home", True),
+            ("public_status", _public_status_enabled()),
+            ("privacy_policy", _legal_page_exists("privacy-policy")),
+            ("terms_of_service", _legal_page_exists("terms-of-service")),
+        ]
         found = []
-        for name in self.names:
+        for name, enabled in candidates:
+            if not enabled:
+                continue
             try:
                 reverse(name)
             except NoReverseMatch:
@@ -85,6 +109,8 @@ def sitemap(request: HttpRequest) -> HttpResponse:
     return sitemap_view(request, sitemaps=SITEMAPS)
 
 
+_SITEMAP_DIRECTIVE = re.compile(r"^[ \t]*sitemap[ \t]*:", re.I | re.M)
+
 #: Served when the project has no static/robots.txt of its own.
 DEFAULT_ROBOTS = "User-agent: *\nAllow: /\n"
 
@@ -97,7 +123,8 @@ def robots_txt(request: HttpRequest) -> HttpResponse:
     if path:
         with open(path, encoding="utf-8") as f:
             body = f.read()
-    body = body.rstrip("\n") + "\n"
-    if sitemap_enabled() and "sitemap:" not in body.lower():
+    body = body.replace("\r\n", "\n").rstrip("\n") + "\n"
+    # Only a Sitemap directive counts, not the word in a comment (main-review G3-4).
+    if sitemap_enabled() and not _SITEMAP_DIRECTIVE.search(body):
         body += f"\nSitemap: {request.build_absolute_uri(reverse('sitemap'))}\n"
     return HttpResponse(body, content_type="text/plain; charset=utf-8")

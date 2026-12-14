@@ -8,6 +8,16 @@ listed, no downstream migration is required.
 
 ---
 
+## Unreleased — `/robots.txt` is a view; `/sitemap.xml`
+
+**Who is affected:** a project with its own `static/robots.txt`, its own `INSTALLED_APPS`, or its own `/robots.txt` route.
+
+- `/robots.txt` was a redirect to `/static/robots.txt`. It is now served by `apps.smallstack.sitemaps.robots_txt`: your `static/robots.txt` as it is (allow-all when there is none), plus `Sitemap: <this site>/sitemap.xml` unless the file already has a `Sitemap:` directive line.
+- `SMALLSTACK_SITEMAP_ENABLED = False` makes `/sitemap.xml` a 404 and leaves the `Sitemap:` line out. It does **not** stop the base serving `/robots.txt`. To serve your own, put your route for `robots.txt` ahead of the base's in `config/urls.py`.
+- `/sitemap.xml` needs `"django.contrib.sitemaps"` in `INSTALLED_APPS` (the base settings list it). Without it the sitemap is a 404, the `Sitemap:` line is left out, and `manage.py check` warns `smallstack.W004`.
+
+---
+
 ## v0.35.0 — stored date filters count whole days
 
 **Who is affected:** a project with saved metrics, saved cards or dashboard cards whose filter
