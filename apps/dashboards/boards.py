@@ -31,6 +31,7 @@ from apps.datasets.filter_tree import FilterTreeError, and_trees
 from .components import (
     SOURCE_KEYS,
     CellContext,
+    cell_key,
     cell_source,
     cell_title,
     drop_inert_publish,
@@ -242,7 +243,7 @@ def guard_unreadable(stored: Any, incoming: Any, user: Any) -> tuple[Any, list[s
         return {k: v for k, v in cell.items() if k not in (*_PLACEMENT_KEYS, "restricted")}
 
     for cell in incoming:
-        cell_id = cell.get("id") if isinstance(cell, dict) else None
+        cell_id = cell_key(cell)
         if cell_id not in hidden:
             before = stored_cells.get(cell_id)
             changed_here = before is None or bare(before) != bare(cell)
@@ -909,6 +910,7 @@ def system_dashboard(key: str, *, name: str, description: str = "") -> Dashboard
     ``/smallstack/`` is ``system_dashboard(ADMIN_HOME_KEY, …)``; a downstream
     page can pin its own key the same way and get the editable grid, the
     period bar and the widget cards for free."""
+    from django.core.exceptions import ValidationError
     from django.db import IntegrityError, transaction
     from django.utils.text import slugify
 
@@ -923,8 +925,15 @@ def system_dashboard(key: str, *, name: str, description: str = "") -> Dashboard
             with transaction.atomic():
                 dashboard = Dashboard(name=name, slug=slug, description=description, system_key=key)
                 dashboard.save()
-        except IntegrityError:  # created by a concurrent first request
-            dashboard = Dashboard.objects.get(system_key=key)
+        except (IntegrityError, ValidationError):
+            # Created by a concurrent first request. save() validates first, so the
+            # unique system_key (or the slug both picked) usually arrives as a
+            # ValidationError, not the database's IntegrityError (G10-1): read
+            # the winner's row; anything else is a real problem.
+            found = Dashboard.objects.filter(system_key=key).first()
+            if found is None:
+                raise
+            dashboard = found
     sync_widgets(dashboard)
     return dashboard
 
@@ -1291,7 +1300,7 @@ def keep_hidden_cells(dashboard: Dashboard, posted: list[Any], user: Any) -> lis
     if not hidden:
         return posted
     hidden_ids = {c.get("id") for c in hidden}
-    cells = [c for c in posted if not (isinstance(c, dict) and c.get("id") in hidden_ids)]
+    cells = [c for c in posted if cell_key(c) not in hidden_ids or cell_key(c) is None]
 
     def box(c: Any) -> tuple[int, int, int, int]:
         return int(c.get("x") or 0), int(c.get("y") or 0), int(c.get("w") or 1), int(c.get("h") or 1)

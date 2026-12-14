@@ -947,7 +947,7 @@ class Dashboard(OwnedModel):
         refusing it would block every edit of the card. A card left as stored
         keeps it (V1-4: inert, see ``sent_channel``); a publish the write adds
         is still refused."""
-        from .components import drop_carried_publish
+        from .components import cell_key, drop_carried_publish
 
         if not isinstance(layout, list):
             return layout
@@ -955,7 +955,7 @@ class Dashboard(OwnedModel):
         before = {c.get("id"): c for c in stored if isinstance(c, dict)} if isinstance(stored, list) else {}
         out = []
         for cell in layout:
-            old = before.get(cell.get("id")) if isinstance(cell, dict) else None
+            old = before.get(cell_key(cell))  # an id that can't be one is refused later (G9-1)
             if old is not None and _unplaced(old) != _unplaced(cell):
                 cell = drop_carried_publish(cell, old)
             out.append(cell)
@@ -973,7 +973,7 @@ class Dashboard(OwnedModel):
         problem the write adds (say the owner changed and a card's metric is
         now someone else's), or a problem of the whole layout that wasn't
         there before is still refused. Returns ``(layout, problems left)``."""
-        from .components import normalize_layout, problems_by_cell
+        from .components import cell_key, normalize_layout, problems_by_cell
 
         stored = type(self).objects.filter(pk=self.pk).values_list("layout", "owner_id").first()
         if stored is None or not isinstance(stored[0], list):
@@ -1000,7 +1000,7 @@ class Dashboard(OwnedModel):
         out: list[dict[str, Any]] = []
         pending = list(normalized)
         for cell in raw:
-            cell_id = cell.get("id") if isinstance(cell, dict) else None
+            cell_id = cell_key(cell)
             if cell_id in kept:
                 # As stored, where the write put it.
                 placed = {k: cell[k] for k in _FORGIVEN if k in cell}
