@@ -652,28 +652,54 @@ def group_name_key(name: str) -> str:
 #: mostly these): a word mixing two of them is a lookalike of another name.
 _LOOKALIKE_SCRIPTS = frozenset({"LATIN", "CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE", "COPTIC"})
 
+#: The Greek letters drawn like Latin ones. The others (μ, Ω, Δ, λ, π, Σ, ...)
+#: are used as symbols in Latin names (*μService*, *Ωmega*) and can't be read
+#: as a Latin letter, so they count as no script (G1-9).
+_GREEK_LOOKALIKES = frozenset("ΑΒΕΖΗΙΚΜΝΟΡΤΥΧαγικνορυχ")
 
-def _scripts(word: str) -> set[str]:
+
+def _script_letters(word: str) -> dict[str, list[str]]:
+    """The letters of ``word`` by look-alike script (Greek symbols left out)."""
     import unicodedata
 
-    found = set()
+    found: dict[str, list[str]] = {}
     for ch in word:
-        if ch.isalpha():
-            script = unicodedata.name(ch, "").split(" ", 1)[0]
-            if script in _LOOKALIKE_SCRIPTS:
-                found.add(script)
+        if not ch.isalpha():
+            continue
+        script = unicodedata.name(ch, "").split(" ", 1)[0]
+        if script == "GREEK" and unicodedata.normalize("NFD", ch)[0] not in _GREEK_LOOKALIKES:
+            continue
+        if script in _LOOKALIKE_SCRIPTS:
+            found.setdefault(script, []).append(ch)
     return found
 
 
 def mixed_script_word(name: str) -> str:
     """The first word of ``name`` whose letters come from two of the scripts
     that share shapes (Latin, Cyrillic, Greek, ...), or "". ``t3_сyr`` with a
-    Cyrillic ``с`` reads as ``t3_cyr``; NFKC and casefolding don't fold it
-    (T3-10). A name may hold words in different scripts (*Ops Москва*); one
-    word may not mix them."""
+    Cyrillic ``с`` reads as ``t3_cyr`` (T3-10). Read after NFKC, as uniqueness
+    is (G1-8): math-bold or fullwidth letters are Latin ones. A name may hold
+    words in different scripts (*Ops Москва*); one word may not mix them.
+    Greek letters that look like no Latin one are symbols (*μService*)."""
     import re
+    import unicodedata
 
-    return next((w for w in re.split(r"[\W_]+", name) if len(_scripts(w)) > 1), "")
+    folded = unicodedata.normalize("NFKC", name)
+    return next((w for w in re.split(r"[\W_]+", folded) if len(_script_letters(w)) > 1), "")
+
+
+def mixed_script_refusal(name: str) -> str:
+    """The refusal for a name :func:`mixed_script_word` finds, naming the
+    letter that's out of place, or ""."""
+    word = mixed_script_word(name)
+    if not word:
+        return ""
+    letters = _script_letters(word)
+    odd = min(letters, key=lambda script: (len(letters[script]), script == "LATIN"))
+    return (
+        f"{word!r} mixes {' and '.join(sorted(letters))} letters ({letters[odd][0]!r} is {odd}), so it can be read "
+        "as another name; write each word in one script."
+    )
 
 
 def group_name_refusal(name: str, *, group: Group | None = None) -> str:
@@ -688,12 +714,9 @@ def group_name_refusal(name: str, *, group: Group | None = None) -> str:
         return f"A group name is at most {GROUP_NAME_MAX} characters (this one is {len(name)})."
     if name.isdigit():
         return f"{name!r} is only digits, which reads as a group id; add a word."
-    mixed = mixed_script_word(name)
+    mixed = mixed_script_refusal(name)
     if mixed:
-        return (
-            f"{mixed!r} mixes {' and '.join(sorted(_scripts(mixed)))} letters, which can look like another name "
-            "(Cyrillic 'с' is drawn as Latin 'c'); write each word in one script."
-        )
+        return mixed
     # Compared in Python: SQLite's iexact folds ASCII only, and lookalikes
     # (non-breaking or doubled spaces, Unicode case) must collide too (G9-7).
     key = group_name_key(name)
