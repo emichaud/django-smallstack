@@ -10,7 +10,9 @@ from django.contrib import messages
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse, HttpResponseForbidden
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
+from django.views.decorators.http import require_POST
 from django.views.generic import TemplateView
 
 from .dashboard import DashboardWidgetsMixin, get_dashboard_page
@@ -19,6 +21,31 @@ from .models import BackupRecord
 from .pagination import paginate_queryset
 
 logger = logging.getLogger(__name__)
+
+#: How long the cookie banner's Accept is remembered (cookie_banner.js sets the same).
+COOKIE_CONSENT_MAX_AGE = 365 * 24 * 3600
+
+
+@require_POST
+def cookie_consent(request: HttpRequest) -> HttpResponse:
+    """The cookie banner's Accept without JavaScript: set the ``cookie_consent``
+    cookie the banner checks, and go back to the page it was on (same site only).
+    CSRF-protected, so another site can't record consent for a visitor."""
+    next_url = request.POST.get("next") or ""
+    if not url_has_allowed_host_and_scheme(
+        next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        next_url = "/"
+    response = redirect(next_url)
+    response.set_cookie(
+        "cookie_consent",
+        "accepted",
+        max_age=COOKIE_CONSENT_MAX_AGE,
+        path="/",
+        samesite="Lax",
+        secure=request.is_secure(),
+    )
+    return response
 
 
 class LayoutPreviewView(StaffRequiredMixin, TemplateView):
