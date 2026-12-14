@@ -67,7 +67,7 @@
                 </div>
                 <div class="apps-grid">
                     {% for group in nav_items %}{% if group.section == "admin" %}{% for item in group.items %}
-                    <a href="{{ item.url }}" class="apps-grid-item{% if item.active %} active{% endif %}">
+                    <a href="{{ item.url }}" class="apps-grid-item{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
                         <span class="apps-grid-icon">
                             {{ item.icon_svg|safe }}
                         </span>

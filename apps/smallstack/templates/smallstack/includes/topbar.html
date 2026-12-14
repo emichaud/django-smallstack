@@ -33,11 +33,11 @@
                     </button>
                     <ul class="topbar-submenu">
                         {% for child in item.children %}
-                        <li><a href="{{ child.url }}" class="topbar-submenu-link{% if child.active %} active{% endif %}">{{ child.label }}</a></li>
+                        <li><a href="{{ child.url }}" class="topbar-submenu-link{% if child.active %} active{% endif %}"{% if child.active %} aria-current="page"{% endif %}>{{ child.label }}</a></li>
                         {% endfor %}
                     </ul>
                     {% else %}
-                    <a href="{{ item.url }}" class="topbar-nav-link{% if item.active %} active{% endif %}">{{ item.label }}</a>
+                    <a href="{{ item.url }}" class="topbar-nav-link{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
                     {% endif %}
                 </li>
                 {% endfor %}
@@ -51,7 +51,7 @@
                     </button>
                     <ul class="topbar-submenu">
                         {% for item in group.items %}
-                        <li><a href="{{ item.url }}" class="topbar-submenu-link{% if item.active %} active{% endif %}">{{ item.label }}</a></li>
+                        <li><a href="{{ item.url }}" class="topbar-submenu-link{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
                         {% endfor %}
                     </ul>
                 </li>
@@ -66,7 +66,7 @@
                     </button>
                     <ul class="topbar-submenu">
                         {% for item in group.items %}
-                        <li><a href="{{ item.url }}" class="topbar-submenu-link{% if item.active %} active{% endif %}">{{ item.label }}</a></li>
+                        <li><a href="{{ item.url }}" class="topbar-submenu-link{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
                         {% endfor %}
                         <li><a href="{% url 'admin:index' %}" class="topbar-submenu-link">Admin Panel</a></li>
                     </ul>
@@ -93,12 +93,12 @@
                 </button>
                 <ul class="topbar-submenu">
                     {% for child in item.children %}
-                    <li><a href="{{ child.url }}" class="topbar-submenu-link{% if child.active %} active{% endif %}"
+                    <li><a href="{{ child.url }}" class="topbar-submenu-link{% if child.active %} active{% endif %}"{% if child.active %} aria-current="page"{% endif %}
                            {% if child.external %}target="_blank" rel="noopener"{% endif %}>{{ child.label }}</a></li>
                     {% endfor %}
                 </ul>
                 {% else %}
-                <a href="{{ item.url }}" class="topbar-nav-link{% if item.active %} active{% endif %}"
+                <a href="{{ item.url }}" class="topbar-nav-link{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}
                    {% if item.external %}target="_blank" rel="noopener"{% endif %}>{{ item.label }}</a>
                 {% endif %}
             </li>
@@ -156,7 +156,7 @@
                 </div>
                 <div class="apps-grid">
                     {% for group in nav_items %}{% if group.section == "admin" %}{% for item in group.items %}
-                    <a href="{{ item.url }}" class="apps-grid-item{% if item.active %} active{% endif %}">
+                    <a href="{{ item.url }}" class="apps-grid-item{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
                         <span class="apps-grid-icon">
                             {{ item.icon_svg|safe }}
                         </span>
