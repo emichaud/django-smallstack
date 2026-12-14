@@ -1139,6 +1139,10 @@ body[data-topbar-nav="hidden"] .topbar-nav-auto {
     body:is([data-sidebar-state="closed"], [data-sidebar-state="disabled"], .sidebar-closed, [data-topbar-nav="always"]):not([data-topbar-nav="hidden"]) .omnibar-trigger :is(.omnibar-hint, .omnibar-kbd) {
         display: none;
     }
+    /* ...then the wordmark (the brand mark stays, and the nav and sidebar lead home). */
+    body:is([data-sidebar-state="closed"], [data-sidebar-state="disabled"], .sidebar-closed, [data-topbar-nav="always"]):not([data-topbar-nav="hidden"]) .topbar-left .site-logo {
+        display: none;
+    }
 }
 
 .sidebar-overlay {

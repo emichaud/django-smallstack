@@ -31,3 +31,11 @@ def test_the_account_name_gives_way_below_1440_when_the_nav_shows():
 
 def test_the_search_hint_gives_way_below_1280_when_the_nav_shows():
     assert _rule(1279, r"\.omnibar-trigger :is\(\.omnibar-hint, \.omnibar-kbd\)")
+
+
+def test_the_wordmark_gives_way_below_1280_when_the_nav_shows():
+    """Round 2 (main-review T1-6, G1): at 1024-1279px a superuser's bar was
+    still 1,189px wide. Without the wordmark (the brand mark stays) it fits
+    down to about 990px."""
+    hint_rule = r"\.omnibar-trigger :is\(\.omnibar-hint, \.omnibar-kbd\)\s*\{\s*display: none;\s*\}"
+    assert _rule(1279, hint_rule + r"\s*/\*[^*]*\*/\s*" + NAV_SHOWN + r" \.topbar-left \.site-logo")
