@@ -384,7 +384,8 @@ A channel with only one end on the dashboard (published and never heard, or hear
   card dialog, `dashboard_update_card`, a layout write, a saved card's own edit) drops
   the publish it carries over instead of refusing the edit
   (`components.drop_carried_publish`); so does switching a sending pie to one of those
-  designs. A retitle or rename keeps it: the builder (the Edit card dialog, a saved card's
+  designs. A retitle or rename keeps it (the type's default options the builder fills in, like a
+  table's `rows`, don't count as a change: `components.without_defaults`): the builder (the Edit card dialog, a saved card's
   page) has no field for it and marks its form `builder=1`, so not sending it isn't a
   change. Over REST or MCP, `{"publish": null}` removes it: an option set to `null` is
   removed and never stored as null, on a saved card, a dashboard card and in a layout write. Placing a saved card stored with one, and duplicating a

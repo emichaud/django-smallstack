@@ -464,3 +464,45 @@ def test_a_layout_write_with_a_card_whose_options_arent_an_object_is_refused_not
     error, out = call("create_dashboard", name="Lay two", slug="lay-two", layout=[cell])
     assert error and "layout[0].options: expected an object" in json.dumps(out), out
     assert Dashboard.objects.get(slug="lay").layout == [] and not Dashboard.objects.filter(slug="lay-two").exists()
+
+
+# -- round 8 (gate G11) -----------------------------------------------------------------
+
+
+def _defaults(kind):
+    from apps.dashboards.components import get_component_type
+
+    return {s["name"]: s["default"] for s in get_component_type(kind).options_schema if "default" in s}
+
+
+@pytest.mark.parametrize("kind", ["metric", "gauge", "table"])
+def test_a_retitle_in_the_dialog_keeps_an_inert_publish_even_when_the_builder_fills_defaults(page, kind):
+    """G11-1: the builder posts the type's default options (a table's rows 10,
+    totals false) for keys the stored card lacks, so a pure retitle of a legacy
+    table counted as a design change and dropped its publish."""
+    stored_options = {"publish": "old", "listen": {"channel": "lgx"}}
+    _legacy({**STAT, "type": kind, "options": stored_options, "w": 4, "h": 3})
+    url = reverse("dashboards_card_edit", kwargs={"slug": "legacy", "cell_id": "s"})
+    posted_options = {"listen": {"channel": "lgx"}, **_defaults(kind)}  # what the builder posts
+    posted = {"type": kind, "name": "Renamed", "metric": "", "builder": "1",
+              **{k: v for k, v in SRC.items() if k != "filter_tree"}, "filter_tree": "{}",
+              "options": json.dumps(posted_options)}
+    resp = page.post(url, posted)
+    assert resp.status_code == 200, resp.content.decode()[:400]
+    stored = _cell("legacy", "s")
+    assert stored["title"] == "Renamed" and stored["options"] == stored_options  # byte for byte
+
+
+@pytest.mark.parametrize("kind", ["metric", "gauge", "table"])
+def test_renaming_a_saved_card_in_its_builder_keeps_an_inert_publish_with_defaults_posted(page, kind):
+    stored_options = {"publish": "lgc", "listen": {"channel": "lgx"}}
+    card = Component(name="Legacy saved", type=kind, **SRC)
+    card.save()
+    Component.objects.filter(pk=card.pk).update(options=stored_options)
+    posted = {"name": "Renamed saved", "type": kind, "metric": "", "visibility": "shared", "builder": "1",
+              **{k: v for k, v in SRC.items() if k != "filter_tree"}, "filter_tree": "{}",
+              "options": json.dumps({"listen": {"channel": "lgx"}, **_defaults(kind)})}
+    resp = page.post(reverse("dashboards/components-update", args=[card.pk]), posted)
+    assert resp.status_code == 302, resp.content.decode()[:500]
+    card.refresh_from_db()
+    assert card.name == "Renamed saved" and card.options == stored_options

@@ -828,6 +828,18 @@ def cell_key(cell: Any) -> Any:
     return cell_id if isinstance(cell_id, (str, int, float)) else None
 
 
+def without_defaults(kind: str, options: Any) -> Any:
+    """*options* without the keys set to their type's default
+    (``options_schema``): what a card draws the same with or without. The
+    builder fills a type's defaults in (a table's ``rows`` 10, ``totals``
+    false), so comparing what a save changed must read them alike (G11-1)."""
+    ct = get_component_type(str(kind))
+    if ct is None or not isinstance(options, dict):
+        return options
+    defaults = {s["name"]: s["default"] for s in ct.options_schema if "default" in s}
+    return {k: v for k, v in options.items() if not (k in defaults and v == defaults[k])}
+
+
 def drop_inert_publish(cell: Any) -> Any:
     """*cell* without a ``publish`` its type can't send (:func:`sent_channel`):
     the copy a duplicate or a placed saved card takes (G1-2, G1-3). Returns
