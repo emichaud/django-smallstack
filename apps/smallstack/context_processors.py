@@ -226,7 +226,7 @@ def branding(request: HttpRequest) -> dict[str, Any]:
     nav_has_page_section = any(g["section"] == "page" for g in nav_items)
     nav_has_topbar_section = any(g["section"] == "topbar" for g in nav_items)
 
-    topbar_nav_always = getattr(settings, "SMALLSTACK_TOPBAR_NAV_ALWAYS", False)
+    topbar_nav_always = getattr(settings, "SMALLSTACK_TOPBAR_NAV_ALWAYS", True)
 
     return {
         "smallstack_topbar_nav_always": topbar_nav_always,
