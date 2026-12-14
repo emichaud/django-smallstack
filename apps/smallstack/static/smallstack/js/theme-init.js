@@ -5,7 +5,8 @@
 //
 //   data-user-theme="…"                  the signed-in user's saved theme (empty when signed out)
 //   data-user-palette="…"                the signed-in user's saved palette (empty when signed out)
-//   data-palette="{{ color_palette }}"   the site's palette (a stored choice wins)
+//   data-palette="{{ color_palette }}"   the site's palette (a stored choice wins; one
+//                                        stored without smallstack-palette-chosen is dropped)
 //   data-default-palette="django"        the fallback when neither is set
 //   data-sidebar-no-transition           suppress the sidebar's open/close animation on load
 //
@@ -22,7 +23,14 @@
     var palette = null;
     try {
         theme = localStorage.getItem('smallstack-theme');
-        palette = localStorage.getItem('smallstack-palette');
+        // A palette stored without the "chosen" mark was written by an older
+        // theme.js on every page load, not picked by anyone: drop it, so the
+        // site's palette shows (see PALETTE_CHOSEN_KEY in theme.js).
+        if (localStorage.getItem('smallstack-palette-chosen') === '1') {
+            palette = localStorage.getItem('smallstack-palette');
+        } else {
+            localStorage.removeItem('smallstack-palette');
+        }
     } catch (e) { /* storage unavailable */ }
     root.setAttribute('data-theme', cfg.userTheme || theme || 'dark');
     palette = cfg.userPalette || palette || cfg.palette || cfg.defaultPalette;

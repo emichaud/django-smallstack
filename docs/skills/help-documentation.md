@@ -382,6 +382,13 @@ See the [Docker Deployment](/smallstack/help/smallstack/docker-deployment/) guid
 Check the [FAQ](/smallstack/help/smallstack/faq/) for common questions.
 ```
 
+**Relative `.md` links** (the form that also works on GitHub, e.g. `[MCP](mcp.md)` or
+`[skill](../../../docs/skills/search.md)`) are rewritten when the page renders: a link to
+a file that is a help page here goes to that page (`#fragment` kept); a link to any other
+file in the repo goes to `SMALLSTACK_DOCS_SOURCE_URL` + its repo path (GitHub by default);
+with that setting blank, or for a file that doesn't exist, the link becomes plain text.
+`apps/help/tests/test_doc_links.py` renders every page and fails on a link that 404s.
+
 ## Navigation Structure
 
 ### Sidebar (left)
@@ -431,6 +438,7 @@ The SmallStack docs use category grouping with 12 categories: Getting Started, D
 # config/settings/smallstack.py (or .env)
 SMALLSTACK_DOCS_ENABLED = True   # Show bundled docs (default)
 SMALLSTACK_DOCS_ENABLED = False  # Hide bundled docs
+SMALLSTACK_DOCS_SOURCE_URL = "https://github.com/<you>/<repo>/blob/main/"  # where links to non-help repo files go ("" = plain text)
 ```
 
 ### Two-Tier Loading

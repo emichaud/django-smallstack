@@ -772,7 +772,7 @@ class TestLegalPages:
         """Visible in the HTML, not revealed by script after the page has painted:
         a late reveal made the banner the page's largest contentful paint (PX-5)."""
         content = client.get(reverse("help:index")).content.decode()
-        assert 'id="cookie-banner" class="cookie-banner">' in content
+        assert '<form id="cookie-banner" class="cookie-banner"' in content
 
     def test_cookie_banner_left_out_once_accepted(self, client, db):
         """Accept sets the cookie_consent cookie; the server then leaves the banner out."""

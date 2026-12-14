@@ -11,7 +11,7 @@ body.runbook-focus-mode .runbook-toc-sidebar {
 }
 
 body.runbook-focus-mode .runbook-layout {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
     max-width: 900px;
     margin: 0 auto;
 }

@@ -39,13 +39,27 @@ Not released yet: this section takes the next version's number when it is cut. T
   refused when someone decides it, with the reason, instead of adding the person to whichever group
   now carries the name. Nothing to do beyond `migrate`; re-file any refused request.
 
-**Gzip.**
+**Compression and a Permissions-Policy header.**
 - *Who is affected:* a project whose settings define their own `MIDDLEWARE` list instead of
   extending the base one.
-- *Migration:* add `"django.middleware.gzip.GZipMiddleware"` right after
+- *Migration:* add `"apps.smallstack.middleware.CompressionMiddleware"` (Django's
+  `GZipMiddleware`, minus file downloads and already-compressed formats) right after
   `"whitenoise.middleware.WhiteNoiseMiddleware"`. Leave it out if a proxy in front of the app
   already compresses responses. Check with
   `curl -sI -H 'Accept-Encoding: gzip' https://<host>/ | grep -i content-encoding`.
+- Add `"apps.smallstack.middleware.PermissionsPolicyMiddleware"` after `SecurityMiddleware` to
+  send the default Permissions-Policy (`SMALLSTACK_PERMISSIONS_POLICY`). A page of yours that uses
+  the camera, microphone, geolocation, payment, USB or motion sensors needs that feature allowed in
+  the setting.
+- The shipped `gunicorn.conf` no longer sends `Server: gunicorn`; set `GUNICORN_SERVER_HEADER=1`
+  to keep it. A project with its own gunicorn config is unaffected.
+
+**Palettes remembered in the browser.**
+- *Who is affected:* anonymous visitors who picked a palette from the user menu on an earlier
+  version.
+- Palettes that earlier versions wrote to the browser on every page load are dropped once, so the
+  site's configured palette applies again; such a visitor sees the site's palette until they pick
+  one again. Signed-in people keep the palette in their profile.
 
 **Linked cards: a single stat, gauge or table can't *send clicks*.**
 - *Who is affected:* dashboards and saved cards with `options.publish` on a `metric`, `gauge` or

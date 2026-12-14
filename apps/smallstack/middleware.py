@@ -8,7 +8,9 @@ import zoneinfo
 from collections.abc import Callable
 
 from django.conf import settings
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
+from django.http.response import HttpResponseBase
+from django.middleware.gzip import GZipMiddleware
 from django.utils import timezone
 
 from .logging import bind_request_id, reset_request_id
@@ -159,4 +161,59 @@ class HtmxLoginRedirectMiddleware:
             resp["HX-Redirect"] = redirect_url
             return resp
 
+        return response
+
+
+#: Formats that are compressed already: gzipping them again costs CPU for nothing.
+#: (``image/svg+xml`` is text, so it isn't here.)
+_COMPRESSED_TYPES = (
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/avif",
+    "video/",
+    "audio/",
+    "font/woff",
+    "application/zip",
+    "application/gzip",
+    "application/x-gzip",
+    "application/x-bzip2",
+    "application/x-xz",
+    "application/x-7z-compressed",
+    "application/zstd",
+)
+
+
+class CompressionMiddleware(GZipMiddleware):
+    """``GZipMiddleware`` that leaves file downloads and compressed formats alone.
+
+    Gzipping a ``FileResponse`` (a backup download) dropped its Content-Length,
+    so the browser couldn't show progress, and a PNG, ZIP or video only gets
+    bigger. Everything else (HTML, JSON, CSV, SVG, streamed exports) is gzipped
+    as before. Sits where GZipMiddleware did: below WhiteNoise, above anything
+    that reads or rewrites a response body.
+    """
+
+    def process_response(self, request: HttpRequest, response: HttpResponseBase) -> HttpResponseBase:
+        if isinstance(response, FileResponse):
+            return response
+        content_type = response.get("Content-Type", "").lower()
+        if content_type.startswith(_COMPRESSED_TYPES):
+            return response
+        return super().process_response(request, response)
+
+
+class PermissionsPolicyMiddleware:
+    """Send ``settings.SMALLSTACK_PERMISSIONS_POLICY`` as the Permissions-Policy
+    header on every response that doesn't set its own. Blank sends none."""
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        response = self.get_response(request)
+        policy = getattr(settings, "SMALLSTACK_PERMISSIONS_POLICY", "")
+        if policy and not response.has_header("Permissions-Policy"):
+            response["Permissions-Policy"] = policy
         return response

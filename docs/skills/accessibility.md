@@ -14,7 +14,7 @@ patterns below and you'll meet it.
 
 | Primitive | What it is | Use it for |
 |---|---|---|
-| `.sr-only` (CSS) | Visually hidden, still announced by screen readers | Giving an icon-only control a name; labelling a region |
+| `.sr-only` (CSS) | Visually hidden, still announced by screen readers (it sets a 16px font of its own, so Lighthouse's legible-font-size audit, which counts hidden text, doesn't fail a page of small cells) | Giving an icon-only control a name; labelling a region |
 | `.skip-link` (CSS) + the link in `base.html` | Keyboard bypass to `<main id="main-content">` | Already global — don't remove it; keep `id="main-content"` on your main |
 | `:focus-visible` ring (CSS, global) | Keyboard focus outline on every interactive element | Automatic — just **never** add `outline: none` without a `:focus-visible` replacement |
 | `window.SmallStack.trapFocus(el)` (JS) | Confines Tab focus to `el`, returns `release()` that restores focus | Every modal / dialog / popover you open |

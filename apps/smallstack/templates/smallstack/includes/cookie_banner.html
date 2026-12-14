@@ -1,11 +1,13 @@
 {% load static %}
-{% comment %}Shown from the server, so it paints with the page instead of after the scripts at the end of <body> (a late paint made it the page's LCP). Left out once the cookie_consent cookie set by Accept comes back; cookie_banner.js covers a consent kept only in localStorage.{% endcomment %}
+{% comment %}Shown from the server, so it paints with the page instead of after the scripts at the end of <body>; it fades in (theme.css) so it isn't the page's LCP element. Left out once the cookie_consent cookie comes back. Accept is a form: without JavaScript it POSTs to cookie_consent, which sets the cookie and comes back here; with it, cookie_banner.js sets the cookie in place (data-ss-prevent stops the submit). cookie_banner.js also covers a consent kept only in localStorage.{% endcomment %}
 {% if brand.cookie_banner and not request.COOKIES.cookie_consent %}
-<div id="cookie-banner" class="cookie-banner">
+<form id="cookie-banner" class="cookie-banner" method="post" action="{% url 'cookie_consent' %}" aria-label="Cookie notice">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
     <div class="cookie-banner-content">
         <p>This site uses cookies to ensure you get the best experience.{% if brand.privacy_url %} <a href="{{ brand.privacy_url }}">Privacy policy</a>{% endif %}</p>
-        <button class="btn-primary cookie-banner-accept" data-ss-action="acceptCookies">Accept</button>
+        <button type="submit" class="btn-primary cookie-banner-accept" data-ss-action="acceptCookies" data-ss-prevent>Accept</button>
     </div>
-</div>
+</form>
 <script src="{% static 'smallstack/js/templates/includes/cookie_banner.js' %}" defer></script>
 {% endif %}

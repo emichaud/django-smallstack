@@ -93,6 +93,12 @@ PASSWORD_RESET_TIMEOUT = config("PASSWORD_RESET_TIMEOUT", default=86400, cast=in
 # SmallStack Help Documentation
 # Set to False to hide SmallStack reference docs from /smallstack/help/
 SMALLSTACK_DOCS_ENABLED = config("SMALLSTACK_DOCS_ENABLED", default=True, cast=bool)
+# Where a bundled doc's link to a repo file that isn't a help page (e.g.
+# docs/skills/*.md) points: this URL + the file's path in the repo. Blank
+# renders such links as plain text. Forks can point it at their own repo.
+SMALLSTACK_DOCS_SOURCE_URL = config(
+    "SMALLSTACK_DOCS_SOURCE_URL", default="https://github.com/emichaud/django-smallstack/blob/main/"
+)
 # The one-line summary at the top of /llms.txt (https://llmstxt.org) — the
 # agent-readable index of this site's documentation. Blank uses a generic
 # SmallStack description; set it to say what THIS site is.
