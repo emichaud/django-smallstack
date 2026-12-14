@@ -71,7 +71,7 @@ function acceptCookies() {
 (`/smallstack/cookie-consent/`, CSRF-protected), which sets the same cookie and redirects back to
 the page (same-site `next` only), so Accept works with JavaScript off; with it, `cookie_banner.js`
 sets the cookie in place and no request is made. The banner fades in after the page's first paint
-(`theme.css`), so it isn't the page's LCP element. There is no Decline: the base sets only the
+(`theme.css`), so it isn't the page's LCP element; until it is half shown it takes no taps (`pointer-events`), and under `prefers-reduced-motion` it appears without a fade. There is no Decline: the base sets only the
 cookies it needs to run (session, CSRF, the consent cookie itself).
 
 **Styling:**

@@ -82,3 +82,20 @@ def test_the_banner_is_not_painted_with_the_page():
     assert rule and re.search(r"animation:\s*cookie-banner-in\b[^;]*\bboth\b", rule.group(1)), rule
     keyframes = re.search(r"@keyframes cookie-banner-in\s*\{\s*from\s*\{\s*opacity:\s*0", css)
     assert keyframes
+
+
+def test_the_unseen_banner_takes_no_taps_and_reduced_motion_has_no_fade():
+    """main-review G1-10: for its first 0.5s the banner was at opacity 0 but
+    took taps (a tap at the bottom of the screen accepted unseen), and the fade
+    ignored prefers-reduced-motion."""
+    css = THEME_CSS.read_text()
+    keyframes = re.search(r"@keyframes cookie-banner-in\s*\{(.*?)\}\s*\}", css, re.S)
+    assert keyframes
+    start = re.search(r"from\s*\{([^}]*)\}", keyframes.group(1)).group(1)
+    end = re.search(r"to\s*\{([^}]*)\}", keyframes.group(1)).group(1)
+    assert "pointer-events: none" in start and "pointer-events: auto" in end
+    reduced = re.search(
+        r"@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.cookie-banner\s*\{([^}]*)\}", css
+    )
+    assert reduced, "no reduced-motion rule for the banner"
+    assert "animation-duration: 1ms" in reduced.group(1) and "step-end" in reduced.group(1)
