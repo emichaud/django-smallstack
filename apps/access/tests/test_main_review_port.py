@@ -409,12 +409,28 @@ def test_g4_2_the_service_names_the_read_bar(blind_approver_and_request):
     assert "member " not in said and "Plain" not in said  # names neither the account nor the group
 
 
-def test_g4_2_rest_names_the_read_bar(client, blind_approver_and_request):
+@pytest.fixture
+def reader_approver_and_request(plain_and_member):
+    """Since seeing a membership request needs the read bar, the approver who
+    sees it but may not decide is a reader without accounts.change_user."""
+    from apps.access import approvals as access_approvals
+
+    plain, member = plain_and_member
+    req = access_approvals.request_membership_change(
+        member, plain, True, actor=staff_with("agent", "accounts.view_user"), reason="x"
+    )
+    return staff_with("ro", "accounts.view_user", "auth.view_group"), req
+
+
+CHANGE_REASON = "needs accounts.change_user"
+
+
+def test_g4_2_rest_names_the_missing_permission(client, reader_approver_and_request):
     import json
 
     from apps.smallstack.models import APIToken
 
-    blind, req = blind_approver_and_request
+    blind, req = reader_approver_and_request
     _token, raw = APIToken.create_token(user=blind, name="t", access_level="auth")
     resp = client.post(
         f"/smallstack/api/approvals/requests/{req.pk}/decide/",
@@ -422,26 +438,103 @@ def test_g4_2_rest_names_the_read_bar(client, blind_approver_and_request):
         content_type="application/json",
         HTTP_AUTHORIZATION=f"Bearer {raw}",
     )
-    assert resp.status_code == 403 and BAR_REASON in resp.content.decode()
+    assert resp.status_code == 403 and CHANGE_REASON in resp.content.decode()
 
 
-def test_g4_2_the_web_decide_and_the_page_say_why(client, blind_approver_and_request):
-    blind, req = blind_approver_and_request
+def test_g4_2_the_web_decide_and_the_page_say_why(client, reader_approver_and_request):
+    blind, req = reader_approver_and_request
     client.force_login(blind)
     resp = client.post(f"/smallstack/approvals/requests/{req.pk}/decide/", {"decision": "approve"}, follow=True)
-    assert any(BAR_REASON in str(m) for m in resp.context["messages"])
+    assert any(CHANGE_REASON in str(m) for m in resp.context["messages"])
     page = client.get(f"/smallstack/approvals/requests/{req.pk}/").content.decode()
-    assert BAR_REASON in page and 'value="approve"' not in page
+    assert CHANGE_REASON in page and 'value="approve"' not in page
     req.refresh_from_db()
     assert req.status == "pending"
 
 
-def test_g4_2_the_embedded_approval_card_says_why(rf, blind_approver_and_request):
+def test_g4_2_the_embedded_approval_card_says_why(rf, reader_approver_and_request):
     from django.template import Context, Template
 
-    blind, req = blind_approver_and_request
+    blind, req = reader_approver_and_request
     request = rf.get("/")
     request.user = blind
     card = Template("{% load approvals_tags %}{% approval_card req %}")
     html = card.render(Context({"req": req, "request": request}))
-    assert BAR_REASON in html and 'name="decision"' not in html
+    assert CHANGE_REASON in html and 'name="decision"' not in html
+
+
+# The owner's decision after G4-2: seeing an access.membership request's details
+# needs accounts.view_user (change_user alone no longer does). The requester
+# keeps their own.
+
+
+@pytest.fixture
+def membership_request(plain_and_member):
+    from apps.access import approvals as access_approvals
+
+    plain, member = plain_and_member
+    agent = staff_with("agent", "auth.view_group")  # files without the read bar (E-dec 2)
+    return access_approvals.request_membership_change(member, plain, True, actor=agent, reason="x"), agent
+
+
+def test_view_needs_the_read_bar_on_every_read_surface(client, membership_request):
+    import json
+
+    from apps.approvals import permissions as approval_permissions
+    from apps.approvals.models import ApprovalRequest
+    from apps.smallstack.models import APIToken
+
+    req, _agent = membership_request
+    blind = staff_with("cu", *CHANGER)
+    assert not approval_permissions.can_view(blind, req)
+    assert not approval_permissions.viewable_requests(blind, ApprovalRequest.objects.all()).filter(pk=req.pk).exists()
+    client.force_login(blind)
+    assert client.get(f"/smallstack/approvals/requests/{req.pk}/").status_code == 404
+    assert req.title not in client.get("/smallstack/approvals/requests/").content.decode()
+    _token, raw = APIToken.create_token(user=blind, name="t", access_level="auth")
+    auth = {"HTTP_AUTHORIZATION": f"Bearer {raw}"}
+    assert client.get(f"/smallstack/api/approvals/requests/{req.pk}/", **auth).status_code == 404
+    listed = client.get("/smallstack/api/approvals/requests/", **auth).content.decode()
+    assert req.title not in listed and json.loads(listed)
+
+
+def test_view_the_requester_and_a_reader_still_see_it(client, membership_request):
+    from apps.approvals import permissions as approval_permissions
+
+    req, agent = membership_request
+    assert approval_permissions.can_view(agent, req)  # their own request
+    assert approval_permissions.can_view(staff_with("reader", "accounts.view_user"), req)
+
+
+def test_view_the_embedded_card_shows_nothing_without_the_read_bar(rf, membership_request):
+    from django.template import Context, Template
+
+    req, _agent = membership_request
+    request = rf.get("/")
+    request.user = staff_with("cu", *CHANGER)
+    card = Template("{% load approvals_tags %}{% approval_card req %}")
+    assert card.render(Context({"req": req, "request": request})).strip() == ""
+
+
+def test_view_a_notice_already_sent_to_someone_without_the_read_bar_is_redacted(membership_request):
+    import importlib
+
+    from django.apps import apps as global_apps
+
+    from apps.notifications.models import Notification
+
+    req, agent = membership_request
+    blind = staff_with("cu", *CHANGER)
+    reader = staff_with("reader", "accounts.view_user")
+    key = f"approvals.request:{req.pk}"
+    for user in (blind, reader, agent):
+        Notification.objects.create(
+            recipient=user, title=f"Approval needed: {req.title}", message="Change group membership",
+            url=f"/smallstack/approvals/requests/{req.pk}/", kind="approvals.requested", subject_key=key,
+        )
+    migration = importlib.import_module("apps.access.migrations.0011_membership_notices_need_the_read_bar")
+    migration.redact(global_apps, None)
+    hidden = Notification.objects.get(recipient=blind)
+    assert "Plain" not in hidden.title and hidden.url == "" and hidden.message == ""
+    assert Notification.objects.get(recipient=reader).title.endswith(req.title)
+    assert Notification.objects.get(recipient=agent).title.endswith(req.title)

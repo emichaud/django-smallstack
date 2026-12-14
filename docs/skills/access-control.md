@@ -573,8 +573,9 @@ REST create endpoint and MCP `request_approval` refuse it). A person holding
 the write, so the approver needs the read bar, while the requester only
 proposes). Someone refused is told which of the two they lack, on the request
 page and by every decide surface (`decide_refusal`), without the account or
-the group; only staff holding `accounts.view_user` or
-`change_user` see it, and its notices go to the people who could decide it; the card shows the account
+the group; besides its requester, only staff holding `accounts.view_user` see
+it (on every approvals surface: the console, the request page, the embedded
+card, REST, MCP, search), and its notices go to the people who could decide it; the card shows the account
 and group the approval will change, read from the database, the reason and the
 agent that asked. Approving runs `set_membership` **in the
 approver's name**, recorded as `mcp:approval:<id>`; rejecting, canceling or
