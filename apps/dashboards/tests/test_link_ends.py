@@ -285,7 +285,9 @@ def test_renaming_a_saved_card_in_its_builder_keeps_an_inert_publish(page):
     card = Component(name="Legacy saved", type="metric", **SRC)
     card.save()
     Component.objects.filter(pk=card.pk).update(options={"publish": "lgc"})
-    posted = {"name": "Renamed saved", "type": "metric", "metric": "", "visibility": "shared",
+    edit_url = reverse("dashboards/components-update", args=[card.pk])
+    assert '<input type="hidden" name="builder" value="1">' in page.get(edit_url).content.decode()
+    posted = {"name": "Renamed saved", "type": "metric", "metric": "", "visibility": "shared", "builder": "1",
               **{k: v for k, v in SRC.items() if k != "filter_tree"}, "filter_tree": "{}", "options": "{}"}
     resp = page.post(reverse("dashboards/components-update", args=[card.pk]), posted)
     assert resp.status_code == 302, resp.content.decode()[:500]
@@ -306,3 +308,53 @@ def test_an_untitled_card_has_one_name_everywhere(page, staff):
     editor = page.get("/smallstack/dashboards/d/names/").context["editor"]
     assert editor["channels"][0]["senders"][0]["name"] == "Pie chart (p1)"
     assert _channels_for(staff, None, None, "")[0]["senders"][0]["name"] == "Pie chart (p1)"
+
+
+# -- round 3 (gate G2) ------------------------------------------------------------------
+
+
+@pytest.fixture
+def legacy_saved():
+    card = Component(name="Legacy saved", type="metric", **SRC)
+    card.save()
+    Component.objects.filter(pk=card.pk).update(options={"publish": "lgc"})
+    return Component.objects.get(pk=card.pk)
+
+
+def test_clearing_a_saved_cards_options_over_rest_and_mcp_clears_them(rest, call, legacy_saved):
+    """G2-2: one rule everywhere. ``options: {}`` from an agent kept the inert
+    publish (only the builder, which never sends it, keeps it on a rename), and
+    ``{"publish": null}`` stored a literal null where a dashboard cell removes the key."""
+    url = f"/smallstack/api/dashboards/components/{legacy_saved.pk}/"
+    resp = rest.patch(url, json.dumps({"options": {}}), "application/json")
+    assert resp.status_code == 200, resp.content.decode()[:400]
+    legacy_saved.refresh_from_db()
+    assert legacy_saved.options == {}
+    Component.objects.filter(pk=legacy_saved.pk).update(options={"publish": "lgc"})
+    error, out = call("update_component", key=legacy_saved.key, options={"publish": None})
+    assert not error, out
+    legacy_saved.refresh_from_db()
+    assert legacy_saved.options == {}
+
+
+def test_a_null_option_in_a_layout_write_removes_the_key(staff):
+    d = _legacy(STAT)
+    d.layout = [{**STAT, "options": {"publish": None}}]
+    d.save()
+    assert _cell("legacy", "s")["options"] == {}
+
+
+def test_placing_a_saved_card_you_cant_read_is_refused_in_a_plain_sentence():
+    """G2-4: "card the new card would draw data you can't open: pick a dataset…"."""
+    from apps.dashboards.boards import add_card
+
+    reader = User.objects.create_user("le-reader2", password="x")
+    secret = Component(name="Staff stat", type="metric", **SRC)
+    secret.save()
+    d = Dashboard(name="Mine", slug="mine", layout=[], owner=reader)
+    d.save()
+    out = add_card(d, {"component": secret.key}, reader)
+    assert out["error"].startswith(f"the saved card {secret.key!r} draws data you can't open"), out
+    assert "card the new card" not in out["error"] and "pick a dataset" not in out["error"]
+    out = add_card(d, {"type": "metric", **SRC}, reader)
+    assert out["error"].startswith("the new card would draw data you can't open"), out

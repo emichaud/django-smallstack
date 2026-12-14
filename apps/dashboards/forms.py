@@ -955,8 +955,15 @@ class ComponentForm(_OwnedForm):
 
     def clean_options(self) -> Any:
         options = self.cleaned_data.get("options") or {}
+        if isinstance(options, dict):
+            # An option set to null is removed, as on a dashboard card (G2-2).
+            options = {k: v for k, v in options.items() if v is not None}
         stored = self.instance.options if self.instance.pk else None
-        if isinstance(stored, dict) and isinstance(options, dict) and stored.get("publish") not in (None, ""):
+        # Only the builder (its form marks itself) is excused for not sending a
+        # publish: it has no field for one. An agent's options are what it sends.
+        builder = self.data.get("builder") == "1"
+        had_publish = isinstance(stored, dict) and stored.get("publish") not in (None, "")
+        if builder and had_publish and isinstance(stored, dict) and isinstance(options, dict):
             from .components import sent_channel
 
             kind = self.cleaned_data.get("type") or self.instance.type
@@ -964,7 +971,8 @@ class ComponentForm(_OwnedForm):
             if inert and options == {k: v for k, v in stored.items() if k != "publish"}:
                 # The builder shows no field for a publish its card can't send, so it
                 # never sends one: that alone isn't a change. A design change drops it
-                # (Component.clean); a rename keeps the card as stored (G1-7).
+                # (Component.clean); a rename keeps the card as stored (G1-7). Over
+                # REST or MCP, options without it clear it (G2-2).
                 return stored
         return options
 

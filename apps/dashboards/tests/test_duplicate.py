@@ -288,3 +288,26 @@ def test_a_refused_copied_layout_says_why(client, staff):
     resp = client.post(create, {**posted, "name": "Bad", "slug": "bad", "layout": json.dumps(bad)})
     assert resp.status_code == 200
     assert "nothing to send" in resp.content.decode()
+
+
+def test_what_a_duplicate_left_out_is_said_once(client):
+    """G2-3: the message was added on the create page and again on Save, so the
+    dashboards list repeated it after the copy was made."""
+    from html import unescape
+
+    from apps.dashboards.models import Dashboard
+    from apps.dashboards.tests.test_dashboards import DS_STAFF
+
+    reader = User.objects.create_user(username="dup-reader2", password="pw-123456")
+    client.force_login(reader)
+    layout = [
+        {"id": "note", "type": "text", "x": 0, "y": 0, "w": 3, "h": 2, "options": {"markdown": "hello"}},
+        {"id": "xs", "type": "metric", "dataset": DS_STAFF, "agg": "count", "x": 3, "y": 0, "w": 3, "h": 2},
+    ]
+    Dashboard(name="Shared", slug="shared", layout=layout, shared_with_everyone=True).save()
+    create = reverse("dashboards/boards-create")
+    html = client.get(create, {"from": "shared"}).content.decode()
+    said = "whose data you can't open were left out"
+    assert unescape(html).count(said) == 1
+    after = client.post(f"{create}?from=shared", _posted_by_the_page(html, "df-form"), follow=True)
+    assert after.redirect_chain and said not in unescape(after.content.decode())

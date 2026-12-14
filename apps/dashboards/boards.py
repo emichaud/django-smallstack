@@ -266,9 +266,16 @@ def guard_unreadable(stored: Any, incoming: Any, user: Any) -> tuple[Any, list[s
 
 
 def source_problem(cell: dict[str, Any]) -> str:
-    name = f"{cell.get('id')!r}" if cell.get("id") else "the new card"
+    """Why a card over data *the writer* can't read is refused (X1-8), in a
+    sentence: a placed saved card names the saved card (G2-4)."""
+    if cell.get("component") and not (cell.get("metric") or cell.get("dataset")):
+        return (
+            f"the saved card {cell['component']!r} draws data you can't open, so you can't place it "
+            "(someone who can read its data can)."
+        )
+    name = f"card {cell['id']!r}" if cell.get("id") else "the new card"
     return (
-        f"card {name} would draw data you can't open: pick a dataset or metric you can read "
+        f"{name} would draw data you can't open: pick a dataset or metric you can read "
         "(someone who can read it can add this card)."
     )
 
