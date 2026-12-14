@@ -16,6 +16,13 @@ listed, no downstream migration is required.
 - `SMALLSTACK_SITEMAP_ENABLED = False` makes `/sitemap.xml` a 404 and leaves the `Sitemap:` line out. It does **not** stop the base serving `/robots.txt`. To serve your own, put your route for `robots.txt` ahead of the base's in `config/urls.py`.
 - `/sitemap.xml` needs `"django.contrib.sitemaps"` in `INSTALLED_APPS` (the base settings list it). Without it the sitemap is a 404, the `Sitemap:` line is left out, and `manage.py check` warns `smallstack.W004`.
 
+## Unreleased — the topbar nav gives way to the sidebar below 1280 px; the palette's *Site default*
+
+**Who is affected:** a project that overrides `smallstack/includes/sidebar.html`, or has a base template of its own that loads `config.js`.
+
+- Below 1280 px, on pages with a sidebar, the topbar nav is hidden (`theme.css`) and the sidebar carries its links. The shipped sidebar renders the `topbar` section's items as `<li class="nav-item nav-topbar-item">` (shown only below 1280 px), and a parent's own page as the first entry of its submenu when `item.own_page` is set. A sidebar of your own should do the same, or those links can't be reached below 1280 px. With the sidebar disabled the topbar nav stays.
+- `config.js` takes `data-site-palette="{{ system_color_palette }}"`; the *Site default* swatch uses it to show the site's palette at once. Without it, the swatch still stores "follow the site", and the next page shows the site's palette.
+
 ---
 
 ## v0.35.0 — stored date filters count whole days
