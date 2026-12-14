@@ -20,6 +20,7 @@ Theme-variable-only — palette-correct across all 10 combos.
 
 {% block content %}
 {% approval_can_decide user object as may_decide %}
+{% approval_decide_refusal user object as decide_refusal %}
 {% approval_can_cancel user object as may_cancel %}
 <div class="apr-shell">
 
@@ -73,7 +74,7 @@ Theme-variable-only — palette-correct across all 10 combos.
     </div>
     {% elif object.is_pending %}
     <div class="apr-band apr-band--info">
-        This request is pending{% if may_cancel %} — you may <form method="post" action="{% url 'approvals_cancel' object.pk %}" style="display:inline; margin:0;">{% csrf_token %}<button type="submit" class="apr-linklike">cancel it</button></form>{% else %}; you are not eligible to decide it{% endif %}.
+        This request is pending{% if may_cancel %} — you may <form method="post" action="{% url 'approvals_cancel' object.pk %}" style="display:inline; margin:0;">{% csrf_token %}<button type="submit" class="apr-linklike">cancel it</button></form>{% else %}; you can't decide it: {{ decide_refusal }}{% endif %}
     </div>
     {% else %}
     <div class="apr-band apr-band--{{ object.status }}">

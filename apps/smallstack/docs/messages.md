@@ -1,6 +1,6 @@
 # Messages
 
-SmallStack styles Django's built-in messages framework with four notification types. Messages auto-dismiss after 5 seconds.
+SmallStack styles Django's built-in messages framework with four notification types. Success, info and warning messages dismiss themselves after 5 seconds; an error stays until it's closed.
 
 ## Message Types
 
@@ -41,7 +41,9 @@ Messages are rendered automatically by `base.html` — no template changes neede
 
 ## Auto-Dismiss
 
-Messages slide in and automatically dismiss after 5 seconds. This behavior is built into SmallStack's base JavaScript. To keep a message visible (no auto-dismiss), add `style="animation: none;"` to the message div.
+Messages slide in; success, info and warning messages dismiss themselves after 5 seconds, and an `error` stays until the person closes it (a refusal is the one not to miss). This is built into SmallStack's base JavaScript (`theme.js`). To keep a message, send it as an error: every other `.message` on the page dismisses itself, wherever it is rendered.
+
+The page always renders an (empty) `#messages-container`, so an htmx response can fill it out of band.
 
 ## Where SmallStack Uses Messages
 

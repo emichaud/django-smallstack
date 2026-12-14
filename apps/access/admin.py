@@ -130,12 +130,12 @@ class GroupAdmin(BaseGroupAdmin):
     membership as a local edit to it would. ``SMALLSTACK_DIRECTORY_LOCAL_OVERRIDE``
     lifts it, as it does on every other surface.
 
-    Its form is :class:`~apps.access.group_forms.GroupRulesForm`: the Access
-    pages' rule that an editor only adds or removes permissions they hold (G9-8).
-    Django's stock form let anyone with ``auth.change_group`` give their own
-    group any permission."""
+    The form (here and in Explorer) is :class:`~apps.access.group_forms.GroupRulesForm`:
+    the Access pages' subset and name rules (G9-8), and a group declared in
+    code can't be deleted."""
 
     form = GroupRulesForm
+    explorer_form_class = GroupRulesForm
 
     def get_form(self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any) -> Any:
         base = super().get_form(request, obj, change=change, **kwargs)
@@ -152,25 +152,45 @@ class GroupAdmin(BaseGroupAdmin):
 
         return obj is not None and bool(directory_refusal(obj))
 
+    @staticmethod
+    def _reads_access(request: HttpRequest) -> bool:
+        """The read bar every group write asks on the Access pages, REST and
+        the CLI (``services.group_refusal``): ``accounts.view_user`` (G1-4).
+        Explorer asks these same methods, for its pages and bulk actions."""
+        from .services import can_read_access
+
+        return can_read_access(request.user)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return self._reads_access(request) and super().has_add_permission(request)
+
     def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        if self._directory_managed(obj):
+        if self._directory_managed(obj) or not self._reads_access(request):
             return False
         return super().has_change_permission(request, obj)
 
     def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        if self._directory_managed(obj):
+        from .services import declared_in_code
+
+        if self._directory_managed(obj) or (obj is not None and declared_in_code(obj)):
             return False
-        return super().has_delete_permission(request, obj)
+        return self._reads_access(request) and super().has_delete_permission(request, obj)
 
     def delete_queryset(self, request: HttpRequest, queryset: Any) -> None:
         """*Delete selected* skips directory-managed groups."""
         from django.contrib import messages
 
-        keep = [g.pk for g in queryset if self._directory_managed(g)]
+        from .services import declared_in_code
+
+        # Declared groups never get here: has_delete_permission refuses them, so
+        # Django's Delete selected stops on its permission page (fails closed).
+        keep = [g.pk for g in queryset if self._directory_managed(g) or declared_in_code(g)]
         super().delete_queryset(request, queryset.exclude(pk__in=keep))
         if keep:
             self.message_user(
-                request, f"Kept {len(keep)} directory-managed group(s): change them in the directory.", messages.WARNING
+                request,
+                f"Kept {len(keep)} directory-managed or declared group(s): change them in the directory or groups.py.",
+                messages.WARNING,
             )
 
 

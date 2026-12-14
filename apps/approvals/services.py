@@ -267,8 +267,9 @@ def decide(
         # Ordering matters for the error a caller sees: "already approved" is
         # actionable; "not eligible" on a decided row would be misleading.
         raise NotPending(f"This request is already {req.get_status_display().lower()}.")
-    if not permissions.can_decide(actor, req):
-        raise NotEligible("You are not eligible to decide this request.")
+    refusal = permissions.decide_refusal(actor, req)
+    if refusal:
+        raise NotEligible(refusal)
     if approved:
         refusal = _approve_refusal(actor, req)
         if refusal:

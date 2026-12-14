@@ -1,0 +1,18 @@
+{% comment %}
+The top bar's Menu: a page's links in a disclosure, for a bar without a sidebar
+to fall back on (the public site, and admin pages with the sidebar disabled).
+Below 1280px, where the links don't fit beside the name and the controls, it
+replaces the bar's nav (theme.css); on a phone it is the only way to them.
+<details>/<summary> open and close without script; theme.js adds Escape and a
+click outside. Include with links_template: a template of <li> items, the same
+one the bar's nav renders, so the two lists can't drift apart.
+{% endcomment %}<details class="topbar-menu">
+    <summary class="topbar-menu-toggle" aria-label="Menu">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </summary>
+    <nav class="topbar-menu-panel" aria-label="Main navigation">
+        <ul class="topbar-menu-list">
+            {% include links_template with in_menu=True %}
+        </ul>
+    </nav>
+</details>

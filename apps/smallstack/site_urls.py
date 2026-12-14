@@ -11,11 +11,13 @@ from django.conf import settings
 from django.urls import include, path
 
 from apps.accounts.views import LoggedPasswordResetConfirmView, LoggedPasswordResetView, SignupView
-from apps.smallstack.views import LayoutPreviewView, NavGuideView, SmallStackDashboardView
+from apps.smallstack.views import LayoutPreviewView, NavGuideView, SmallStackDashboardView, cookie_consent
 
 urlpatterns = [
     # Dashboard (staff-only landing page)
     path("", SmallStackDashboardView.as_view(), name="smallstack_dashboard"),
+    # The cookie banner's Accept when JavaScript is off (public, POST)
+    path("cookie-consent/", cookie_consent, name="cookie_consent"),
     # Layout preview (staff-only)
     path("layouts/", LayoutPreviewView.as_view(), name="layout_preview"),
     # Navigation guide (staff-only)

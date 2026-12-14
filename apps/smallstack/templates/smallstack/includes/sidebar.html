@@ -10,7 +10,26 @@
             </li>
             {% for group in nav_items %}
             {% if group.section == "topbar" %}
-                {# topbar section is not shown in the sidebar #}
+                {# The topbar section's links, for when the topbar nav gives way to the sidebar (below 1280px, theme.css): hidden otherwise. Same items, same per-request rules. #}
+                {% for item in group.items %}
+                {% if item.children %}
+                {% for child in item.children %}
+                <li class="nav-item nav-topbar-item">
+                    <a href="{{ child.url }}" class="nav-link {% if child.active %}active{% endif %}"{% if child.active %} aria-current="page"{% endif %}>
+                        {{ child.icon_svg|safe }}
+                        <span>{{ child.label }}</span>
+                    </a>
+                </li>
+                {% endfor %}
+                {% else %}
+                <li class="nav-item nav-topbar-item">
+                    <a href="{{ item.url }}" class="nav-link {% if item.active %}active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
+                        {{ item.icon_svg|safe }}
+                        <span>{{ item.label }}</span>
+                    </a>
+                </li>
+                {% endif %}
+                {% endfor %}
             {% elif group.section == "admin" and not user.is_staff %}
                 {# admin section is staff only #}
             {% else %}
@@ -36,9 +55,16 @@
                         </svg>
                     </button>
                     <ul class="nav-submenu">
+                        {% if item.own_page %}{# The parent's own page, which no child links (the topbar's menus link it; main-review T1-6) #}
+                        <li class="nav-item">
+                            <a href="{{ item.url }}" class="nav-link nav-child {% if item.active and not item.has_active_child %}active{% endif %}"{% if item.active and not item.has_active_child %} aria-current="page"{% endif %}>
+                                <span>{{ item.label }}</span>
+                            </a>
+                        </li>
+                        {% endif %}
                         {% for child in item.children %}
                         <li class="nav-item">
-                            <a href="{{ child.url }}" class="nav-link nav-child {% if child.active %}active{% endif %}">
+                            <a href="{{ child.url }}" class="nav-link nav-child {% if child.active %}active{% endif %}"{% if child.active %} aria-current="page"{% endif %}>
                                 {{ child.icon_svg|safe }}
                                 <span>{{ child.label }}</span>
                             </a>
@@ -48,7 +74,7 @@
                 </li>
                 {% else %}
                 <li class="nav-item">
-                    <a href="{{ item.url }}" class="nav-link {% if item.active %}active{% endif %}">
+                    <a href="{{ item.url }}" class="nav-link {% if item.active %}active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
                         {{ item.icon_svg|safe }}
                         <span>{{ item.label }}</span>
                     </a>

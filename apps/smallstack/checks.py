@@ -227,3 +227,24 @@ def check_framework_tag_libraries_not_shadowed(app_configs: Any, **kwargs: Any) 
             )
         )
     return out
+
+
+@register()
+def check_sitemaps_app_installed(app_configs: Any, **kwargs: Any) -> list[CheckWarning]:
+    """``/sitemap.xml`` needs ``django.contrib.sitemaps`` (its template). Without
+    it the sitemap is a 404 and robots.txt leaves its line out (main-review G3-5)."""
+    from . import sitemaps
+
+    if not getattr(settings, "SMALLSTACK_SITEMAP_ENABLED", True) or sitemaps.sitemaps_app_installed():
+        return []
+    return [
+        CheckWarning(
+            "SMALLSTACK_SITEMAP_ENABLED is on but django.contrib.sitemaps isn't installed, so /sitemap.xml "
+            "is a 404 and robots.txt has no Sitemap line.",
+            hint=(
+                'Add "django.contrib.sitemaps" to INSTALLED_APPS (the base settings list it), '
+                "or set SMALLSTACK_SITEMAP_ENABLED = False."
+            ),
+            id="smallstack.W004",
+        )
+    ]

@@ -244,7 +244,7 @@ def cell_title(cell: dict[str, Any]) -> str:
     return str(cell.get("title") or cell.get("name") or "")
 
 
-_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}\Z")  # \Z: "$" lets a trailing newline through
 
 
 @dataclass
@@ -526,7 +526,8 @@ def _expand_components(raw: list[Any], owner_id: Any, problems: list[str]) -> li
             out.append(None)
         else:
             placed = {k: v for k, v in cell.items() if k in _PLACEMENT_KEYS}
-            out.append({**comp.as_cell(), **placed, "component": comp.key, "name": comp.name})
+            # A publish the saved card can't send (stored before that rule) isn't placed (G1-3).
+            out.append({**drop_inert_publish(comp.as_cell()), **placed, "component": comp.key, "name": comp.name})
     return out
 
 
@@ -625,10 +626,15 @@ def normalize_layout(raw: Any, *, owner_id: Any = None) -> tuple[list[dict[str, 
             elif cell["use_period"] is False:
                 c["use_period"] = False
 
-        options = cell.get("options") or {}
-        if not isinstance(options, dict):
+        options = cell.get("options")
+        if options is None:
+            options = {}
+        elif not isinstance(options, dict):  # "", [] too: never taken as "no options" (G7-3)
             problems.append(f"{where}.options: expected an object")
             options = {}
+        # An option set to null is removed, never stored as null (G2-2), as
+        # update_card's merge does.
+        options = {k: v for k, v in options.items() if v is not None}
         c["options"] = options
         problems.extend(f"{where}.options: {p}" for p in _unknown_option_problems(ct, options))
 
@@ -659,7 +665,9 @@ def normalize_layout(raw: Any, *, owner_id: Any = None) -> tuple[list[dict[str, 
                 # dataset's columns (the card saved, then drew "no access").
                 problems.append(f"{where}.dataset: No dataset named {cell['dataset']!r} is registered.")
             elif cell.get("dataset"):
-                source, source_problems = _source_problems(cell)
+                # With its options as checked above: a non-object crashed the
+                # source check (G7-3).
+                source, source_problems = _source_problems({**cell, "options": options})
                 problems.extend(f"{where}.{p}" for p in source_problems)
                 if source is not None:
                     c["dataset"] = source.dataset
@@ -722,7 +730,7 @@ def problems_by_cell(raw: Any, problems: list[str], *, keep_original: bool = Fal
         if match:
             n = int(match.group(1))
             cell = cells[n] if n < len(cells) else None
-            cell_id = cell.get("id") if isinstance(cell, dict) else None
+            cell_id = cell_key(cell)
             text = "card" + problem[match.end() :]
         found.append((cell_id, text, problem))
     if keep_original:
@@ -769,19 +777,115 @@ def _overlap_problems(cells: list[dict[str, Any]]) -> list[str]:
 # mapped and checked against the card's own dataset, so it can't widen what the
 # card shows or reach a column the card's data doesn't have.
 
-CHANNEL_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+#: The whole name: ``\Z``, since ``$`` also matches before a trailing newline (T2-4).
+CHANNEL_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}\Z")
 
 
-def link_warnings(layout: Any) -> list[str]:
+def link_warnings(layout: Any, *, shown: Optional[set[str]] = None) -> list[str]:
     """Channels with one end on this dashboard: a card publishing to a channel
     no card listens to, or listening to one no card publishes. Saved as is (a
     layout is built a card at a time), but said: a typo in a channel name
-    otherwise breaks the click with no sign."""
-    return [
-        f"{', '.join(gap['names'])} {'publishes' if gap['sends'] else 'listens'} to {gap['channel']!r}, "
-        f"which no card {'listens' if gap['sends'] else 'publishes'} to"
-        for gap in link_gaps(layout)
-    ]
+    otherwise breaks the click with no sign. *shown* as for :func:`link_gaps`:
+    a reader is told only of the cards they can read (T2-7)."""
+    out = []
+    for gap in link_gaps(layout, shown=shown):
+        verb = "publish" if gap["sends"] else "listen"
+        if len(gap["names"]) == 1:  # "a publishes", "a, b publish" (T2-8)
+            verb += "es" if gap["sends"] else "s"
+        other = "listens" if gap["sends"] else "publishes"
+        out.append(f"{', '.join(gap['names'])} {verb} to {gap['channel']!r}, which no card {other} to")
+    return out
+
+
+def sent_channel(cell: Any) -> str:
+    """The channel *cell*'s clicks are sent to: its ``options.publish``, when
+    its type can send (:func:`can_publish`). A publish stored on a card that
+    can't — a single stat, gauge or table saved before that rule, or one an
+    app default still ships — is inert: no click sends on it and it is no end
+    of a channel; the card's next design change drops it (T4-2, T2-6)."""
+    if not isinstance(cell, dict):
+        return ""
+    publish = (cell.get("options") or {}).get("publish") if isinstance(cell.get("options"), dict) else None
+    if not isinstance(publish, str) or not publish:
+        return ""
+    ct = get_component_type(str(cell.get("type", "")))
+    return publish if ct is not None and can_publish(ct) else ""
+
+
+def heard_channel(cell: Any) -> str:
+    """The channel *cell* listens to (``options.listen.channel``), or ""."""
+    options = cell.get("options") if isinstance(cell, dict) else None
+    listen = options.get("listen") if isinstance(options, dict) else None
+    channel = listen.get("channel") if isinstance(listen, dict) else None
+    return channel if isinstance(channel, str) else ""
+
+
+def cell_key(cell: Any) -> Any:
+    """*cell*'s ``id`` for looking it up, or None when it has none or it can't
+    be one: an object or a list sent as an id crashed the lookups that run
+    before ``normalize_layout`` refuses it (G9-1)."""
+    cell_id = cell.get("id") if isinstance(cell, dict) else None
+    return cell_id if isinstance(cell_id, (str, int, float)) else None
+
+
+def without_defaults(kind: str, options: Any) -> Any:
+    """*options* without the keys set to their type's default
+    (``options_schema``): what a card draws the same with or without. The
+    builder fills a type's defaults in (a table's ``rows`` 10, ``totals``
+    false), so comparing what a save changed must read them alike (G11-1)."""
+    ct = get_component_type(str(kind))
+    if ct is None or not isinstance(options, dict):
+        return options
+    defaults = {s["name"]: s["default"] for s in ct.options_schema if "default" in s}
+    return {k: v for k, v in options.items() if not (k in defaults and v == defaults[k])}
+
+
+def drop_inert_publish(cell: Any) -> Any:
+    """*cell* without a ``publish`` its type can't send (:func:`sent_channel`):
+    the copy a duplicate or a placed saved card takes (G1-2, G1-3). Returns
+    *cell*, or a copy without it."""
+    if not isinstance(cell, dict) or not isinstance(cell.get("options"), dict):
+        return cell
+    if cell["options"].get("publish") in (None, "") or sent_channel(cell):
+        return cell
+    return {**cell, "options": {k: v for k, v in cell["options"].items() if k != "publish"}}
+
+
+def card_name(cell: Any) -> str:
+    """What a card is called wherever it's named (the arrange list, warnings,
+    the builder's channel suggestions): its title, a saved card's name, or for
+    an untitled card its design and id, "Pie chart (p1)" — the id is what an
+    agent addresses it by (T2-8)."""
+    if not isinstance(cell, dict):
+        return "A card"
+    if cell.get("title") or cell.get("name"):
+        return str(cell.get("title") or cell.get("name"))
+    ct = get_component_type(str(cell.get("type", "")))
+    label, cell_id = (ct.label if ct else ""), cell.get("id")
+    if label and cell_id:
+        return f"{label} ({cell_id})"
+    return str(label or cell_id or "A card")
+
+
+def drop_carried_publish(cell: Any, stored: Any) -> Any:
+    """*cell* without the ``publish`` it carries over from *stored* (the same
+    card as saved) when its type can't send: a card stored with one before
+    the rule, or a sending design switched to one that can't, is edited
+    without a refusal over a field the builder no longer shows. A publish the
+    write adds, or a channel it changes, is left for :func:`link_problems`
+    to refuse. Returns *cell*, or a copy without it."""
+    if not isinstance(cell, dict) or not isinstance(stored, dict):
+        return cell
+    options, before = cell.get("options"), stored.get("options")
+    if not isinstance(options, dict) or not isinstance(before, dict):
+        return cell
+    publish = options.get("publish")
+    if publish in (None, "") or publish != before.get("publish"):
+        return cell
+    ct = get_component_type(str(cell.get("type", "")))
+    if ct is None or can_publish(ct):
+        return cell
+    return {**cell, "options": {k: v for k, v in options.items() if k != "publish"}}
 
 
 def link_gaps(layout: Any, *, shown: Optional[set[str]] = None) -> list[dict[str, Any]]:
@@ -795,14 +899,12 @@ def link_gaps(layout: Any, *, shown: Optional[set[str]] = None) -> list[dict[str
     for cell in layout or []:
         if not isinstance(cell, dict):
             continue
-        options = cell.get("options") or {}
-        named = shown is None or cell.get("id") in shown
-        name = str(cell.get("title") or cell.get("name") or cell.get("id") or "a card")
-        if isinstance(options.get("publish"), str) and options["publish"]:
-            published.setdefault(options["publish"], []).extend([name] if named else [])
-        listen = options.get("listen")
-        if isinstance(listen, dict) and isinstance(listen.get("channel"), str):
-            heard.setdefault(listen["channel"], []).extend([name] if named else [])
+        named = shown is None or str(cell.get("id")) in shown
+        name = card_name(cell)
+        if sent_channel(cell):
+            published.setdefault(sent_channel(cell), []).extend([name] if named else [])
+        if heard_channel(cell):
+            heard.setdefault(heard_channel(cell), []).extend([name] if named else [])
     out = [{"channel": ch, "names": who, "sends": True} for ch, who in published.items() if ch not in heard and who]
     out += [{"channel": ch, "names": who, "sends": False} for ch, who in heard.items() if ch not in published and who]
     return out
@@ -830,32 +932,59 @@ def sent_column(cell: dict[str, Any], ct: Optional[ComponentType], source: Optio
 
 def channel_directory(cards: Iterable[tuple[str, dict[str, Any], bool]]) -> list[dict[str, Any]]:
     """Every channel the given cards use, for the builder's suggestions and its
-    checks: ``[{"channel", "senders": [{"name", "column", "here"}], "listeners":
-    [{"name", "here"}]}]``. *cards* are ``(name, cell, here)``, *here* for a card on
-    the dashboard being edited; the same card named twice (a saved card and its
-    placements) is listed once, here winning."""
+    checks: ``[{"channel", "senders": [{"name", "column", "here", "also"?}],
+    "listeners": [{"name", "here"}]}]``. *cards* are ``(name, cell, here)``,
+    *here* for a card on the dashboard being edited; the same card named twice
+    (a saved card and its placements) is listed once, here winning. A sender is
+    a card that can send (:func:`sent_channel`). ``also``: the columns a card
+    that listens and sends passes on besides its own, the slice it was sent
+    (its senders' columns, after its map), so a card listening to it can be
+    checked against all of them (T2-3)."""
     from .models import Metric
 
     cards = list(cards)
     keys = {c.get("metric") for _, c, _ in cards if isinstance(c.get("metric"), str) and c.get("metric")}
     metrics = {m.key: m for m in Metric.objects.filter(key__in=keys)} if keys else {}
     found: dict[str, dict[str, dict[tuple[str, str], dict[str, Any]]]] = {}
+    # Per channel, its senders: (row, the channel it listens to, its map).
+    feeds: dict[str, list[tuple[dict[str, Any], str, dict[str, Any]]]] = {}
 
-    def note(channel: str, end: str, name: str, column: str, here: bool) -> None:
+    def note(channel: str, end: str, name: str, column: str, here: bool) -> dict[str, Any]:
         rows = found.setdefault(channel, {"senders": {}, "listeners": {}})[end]
         extra = {"column": column} if end == "senders" else {}
         row = rows.setdefault((name, column), {"name": name, "here": here, **extra})
         row["here"] = row["here"] or here
+        return row
 
     for name, cell, here in cards:
-        options = cell.get("options") or {}
-        publish, listen = options.get("publish"), options.get("listen")
-        if isinstance(publish, str) and publish:
+        publish, heard = sent_channel(cell), heard_channel(cell)
+        if publish:
             ct = get_component_type(str(cell.get("type", "")))
             source = cell_source(cell, metrics=metrics) if ct is not None and ct.needs_metric else None
-            note(publish, "senders", name, sent_column(cell, ct, source), here)
-        if isinstance(listen, dict) and isinstance(listen.get("channel"), str) and listen["channel"]:
-            note(listen["channel"], "listeners", name, "", here)
+            row = note(publish, "senders", name, sent_column(cell, ct, source), here)
+            if heard:
+                mapping = ((cell.get("options") or {}).get("listen") or {}).get("map")
+                feeds.setdefault(publish, []).append((row, heard, mapping if isinstance(mapping, dict) else {}))
+        if heard:
+            note(heard, "listeners", name, "", here)
+
+    def passed_on(channel: str, seen: frozenset[str]) -> set[str]:
+        """Every column a click on *channel* can carry: its senders' own, and
+        what each chained sender passes on."""
+        out: set[str] = set()
+        for row in found.get(channel, {}).get("senders", {}).values():
+            if row["column"]:
+                out.add(row["column"])
+        for row, heard, mapping in feeds.get(channel, []):
+            if heard not in seen:
+                out |= {mapping.get(c, c) for c in passed_on(heard, seen | {heard})}
+        return out
+
+    for channel, chained in feeds.items():
+        for row, heard, mapping in chained:
+            also = {mapping.get(c, c) for c in passed_on(heard, frozenset({channel, heard}))} - {row["column"], ""}
+            if also:
+                row["also"] = sorted(also)
 
     def ordered(rows: dict[tuple[str, str], dict[str, Any]]) -> list[dict[str, Any]]:
         return sorted(rows.values(), key=lambda r: (not r["here"], r["name"].lower()))
@@ -897,13 +1026,18 @@ def link_problems(ct: ComponentType, options: dict[str, Any], source: Optional["
         if not well_formed:
             problems.append('listen.map: {"their_column": "my_column"}')
         elif source is not None:
-            columns = _dataset_columns(source)
-            if columns is not None:
-                problems.extend(
-                    f"listen.map: {theirs!r} → {mine!r}: this card's data has no column {mine!r}"
-                    for theirs, mine in mapping.items()
-                    if mine not in columns
-                )
+            columns = _dataset_columns(source) or []
+            found = _dataset_filters(source)
+            filters: set[str] = found if found is not None else set()
+            for theirs, mine in mapping.items() if found is not None else ():
+                if mine not in columns and mine not in filters:
+                    problems.append(f"listen.map: {theirs!r} → {mine!r}: this card's data has no column {mine!r}")
+                elif mine not in filters:
+                    # The slice lands as a filter on it (listened_narrow), so it must be one (T2-5).
+                    problems.append(
+                        f"listen.map: {theirs!r} → {mine!r}: this card's data can't filter {mine!r}; "
+                        f"match it to one of {', '.join(sorted(filters))}"
+                    )
     return problems
 
 
@@ -965,6 +1099,15 @@ def _dataset_columns(metric: "Metric") -> Optional[list[str]]:
     return ds.column_names() if ds is not None else None
 
 
+def _dataset_filters(metric: "Metric") -> Optional[set[str]]:
+    """The names a filter on *metric*'s dataset may use: where a slice sent to
+    a listening card can land."""
+    from apps.datasets.core import get_dataset
+
+    ds = get_dataset(metric.dataset)
+    return set(ds.filter_column_types()) if ds is not None else None
+
+
 def inline_source(cell: dict[str, Any], *, name: str = "") -> Optional["Metric"]:
     """The card's own dataset definition as an UNSAVED ``Metric`` (no pk, no
     key): what every build, trend and drill-down evaluates, so a card that
@@ -980,7 +1123,8 @@ def inline_source(cell: dict[str, Any], *, name: str = "") -> Optional["Metric"]
     if not name and not cell_title(cell):
         dfn = get_def(str(cell["dataset"]))  # untitled: named after its data, as a metric's card is after the metric
         name = str(getattr(dfn, "label", "") or "") if dfn is not None else ""
-    options: dict[str, Any] = cell.get("options") or {}
+    found = cell.get("options")
+    options: dict[str, Any] = found if isinstance(found, dict) else {}
     raw_style = options.get("style")
     style: dict[str, Any] = raw_style if isinstance(raw_style, dict) else {}
     thresholds = options.get("thresholds")

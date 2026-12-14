@@ -93,6 +93,15 @@ PASSWORD_RESET_TIMEOUT = config("PASSWORD_RESET_TIMEOUT", default=86400, cast=in
 # SmallStack Help Documentation
 # Set to False to hide SmallStack reference docs from /smallstack/help/
 SMALLSTACK_DOCS_ENABLED = config("SMALLSTACK_DOCS_ENABLED", default=True, cast=bool)
+# /sitemap.xml of the public pages (home, status, legal, help, public blog
+# posts) and a Sitemap: line in /robots.txt. False: no sitemap, no line.
+SMALLSTACK_SITEMAP_ENABLED = config("SMALLSTACK_SITEMAP_ENABLED", default=True, cast=bool)
+# Where a bundled doc's link to a repo file that isn't a help page (e.g.
+# docs/skills/*.md) points: this URL + the file's path in the repo. Blank
+# renders such links as plain text. Forks can point it at their own repo.
+SMALLSTACK_DOCS_SOURCE_URL = config(
+    "SMALLSTACK_DOCS_SOURCE_URL", default="https://github.com/emichaud/django-smallstack/blob/main/"
+)
 # The one-line summary at the top of /llms.txt (https://llmstxt.org) — the
 # agent-readable index of this site's documentation. Blank uses a generic
 # SmallStack description; set it to say what THIS site is.
@@ -139,8 +148,9 @@ SMALLSTACK_SIDEBAR_DEFAULT = config("SMALLSTACK_SIDEBAR_DEFAULT", default="open"
 # ---------------------------------------------------------------------------
 # Topbar Navigation
 # ---------------------------------------------------------------------------
-# Always show the unified topbar nav (from registry), even when sidebar is open.
-# When False (default), topbar nav only appears when sidebar is closed/disabled.
+# Always show the unified topbar nav (from registry), even when sidebar is open
+# (the default, True). When False, the topbar nav only appears when the sidebar
+# is closed/disabled.
 SMALLSTACK_TOPBAR_NAV_ALWAYS = config("SMALLSTACK_TOPBAR_NAV_ALWAYS", default=True, cast=bool)
 
 # Legacy topbar nav (DEPRECATED — use the nav registry instead)

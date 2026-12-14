@@ -31,14 +31,19 @@ from apps.datasets.filter_tree import FilterTreeError, and_trees
 from .components import (
     SOURCE_KEYS,
     CellContext,
+    cell_key,
     cell_source,
     cell_title,
+    drop_inert_publish,
     get_component_type,
+    heard_channel,
     inline_source,
     is_inline,
     link_warnings,
     listened_narrow,
+    sent_channel,
     source_rows_url,
+    without_defaults,
 )
 from .forms import DashboardPictureForm
 from .metrics import evaluate, group_values, may_read
@@ -239,7 +244,7 @@ def guard_unreadable(stored: Any, incoming: Any, user: Any) -> tuple[Any, list[s
         return {k: v for k, v in cell.items() if k not in (*_PLACEMENT_KEYS, "restricted")}
 
     for cell in incoming:
-        cell_id = cell.get("id") if isinstance(cell, dict) else None
+        cell_id = cell_key(cell)
         if cell_id not in hidden:
             before = stored_cells.get(cell_id)
             changed_here = before is None or bare(before) != bare(cell)
@@ -263,9 +268,16 @@ def guard_unreadable(stored: Any, incoming: Any, user: Any) -> tuple[Any, list[s
 
 
 def source_problem(cell: dict[str, Any]) -> str:
-    name = f"{cell.get('id')!r}" if cell.get("id") else "the new card"
+    """Why a card over data *the writer* can't read is refused (X1-8), in a
+    sentence: a placed saved card names the saved card (G2-4)."""
+    if cell.get("component") and not (cell.get("metric") or cell.get("dataset")):
+        return (
+            f"the saved card {cell['component']!r} draws data you can't open, so you can't place it "
+            "(someone who can read its data can)."
+        )
+    name = f"card {cell['id']!r}" if cell.get("id") else "the new card"
     return (
-        f"card {name} would draw data you can't open: pick a dataset or metric you can read "
+        f"{name} would draw data you can't open: pick a dataset or metric you can read "
         "(someone who can read it can add this card)."
     )
 
@@ -403,8 +415,15 @@ def update_card(dashboard: Dashboard, cell_id: str, changes: Any, user: Any = No
     if changes.get("metric") not in (None, "") and changes.get("dataset") not in (None, ""):
         return {"error": "give metric (a saved metric) or dataset (the card's own source), not both"}
     options = changes.get("options")
+    if isinstance(options, str):  # a JSON object sent as a string merges too (G5-4)
+        try:
+            options = json.loads(options)
+        except ValueError:
+            pass
+        else:
+            changes = {**changes, "options": options}
     if "options" in changes and options is not None and not isinstance(options, dict):
-        return {"error": "options must be an object; an option set to null is removed"}
+        return {"error": 'options must be a JSON object, e.g. {"limit": 8}; an option set to null is removed'}
     with transaction.atomic():
         fresh = Dashboard.objects.select_for_update().get(pk=dashboard.pk)
         layout = fresh.layout if isinstance(fresh.layout, list) else []
@@ -464,7 +483,7 @@ def update_card(dashboard: Dashboard, cell_id: str, changes: Any, user: Any = No
         "cell": readable_cell(fresh.cell(cell_id), user) if user is not None else fresh.cell(cell_id),
         "url": fresh.get_absolute_url(),
         "version": layout_version(fresh.layout),
-        **({"warnings": warnings} if (warnings := link_warnings(fresh.layout)) else {}),
+        **board_warnings(fresh, user),
     }
 
 
@@ -485,6 +504,13 @@ def same_design(stored: dict[str, Any], posted: dict[str, Any]) -> bool:
 
     def norm(value: Any) -> Any:
         return None if value in (None, "", {}, []) else value
+
+    # The dialog never sends a publish its card can't send (it shows no field for
+    # it): a stored one doesn't make a retitle a design change (G1-7). Nor do the
+    # type's defaults the builder fills in for options the card doesn't set (G11-1).
+    stored = drop_inert_publish(stored)
+    stored = {**stored, "options": without_defaults(stored.get("type", ""), stored.get("options"))}
+    posted = {**posted, "options": without_defaults(posted.get("type", ""), posted.get("options"))}
 
     keys = ("type", "metric", *SOURCE_KEYS, "options")
     if any(norm(stored.get(k)) != norm(posted.get(k)) for k in keys if k != "agg"):
@@ -585,7 +611,7 @@ def add_card(dashboard: Dashboard, args: dict[str, Any], user: Any) -> dict[str,
         "url": fresh.get_absolute_url(),
         "cells": len(fresh.layout),
         "version": layout_version(fresh.layout),
-        **({"warnings": warnings} if (warnings := link_warnings(fresh.layout)) else {}),
+        **board_warnings(fresh, user),
     }
 
 
@@ -650,6 +676,41 @@ def board_attention(dashboard: Dashboard, request: HttpRequest, period: Optional
     }
 
 
+def packed_rows(cells: Any) -> dict[str, int]:
+    """``{cell id: row}``: where gridstack (``float: false``, dashboard.js) puts
+    each card once it starts, packing every card up into the empty rows above
+    it, in its own order (top row first, left to right; the first card to the
+    top). The page's first paint (a CSS grid, before gridstack's deferred
+    script) and an embed (no gridstack) place cards here, so a stored layout
+    with a gap — a card removed from the card menu leaves the rest as stored —
+    doesn't paint the gap and then jump (T1-1). The stored layout is unchanged."""
+
+    def place(c: dict[str, Any]) -> tuple[int, int, int, int]:
+        try:
+            return int(c.get("x", 0)), int(c.get("y", 0)), max(int(c.get("w", 3)), 1), max(int(c.get("h", 2)), 1)
+        except (TypeError, ValueError):
+            return 0, 0, 3, 2
+
+    # [x, y, w, h] per card, with its id; y is what packing changes.
+    nodes: list[tuple[str, list[int]]] = [(str(c.get("id")), list(place(c))) for c in cells if isinstance(c, dict)]
+    nodes.sort(key=lambda n: (n[1][1], n[1][0]))
+
+    def collides(me: list[int], y: int) -> bool:
+        x, _y, w, h = me
+        return any(
+            box is not me and x < box[0] + box[2] and box[0] < x + w and y < box[1] + box[3] and box[1] < y + h
+            for _id, box in nodes
+        )
+
+    for i, (_id, box) in enumerate(nodes):
+        while box[1] > 0:
+            up = 0 if i == 0 else box[1] - 1
+            if i != 0 and collides(box, up):
+                break
+            box[1] = up
+    return {cell_id: box[1] for cell_id, box in nodes}
+
+
 def board_embed(
     dashboard: Dashboard, request: HttpRequest, *, period: Optional[str] = None, lazy: bool = True
 ) -> dict[str, Any]:
@@ -664,11 +725,13 @@ def board_embed(
     cells = []
     from .components import widget_refused
 
-    for cell in sorted(
-        (c for c in dashboard.layout if isinstance(c, dict)), key=lambda c: (c.get("y", 0), c.get("x", 0))
-    ):
-        if dashboard.system_key and widget_refused(cell, request.user):
-            continue  # as the page does (T5-9)
+    shown = [
+        c
+        for c in dashboard.layout
+        if isinstance(c, dict) and not (dashboard.system_key and widget_refused(c, request.user))  # as the page (T5-9)
+    ]
+    rows = packed_rows(shown)  # no empty rows, as on the page (T1-1)
+    for cell in sorted(shown, key=lambda c: (rows.get(str(c.get("id")), 0), c.get("x", 0))):
         url = reverse("dashboards_cell", kwargs={"slug": dashboard.slug, "cell_id": cell["id"]})
         html: SafeString | None = None
         if not lazy:
@@ -678,12 +741,12 @@ def board_embed(
                 "id": cell["id"],
                 "type": cell.get("type"),
                 "x": int(cell.get("x", 0)),
-                "y": int(cell.get("y", 0)),
+                "y": rows.get(str(cell.get("id")), 0),
                 "w": int(cell.get("w", 3)),
                 "h": int(cell.get("h", 2)),
                 "url": f"{url}?period={period or 'all'}",
                 "html": html,
-                "options": cell.get("options") or {},  # publish / listen: linked cards (cards.js)
+                "ends": cell_ends(cell, request.user),  # publish / listen: linked cards (cards.js)
             }
         )
     return {
@@ -851,6 +914,7 @@ def system_dashboard(key: str, *, name: str, description: str = "") -> Dashboard
     ``/smallstack/`` is ``system_dashboard(ADMIN_HOME_KEY, …)``; a downstream
     page can pin its own key the same way and get the editable grid, the
     period bar and the widget cards for free."""
+    from django.core.exceptions import ValidationError
     from django.db import IntegrityError, transaction
     from django.utils.text import slugify
 
@@ -865,8 +929,15 @@ def system_dashboard(key: str, *, name: str, description: str = "") -> Dashboard
             with transaction.atomic():
                 dashboard = Dashboard(name=name, slug=slug, description=description, system_key=key)
                 dashboard.save()
-        except IntegrityError:  # created by a concurrent first request
-            dashboard = Dashboard.objects.get(system_key=key)
+        except (IntegrityError, ValidationError):
+            # Created by a concurrent first request. save() validates first, so the
+            # unique system_key (or the slug both picked) usually arrives as a
+            # ValidationError, not the database's IntegrityError (G10-1): read
+            # the winner's row; anything else is a real problem.
+            found = Dashboard.objects.filter(system_key=key).first()
+            if found is None:
+                raise
+            dashboard = found
     sync_widgets(dashboard)
     return dashboard
 
@@ -1183,6 +1254,32 @@ def make_card_unique(dashboard: Dashboard, cell_id: str, user: Any, *, copy_metr
     return {"metric": created.key if created is not None else ""}
 
 
+def readable_ids(dashboard: Dashboard, user: Any) -> set[str]:
+    """The ids of the cards *user* sees on *dashboard* and may read: the ones
+    a warning may name (T2-7)."""
+    return {str(c.get("id")) for c in visible_layout(dashboard, user) if not cell_unreadable(c, user)}
+
+
+def board_warnings(dashboard: Dashboard, user: Any = None) -> dict[str, Any]:
+    """``{"warnings": [...]}`` (or ``{}``): the dashboard's one-ended channels
+    (``components.link_warnings``), naming only cards *user* may read — a
+    card whose definition is hidden from them is still an end, never named
+    (T2-7). Without *user* (an in-process caller), every card is named."""
+    shown = readable_ids(dashboard, user) if user is not None else None
+    found = link_warnings(dashboard.layout, shown=shown)
+    return {"warnings": found} if found else {}
+
+
+def cell_ends(cell: dict[str, Any], user: Any) -> dict[str, str]:
+    """What the page writes on a card for cards.js: the channel its clicks
+    are sent to (only for a type that can send, ``sent_channel``) and the one
+    it listens to — neither for a card whose data *user* can't read, which
+    draws nothing to click and whose options stay hidden (T2-6, T2-7)."""
+    if cell_unreadable(cell, user):
+        return {"publish": "", "listen": ""}
+    return {"publish": sent_channel(cell), "listen": heard_channel(cell)}
+
+
 def visible_layout(dashboard: Dashboard, user: Any) -> list[dict[str, Any]]:
     """The layout as ``user`` sees it: on a system board, without the widget
     cards their ``visible_to`` refuses (T5-9)."""
@@ -1207,7 +1304,7 @@ def keep_hidden_cells(dashboard: Dashboard, posted: list[Any], user: Any) -> lis
     if not hidden:
         return posted
     hidden_ids = {c.get("id") for c in hidden}
-    cells = [c for c in posted if not (isinstance(c, dict) and c.get("id") in hidden_ids)]
+    cells = [c for c in posted if cell_key(c) not in hidden_ids or cell_key(c) is None]
 
     def box(c: Any) -> tuple[int, int, int, int]:
         return int(c.get("x") or 0), int(c.get("y") or 0), int(c.get("w") or 1), int(c.get("h") or 1)

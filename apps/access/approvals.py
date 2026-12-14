@@ -20,7 +20,7 @@ from django.contrib.auth.models import Group
 
 from apps.approvals.registry import ApprovalKind, register_kind
 
-from .services import CHANGE_MEMBERSHIP, membership_refusal, set_membership
+from .services import CHANGE_MEMBERSHIP, READ_ACCESS, can_read_access, membership_refusal, set_membership
 
 KIND = "access.membership"
 
@@ -35,7 +35,25 @@ def _can_decide(user: Any, req: Any) -> bool:
     """Narrows the default (staff) rule: the approver must be able to make the
     change by hand, and is never the account the request acts on (G2-1: a
     User manager under review can't reject its own removal)."""
-    return bool(user.has_perm(CHANGE_MEMBERSHIP)) and not _is_target(user, req)
+    # The approver makes the write, so the approver needs the read bar every
+    # membership write asks (G2-1); the requester only proposes.
+    return can_read_access(user) and bool(user.has_perm(CHANGE_MEMBERSHIP)) and not _is_target(user, req)
+
+
+def _decide_refusal(user: Any, req: Any) -> str:
+    """Why :func:`_can_decide` refuses ``user``, in words they can act on
+    (G4-2). Names only the rule, never the account, the group or what it
+    grants: the person may be refused for not reading access."""
+    if not can_read_access(user):
+        return (
+            f"Deciding a membership request needs {READ_ACCESS} (reading access, the Access reviewer group) "
+            f"as well as {CHANGE_MEMBERSHIP}."
+        )
+    if not user.has_perm(CHANGE_MEMBERSHIP):
+        return f"Deciding a membership request needs {CHANGE_MEMBERSHIP} (the User manager group)."
+    if _is_target(user, req):
+        return "This request changes your own account; someone else decides it."
+    return ""
 
 
 def _can_cancel(user: Any, req: Any) -> bool:
@@ -61,12 +79,21 @@ def proposal(req: Any) -> dict[str, Any]:
     # By id when the request carries one (filed since T6-8): a rename, and a
     # new group taking the old name, must not retarget a pending request.
     group_id = context.get("group_id")
+    moved = ""
     if isinstance(group_id, int):
         group = Group.objects.filter(pk=group_id).first()
     else:
+        # Filed before requests carried the id (migration 0010 backfilled the
+        # ones it could): by name, unless the name has moved since (T4-1).
         group = Group.objects.filter(name=str(context.get("group", ""))).first()
+        moved = name_moved_since(str(context.get("group", "")), req.created_at) if req.created_at else ""
     problem = ""
-    if target is not None and user is None:
+    if moved:
+        problem = (
+            f"This request was filed before requests kept their group's id, and since then {moved}. "
+            "Approving can't tell which group was meant: reject it and file it again."
+        )
+    elif target is not None and user is None:
         problem = f"The request's target {req.target_repr!r} is not an account."
     elif user is not None and context.get("username") not in (None, user.get_username()):
         problem = (
@@ -81,6 +108,40 @@ def proposal(req: Any) -> dict[str, Any]:
         "member": bool(context.get("member")),
         "problem": problem,
     }
+
+
+def name_events_since(since: Any) -> Any:
+    """The access-log events that move a group name, since ``since``: a group
+    renamed, created or deleted. Shared with migration ``access 0010``."""
+    from .models import AccessEvent
+
+    kinds = [AccessEvent.Kind.GROUP_RENAMED, AccessEvent.Kind.GROUP_CREATED, AccessEvent.Kind.GROUP_DELETED]
+    return AccessEvent.objects.filter(kind__in=kinds, at__gte=since).order_by("at", "pk")
+
+
+def name_moved_since(name: str, since: Any) -> str:
+    """How the group name ``name`` changed hands since ``since``, or "": a
+    group renamed away from it or into it, created with it, or deleted under
+    it (the access log records each on every surface). A request filed before
+    requests carried a group id knows its group only by name, so after any of
+    these the group now holding the name may not be the one it was filed for
+    (G1-5: the original deleted, another renamed into the name). It's refused,
+    not guessed (T4-1)."""
+    from .models import AccessEvent
+
+    if not name:
+        return ""
+    for event in name_events_since(since):
+        detail = event.detail or {}
+        if event.kind == AccessEvent.Kind.GROUP_RENAMED:
+            if detail.get("from") == name:
+                return f"the group {name!r} was renamed {str(detail.get('to', ''))!r}"
+            if detail.get("to") == name:
+                return f"the group {str(detail.get('from', ''))!r} was renamed {name!r}"
+        elif event.group_label == name or detail.get("group") == name:
+            how = "created" if event.kind == AccessEvent.Kind.GROUP_CREATED else "deleted"
+            return f"a group named {name!r} was {how}"
+    return ""
 
 
 def _check_approve(actor: Any, req: Any) -> str | None:
@@ -142,9 +203,13 @@ MEMBERSHIP_KIND = ApprovalKind(
     ),
     on_decision=on_membership_decision,
     can_decide=_can_decide,
+    decide_refusal=_decide_refusal,
     can_cancel=_can_cancel,
-    # Reading it is reading access; deciding it needs change_user.
-    view_permission=("accounts.view_user", CHANGE_MEMBERSHIP),
+    # Reading it is reading access (who, which group, what it grants), so
+    # seeing it needs the read bar; change_user alone no longer does (main
+    # review, after G4-2). Deciding needs both. The requester (and an assignee)
+    # always see their own.
+    view_permission=READ_ACCESS,
     check_approve=_check_approve,
     default_expires_in=timedelta(days=3),
     # Only access_request_membership files this kind: the generic REST/MCP

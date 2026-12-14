@@ -1,0 +1,30 @@
+{% comment %}The public site's links: rendered twice by website/base.html, in the bar and in
+its Menu (shown where the bar has no room), so the two never drift apart.{% endcomment %}
+<li class="topbar-nav-item">
+    <a href="{% url 'website:home' %}" class="topbar-nav-link{% if request.path == '/' %} active{% endif %}"{% if request.path == '/' %} aria-current="page"{% endif %}>Home</a>
+</li>
+{% comment %}SmallStack's showcase pages (apps/showcase). "url … as" reverses quietly, so these go away with the app.{% endcomment %}
+{% url 'showcase:getting_started' as getting_started_url %}{% if getting_started_url %}
+<li class="topbar-nav-item">
+    <a href="{{ getting_started_url }}" class="topbar-nav-link{% if '/getting-started' in request.path %} active{% endif %}"{% if '/getting-started' in request.path %} aria-current="page"{% endif %}>Getting Started</a>
+</li>{% endif %}
+{% url 'showcase:platform_datasets_calendars' as datasets_url %}{% if datasets_url %}
+<li class="topbar-nav-item">
+    <a href="{{ datasets_url }}" class="topbar-nav-link{% if '/platform/datasets' in request.path %} active{% endif %}"{% if '/platform/datasets' in request.path %} aria-current="page"{% endif %}>Datasets &amp; Calendars</a>
+</li>{% endif %}
+{% url 'showcase:platform_blogs_newsletters' as blogs_url %}{% if blogs_url %}
+<li class="topbar-nav-item">
+    <a href="{{ blogs_url }}" class="topbar-nav-link{% if '/platform/blogs' in request.path %} active{% endif %}"{% if '/platform/blogs' in request.path %} aria-current="page"{% endif %}>Blogs</a>
+</li>{% endif %}
+{% url 'showcase:prompts' as prompts_url %}{% if prompts_url %}
+<li class="topbar-nav-item">
+    <a href="{{ prompts_url }}" class="topbar-nav-link{% if '/prompts' in request.path %} active{% endif %}"{% if '/prompts' in request.path %} aria-current="page"{% endif %}>Prompts</a>
+</li>{% endif %}
+{% url 'showcase:faq' as faq_url %}{% if faq_url %}
+<li class="topbar-nav-item">
+    <a href="{{ faq_url }}" class="topbar-nav-link{% if request.path == faq_url %} active{% endif %}"{% if request.path == faq_url %} aria-current="page"{% endif %}>FAQ</a>
+</li>{% endif %}
+{% url 'showcase:search' as search_url %}{% if search_url %}
+<li class="topbar-nav-item">
+    <a href="{{ search_url }}" class="topbar-nav-link{% if request.path == search_url %} active{% endif %}"{% if request.path == search_url %} aria-current="page"{% endif %}>Search</a>
+</li>{% endif %}

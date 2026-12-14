@@ -256,11 +256,13 @@ def test_the_user_page_explains_and_checks(client, admin, staff):
     html = page.content.decode()
     assert "via group:Viewers" in html
     assert "added" in html and "by root" in html
-    assert "<strong>staffer may</strong>" in html and "Member of group &#x27;Viewers&#x27;" in html
+    assert "<strong>staffer may view user</strong>" in html and "Member of group &#x27;Viewers&#x27;" in html
 
 
 def test_membership_changes_need_the_change_user_permission(client, staff):
     group = Group.objects.create(name="Viewers")
+    staff.user_permissions.add(perm("accounts.view_user"))  # the read bar every membership write asks (G2-1)
+    staff = User.objects.get(pk=staff.pk)
     client.force_login(staff)
     url = reverse("access:user_groups", kwargs={"pk": staff.pk})
     assert client.post(url, {"action": "add", "group": group.pk}).status_code == 403

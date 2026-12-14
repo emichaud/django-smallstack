@@ -215,13 +215,22 @@ Without a domain (IP-only access), set `ssl: false`.
 kamal-proxy doesn't compress responses, so the app does it:
 
 - **Static files:** WhiteNoise serves the gzipped copies that `collectstatic` writes (`CompressedManifestStaticFilesStorage`).
-- **HTML and JSON:** `django.middleware.gzip.GZipMiddleware` sits in `MIDDLEWARE` below WhiteNoise and gzips any response a client accepts gzip for. A 100 KB dashboard page goes out at about 15 KB.
+- **HTML and JSON:** `apps.smallstack.middleware.CompressionMiddleware` (Django's `GZipMiddleware`, minus file downloads and already-compressed formats) sits in `MIDDLEWARE` below WhiteNoise and gzips any response a client accepts gzip for. A 100 KB dashboard page goes out at about 15 KB. A `FileResponse` (a backup download) keeps its `Content-Length`, so the browser shows progress, and PNG/JPEG/WebP, video, audio, WOFF and archives go out as they are.
 
 That's safe from BREACH (a secret in a compressed page leaking through its size): Django masks the CSRF token per response, gzip output is padded with random bytes (Django 4.2+), and `SameSite=Lax` session cookies stop another site from sending the signed-in requests the attack needs.
 
 If you put a CDN or proxy in front that compresses (Cloudflare, nginx, Caddy), you can keep the middleware: the proxy sees `Content-Encoding` already set and passes the response through. To compress only at the proxy, remove the line from `MIDDLEWARE`.
 
 Check it: `curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' https://your-domain/ | grep -i content-encoding` should print `content-encoding: gzip`.
+
+## Response Headers
+
+Besides the CSP (`CONTENT_SECURITY_POLICY`) and the HSTS, `X-Frame-Options` and `nosniff` headers in `config/settings/production.py`:
+
+- **Permissions-Policy:** every response carries `SMALLSTACK_PERMISSIONS_POLICY` (`apps.smallstack.middleware.PermissionsPolicyMiddleware`). The default turns off the camera, microphone, geolocation, payment, USB and motion sensors, which SmallStack never uses; fullscreen and the clipboard stay allowed. Allow a feature your own pages use (e.g. `SMALLSTACK_PERMISSIONS_POLICY=...geolocation=(self)...` in `.env`), or set it blank to send none.
+- **No `Server` header:** the shipped `gunicorn.conf` drops gunicorn's `Server: gunicorn` line (gunicorn has no setting for it, so the config patches the headers it writes; `GUNICORN_SERVER_HEADER=1` keeps it). If you run gunicorn with a config of your own, copy that block. A proxy or CDN in front may add its own `Server` header; remove it there.
+
+Check them: `curl -s -o /dev/null -D - https://your-domain/ | grep -iE '^(server|permissions-policy):'` should print only the `permissions-policy` line.
 
 ## Data Persistence
 

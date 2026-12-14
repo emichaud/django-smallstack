@@ -98,12 +98,14 @@ def approver_users(req: ApprovalRequest) -> list[Any]:
         return [u for u in assignees if u.pk != req.requested_by_id]
 
     if named:
+        # By id and kind, never the title: the log viewer shows every staff
+        # account this line, and a kind may narrow who sees the request (G7-4).
         logger.warning(
-            "approvals: request %s (%r) was routed to %s, but every named assignee "
-            "is deactivated — falling back to ALL active staff. Re-assign it: a "
-            "routed request has become a broadcast.",
+            "approvals: request %s (kind %s) was routed to %s, but every named assignee "
+            "is deactivated — falling back to every active staff account who may decide it. "
+            "Re-assign it: a routed request has become a broadcast.",
             req.pk,
-            req.title,
+            req.kind,
             ", ".join(sorted(u.get_username() for u in named)),
         )
     users = list(get_user_model().objects.filter(is_staff=True, is_active=True))
@@ -140,8 +142,10 @@ def _extra_emails(req: ApprovalRequest) -> list[str]:
     return extras
 
 
-def _send(subject: str, template: str, context: dict[str, Any], to: list[str]) -> int:
-    """Branded multipart send; returns recipients reached (0 on any failure)."""
+def _send(subject: str, template: str, context: dict[str, Any], to: list[str], *, about: str = "") -> int:
+    """Branded multipart send; returns recipients reached (0 on any failure).
+    A failure is logged by ``about`` (the request's id and kind), never by the
+    subject, which carries the title (main review G9-2)."""
     to = sorted({e for e in to if e})
     if not to:
         return 0
@@ -150,7 +154,7 @@ def _send(subject: str, template: str, context: dict[str, Any], to: list[str]) -
 
         return send_branded_email(subject=subject, template=template, context=context, to=to)
     except Exception:  # noqa: BLE001 — email must never break the transition
-        logger.exception("approvals: email %r failed", subject)
+        logger.exception("approvals: email (%s) failed", about or template)
         return 0
 
 
@@ -166,6 +170,7 @@ def send_requested(pk: int) -> int:
         template="email/approval_requested.html",
         context={"req": req, "console_path": landing_path(req)},
         to=recipients,
+        about=f"request {req.pk}, kind {req.kind}",
     )
 
 
@@ -191,4 +196,5 @@ def send_decided(pk: int) -> int:
         template="email/approval_decided.html",
         context={"req": req, "console_path": landing_path(req)},
         to=recipients,
+        about=f"request {req.pk}, kind {req.kind}",
     )

@@ -17,7 +17,8 @@ Sub-items use the ``parent`` kwarg (label string of the parent item):
     nav.register(section="main", label="Results", url_name="website:results", parent="Schedule", order=1)
 
 The ``topbar`` section provides alternate items for the topbar horizontal nav.
-When present, topbar renders these instead of ``main``. The sidebar ignores them.
+When present, topbar renders these instead of ``main``. The sidebar shows them
+only below 1280px, where the topbar nav gives way to it (theme.css).
 
     nav.register(section="topbar", label="Features", url_name="website:features", order=0)
     nav.register(section="topbar", label="Pricing", url_name="website:pricing", order=1)
@@ -311,6 +312,11 @@ class NavRegistry:
                 child.pop("url_name", None)
                 child.pop("active_match", None)
                 child.pop("active_exact", None)
+            # A parent whose own page none of its children links (Activity): the
+            # sidebar lists it first in the submenu, as the topbar's menus do.
+            item_dict["own_page"] = bool(item_dict["children"]) and item_dict["url"] not in {
+                c["url"] for c in item_dict["children"]
+            }
             sections.setdefault(sec, []).append(item_dict)
 
         # Return in defined order

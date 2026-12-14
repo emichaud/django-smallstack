@@ -18,6 +18,14 @@
             var dialog = document.getElementById(opener.getAttribute("data-dialog-open"));
             if (dialog && typeof dialog.showModal === "function") {
                 e.preventDefault();
+                // A fresh start each time: no refusal or name left from the last try (T7-5).
+                dialog.querySelectorAll("form").forEach(function (f) { f.reset(); });
+                dialog.querySelectorAll("[role=alert]").forEach(function (p) { p.remove(); });
+                dialog.querySelectorAll("[aria-invalid]").forEach(function (el) {
+                    el.removeAttribute("aria-invalid");
+                    el.removeAttribute("aria-describedby");
+                    if (el.defaultValue !== undefined) { el.value = ""; }
+                });
                 dialog.showModal();
                 var first = dialog.querySelector("[autofocus]");
                 if (first) { first.focus(); }

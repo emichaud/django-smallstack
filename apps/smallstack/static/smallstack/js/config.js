@@ -8,6 +8,7 @@
         userTheme: d.userTheme || null,
         userPalette: d.userPalette || null,
         colorPalette: d.colorPalette || '',
+        sitePalette: d.sitePalette || '',
         isAuthenticated: flag(d.authenticated),
         sidebarEnabled: flag(d.sidebarEnabled),
         sidebarDefault: d.sidebarDefault || '',

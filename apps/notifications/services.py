@@ -78,7 +78,12 @@ def notify(
         )
         return len(rows)
     except Exception:  # noqa: BLE001 — must never break the triggering write
-        logger.exception("notifications: notify(%r) failed", title)
+        # By kind and subject, never the title: the log viewer is open to every
+        # staff account, and a title can name what only some may read ("Add
+        # carol to Support", main review G9-2).
+        logger.exception(
+            "notifications: notify(kind=%r, subject=%r) failed", kind or "-", subject_key or "-"
+        )
         return 0
 
 

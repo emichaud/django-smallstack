@@ -134,6 +134,29 @@ def can_decide(user: Actor, req: ApprovalRequest) -> bool:
     return True
 
 
+NOT_ELIGIBLE = "You are not eligible to decide this request."
+
+
+def decide_refusal(user: Actor, req: ApprovalRequest) -> str:
+    """Why ``user`` may not decide ``req``, or "" when they may. The kind's
+    ``decide_refusal`` hook words a refusal its ``can_decide`` made (G4-2);
+    otherwise, and if the hook raises or says nothing, the generic line."""
+    if can_decide(user, req):
+        return ""
+    pk = _pk(user)
+    if pk is not None and req.is_pending and req.requested_by_id == pk and not getattr(
+        settings, "SMALLSTACK_APPROVALS_ALLOW_SELF_APPROVE", False
+    ):
+        return "You filed this request; someone else decides it."
+    kind = get_kind(req.kind)
+    if kind is not None and kind.decide_refusal is not None and req.is_pending:
+        try:
+            return str(kind.decide_refusal(user, req) or "") or NOT_ELIGIBLE
+        except Exception:  # noqa: BLE001 — the refusal stands; only its wording failed
+            logger.exception("decide_refusal hook for approval kind %r raised", req.kind)
+    return NOT_ELIGIBLE
+
+
 def can_cancel(user: Actor, req: ApprovalRequest) -> bool:
     """The requester or staff may withdraw a pending request; a registered
     kind's ``can_cancel`` hook NARROWS that (ANDed, failing closed), as

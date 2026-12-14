@@ -61,6 +61,7 @@
                 <div><dt>Generated</dt><dd>{{ pack.generated_at|date:"M d, Y H:i" }} · {{ pack.generated_by }}</dd></div>
             </dl>
         </div>
+        <div style="overflow-x: auto; contain: inline-size;">{# a phone scrolls the table, not the page (G10-2) #}
         <table class="table-plain compact-table">
             <thead><tr><th scope="col">Sheet</th><th scope="col" class="num">Rows</th><th scope="col">Supports</th><th scope="col">Headline</th></tr></thead>
             <tbody>
@@ -74,6 +75,7 @@
                 {% endfor %}
             </tbody>
         </table>
+        </div>
         <p class="access-note" style="padding: 10px 16px;">Every row is read from the system's own records at generation time. <em>Changes</em> is the continuous log; <em>Access reviews</em> is the periodic control, signed by a named attester. The bundle holds <code>cover.md</code>, one CSV per sheet and <code>evidence.json</code>; a stored pack keeps one as built, with its SHA-256.</p>
         {% elif tab == "packs" %}
         {% if bundles %}

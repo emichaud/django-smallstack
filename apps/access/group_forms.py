@@ -1,14 +1,14 @@
-"""The group form Django admin uses (G9-8): the Access pages' permission rule on
-a ModelForm over ``auth.Group``, given the ``user`` filling it in.
+"""The group form Django admin and Explorer share (G9-8): the Access pages'
+rules on a ModelForm over ``auth.Group``, given the ``user`` filling it in.
 
-Django's stock group form lets anyone with ``auth.change_group`` give a group
-any permission, so an editor could hand their own group what they don't hold.
-Here the list offers what ``user`` holds (and what the group already grants, so
-it can be read), and adding or removing a permission ``user`` doesn't hold is
-refused, as :func:`apps.access.services.set_group_permission` does (a superuser
-holds all). The name takes :func:`apps.access.services.group_name_refusal`
-(unique ignoring case, at most 150 characters, not only digits; G9-2), and a
-group declared in code keeps its name (the sync would make it again).
+- **Permissions:** the list offers what ``user`` holds (and what the group
+  already grants, so it can be read); adding or removing one ``user`` doesn't
+  hold is refused, as on the Access pages (a superuser holds all).
+- **Read bar:** ``user`` must read access (``accounts.view_user``), as on
+  the Access pages, REST and the CLI.
+- **Name:** :func:`apps.access.services.group_name_refusal` (unique ignoring
+  case, at most 150 characters, not only digits); a group declared in code
+  keeps its name (the sync would make it again).
 
 Without a ``user`` it fails closed: nothing changes."""
 
@@ -56,6 +56,9 @@ class GroupRulesForm(forms.ModelForm):
         user = self._rules_user
         if user is None:
             raise forms.ValidationError("Changing a group needs to know who is asking.")
+        if not services.can_read_access(user):
+            # The read bar every surface asks of a group write (G1-4).
+            raise forms.ValidationError(services.READ_ACCESS_REFUSAL)
         if "permissions" not in cleaned:
             return cleaned
         before = set(self.instance.permissions.all()) if self.instance.pk else set()

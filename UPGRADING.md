@@ -8,6 +8,137 @@ listed, no downstream migration is required.
 
 ---
 
+## Unreleased (after v0.35.1) — stricter group rules, gzip, linked-card publishes
+
+Not released yet: this section takes the next version's number when it is cut. The CHANGELOG's
+*Upgrading from 0.35.1* says the same in brief.
+
+**Group names and role keys are compared ignoring case.**
+- *Who is affected:* a project that declares groups with `register_group`.
+- `register_group` raises `ValueError` **at import** for a declaration whose name or
+  `directory_role` differs from another declaration's only by case, so the project won't start.
+  Rename one of them. On the next `migrate`, a declaration whose group already exists under another
+  case or spacing adopts that group and renames it to the declared spelling (logged). Existing
+  groups whose names now collide stay as they are, but can't be renamed into each other.
+
+**Changing a group's permissions or directory link needs more.**
+- *Who is affected:* staff who edit groups with `auth.change_group` but don't hold
+  `accounts.change_user`.
+- Marking a group directory-managed, changing its role or *Members are staff*, or making it local
+  now needs `accounts.change_user` (and every permission the group grants). Django admin's group
+  form, like the Access pages, offers and accepts only the permissions the editor holds, and
+  taking a permission off a group needs holding it.
+- *Migration:* give the people who do this `accounts.change_user` (and the permissions their
+  groups grant), or have a superuser do it.
+
+**Access writes and membership requests need `accounts.view_user`.**
+- *Who is affected:* a project with a role (a group, or direct permissions) holding
+  `accounts.change_user` but not `accounts.view_user`, or scripts whose token owner holds only
+  `auth.*_group`.
+- Changing membership (the Access pages, REST, `manage.py access grant`/`revoke`), deciding a
+  membership approval, and seeing one at all now need `accounts.view_user`, the read bar the
+  Access pages always asked. So do group writes (REST, the CLI, Django admin and Explorer). Such a
+  role loses sight of pending membership requests. Give it `accounts.view_user` (the shipped
+  *User manager* group has it) or add its people to *Access reviewer*.
+- *Migration:* `access 0010` gives old pending membership requests their group's id (one
+  whose group name has moved since is refused on approval instead); `access 0011` redacts the
+  in-app notices about membership requests that such a role already received. Both are one-way:
+  reversing `access 0011` is a no-op, and the redacted notices stay redacted.
+- **Webhooks:** an event about an approval request whose kind has a `view_permission`
+  (`access.membership`, `access.review_remove`) now carries only `{id, kind, status,
+  timestamps, "restricted": true}`. An integration that read the title, reason or account from
+  such an event fetches the request from `resource.url` with a token that may see it.
+  `smallstack_approvals 0003` cuts deliveries already stored the same way (one-way). Review the
+  endpoints subscribed to `smallstack_approvals.*` or `*`: any staff account can create one, and
+  until this release they received membership requests in full.
+- **Webhooks:** `access.review.signed` now carries only `{id, scope, period_start, period_end,
+  status, signed_at, "restricted": true}` in `data`. A GRC integration that read the signer, the
+  note or the counts from the event fetches `resource.url` (`/smallstack/api/access/reviews/<id>/`)
+  with a token whose owner holds `accounts.view_user`. `access 0012` cuts deliveries stored
+  before (one-way).
+
+**Pending membership requests get their group's id.**
+- *Who is affected:* a project with `access.membership` approval requests still pending from v0.35.1
+  or earlier (they named their group only by name).
+- Migration `access 0010` fills in the group's id for each pending request whose group still has
+  that name. A request whose group was renamed away, or whose name another group took since, is
+  refused when someone decides it, with the reason, instead of adding the person to whichever group
+  now carries the name. Nothing to do beyond `migrate`; re-file any refused request.
+
+**Compression and a Permissions-Policy header.**
+- *Who is affected:* a project whose settings define their own `MIDDLEWARE` list instead of
+  extending the base one.
+- *Migration:* add `"apps.smallstack.middleware.CompressionMiddleware"` (Django's
+  `GZipMiddleware`, minus file downloads and already-compressed formats) right after
+  `"whitenoise.middleware.WhiteNoiseMiddleware"`. Leave it out if a proxy in front of the app
+  already compresses responses. Check with
+  `curl -sI -H 'Accept-Encoding: gzip' https://<host>/ | grep -i content-encoding`.
+- Add `"apps.smallstack.middleware.PermissionsPolicyMiddleware"` after `SecurityMiddleware` to
+  send the default Permissions-Policy (`SMALLSTACK_PERMISSIONS_POLICY`). A page of yours that uses
+  the camera, microphone, geolocation, payment, USB or motion sensors needs that feature allowed in
+  the setting.
+- The shipped `gunicorn.conf` no longer sends `Server: gunicorn`; set `GUNICORN_SERVER_HEADER=1`
+  to keep it. A project with its own gunicorn config is unaffected.
+
+**`/sitemap.xml` and `/robots.txt`.**
+- *Who is affected:* a project with its own `static/robots.txt`, its own `INSTALLED_APPS`, or its
+  own `/robots.txt` route.
+- `/robots.txt` was a redirect to `/static/robots.txt`. It is now served by
+  `apps.smallstack.sitemaps.robots_txt`: your `static/robots.txt` as it is (allow-all when there is
+  none), plus `Sitemap: <this site>/sitemap.xml` unless the file already has a `Sitemap:` directive
+  line.
+- `SMALLSTACK_SITEMAP_ENABLED = False` makes `/sitemap.xml` a 404 and leaves the `Sitemap:` line
+  out. It does **not** stop the base serving `/robots.txt`. To serve your own, put your route for
+  `robots.txt` ahead of the base's in `config/urls.py`.
+- `/sitemap.xml` needs `"django.contrib.sitemaps"` in `INSTALLED_APPS` (the base settings list it).
+  Without it the sitemap is a 404, the `Sitemap:` line is left out, and `manage.py check` warns
+  `smallstack.W004`.
+
+**Below 1280 px the topbar nav gives way to the sidebar; a *Site default* palette.**
+- *Who is affected:* a project that overrides `smallstack/includes/sidebar.html`, or has a base
+  template of its own that loads `config.js`.
+- Below 1280 px, on pages with a sidebar, the topbar nav is hidden (`theme.css`) and the sidebar
+  carries its links. The shipped sidebar renders the `topbar` section's items as `<li class="nav-item nav-topbar-item">` (shown only below 1280 px), and a parent's own page as the first entry of
+  its submenu when `item.own_page` is set. A sidebar of your own should do the same, or those links
+  can't be reached below 1280 px. With the sidebar disabled the topbar nav stays.
+- `config.js` takes `data-site-palette="{{ system_color_palette }}"`; the *Site default* swatch uses
+  it to show the site's palette at once. Without it, the swatch still stores "follow the site", and
+  the next page shows the site's palette.
+
+**Palettes remembered in the browser.**
+- *Who is affected:* anonymous visitors who picked a palette from the user menu on an earlier
+  version.
+- Palettes that earlier versions wrote to the browser on every page load are dropped once, so the
+  site's configured palette applies again; such a visitor sees the site's palette until they pick
+  one again. Signed-in people keep the palette in their profile.
+
+**Linked cards: a single stat, gauge or table can't *send clicks*.**
+- *Who is affected:* dashboards and saved cards with `options.publish` on a `metric`, `gauge` or
+  `table` card; app defaults (`Defaults`) that ship one; card types of your own.
+- A write that adds or changes such a `publish` is refused. One already stored is inert: no click
+  sends on it, the page writes no `data-publish`, and the arrange list, `warnings` and the
+  builder's suggestions don't count it as a sender. It stays as stored while the card is left
+  alone, and the card's next design change drops it (the Edit card dialog, `dashboard_update_card`,
+  a layout write or a saved card's edit) instead of refusing the edit.
+- An **app default** is a new write: a default dashboard or saved card that ships such a publish
+  now syncs as `error` (nothing is created; `sync_defaults` reports it). Remove the `publish` from
+  the declaration. A card listening on that channel then has no sender, which is what it already
+  had in practice.
+- A **card type of your own** whose only click opens all its rows can set
+  `ComponentType(sends_slices=False)` to stop offering *Send clicks to*.
+- `listen.map` now also refuses a target column the card's data can't filter (it failed on every
+  click before), and channel names with a trailing newline are refused.
+
+**Optional, for a base template of your own.**
+- If it links `theme.css`, add
+  `<link rel="preload" as="style" href="{% static 'smallstack/css/core.css' %}">` before it.
+- Load `theme.js` (and `config.js`, if you load it) with `defer`.
+- A card type's script can now arrive after `DOMContentLoaded` (`{% component_media %}` loads only
+  the types a page shows), so it should register at the top level of its file
+  (`card-types.md`, *Scripts*).
+
+---
+
 ## v0.35.0 — stored date filters count whole days
 
 **Who is affected:** a project with saved metrics, saved cards or dashboard cards whose filter

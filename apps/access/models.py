@@ -105,6 +105,11 @@ class AccessEvent(models.Model):
 
     @property
     def is_grant(self) -> bool:
+        """A kind in :attr:`GRANTS`, or a group handed to the directory
+        (``directory_role_set`` with a role): from then on the directory puts
+        people in it, and makes them staff if the group says so."""
+        if self.kind == self.Kind.DIRECTORY_ROLE_SET:
+            return bool((self.detail or {}).get("to"))
         return self.kind in self.GRANTS
 
     @property

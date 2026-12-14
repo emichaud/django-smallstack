@@ -921,6 +921,8 @@ class Dashboard(OwnedModel):
             # cards removed as it is deleted) and isn't this save's to refuse.
             layout, problems = self.layout, list[str]()
         else:
+            if self.pk:
+                self.layout = self._without_carried_publishes(self.layout)
             layout, problems = normalize_layout(self.layout, owner_id=self.owner_id)
         if problems and self.pk:
             layout, problems = self._kept_problems(layout, problems)
@@ -937,6 +939,28 @@ class Dashboard(OwnedModel):
         if errors:
             raise ValidationError(errors)
 
+    def _without_carried_publishes(self, layout: Any) -> Any:
+        """*layout* with the ``publish`` a changed card carries over from its
+        stored self dropped when its type can't send (T4-2): a single stat,
+        gauge or table stored with one before that rule, or a sending design
+        switched to one that can't. The builder no longer shows the field, so
+        refusing it would block every edit of the card. A card left as stored
+        keeps it (V1-4: inert, see ``sent_channel``); a publish the write adds
+        is still refused."""
+        from .components import cell_key, drop_carried_publish
+
+        if not isinstance(layout, list):
+            return layout
+        stored = type(self).objects.filter(pk=self.pk).values_list("layout", flat=True).first()
+        before = {c.get("id"): c for c in stored if isinstance(c, dict)} if isinstance(stored, list) else {}
+        out = []
+        for cell in layout:
+            old = before.get(cell_key(cell))  # an id that can't be one is refused later (G9-1)
+            if old is not None and _unplaced(old) != _unplaced(cell):
+                cell = drop_carried_publish(cell, old)
+            out.append(cell)
+        return out
+
     def _kept_problems(
         self, normalized: list[dict[str, Any]], problems: list[str]
     ) -> tuple[list[dict[str, Any]], list[str]]:
@@ -949,7 +973,7 @@ class Dashboard(OwnedModel):
         problem the write adds (say the owner changed and a card's metric is
         now someone else's), or a problem of the whole layout that wasn't
         there before is still refused. Returns ``(layout, problems left)``."""
-        from .components import normalize_layout, problems_by_cell
+        from .components import cell_key, normalize_layout, problems_by_cell
 
         stored = type(self).objects.filter(pk=self.pk).values_list("layout", "owner_id").first()
         if stored is None or not isinstance(stored[0], list):
@@ -976,7 +1000,7 @@ class Dashboard(OwnedModel):
         out: list[dict[str, Any]] = []
         pending = list(normalized)
         for cell in raw:
-            cell_id = cell.get("id") if isinstance(cell, dict) else None
+            cell_id = cell_key(cell)
             if cell_id in kept:
                 # As stored, where the write put it.
                 placed = {k: cell[k] for k in _FORGIVEN if k in cell}
@@ -1127,6 +1151,14 @@ class Component(OwnedModel):
             self.dataset = ""
         if self.metric:  # one source: a metric, or a dataset of its own
             self.dataset, self.filter_tree, self.measure, self.period_field = "", {}, "", ""
+        if self.pk:
+            # A publish this card was stored with, on a design that can't send:
+            # dropped with the edit, not refused (T4-2; see Dashboard).
+            from .components import drop_carried_publish
+
+            stored = type(self).objects.filter(pk=self.pk).first()
+            if stored is not None and stored.as_cell() != self.as_cell():
+                self.options = drop_carried_publish(self.as_cell(), stored.as_cell()).get("options", self.options)
         cell = {**self.as_cell(), "id": "c", "x": 0, "y": 0, "w": ct.default_size[0], "h": ct.default_size[1]}
         normalized, problems = normalize_layout([cell], owner_id=self.owner_id)
         if problems and self.pk:

@@ -914,6 +914,7 @@ class ComponentForm(_OwnedForm):
             "measure": forms.HiddenInput(attrs={"id": "cb-measure"}),
             "period_field": forms.HiddenInput(attrs={"id": "cb-period-field"}),
         }
+        error_messages = {"options": {"invalid": 'Options must be a JSON object, e.g. {"limit": 8}.'}}
 
     def __init__(self, *args: Any, user: Any = None, **kwargs: Any) -> None:
         super().__init__(*args, user=user, **kwargs)
@@ -953,8 +954,44 @@ class ComponentForm(_OwnedForm):
             raise forms.ValidationError("Pick a card type you can use.")
         return key
 
+    #: REST PATCH and MCP update_component merge ``options`` key by key, as
+    #: ``dashboard_update_card`` does on a dashboard's card (G4-1): a key left out
+    #: stays, ``null`` removes one, ``options: null`` clears them. PUT replaces.
+    merged_json_fields = ("options",)
+
     def clean_options(self) -> Any:
-        return self.cleaned_data.get("options") or {}
+        options = self.cleaned_data.get("options")
+        # The field has already read the JSON text once (a string sent over REST
+        # or MCP is that text). Whatever isn't an object now — a list, even an
+        # empty one, a number, text, an object encoded twice — is refused, not
+        # stored or taken as "no options" (G5-4, G7-2). Only null clears them.
+        sent_blank = self.instance.pk and self.data.get("options") == ""
+        if options is None and not sent_blank:
+            options = {}
+        if not isinstance(options, dict):
+            raise forms.ValidationError('Options must be a JSON object, e.g. {"limit": 8}.')
+        if isinstance(options, dict):
+            # An option set to null is removed, as on a dashboard card (G2-2).
+            options = {k: v for k, v in options.items() if v is not None}
+        stored = self.instance.options if self.instance.pk else None
+        # Only the builder (its form marks itself) is excused for not sending a
+        # publish: it has no field for one. An agent's options are what it sends.
+        builder = self.data.get("builder") == "1"
+        had_publish = isinstance(stored, dict) and stored.get("publish") not in (None, "")
+        if builder and had_publish and isinstance(stored, dict) and isinstance(options, dict):
+            from .components import sent_channel, without_defaults
+
+            kind = self.cleaned_data.get("type") or self.instance.type
+            inert = not sent_channel({"type": kind, "options": stored})
+            # Read alike: the type's defaults, which the builder fills in (G11-1).
+            unpublished = {k: v for k, v in stored.items() if k != "publish"}
+            if inert and without_defaults(kind, options) == without_defaults(kind, unpublished):
+                # The builder shows no field for a publish its card can't send, so it
+                # never sends one: that alone isn't a change. A design change drops it
+                # (Component.clean); a rename keeps the card as stored (G1-7). Over
+                # REST or MCP, options without it clear it (G2-2).
+                return stored
+        return options
 
 
 def builder_payload(user: Any, owner_id: Any) -> dict[str, Any]:

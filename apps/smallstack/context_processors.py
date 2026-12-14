@@ -53,15 +53,28 @@ def _get_effective_palette(request: HttpRequest) -> str:
     """Resolve effective palette: user override > system default."""
     system_default = getattr(settings, "SMALLSTACK_COLOR_PALETTE", "django")
 
-    if request.user.is_authenticated:
+    # No request.user when the request failed before AuthenticationMiddleware ran
+    # (a Host not in ALLOWED_HOSTS: Django renders the 400 page from there).
+    user = getattr(request, "user", None)
+    if user is not None and user.is_authenticated:
         try:
-            user_palette = request.user.profile.color_palette
+            user_palette = user.profile.color_palette
             if user_palette:
                 return user_palette
         except Exception:
             pass
 
     return system_default
+
+
+def _get_chosen_palette(request: HttpRequest) -> str:
+    user = getattr(request, "user", None)
+    if user is not None and user.is_authenticated:
+        try:
+            return user.profile.color_palette or ""
+        except Exception:
+            return ""
+    return ""
 
 
 def _is_active(resolved_url: str, request_path: str) -> bool:
@@ -167,6 +180,14 @@ def _get_sidebar_state(request: HttpRequest) -> tuple[str, bool]:
     return default, False
 
 
+def _wordmark_parts(name: str) -> dict[str, str]:
+    name = " ".join(str(name).split())
+    if name in ("", "SmallStack", "Django SmallStack"):
+        return {"word_main": "Django", "word_accent": "SmallStack"}
+    main, _, accent = name.rpartition(" ")
+    return {"word_main": main, "word_accent": accent}
+
+
 #: The logo files SmallStack ships. While a project still points at these, the
 #: logo is drawn from the theme instead of loaded as a fixed-colour image.
 STOCK_LOGO = "smallstack/brand/django-smallstack-logo.svg"
@@ -213,7 +234,7 @@ def branding(request: HttpRequest) -> dict[str, Any]:
     nav_has_page_section = any(g["section"] == "page" for g in nav_items)
     nav_has_topbar_section = any(g["section"] == "topbar" for g in nav_items)
 
-    topbar_nav_always = getattr(settings, "SMALLSTACK_TOPBAR_NAV_ALWAYS", False)
+    topbar_nav_always = getattr(settings, "SMALLSTACK_TOPBAR_NAV_ALWAYS", True)
 
     return {
         "smallstack_topbar_nav_always": topbar_nav_always,
@@ -232,9 +253,17 @@ def branding(request: HttpRequest) -> dict[str, Any]:
         "sidebar_state_forced": sidebar_state_forced,
         "palettes": _load_palettes(),
         "color_palette": effective_palette,
+        # What the signed-in user picked ('' = follow the site's): marks the
+        # palette menus' swatch ("Site default" for ''). JS corrects it for a
+        # choice kept only in this browser.
+        "chosen_palette": _get_chosen_palette(request),
         "system_color_palette": system_palette,
         "brand": {
             "name": getattr(settings, "BRAND_NAME", "SmallStack"),
+            # The drawn wordmark's two parts (includes/brand_wordmark.html): the
+            # stock "Django" + accented "SmallStack" for the default name, else the
+            # project's name with its last word accented (main-review G6-3).
+            **_wordmark_parts(getattr(settings, "BRAND_NAME", "SmallStack")),
             "logo": getattr(settings, "BRAND_LOGO", STOCK_LOGO),
             "logo_dark": getattr(settings, "BRAND_LOGO_DARK", STOCK_LOGO_DARK),
             "logo_text": getattr(settings, "BRAND_LOGO_TEXT", STOCK_LOGO_TEXT),

@@ -276,6 +276,8 @@ This skill (and the recent refactor) is dark-mode-first. The light-mode override
 
 But this skill doesn't prescribe light-mode values — the existing light palettes were left alone in the v0.9.x refactor.
 
+One light-mode rule is enforced: on a light theme the top bar *is* `--header-bg` (the accent), so `--header-fg` on it must reach 4.5:1. White fails on a light accent such as orange or gold; those palettes set `--header-fg: var(--btn-primary-fg)` under `html[data-palette="…"]:not([data-theme="dark"])`. The light-theme Sign Up button is the bar inverted (`--header-fg` background, `--header-bg` text), so it passes with it. The keyboard focus ring on the bar is `--header-fg` too (the global ring, `--primary`, would be the bar itself). `apps/smallstack/tests/test_topbar_contrast.py` reads the tokens and checks every palette, both themes.
+
 ## Related
 
 - [`modern-dark-theme.md`](modern-dark-theme.md) — must-read for page-building

@@ -9,6 +9,8 @@
         </button>
         {% endif %}
         {% endblock %}
+        {# The Menu for a page with no sidebar to fall back on. Always rendered: theme.css shows it below 1280px only when <body data-sidebar-state="disabled">, however the sidebar was turned off (the setting, a view, or {% block sidebar_state %}), which this include can't see. #}
+        {% include "smallstack/includes/topbar_menu.html" with links_template="smallstack/includes/topbar_nav_items.html" %}
         <!-- Site logo (text only) -->
         <a href="{% url 'website:home' %}" class="site-logo">
             {% include "smallstack/includes/brand_wordmark.html" %}
@@ -19,61 +21,7 @@
     {# If a "topbar" section is registered, it replaces "main" in the topbar. #}
     <nav class="topbar-nav-auto" aria-label="Main navigation">
         <ul class="topbar-nav-list">
-            {% for group in nav_items %}
-            {% if group.section == "topbar" or group.section == "main" and not nav_has_topbar_section %}
-                {% for item in group.items %}
-                <li class="topbar-nav-item{% if item.children %} has-submenu{% endif %}">
-                    {% if item.children %}
-                    <button class="topbar-nav-link{% if item.has_active_child %} active{% endif %}"
-                            type="button" aria-expanded="false" aria-haspopup="true">
-                        {{ item.label }}
-                        <svg aria-hidden="true" class="topbar-nav-chevron" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                            <path d="M7 10l5 5 5-5z"/>
-                        </svg>
-                    </button>
-                    <ul class="topbar-submenu">
-                        {% for child in item.children %}
-                        <li><a href="{{ child.url }}" class="topbar-submenu-link{% if child.active %} active{% endif %}">{{ child.label }}</a></li>
-                        {% endfor %}
-                    </ul>
-                    {% else %}
-                    <a href="{{ item.url }}" class="topbar-nav-link{% if item.active %} active{% endif %}">{{ item.label }}</a>
-                    {% endif %}
-                </li>
-                {% endfor %}
-            {% elif group.section == "resources" %}
-                <li class="topbar-nav-item has-submenu">
-                    <button class="topbar-nav-link" type="button" aria-expanded="false" aria-haspopup="true">
-                        Resources
-                        <svg aria-hidden="true" class="topbar-nav-chevron" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                            <path d="M7 10l5 5 5-5z"/>
-                        </svg>
-                    </button>
-                    <ul class="topbar-submenu">
-                        {% for item in group.items %}
-                        <li><a href="{{ item.url }}" class="topbar-submenu-link{% if item.active %} active{% endif %}">{{ item.label }}</a></li>
-                        {% endfor %}
-                    </ul>
-                </li>
-            {% elif group.section == "admin" %}
-                {% if user.is_staff %}
-                <li class="topbar-nav-item has-submenu">
-                    <button class="topbar-nav-link" type="button" aria-expanded="false" aria-haspopup="true">
-                        Admin
-                        <svg aria-hidden="true" class="topbar-nav-chevron" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                            <path d="M7 10l5 5 5-5z"/>
-                        </svg>
-                    </button>
-                    <ul class="topbar-submenu">
-                        {% for item in group.items %}
-                        <li><a href="{{ item.url }}" class="topbar-submenu-link{% if item.active %} active{% endif %}">{{ item.label }}</a></li>
-                        {% endfor %}
-                        <li><a href="{% url 'admin:index' %}" class="topbar-submenu-link">Admin Panel</a></li>
-                    </ul>
-                </li>
-                {% endif %}
-            {% endif %}
-            {% endfor %}
+            {% include "smallstack/includes/topbar_nav_items.html" %}
         </ul>
     </nav>
 
@@ -93,12 +41,12 @@
                 </button>
                 <ul class="topbar-submenu">
                     {% for child in item.children %}
-                    <li><a href="{{ child.url }}" class="topbar-submenu-link{% if child.active %} active{% endif %}"
+                    <li><a href="{{ child.url }}" class="topbar-submenu-link{% if child.active %} active{% endif %}"{% if child.active %} aria-current="page"{% endif %}
                            {% if child.external %}target="_blank" rel="noopener"{% endif %}>{{ child.label }}</a></li>
                     {% endfor %}
                 </ul>
                 {% else %}
-                <a href="{{ item.url }}" class="topbar-nav-link{% if item.active %} active{% endif %}"
+                <a href="{{ item.url }}" class="topbar-nav-link{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}
                    {% if item.external %}target="_blank" rel="noopener"{% endif %}>{{ item.label }}</a>
                 {% endif %}
             </li>
@@ -156,7 +104,7 @@
                 </div>
                 <div class="apps-grid">
                     {% for group in nav_items %}{% if group.section == "admin" %}{% for item in group.items %}
-                    <a href="{{ item.url }}" class="apps-grid-item{% if item.active %} active{% endif %}">
+                    <a href="{{ item.url }}" class="apps-grid-item{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
                         <span class="apps-grid-icon">
                             {{ item.icon_svg|safe }}
                         </span>

@@ -133,15 +133,20 @@ def check_directory_role_collisions(app_configs: Any = None, **kwargs: Any) -> l
     except Exception as exc:  # noqa: BLE001 — no table yet (pre-migrate), no database in this process
         logger.debug("access.E001: skipped the roles set on the Access page (%s)", exc)
         page_claims = []
+    seen: dict[str, tuple[list[str], list[tuple[str, str]]]] = {}
+    for value, owners in sorted(role_collisions(page_claims).items()):
+        seen.setdefault(value.casefold(), ([], owners))[0].append(value)  # one error per role, every spelling
     return [
         Error(
-            f"directory role {value!r} means more than one group: "
+            f"directory role {' / '.join(repr(v) for v in spellings)} means more than one group"
+            + (" (role keys are matched ignoring case)" if len(spellings) > 1 else "")
+            + ": "
             + ", ".join(f"{group!r} ({how})" for group, how in owners)
             + ". A sign-in sending it is refused.",
             hint="Give each group its own directory_role, and drop the value from the other's accepts=.",
             id="access.E001",
         )
-        for value, owners in sorted(role_collisions(page_claims).items())
+        for spellings, owners in seen.values()
     ]
 
 
@@ -214,3 +219,35 @@ def check_trusted_proxy(app_configs: Any = None, **kwargs: Any) -> list[CheckMes
                 )
             )
     return out
+
+
+@register(Tags.compatibility)
+def check_declared_roles_applied(app_configs: Any = None, **kwargs: Any) -> list[Warning]:
+    """A declared ``directory_role`` the database doesn't carry: the group sync
+    after ``migrate`` failed (it logs and carries on, so ``migrate`` still
+    exits 0) or hasn't run, and the directory fills the wrong group or none."""
+    from django.db import DatabaseError
+
+    from .models import ManagedGroup
+    from .registry import declared_groups
+
+    wanted = {spec.name: spec.directory_role for spec in declared_groups() if spec.directory_role}
+    if not wanted:
+        return []
+    try:
+        stored = dict(
+            ManagedGroup.objects.filter(group__name__in=wanted).values_list("group__name", "directory_role")
+        )
+    except DatabaseError:  # not migrated yet
+        return []
+    return [
+        Warning(
+            f"Group {name!r} is declared with directory role {role!r}, but the database has "
+            f"{stored.get(name) or 'none'!r}: the group sync, which runs after migrate, hasn't applied it.",
+            hint="Run `manage.py migrate`. If this stays, a group set on the Access pages may hold the role "
+            "(access.E001): settle that clash; else read migrate's 'access: group sync after migrate failed' line.",
+            id="access.W002",
+        )
+        for name, role in sorted(wanted.items())
+        if stored.get(name) != role
+    ]

@@ -50,6 +50,16 @@ def _can_read_access(user: Any) -> bool:
     return can_read_access(user)
 
 
+def _access_migrated(using: str) -> bool:
+    """Whether every access migration is applied on ``using``."""
+    from django.db import connections
+    from django.db.migrations.executor import MigrationExecutor
+
+    executor = MigrationExecutor(connections[using])
+    leaves = [node for node in executor.loader.graph.leaf_nodes() if node[0] == "access"]
+    return not executor.migration_plan(leaves)
+
+
 def _sync_groups_after_migrate(sender: Any, **kwargs: Any) -> None:
     """Once per migrate (this app's own signal, when every table exists):
     create and update the groups apps declare. Never fails a migrate.
@@ -74,10 +84,27 @@ def _sync_groups_after_migrate(sender: Any, **kwargs: Any) -> None:
     from .registry import sync_groups
 
     using = kwargs.get("using", "default")
+    if not _access_migrated(using):
+        # A rollback (migrate access 0006) or a partial migrate: the models are
+        # ahead of the tables, so the sync would fail on a missing column (L-4).
+        logging.getLogger(__name__).info("access: group sync skipped, access migrations not at their latest")
+        return
     try:
         for app_config in global_apps.get_app_configs():
             create_contenttypes(app_config, verbosity=0, using=using)
             create_permissions(app_config, verbosity=0, using=using)
-        sync_groups()
+        summary = sync_groups()
     except Exception:
         logging.getLogger(__name__).exception("access: group sync after migrate failed")
+        return
+    # Changes an operator should see in migrate's own output, not only the log.
+    if kwargs.get("verbosity", 1):
+        for name, role in summary["released_roles"].items():
+            print(f"  Access: group {name!r} gave directory role {role!r} to a declaration; it is local again.")
+        for name in summary["adopted"]:
+            print(f"  Access: the declaration of {name!r} took over the existing group of that name.")
+        for name, other in summary["role_clashes"].items():
+            print(
+                f"  Access: group {name!r} declares a directory role that group {other!r} carries (set on the Access "
+                "pages); left as it was until a person settles it (access.E001)."
+            )

@@ -55,6 +55,18 @@ That's it for the *source*. A create/update/delete of `Ticket` through **any** s
   "data": { "id": 42, "title": "...", ... } }
 ```
 
+**Rows not every staff account may see.** Any staff account can register an
+endpoint and read stored deliveries, so a model whose rows are narrower than
+staff words what an event about one carries: a
+`webhook_payload_data(instance, data) -> dict` static method on the CRUDView
+gets the serialized `data` and returns what to send and store (if it raises,
+only the id goes). Approvals uses it: a request whose kind has a
+`view_permission` (an access membership request) goes out as `{id, kind,
+status, timestamps, "restricted": true}`, and the consumer fetches the rest
+from `resource.url` with a token that may see it. An event you `fan_out`
+yourself follows the same rule in the payload you build: `access.review.signed`
+carries only the review's id, scope, period and status.
+
 **An event that isn't a model save** (a review signed, a report built, a
 threshold crossed) is emitted from code: declare it once in `ready()` so the
 endpoint picker offers it, then `fan_out` the same envelope shape yourself.

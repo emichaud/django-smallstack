@@ -31,7 +31,8 @@ def _perm(label):
 @pytest.fixture
 def um():
     u = User.objects.create_user(username="um", password="x", is_staff=True)
-    u.user_permissions.add(_perm("accounts.change_user"))
+    # A User manager: change_user and the read bar (accounts.view_user, G2-1).
+    u.user_permissions.add(_perm("accounts.change_user"), _perm("accounts.view_user"))
     return User.objects.get(pk=u.pk)
 
 

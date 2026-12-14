@@ -156,11 +156,11 @@ The effective palette is resolved differently on the server and client, but they
 **Client-side** — `getPreferredPalette()` in `theme.js`:
 
 1. `window.SMALLSTACK.userPalette` (set from server-resolved profile value)
-2. `localStorage('smallstack-palette')` (persists anonymous choices)
-3. `window.SMALLSTACK.colorPalette` (system default from context)
+2. `localStorage('smallstack-palette')` (a choice made in this browser; stored only on a pick, with `smallstack-palette-chosen`)
+3. `window.SMALLSTACK.sitePalette` (`data-site-palette`, the system default; `colorPalette` for a base template that doesn't pass it), else the `data-palette` the server rendered on `<html>` (pages without `config.js`: sign-in, errors)
 4. `"django"` (hardcoded fallback)
 
-For authenticated users, JS priority 1 (`userPalette`) is the server-resolved value, so server and client stay in sync. For anonymous users or after a settings change, `localStorage` can hold a stale value from a previous session.
+For authenticated users, JS priority 1 (`userPalette`) is the server-resolved value, so server and client stay in sync. `theme.js` stores the palette only when someone picks one, so a change of `SMALLSTACK_COLOR_PALETTE` reaches everyone who hasn't. A `smallstack-palette` without `smallstack-palette-chosen` was written by 0.35.1 or earlier on page load, and `theme-init.js` drops it.
 
 ### How Palettes Work
 
@@ -583,7 +583,7 @@ If you changed `SMALLSTACK_COLOR_PALETTE` but the UI still shows the old palette
 
 1. **Restart the dev server** — `settings.py` and `.env` changes require a server restart. Template and CSS changes hot-reload in development, but Python settings do not.
 2. **Check user profile override** — a user's profile `color_palette` takes priority over the system default. Set it to blank (empty string) to fall back to the system default.
-3. **Clear browser localStorage** — open DevTools → Application → Local Storage → delete `smallstack-palette`. This key can hold a stale value from a previous session, especially for anonymous users.
+3. **Clear browser localStorage** — open DevTools → Application → Local Storage → delete `smallstack-palette`. It holds a palette someone picked in this browser, which wins over the system default.
 4. **Verify the palette ID** — valid options: `django`, `high-contrast`, `dark-blue`, `orange`, `purple`. An invalid ID silently falls back to `django`.
 5. **Check `data-palette` in DevTools** — inspect the `<html>` element and confirm the `data-palette` attribute matches what you expect.
 

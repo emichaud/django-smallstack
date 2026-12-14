@@ -640,7 +640,7 @@
 
 .result-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 1.5rem;
   align-items: baseline;
   padding: 1.1rem 0;
@@ -700,7 +700,7 @@
   font-size: 0.7rem;
   letter-spacing: 0.04em;
   color: var(--body-quiet-color);
-  max-width: 240px;
+  max-width: min(240px, 30vw);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -724,7 +724,7 @@
    via CSS vars only. */
 .result-card {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 1.5rem;
   align-items: start;
   padding: 1.3rem 0;

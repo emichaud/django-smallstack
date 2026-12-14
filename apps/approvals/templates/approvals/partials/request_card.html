@@ -25,6 +25,8 @@ place. Plain POST forms (house decision-button style), theme tokens only.
             <button type="submit" name="decision" value="reject" class="btn-danger">Reject</button>
         </form>
     </div>
+    {% elif req.is_pending and decide_refusal %}
+    <p class="approval-embed-refusal">You can't decide this request: {{ decide_refusal }}</p>
     {% elif not req.is_pending %}
     <div class="approval-embed-outcome">
         {{ req.get_status_display }}{% if req.decided_by %} by {{ req.decided_by.get_full_name|default:req.decided_by.username }}{% endif %}{% if req.decision_note %} — “{{ req.decision_note }}”{% endif %}

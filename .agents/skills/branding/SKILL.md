@@ -29,7 +29,7 @@ theme** instead of loaded as an image, so it matches every palette in both theme
 | Piece | Template | Styled by |
 |---|---|---|
 | The four-square mark (also the sidebar toggle) | `smallstack/includes/brand_mark.html` | `.brand-mark`: all four squares in `--brand-mark`, stepped by opacity |
-| The wordmark in the top bar | `smallstack/includes/brand_wordmark.html` | `.brand-word`: "Django" in the bar's text colour, "SmallStack" in `--brand-mark` |
+| The wordmark in the top bar | `smallstack/includes/brand_wordmark.html` | `.brand-word`: `BRAND_NAME`, its last word in `--brand-mark` and the rest in the bar's text colour ("Django" + "SmallStack" for the default name); on every page, ending in an ellipsis where it doesn't fit (a logo image scales down instead) |
 | The full logo on the sign-in pages | `smallstack/includes/brand_lockup.html` | the same two, with `.brand-on-page` |
 
 | Where | `--brand-mark` | Why |

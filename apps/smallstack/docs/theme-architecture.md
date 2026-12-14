@@ -36,7 +36,7 @@ Three cascading layers:
 3. **Palette-specific overrides** (`palettes.css html[data-palette="X"][data-theme="dark"]`) — the modern values: cool-biased near-black surfaces, vibrant Tailwind -500 accents, palette-specific surface bias.
 
 A visitor's `data-palette` attribute is set by a blocking inline script in `templates/smallstack/base.html` from one of:
-- `localStorage["smallstack-palette"]` (set by the user menu swatches)
+- `localStorage["smallstack-palette"]` (set by the user menu swatches; read only with `smallstack-palette-chosen` set beside it)
 - `UserProfile.color_palette` (server-side default, passed via `{{ color_palette }}`)
 - The string `"django"` (final fallback)
 

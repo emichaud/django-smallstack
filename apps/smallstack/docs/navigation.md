@@ -64,7 +64,7 @@ Sections control where items appear and in what order:
 
 ### The `topbar` Section
 
-When `topbar` items are registered, the topbar renders them **instead of** `main`. The sidebar always renders `main` and ignores `topbar`. This lets you show different navigation in each location:
+When `topbar` items are registered, the topbar renders them **instead of** `main`. The sidebar always renders `main`; it renders the `topbar` items too, but only below 1280px, where the topbar nav gives way to the sidebar. This lets you show different navigation in each location:
 
 ```python
 # Sidebar gets these
@@ -184,7 +184,7 @@ The topbar renders a horizontal nav bar from the registry data. By default it on
 
 | Setting | Default | Source | Description |
 |---------|---------|--------|-------------|
-| `SMALLSTACK_TOPBAR_NAV_ALWAYS` | `False` | `.env` | Show topbar nav even when sidebar is open |
+| `SMALLSTACK_TOPBAR_NAV_ALWAYS` | `True` | `.env` | Show topbar nav even when sidebar is open |
 
 ### Per-Page Topbar Control
 
@@ -207,7 +207,11 @@ In any template that extends `smallstack/base.html`:
 - Items with children render as dropdown menus
 - `resources` section → single "Resources" dropdown
 - `admin` section → single "Admin" dropdown (staff only, includes Admin Panel link)
+- Below 1280px, on pages with a sidebar, the topbar nav hides and the sidebar carries its links (the `topbar` section's as `.nav-topbar-item`, shown only below 1280px; a parent's own page as the first entry of its submenu). With the sidebar disabled the topbar nav stays, down to 769px
 - Hidden on mobile (below 768px)
+- The current page's link (class `active`) also carries `aria-current="page"`, in the bar, its menus, the sidebar and the public header
+- The site name is never hidden: it ends in an ellipsis when it doesn't fit (a long `BRAND_NAME`, a phone). On phones (≤560px) a signed-in visitor's light/dark switch is in the user menu only, and the apps menu is left to the sidebar
+- A bar with no sidebar to fall back on — the public site (`templates/website/base.html`) and admin pages with the sidebar disabled, however it was turned off (`SMALLSTACK_SIDEBAR_ENABLED=False`, a view, or `{% block sidebar_state %}disabled{% endblock %}`: the Menu is in every top bar, and CSS shows it on `body[data-sidebar-state="disabled"]`) — moves its links into a **Menu** below 1280px, phones included: `smallstack/includes/topbar_menu.html` (`<details class="topbar-menu">`; Escape and a click outside close it), included with `links_template`, the same `<li>` partial the bar renders (`website/includes/nav_links.html`, `smallstack/includes/topbar_nav_items.html`); in the Menu a group (Dashboards, Resources, Admin) is a label over its links, always open, so the Menu works without JavaScript
 
 ### Replacing the Entire Topbar
 

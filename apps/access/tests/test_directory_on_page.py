@@ -73,7 +73,13 @@ def test_marking_unmarking_and_the_record(gm, editors, alice):
     assert (managed.source, managed.directory_role, managed.grants_staff) == ("page", "Blog.Editors", False)
     assert managed.drift() == {"added": [], "missing": []}  # a page group has no declaration to drift from
     event = AccessEvent.objects.get(kind="directory_role_set")
-    assert event.actor == gm and event.detail == {"from": "", "to": "Blog.Editors", "staff": False, "members": 1}
+    assert event.actor == gm and event.detail == {
+        "from": "",
+        "to": "Blog.Editors",
+        "staff": False,
+        "from_staff": False,
+        "members": 1,
+    }
     # Members stay until their next directory sign-in; local changes are refused now.
     assert alice.groups.filter(pk=editors.pk).exists()
     with pytest.raises(services.MembershipRefused, match="comes from"):

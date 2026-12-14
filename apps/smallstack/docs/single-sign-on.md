@@ -85,6 +85,13 @@ Easy Auth, oauth2-proxy in front of Okta, and a hand-written OIDC callback.
 
 ## Walkthrough: a *Blog editors* group
 
+**Before you start:** SmallStack doesn't sign anyone in by itself. Your app's
+sign-in (a backend, or a middleware behind an auth proxy or Easy Auth) must
+pass each person's directory roles to SmallStack at every sign-in
+(`apps.access.directory.sign_in`). That's a developer's step, described in the
+`directory-sso` skill (`docs/skills/directory-sso.md`); until it's in place,
+marking a group directory-managed changes nothing.
+
 **In the app** (Admin → Access → Groups):
 
 1. Choose **New group** and name it **Blog editors**.
@@ -96,7 +103,9 @@ Easy Auth, oauth2-proxy in front of Okta, and a hand-written OIDC callback.
 4. Under **Membership**, choose **Make directory-managed…**. Accept the
    suggested role key `Blog.Editors` (or type the one your directory
    administrator wants; letters, digits, `.`, `_`, `-`, no spaces), tick
-   *Members are staff* if editors need the admin area, and save. This needs
+   *Members are staff* if editors need the admin area, and save. *Members are
+   staff* is never undone by the directory: someone it made staff stays staff
+   after leaving the group, until you change that on their account. This needs
    what adding a member needs (`accounts.change_user` and every permission
    the group grants); the choice isn't offered to someone without it.
 
@@ -104,17 +113,22 @@ The page now shows *directory-managed* and lists the current members' emails
 for the directory administrator. Adding and removing members here is off.
 
 **In the directory**, the administrator creates the role `Blog.Editors` for
-this app and assigns the editors to it. The Entra version is below.
+this app, spelled exactly as the group carries it (the match is exact, case
+included: `blog.editors` would be an unknown role and remove people from the
+group), and assigns the editors to it. The Entra version is below.
 
 **From then on:** someone who signs in holding `Blog.Editors` is added to
 *Blog editors* and has its permissions straight away. Someone who no longer
 holds it is removed at their next sign-in. To stop managing it from the
-directory, choose **Make local**: the group keeps its current members and you
-manage them here again. Both changes are recorded.
+directory, choose **Make local** (it needs `accounts.change_user`): the group
+keeps its current members and you manage them here again. Both changes are
+recorded. A directory-managed group with members can't be deleted until it's
+local.
 
-The same steps from a script: `PATCH /smallstack/api/access/groups/Blog
-editors/` with `{"directory_role": "Blog.Editors", "staff": false}` (an
-auth-level token), or `manage.py access group role "Blog editors"
+The same steps from a script: `PATCH
+/smallstack/api/access/groups/Blog%20editors/` (or the group's id in place of
+its name) with `{"directory_role": "Blog.Editors", "staff": false}` and an
+auth-level API token (`Authorization: Bearer …`), or `manage.py access group role "Blog editors"
 Blog.Editors`. In code: `register_group("Blog editors", permissions=[…],
 directory_role="Blog.Editors")` in the app's `groups.py`. A group declared in
 code shows its role read-only on the page.

@@ -1,0 +1,75 @@
+{% comment %}The topbar nav's items, from the nav registry: rendered in the bar
+(topbar.html) and, with the sidebar disabled, in its Menu (topbar_menu.html,
+which passes in_menu). In the bar a group is a dropdown button (theme.js); in the
+Menu it is a label over its links, always open, so it needs no script
+(main-review G8-3).{% endcomment %}
+{% for group in nav_items %}
+{% if group.section == "topbar" or group.section == "main" and not nav_has_topbar_section %}
+    {% for item in group.items %}
+    <li class="topbar-nav-item{% if item.children %}{% if in_menu %} topbar-menu-group{% else %} has-submenu{% endif %}{% endif %}">
+        {% if item.children %}
+        {% if in_menu %}
+        <span class="topbar-menu-group-label" id="topbar-menu-group-{{ forloop.parentloop.counter }}-{{ forloop.counter }}">{{ item.label }}</span>
+        <ul class="topbar-submenu" aria-labelledby="topbar-menu-group-{{ forloop.parentloop.counter }}-{{ forloop.counter }}">
+        {% else %}
+        <button class="topbar-nav-link{% if item.has_active_child %} active{% endif %}"
+                type="button" aria-expanded="false" aria-haspopup="true">
+            {{ item.label }}
+            <svg aria-hidden="true" class="topbar-nav-chevron" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                <path d="M7 10l5 5 5-5z"/>
+            </svg>
+        </button>
+        <ul class="topbar-submenu">
+        {% endif %}
+            {% for child in item.children %}
+            <li><a href="{{ child.url }}" class="topbar-submenu-link{% if child.active %} active{% endif %}"{% if child.active %} aria-current="page"{% endif %}>{{ child.label }}</a></li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <a href="{{ item.url }}" class="topbar-nav-link{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
+        {% endif %}
+    </li>
+    {% endfor %}
+{% elif group.section == "resources" %}
+    <li class="topbar-nav-item{% if in_menu %} topbar-menu-group{% else %} has-submenu{% endif %}">
+        {% if in_menu %}
+        <span class="topbar-menu-group-label" id="topbar-menu-group-resources">Resources</span>
+        <ul class="topbar-submenu" aria-labelledby="topbar-menu-group-resources">
+        {% else %}
+        <button class="topbar-nav-link" type="button" aria-expanded="false" aria-haspopup="true">
+            Resources
+            <svg aria-hidden="true" class="topbar-nav-chevron" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                <path d="M7 10l5 5 5-5z"/>
+            </svg>
+        </button>
+        <ul class="topbar-submenu">
+        {% endif %}
+            {% for item in group.items %}
+            <li><a href="{{ item.url }}" class="topbar-submenu-link{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
+            {% endfor %}
+        </ul>
+    </li>
+{% elif group.section == "admin" %}
+    {% if user.is_staff %}
+    <li class="topbar-nav-item{% if in_menu %} topbar-menu-group{% else %} has-submenu{% endif %}">
+        {% if in_menu %}
+        <span class="topbar-menu-group-label" id="topbar-menu-group-admin">Admin</span>
+        <ul class="topbar-submenu" aria-labelledby="topbar-menu-group-admin">
+        {% else %}
+        <button class="topbar-nav-link" type="button" aria-expanded="false" aria-haspopup="true">
+            Admin
+            <svg aria-hidden="true" class="topbar-nav-chevron" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                <path d="M7 10l5 5 5-5z"/>
+            </svg>
+        </button>
+        <ul class="topbar-submenu">
+        {% endif %}
+            {% for item in group.items %}
+            <li><a href="{{ item.url }}" class="topbar-submenu-link{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
+            {% endfor %}
+            <li><a href="{% url 'admin:index' %}" class="topbar-submenu-link">Admin Panel</a></li>
+        </ul>
+    </li>
+    {% endif %}
+{% endif %}
+{% endfor %}

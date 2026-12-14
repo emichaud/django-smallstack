@@ -22,6 +22,8 @@ modal underneath.
       data-preview-rows-url="{% url 'dashboards_preview_rows' %}"
       data-api-preview-rows-url="{% url 'dashboards_api_preview_rows' %}">
     {% csrf_token %}
+    {% comment %}Says this is the builder, which has no field for a publish its card can't send: not sending one isn't clearing it (ComponentForm.clean_options, G1-7/G2-2).{% endcomment %}
+    <input type="hidden" name="builder" value="1">
     {% include "dashboards/includes/opened_input.html" %}
     {% if card_version %}<input type="hidden" name="card_version" value="{{ card_version }}">{% endif %}
     {% if form.non_field_errors %}<div class="crud-form-errors" role="alert">{% for e in form.non_field_errors %}<p class="crud-error">{{ e }}</p>{% endfor %}</div>{% endif %}

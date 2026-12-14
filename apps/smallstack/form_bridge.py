@@ -80,6 +80,12 @@ def merge_form_payload(
       see (it picks the value from the rest), which are left out instead.
     - ``incoming`` wins over both. A ``QueryDict`` payload is flattened with
       multi-value keys preserved as lists.
+    - A form lists in ``merged_json_fields`` the JSON object fields a partial
+      update merges key by key instead of replacing (a dashboard's saved card's
+      ``options``): a key left out stays, a key set to ``None`` is removed, and
+      the field set to ``None`` clears it. An object sent as a JSON string
+      merges the same way. Only with ``instance`` (PATCH, MCP
+      ``update_*``); a PUT or a create sends the whole object.
     """
     data: dict[str, Any] = {}
     base_fields = form_class.base_fields
@@ -110,6 +116,23 @@ def merge_form_payload(
     else:
         for key, value in incoming.items():
             data[key] = _native(value, base_fields.get(key))
+
+    if instance is not None and not isinstance(incoming, QueryDict):
+        for name in getattr(form_class, "merged_json_fields", ()):
+            sent, stored = incoming.get(name, ...), getattr(instance, name, None)
+            if isinstance(sent, str):
+                # A JSON object sent as a string (a form-encoded body, a client
+                # that stringifies) merges too (G5-4); anything else is left for
+                # the form to refuse.
+                try:
+                    sent = json.loads(sent)
+                except ValueError:
+                    continue
+            if isinstance(sent, dict) and isinstance(stored, dict):
+                merged = {**stored, **sent}
+                data[name] = _native({k: v for k, v in merged.items() if v is not None}, base_fields.get(name))
+            elif name in incoming and sent is None:
+                data[name] = _native({}, base_fields.get(name))
 
     return data
 

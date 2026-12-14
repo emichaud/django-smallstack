@@ -63,6 +63,16 @@ def _compact_dt(value: Any, obj: Any) -> Any:
     return timezone.localtime(value).strftime("%b %-d, %-I:%M %p")
 
 
+#: What a webhook event about a request of a restricted kind keeps (G5-1).
+RESTRICTED_WEBHOOK_KEYS = ("id", "kind", "status", "created_at", "updated_at", "decided_at", "expires_at")
+
+
+def restricted_payload_data(data: dict[str, Any]) -> dict[str, Any]:
+    """``data`` cut to :data:`RESTRICTED_WEBHOOK_KEYS`, marked ``restricted``."""
+    kept = {key: data[key] for key in RESTRICTED_WEBHOOK_KEYS if key in data}
+    return {**kept, "restricted": True}
+
+
 class ApprovalRequestCRUDView(CRUDView):
     """The approval queue + decision console host.
 
@@ -167,6 +177,20 @@ class ApprovalRequestCRUDView(CRUDView):
 
     enable_webhooks = True
     webhook_events = ["created", "updated"]  # decisions ride .updated (data.status)
+
+    @staticmethod
+    def webhook_payload_data(req: Any, data: dict[str, Any]) -> dict[str, Any]:
+        """A request whose kind narrows who may see it (``view_permission``:
+        an access membership request needs ``accounts.view_user``) goes out
+        without its details: any staff account may configure an endpoint or
+        read the deliveries pages (G5-1). The consumer fetches the rest from
+        ``resource.url`` with a token that may see it."""
+        from .registry import get_kind
+
+        kind = get_kind(req.kind)
+        if kind is None or not kind.view_permission:
+            return data
+        return restricted_payload_data(data)
 
     list_accessories = [
         StatsAccessory(
@@ -289,8 +313,9 @@ def decide_request(request: HttpRequest, pk: int) -> HttpResponse:
     except services.ApprovalRefused as exc:
         # Approving would change nothing; the request stays pending.
         messages.error(request, f"Not approved: {exc} The request is still pending.")
-    except services.NotEligible:
-        return HttpResponse(status=403)
+    except services.NotEligible as exc:
+        # Say why (G4-2), on the page the person can see, rather than a bare 403.
+        messages.error(request, str(exc))
     except services.NotPending as exc:
         messages.error(request, str(exc))
     next_url = request.POST.get("next", "")

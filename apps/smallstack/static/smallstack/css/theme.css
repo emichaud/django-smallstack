@@ -770,8 +770,21 @@ body.sidebar-closed .main-content {
 }
 
 .topbar .auth-link.btn-outline {
-    border: 1px solid rgba(255, 255, 255, 0.4);
+    border: 1px solid color-mix(in srgb, var(--header-fg) 45%, transparent);
     background-color: transparent;
+}
+
+/* On a light theme the bar is the accent, so an accent Sign Up disappeared into
+   it (1.00:1). Inverted: the bar's text colour as the button, the bar's colour
+   as its text, which is the bar's own text contrast (>= 4.5:1 on every palette,
+   test_topbar_contrast.py; main-review G6-4). */
+[data-theme="light"] .topbar .auth-link.btn-primary {
+    background-color: var(--header-fg);
+    color: var(--header-bg);
+}
+[data-theme="light"] .topbar .auth-link.btn-primary:hover {
+    background-color: color-mix(in srgb, var(--header-fg) 85%, var(--header-bg));
+    color: var(--header-bg);
 }
 
 .topbar .auth-link.btn-outline:hover {
@@ -915,6 +928,114 @@ a.topbar-nav-link.active::after {
 @media (max-width: 768px) {
     .topbar-nav,
     .topbar-nav-auto {
+        display: none !important;
+    }
+}
+
+/* --- Topbar Menu: a page's links in a disclosure, for a bar with no sidebar ---
+   The public site (website/base.html) and admin pages with the sidebar disabled
+   have nothing to fall back on, so where the links don't fit beside the name and
+   the controls (below 1280px; on a phone they were simply hidden) they move into
+   this Menu (includes/topbar_menu.html): <details>/<summary>, so keyboard and
+   screen readers work without script; theme.js adds Escape and a click outside
+   (main-review D38, G6-1, G6-2). Styled as the topbar's dropdowns. */
+.topbar-menu {
+    display: none;
+    position: relative;
+    flex-shrink: 0;
+}
+.topbar-menu-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-sm);
+    color: var(--header-fg);
+    cursor: pointer;
+    list-style: none;
+}
+.topbar-menu-toggle::-webkit-details-marker {
+    display: none;
+}
+.topbar-menu-toggle:hover {
+    background-color: color-mix(in srgb, var(--header-fg) 12%, transparent);
+}
+.topbar-menu-toggle:focus-visible {
+    outline: 2px solid var(--header-fg);
+    outline-offset: 2px;
+}
+.topbar-menu-panel {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    min-width: 220px;
+    max-width: calc(100vw - 24px);
+    padding: 6px 0;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+    z-index: 1001;
+}
+.topbar-menu-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.topbar-menu-list .topbar-nav-item {
+    display: block;
+}
+.topbar-menu-list .topbar-nav-link,
+.topbar-menu-list .topbar-nav-link:link,
+.topbar-menu-list .topbar-nav-link:visited {
+    display: block;
+    padding: 10px 16px;
+    color: var(--body-fg);
+    border-radius: 0;
+}
+.topbar-menu-list .topbar-nav-link:hover {
+    background-color: var(--sidebar-hover-bg);
+    color: var(--primary);
+}
+.topbar-menu-list .topbar-nav-link.active {
+    background-color: var(--sidebar-active-bg);
+    color: var(--sidebar-active-fg);
+}
+.topbar-menu-list a.topbar-nav-link.active::after {
+    display: none;
+}
+/* A group (Dashboards, Resources, Admin) is a label over its links, always
+   open: no script needed (main-review G8-3). */
+.topbar-menu-group-label {
+    display: block;
+    padding: 12px 16px 4px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--body-quiet-color);
+}
+.topbar-menu-list .topbar-menu-group .topbar-submenu {
+    display: block;
+}
+.topbar-menu-list .topbar-submenu {
+    position: static;
+    min-width: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0 0 4px 12px;
+}
+.topbar-menu-panel {
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+}
+@media (max-width: 1279px) {
+    body[data-sidebar-state="disabled"] .topbar-menu {
+        display: block;
+    }
+    body[data-sidebar-state="disabled"] .topbar:has(.topbar-menu) .topbar-nav-auto {
         display: none !important;
     }
 }
@@ -1124,6 +1245,38 @@ body[data-topbar-nav="always"] .topbar-nav-auto {
 /* Hide topbar nav entirely (per-page override) */
 body[data-topbar-nav="hidden"] .topbar-nav-auto {
     display: none !important;
+}
+
+/* Below 1280px the topbar nav gives way to the sidebar, which carries the same
+   links (the topbar section's too, as .nav-topbar-item; the brand mark opens a
+   closed sidebar). A superuser's seven menus, the wordmark and the controls need
+   about 1,190px, so 1280 is the first width they all fit (main-review T1-6).
+   With the sidebar disabled the topbar nav is the only nav, so it stays. */
+.sidebar .nav-topbar-item {
+    display: none;
+}
+@media (max-width: 1279px) {
+    body:not([data-sidebar-state="disabled"]) .topbar-nav-auto {
+        display: none;
+    }
+    .sidebar .nav-topbar-item {
+        display: block;
+    }
+}
+
+/* With the topbar nav showing, the bar is full: the user menu's name (it varies
+   in length; the avatar stays and the menu names the account) and then the
+   search hint make room, so the user menu isn't pushed off the right edge. A
+   superuser's seven nav items put it 45-48px off-screen at 1280px (main-review T1-6). */
+@media (max-width: 1439px) {
+    body:is([data-sidebar-state="closed"], [data-sidebar-state="disabled"], .sidebar-closed, [data-topbar-nav="always"]):not([data-topbar-nav="hidden"]) .user-menu-toggle .user-name {
+        display: none;
+    }
+}
+@media (max-width: 1279px) {
+    body:is([data-sidebar-state="closed"], [data-sidebar-state="disabled"], .sidebar-closed, [data-topbar-nav="always"]):not([data-topbar-nav="hidden"]) .omnibar-trigger :is(.omnibar-hint, .omnibar-kbd) {
+        display: none;
+    }
 }
 
 .sidebar-overlay {
@@ -1678,6 +1831,25 @@ body.sidebar-closed .site-footer {
     padding: 16px 24px;
     z-index: 1000;
     box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.15);
+    /* Shown 0.5s after the page's first paint: text painted at opacity 0 isn't
+       an LCP candidate, so the banner stops being the page's LCP element
+       (main-review T1-8 / PX-5). pointer-events (discrete) keeps the unseen
+       banner from taking a tap until it is half shown (G1-10). */
+    animation: cookie-banner-in 0.3s ease-out 0.5s both;
+}
+
+@keyframes cookie-banner-in {
+    from { opacity: 0; pointer-events: none; }
+    to { opacity: 1; pointer-events: auto; }
+}
+
+/* No fade under reduced motion: the banner appears at once, still after the
+   first paint (G1-10). */
+@media (prefers-reduced-motion: reduce) {
+    .cookie-banner {
+        animation-duration: 1ms;
+        animation-timing-function: step-end;
+    }
 }
 
 .cookie-banner-content {
@@ -2441,11 +2613,43 @@ a.button.button-secondary:hover {
     }
 }
 
-/* A phone has no room for the wordmark beside the controls: the mark stays
-   (it opens the sidebar, which links home) and the bar no longer scrolls sideways.
-   Without a sidebar there is no mark, so the name stays. */
+/* The site name is on every page (main-review D39): the controls keep their
+   size and the name takes what is left, ending in an ellipsis when it doesn't
+   fit (a long BRAND name; a logo image scales down). */
+.topbar-left {
+    min-width: 0;
+}
+.topbar-right {
+    flex-shrink: 0;
+}
+.topbar .site-logo {
+    min-width: 0;
+    overflow: hidden;
+}
+.topbar .site-logo .brand-word {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.25; /* room for descenders (the g, the j) inside the clip */
+}
+.topbar .site-logo .logo-img {
+    max-width: 100%;
+    object-fit: contain;
+    object-position: left center;
+}
+
+/* On a phone the name is smaller and gets more room: a signed-in visitor's
+   light/dark switch folds into the user menu, which has the same switch, and
+   the apps menu goes where a sidebar carries the same admin links. */
 @media (max-width: 560px) {
-    .sidebar-toggle ~ .site-logo .brand-word {
+    .topbar-left {
+        flex: 1 1 auto;
+    }
+    .topbar .site-logo .brand-word {
+        font-size: 1.2rem;
+    }
+    .topbar-right:has(.user-menu-toggle) > .theme-toggle,
+    .topbar:has(.sidebar-toggle) .topbar-right > .apps-menu {
         display: none;
     }
 }
@@ -3563,6 +3767,18 @@ a.dashboard-widget.widget-status-down,
 :focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
+}
+
+/* On the top bar the ring is the bar's text colour: --primary is the bar itself
+   on a light theme (1.00:1, invisible). --header-fg is >= 4.5:1 against the bar
+   on every palette and theme (test_topbar_contrast.py). Inside the bar's
+   dropdowns, on the card background, the ring is the accent again
+   (main-review G8-2). */
+.topbar :focus-visible {
+    outline-color: var(--header-fg);
+}
+.topbar :is(.user-dropdown, .apps-dropdown, .topbar-submenu, .topbar-menu-panel) :focus-visible {
+    outline-color: var(--primary);
 }
 
 /* Form fields suppress the native outline for aesthetics (see the :focus rules

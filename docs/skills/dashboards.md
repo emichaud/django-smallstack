@@ -80,7 +80,13 @@ playlists, reports, goal lists) has `tags` and `archived_at`.
 - **Duplicate** is the create form opened with `?from=<key or slug>`: the original's defining
   fields and tags, the name "… (copy)", visibility personal, nothing saved until Save. The
   original is untouched. `MetricCreateMixin.COPIED` and each `*DuplicateMixin.duplicate_fields`
-  say what's carried over. Over REST or MCP a duplicate is a get followed by a create.
+  say what's carried over (a dashboard's cards ride in the create page's hidden `layout`
+  field, and its miniature shows them). A dashboard's copy holds only the cards the person
+  can read, as the board page shows them: a card whose data they can't open is left out
+  (its definition never reaches the page), and so are a system board's widgets hidden from
+  them; a publish a card can't send isn't copied; a message says what was left out. A
+  copied layout the save refuses says why above the form. Over REST or MCP a duplicate is
+  a get followed by a create.
 
 **Finding by tag.** `models.tag_cloud(*querysets, current=)` is the tags in use with their row
 counts (any case counted together, the 30 most used, the current one always kept). The
@@ -327,7 +333,7 @@ in it, instead of opening the rows window; a card with
 `options.listen: {"channel": "<name>", "map"?: {"their_column": "my_column"}}`
 redraws narrowed to whatever arrives, with a "Showing POST ✕" chip that clears it.
 
-A channel with only one end on the dashboard (published and never heard, or heard and never published) is saved, and named in `warnings` on `dashboard_add_card`, `dashboard_snapshot` and `GET dashboards/api/boards/<slug>/values/`: a typo in a channel name otherwise breaks the click with no sign.
+A channel with only one end on the dashboard (published and never heard, or heard and never published) is saved, and named in `warnings` on `dashboard_add_card`, `dashboard_update_card`, `dashboard_snapshot` and `GET dashboards/api/boards/<slug>/values/`: a typo in a channel name otherwise breaks the click with no sign. The warnings name only cards the caller may read (`boards.board_warnings`): a card whose data they can't open still counts as an end, but its title and channel aren't said.
 
 ```json
 [{"id": "by", "type": "pie", "dataset": "smallstack_requests", "agg": "count", "options": {"dimension": "method", "publish": "verb"}},
@@ -349,7 +355,9 @@ A channel with only one end on the dashboard (published and never heard, or hear
   a heading that says it's narrowed).
 - **Chaining:** a card that listens and publishes sends its slice on ANDed with
   its own click (`rows_url` merges `ctx.narrow`): pie → ranked bars → table is
-  *POST*, then *POST · 204*.
+  *POST*, then *POST · 204*. A card listening at the end of a chain gets every
+  column in it (`method` and `status_code` there), so each must be one its data
+  can filter, or be matched to one.
 - **A calendar card sends days.** With `options.publish`, a click on a day (the
   month grid, the board's day heads, the upcoming list's days, keyboard too)
   sends that day as `[day, next day)` on the field `date` instead of opening the
@@ -364,15 +372,40 @@ A channel with only one end on the dashboard (published and never heard, or hear
   bucket: `components.can_publish`, not a single stat, gauge or table, whose click
   opens all its rows) or a `publishes` type (the calendar) may publish; a data-free
   card never listens; a card can't listen to the channel it publishes to; `map` targets
-  must be columns of the card's own data. The builder's **What it shows** step
+  must be names the card's own data can filter (`Dataset.filter_column_types`: the slice
+  lands as a filter, so a column that isn't one, like a log record's `line`, is refused).
+  Names are matched whole: `"verb\n"` is refused. The builder's **What it shows** step
   has a *Linked cards* block for both.
+- **A `publish` on a card that can't send is inert.** A single stat, gauge or table
+  stored with one before that rule (v0.35.1 and earlier) keeps it as stored while the
+  card is left alone, but no click sends on it, the page writes no `data-publish` for it,
+  and it is no end of a channel (`components.sent_channel`: `link_gaps`, the warnings and
+  the builder's suggestions skip it). A write that changes the card's design (the Edit
+  card dialog, `dashboard_update_card`, a layout write, a saved card's own edit) drops
+  the publish it carries over instead of refusing the edit
+  (`components.drop_carried_publish`); so does switching a sending pie to one of those
+  designs. A retitle or rename keeps it (the type's default options the builder fills in, like a
+  table's `rows`, don't count as a change: `components.without_defaults`): the builder (the Edit card dialog, a saved card's
+  page) has no field for it and marks its form `builder=1`, so not sending it isn't a
+  change. Over REST or MCP, `{"publish": null}` removes it: an option set to `null` is
+  removed and never stored as null, on a saved card, a dashboard card and in a layout write. Placing a saved card stored with one, and duplicating a
+  dashboard, leave it out of the copy (`components.drop_inert_publish`). A publish the write *adds*, or a channel it changes, is refused. App defaults
+  (`Defaults`) are a new write: one that ships such a publish syncs as `error` until the
+  app drops it.
 - **The builder suggests and checks names.** Its data carries `channels`
   (`components.channel_directory` over the dashboards and saved cards the person can
-  read): each channel's senders, with the column each sends
+  read; each card named by `components.card_name`: its title, a saved card's name, or
+  "Pie chart (p1)" for an untitled one, as the arrange list and `warnings` name it): each
+  channel's senders, with the column each sends
   (`components.sent_column`: a calendar's `date`, a grouping card's `dimension`, else
-  its period column), and its listeners. The Listen and Send fields suggest them, say
-  who's at the other end or that no card is, offer the sender's column for *Match their
-  column*, and flag a match with only one half, or a sent column this card's data lacks. In
+  its period column) plus, for a card that listens and sends, `also`: the columns it
+  passes on from what it was sent (after its `map`), and its listeners. The Listen and
+  Send fields suggest them, say who's at the other end or that no card is, offer the
+  sender's columns for *Match their column* (the choices for *…to this card's column*
+  are the filters of its data), and flag a match with only one half, or a sent column
+  (a chained one too) this card's data can't filter. The builder keeps a `publish` only
+  for a design that can send: switching to a single stat sets it aside, and switching
+  back brings it back. In
   the Edit card dialog, the dashboard's own cards are the ones that count. While
   arranging, the dashboard lists every channel with only one end on it
   (`components.link_gaps`, the data behind `link_warnings`).
@@ -499,7 +532,16 @@ posting the definition: `dashboards/preview-rows/` (the modal fragment, with `na
   options → live preview → save). The editor's **Add card → Saved card** places one.
 - **Agents:** `create_component` / `update_component`, `card_preview` (a dry run), and
   `dashboard_add_card {component: key}`. REST: `/smallstack/api/dashboards/components/`
-  and `POST dashboards/api/card-preview/`.
+  and `POST dashboards/api/card-preview/`. `update_component` and REST `PATCH` merge
+  `options` key by key, as `dashboard_update_card` does on a dashboard's card: a key left
+  out stays, `{"limit": null}` removes one, `options: null` clears them all
+  (`ComponentForm.merged_json_fields`). `PUT` sends the whole card, options included.
+  Options sent as a JSON string (`"{\"limit\": 8}"`, as a form-encoded body or a client
+  that stringifies sends them) are read as that object, on a saved card and on
+  `dashboard_update_card`; anything that isn't a JSON object after that one reading (`""`,
+  `[]`, a number, an object encoded twice) is refused and nothing is written. Only
+  `options: null` clears them. A layout write refuses such a card too
+  (`layout[n].options: expected an object`).
 
 `dashboards/card-preview/<pk>/` draws one saved card through `render_cell`, with the same access
 checks as a dashboard. The components page opens on the gallery (`ComponentCardsDisplay`, its
@@ -842,6 +884,10 @@ creates the same row as `create_metric` ([`sc-cli.md`](sc-cli.md)). `--user` is 
 is owned, and its form checks the owner can read the dataset.
 
 **Writing over REST: what replaces, what's final.**
+- **Empty rows close up on the page, not in storage.** Removing a card leaves the others where they
+  were stored; gridstack (`float: false`) packs cards up into empty rows, and so do the page's first
+  paint and `{% dashboard %}` embeds (`boards.packed_rows`, the same packing), so nothing jumps when
+  gridstack starts. The stored `y` stays as written until a layout save writes the packed one.
 - **A `layout` write replaces the whole list.** `PATCH …/boards/<id>/ {"layout": [...]}` keeps only
   the cells sent, so send every cell (read the board first, change it, send it all back). To change
   one card, use `dashboard_update_card` / `PATCH dashboards/api/boards/<slug>/cells/<id>/` (or

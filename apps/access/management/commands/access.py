@@ -166,6 +166,19 @@ class Command(BaseCommand):
         except LookupError as exc:
             raise CommandError(str(exc)) from exc
 
+    def _write_actor(self, opts: dict[str, Any]) -> Any:
+        """``--user``, resolved and held to the read bar before anything else
+        is looked up: a refused writer learns nothing, not even which groups
+        or accounts exist (G7-5, as REST since T3-5). None: a local command."""
+        if not opts.get("actor"):
+            return None
+        actor = self._user(opts["actor"])
+        if not (actor.is_active and (actor.is_staff or actor.is_superuser)):
+            raise CommandError(f"{actor.get_username()} is not staff; changing access needs a staff account.")
+        if not services.can_read_access(actor):
+            raise CommandError(services.READ_ACCESS_REFUSAL)
+        return actor
+
     def _resolve_group(self, ref: str) -> Any:
         try:
             return services.resolve_group(ref)
@@ -209,9 +222,9 @@ class Command(BaseCommand):
             sys.exit(1)
 
     def _membership(self, opts: dict[str, Any], member: bool) -> None:
+        actor = self._write_actor(opts)
         user = self._user(opts["who"])
         group = self._resolve_group(opts["group"])
-        actor = self._user(opts["actor"]) if opts.get("actor") else None
         source = "cli" if not opts.get("reason") else f"cli: {opts['reason']}"[:200]
         try:
             changed = services.set_membership(user, group, member, actor=actor, source=source)
@@ -228,7 +241,7 @@ class Command(BaseCommand):
     def _group(self, opts: dict[str, Any]) -> None:
         """The group page's writes, through the same services."""
         verb = opts["group_verb"]
-        actor = self._user(opts["actor"]) if opts.get("actor") else None
+        actor = self._write_actor(opts)
         source = "cli" if not opts.get("reason") else f"cli: {opts['reason']}"[:200]
         try:
             if verb == "new":
@@ -250,14 +263,16 @@ class Command(BaseCommand):
                         f"{group.name} already {'has role ' + role if role else 'is local'}; nothing changed"
                     )
                 elif role:
+                    keep = "member keeps" if n == 1 else "members keep"
                     self.stdout.write(
                         self.style.SUCCESS(
-                            f"{group.name} is directory-managed with role {role}; its {n} member(s) keep it until "
+                            f"{group.name} is directory-managed with role {role}; its {n} {keep} it until "
                             "their next directory sign-in"
                         )
                     )
                 else:
-                    self.stdout.write(self.style.SUCCESS(f"{group.name} is local again; its {n} member(s) stay"))
+                    stay = "member stays" if n == 1 else "members stay"
+                    self.stdout.write(self.style.SUCCESS(f"{group.name} is local again; its {n} {stay}"))
             elif verb == "rm":
                 name, members = group.name, group.user_set.count()
                 services.delete_group(group, actor=actor, source=source)
@@ -276,8 +291,8 @@ class Command(BaseCommand):
             raise CommandError(str(exc)) from exc
 
     def _perm(self, opts: dict[str, Any]) -> None:
+        actor = self._write_actor(opts)
         user = self._user(opts["who"])
-        actor = self._user(opts["actor"]) if opts.get("actor") else None
         source = "cli" if not opts.get("reason") else f"cli: {opts['reason']}"[:200]
         try:
             changed = services.remove_direct_permission(user, opts["perm"], actor=actor, source=source)

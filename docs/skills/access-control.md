@@ -264,8 +264,9 @@ The dashboard's *API Tokens* card stays visible to all staff: it shows
 system-wide counts (active, total, revoked, per level) and nothing per token,
 no name, owner or label, on the card or in `/api/dashboard/widgets/`.
 
-**Changing a membership** needs a staff account holding `accounts.change_user`,
-and, to **add** someone, every permission the group grants: a User manager
+**Changing a membership** needs a staff account that reads access
+(`accounts.view_user`, the read bar every access write asks) and holds
+`accounts.change_user`, and, to **add** someone, every permission the group grants: a User manager
 can't hand out (or take) more than they hold. Superusers may add to any group;
 removing needs only the first rule. The same rule applies on every surface
 (the pages, REST, an approval, the CLI), because all of them call
@@ -281,27 +282,45 @@ a staff account holding `auth.add_group`, `auth.change_group` or
 group a permission or take one off it**, the actor must hold it themselves —
 the same subset rule as adding a member, so nobody changes what a group grants
 beyond what they have (the picker only offers what the viewer holds; a
-superuser holds all). Django admin's group form keeps the same rule
-(`apps.access.group_forms.GroupRulesForm`). **Group names**
-(`services.group_name_refusal`, on every surface and in admin's form) are at
+superuser holds all). Django admin's group form, and Explorer's when Group is
+listed there, keep the same rules (`apps.access.group_forms.GroupRulesForm`,
+`GroupAdmin.form` and `explorer_form_class`). **Group names**
+(`services.group_name_refusal`, on every surface and in the admin and Explorer forms) are at
 most 150 characters, never only digits (REST and the CLI take a group by name
 or id), and unique after `services.group_name_key`: invisible characters
 dropped, whitespace collapsed, compatibility-folded and casefolded, so
-*Blog editors*, *BLOG  editors* and *Ｂlog editors* are one name. Role keys a
+*Blog editors*, *BLOG  editors* and *Ｂlog editors* are one name; and no word
+may mix Latin, Cyrillic, Greek or another script drawn alike
+(`services.mixed_script_word`, read after NFKC as uniqueness is: *t3_сyr*
+with a Cyrillic *с* is refused, and so is *t3_с𝐲𝐫* with math-bold letters;
+*Ops Москва* is fine). Greek letters that look like no Latin one (μ, Ω, Δ, λ,
+π, Σ, ...) are symbols, so *μService* and *Ωmega* are fine; *Αdmins* with a
+Greek capital alpha is refused, and the message names the odd letter. Role keys a
 page sets are unique ignoring case too, and `register_group` refuses a name or
 role key that differs from another declaration's only by case (a `ValueError`
 at import). A declaration naming a group that exists under another case or
 spacing adopts it and renames it to the declared spelling. A group
 **declared in code** can't be renamed or deleted on the page (the sync would
 make it again; change `groups.py`), though its permissions can, shown as
-drift. A **directory-managed** group changes nowhere but its declaration and
-the directory. A local group can be **marked directory-managed** on its
+drift. Group names are unique ignoring case, at most 150 characters and
+never only digits (REST and the CLI take a group by name or id). A group
+**declared** directory-managed changes nowhere but its declaration and the
+directory; one **marked** on the page keeps a name and permissions the page
+changes, but not its members, and with members it can't be deleted until
+it's made local (deleting would remove people the directory put there).
+Taking a permission off a group needs holding it, as granting does. Every
+group write also needs the read bar (`accounts.view_user`), on every surface:
+the Access pages, REST, the CLI, and Django admin and Explorer
+(`GroupAdmin.has_add/change/delete_permission`, which Explorer's pages and
+bulk delete ask, and `GroupRulesForm`).
+A local group can be **marked directory-managed** on its
 page, over REST or with `access group role` (`services.set_directory_role`; see
 `directory-sso.md`); its members then come from the directory at sign-in.
 Because that decides who is in the group, setting the role or the staff flag
 takes the membership bar too (`accounts.change_user` and every permission the
-group grants); *Make local* takes `accounts.change_user`, as removing a member
-does (`services.directory_role_refusal(actor, group, linking=)`).
+group grants); *Make local* keeps the members but stops the directory
+removing them, so it takes `accounts.change_user`, as removing a member does
+(`services.directory_role_refusal(actor, group, linking=)`).
 Every write runs inside `acting_as`, so the signals record it
 (`group_created`, `group_renamed`, `group_permission_added` / `_removed`,
 `group_deleted`). **Direct permissions** on an account can be taken off on
@@ -507,7 +526,7 @@ from apps.access import services
 
 services.set_membership(user, group, True, actor=request.user, source="my-sync")
 # → True when it changed, False when it already held. services.MembershipRefused
-#   (a PermissionError) when actor isn't staff, lacks accounts.change_user, or
+#   (a PermissionError) when actor isn't staff, lacks accounts.view_user or accounts.change_user, or
 #   (adding) lacks a permission the group grants. actor=None is a local command.
 #   The m2m signal records it from `source`.
 services.user_payload(user)            # the user page as JSON
@@ -523,7 +542,12 @@ staff account holding `accounts.view_user`, any token tier; 403 says so otherwis
 | `GET users/?q=&show=` | accounts with groups, direct-permission and token counts |
 | `GET users/{user}/` | one account: groups (since, by whom), every permission with sources, changes |
 | `GET users/{user}/check/?perm=app.codename` | `has_perm` with the reasons |
-| `PUT` / `DELETE users/{user}/groups/{group}/` | add / remove; **auth-level token, a staff owner holding `accounts.change_user`** (and, to add, every permission the group grants); idempotent (`changed`) |
+| `PUT` / `DELETE users/{user}/groups/{group}/` | add / remove; **auth-level token, a staff owner holding `accounts.view_user` and `accounts.change_user`** (and, to add, every permission the group grants); idempotent (`changed`) |
+| `DELETE users/{user}/permissions/{perm}/` | take a direct permission off (no PUT: grant through a group); auth-level token, `accounts.change_user`, only a superuser for a superuser's |
+| `POST groups/` | `{"name": …}` → 201; auth-level token, `auth.add_group`; 400 for an empty, taken (ignoring case), all-digit or over-150-character name |
+| `PATCH groups/{group}/` | `{"name": …}` renames (`auth.change_group`, not a declared group); `{"directory_role": "Blog.Editors", "staff": false}` marks it directory-managed (plus `accounts.change_user` and every permission the group grants), `""` makes it local (`accounts.change_user`); all or nothing |
+| `DELETE groups/{group}/` | `auth.delete_group`; not a declared group, nor a directory-managed one with members (make it local first) |
+| `PUT` / `DELETE groups/{group}/permissions/{perm}/` | grant / take away `app_label.codename`; `auth.change_group` and holding the permission; idempotent |
 | `GET groups/`, `GET groups/{group}/` | permissions, members, drift against the declaration |
 | `GET findings/` | the review, with `worst` |
 | `GET events/?who=&kind=&limit=` | the change log |
@@ -536,12 +560,22 @@ callers holding `accounts.view_user` (hidden from, and refusing with
 an `access.membership` approval (`apps/access/approvals.py`). The request
 keeps the group by id (`context.group_id`), so a rename, or a new group taking
 the old name, doesn't change what it would do; any rename retitles the pending
-requests (`approvals.retitle_pending`, from the Group signal). Only that tool
+requests (`approvals.retitle_pending`, from the Group signal). A request filed
+before requests carried the id got it from migration `access 0010` when its
+group still had the name; one whose group name moved since it was filed (a
+group renamed away from it or into it, or created or deleted under it, in the
+access log) can't be approved (`approvals.name_moved_since`): reject it and
+file it again. Only that tool
 files the kind (it is registered with `remote_filing=False`, so the generic
 REST create endpoint and MCP `request_approval` refuse it). A person holding
-`accounts.change_user` decides it in the console (never the account it acts
-on, which also can't cancel it); only staff holding `accounts.view_user` or
-`change_user` see it, and its notices go to the people who could decide it; the card shows the account
+`accounts.view_user` and `accounts.change_user` decides it in the console
+(never the account it acts on, which also can't cancel it; the approver makes
+the write, so the approver needs the read bar, while the requester only
+proposes). Someone refused is told which of the two they lack, on the request
+page and by every decide surface (`decide_refusal`), without the account or
+the group; besides its requester, only staff holding `accounts.view_user` see
+it (on every approvals surface: the console, the request page, the embedded
+card, REST, MCP, search), and its notices go to the people who could decide it; the card shows the account
 and group the approval will change, read from the database, the reason and the
 agent that asked. Approving runs `set_membership` **in the
 approver's name**, recorded as `mcp:approval:<id>`; rejecting, canceling or
@@ -567,8 +601,10 @@ tell the caller more than the read tools would.
 `check <user> <app.codename>` (exit 1 when not held), `grant` / `revoke <user>
 <group> [--user ACTOR] [--reason …]`, `groups`, `findings`. Without `--user` a
 change is recorded from `cli` with no actor, a local administrator's shell
-change; with it, the named person must be staff and pass the same rule as the
-pages (`accounts.change_user`, and every permission of a group they add to).
+change; with it, the named person must be staff holding `accounts.view_user`
+(refused before any account or group is looked up, so a refusal names none)
+and pass the same rule as the
+pages (`accounts.view_user`, `accounts.change_user`, and every permission of a group they add to).
 
 ## Access reviews (attestation)
 
@@ -751,8 +787,14 @@ review_signed`, in the signer's name — the one to hand the auditor), and the
 **`access.review.signed` webhook event** goes out to every endpoint whose
 filter matches (`access.review.*`, `*`). Its envelope is a CRUDView's —
 `event`, `action: "signed"`, `model: "access.accessreview"`, `id`,
-`occurred_at`, `data` (the review payload with its `summary`), `event_id`,
-`origin`, `resource` — so the GRC tool's receiver handles it like any other.
+`occurred_at`, `data`, `event_id`, `origin`, `resource` — so the GRC tool's
+receiver handles it like any other. `data` is only `{id, scope, period_start,
+period_end, status, signed_at, "restricted": true}`: any staff account can
+register an endpoint and read stored deliveries, while who signed, the note
+and the counts need `accounts.view_user` (G7-1). The receiver fetches the
+review from `resource.url` (`GET /smallstack/api/access/reviews/<id>/`) with a
+token whose owner holds it. Migration `access 0012` cut deliveries stored
+before (one-way).
 The event is declared with `webhooks.services.register_event`, so the
 endpoint picker offers it. Deliveries run on the `webhooks` task queue: run
 `manage.py db_worker --queue-name webhooks` (a plain `db_worker` serves only

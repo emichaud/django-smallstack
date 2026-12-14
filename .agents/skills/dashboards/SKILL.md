@@ -92,7 +92,13 @@ playlists, reports, goal lists) has `tags` and `archived_at`.
 - **Duplicate** is the create form opened with `?from=<key or slug>`: the original's defining
   fields and tags, the name "… (copy)", visibility personal, nothing saved until Save. The
   original is untouched. `MetricCreateMixin.COPIED` and each `*DuplicateMixin.duplicate_fields`
-  say what's carried over. Over REST or MCP a duplicate is a get followed by a create.
+  say what's carried over (a dashboard's cards ride in the create page's hidden `layout`
+  field, and its miniature shows them). A dashboard's copy holds only the cards the person
+  can read, as the board page shows them: a card whose data they can't open is left out
+  (its definition never reaches the page), and so are a system board's widgets hidden from
+  them; a publish a card can't send isn't copied; a message says what was left out. A
+  copied layout the save refuses says why above the form. Over REST or MCP a duplicate is
+  a get followed by a create.
 
 **Finding by tag.** `models.tag_cloud(*querysets, current=)` is the tags in use with their row
 counts (any case counted together, the 30 most used, the current one always kept). The

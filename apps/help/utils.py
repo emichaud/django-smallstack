@@ -193,6 +193,72 @@ def render_markdown(content: str, anchors: bool = True) -> dict:
     }
 
 
+# Bundled docs are written to read on GitHub too, so they link to each other as
+# repo-relative ``.md`` files: ``[MCP](mcp.md)``, ``../../../docs/skills/x.md``.
+# Served at ``/smallstack/help/<section>/<slug>/`` such a link resolves to a 404,
+# so the rendered HTML has each one rewritten (main-review PX-12).
+_RELATIVE_MD_LINK = re.compile(
+    r"""<a(?P<before>\s[^>]*?)?\shref="(?P<path>[^"#?:/][^"#?:]*?\.md|\.\.?/[^"#?:]*?\.md)(?P<fragment>#[^"]*)?"(?P<after>[^>]*)>"""
+    r"""(?P<text>.*?)</a>""",
+    re.DOTALL,
+)
+
+
+def _section_dirs() -> dict[Path, str]:
+    """Every directory a help section is served from, mapped to its slug."""
+    dirs = {CONTENT_DIR.resolve(): ""}
+    for section_config in get_config().get("sections", []):
+        slug = section_config.get("slug", "")
+        if slug and (CONTENT_DIR / slug).is_dir():
+            dirs[(CONTENT_DIR / slug).resolve()] = slug
+    for slug, source in _get_app_help_sources().items():
+        if slug == SMALLSTACK_SECTION_SLUG and not is_smallstack_docs_enabled():
+            continue
+        dirs[Path(source["dir"]).resolve()] = slug
+    return dirs
+
+
+def _doc_link_url(source: Path, path: str) -> str:
+    """Where a repo-relative ``.md`` link in ``source`` should go on this site.
+
+    A help page that is served here gets its help URL. Any other file in the
+    repository gets ``SMALLSTACK_DOCS_SOURCE_URL`` + its repo path (the docs on
+    GitHub, by default). Returns "" when neither applies; the link is then
+    rendered as its text.
+    """
+    target = (source.parent / path).resolve()
+    if not target.is_file():
+        return ""
+    section = _section_dirs().get(target.parent)
+    if section is not None and not target.name.startswith("_"):
+        url = _resolve_help_url(target.stem, section)
+        if url:
+            return url
+    base_url = getattr(settings, "SMALLSTACK_DOCS_SOURCE_URL", "")
+    if base_url:
+        try:
+            relative = target.relative_to(Path(settings.BASE_DIR).resolve())
+        except ValueError:
+            return ""
+        return base_url.rstrip("/") + "/" + relative.as_posix()
+    return ""
+
+
+def rewrite_doc_links(rendered_html: str, source: Path) -> str:
+    """Point the repo-relative ``.md`` links of a page rendered from ``source``
+    at their help page, the source repository, or nowhere (see
+    :func:`_doc_link_url`)."""
+
+    def replace(match: re.Match) -> str:
+        url = _doc_link_url(source, html.unescape(match["path"]))
+        if not url:
+            return match["text"]
+        href = html.escape(url + html.unescape(match["fragment"] or ""), quote=True)
+        return f'<a{match["before"] or ""} href="{href}"{match["after"]}>{match["text"]}</a>'
+
+    return _RELATIVE_MD_LINK.sub(replace, rendered_html)
+
+
 def get_help_page(slug: str, section: str = "") -> dict | None:
     """
     Load and render a help page by slug.
@@ -235,8 +301,9 @@ def get_help_page(slug: str, section: str = "") -> dict | None:
     # Substitute variables
     content = substitute_variables(content, section)
 
-    # Render markdown
+    # Render markdown, then point its repo-relative .md links somewhere real
     rendered = render_markdown(content)
+    rendered["html"] = rewrite_doc_links(rendered["html"], file_path)
 
     # Get page config from section or root config
     if section:
@@ -395,6 +462,7 @@ def get_help_page_markdown(slug: str, section: str = "") -> dict | None:
         "description": frontmatter.get("description", ""),
         "markdown": content,
         "meta": frontmatter,
+        "path": file_path,
     }
 
 
@@ -433,7 +501,7 @@ def get_help_bubble(slug: str, section: str = "") -> dict | None:
         "section": section,
         "title": page["title"],
         "description": page["description"],
-        "content": render_markdown(body, anchors=False)["html"],
+        "content": rewrite_doc_links(render_markdown(body, anchors=False)["html"], page["path"]),
         "related": related,
         "guide": named(meta.get("guide")),
     }

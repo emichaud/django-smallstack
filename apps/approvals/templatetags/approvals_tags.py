@@ -65,10 +65,18 @@ def approval_card(context: template.Context, req: ApprovalRequest) -> dict[str, 
     # nothing (the title and description can be private), as everywhere else.
     if user is None or not permissions.can_view(user, req):
         return {"visible": False}
+    can_decide = permissions.can_decide(user, req)
+    # Why not, where the buttons would be, as the request page says it (G4-2):
+    # only for a kind that words its refusals; any other card is as before.
+    kind = get_kind(req.kind)
+    refusal = ""
+    if req.is_pending and not can_decide and kind is not None and kind.decide_refusal is not None:
+        refusal = permissions.decide_refusal(user, req)
     return {
         "visible": True,
         "req": req,
-        "can_decide": permissions.can_decide(user, req) if user else False,
+        "can_decide": can_decide,
+        "decide_refusal": refusal,
         "can_cancel": permissions.can_cancel(user, req) if user else False,
         "request": context.get("request"),
         "csrf_token": context.get("csrf_token"),
@@ -80,6 +88,15 @@ def approval_can_decide(user: Any, req: ApprovalRequest) -> bool:
     from .. import permissions
 
     return permissions.can_decide(user, req)
+
+
+@register.simple_tag
+def approval_decide_refusal(user: Any, req: ApprovalRequest) -> str:
+    """Why ``user`` may not decide ``req`` ("" if they may), for the note
+    where the Decide buttons would be."""
+    from .. import permissions
+
+    return permissions.decide_refusal(user, req)
 
 
 @register.simple_tag

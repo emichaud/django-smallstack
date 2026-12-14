@@ -73,6 +73,7 @@ from .boards import (
     board_attention,
     board_cards,
     card_version,
+    cell_ends,
     cell_unreadable,
     cell_value,
     definition_unreadable,
@@ -80,8 +81,10 @@ from .boards import (
     keep_hidden_cells,
     layout_version,
     make_card_unique,
+    packed_rows,
     placement_counts,
     readable_definition,
+    readable_ids,
     readable_layout,
     render_cell,
     same_design,
@@ -94,10 +97,12 @@ from .boards import (
 from .comparison import compare_with_previous
 from .components import (
     SOURCE_KEYS,
+    card_name,
     cell_source,
     channel_directory,
     component_types,
     describe_types,
+    drop_inert_publish,
     get_component_type,
     is_inline,
     link_gaps,
@@ -706,6 +711,7 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
                     "metric_name": metric.name if metric is not None else "",
                     "metric_copyable": own_metric,
                     "linked": linked,
+                    "ends": cell_ends(cell, user),  # data-publish / data-listen (cell_links.html)
                     "saved_name": card.name if card is not None else "",
                     "saved_count": shown_on.get(card.key, 0) if card is not None else 0,
                     # "Make a unique copy" for a card other dashboards show too; "Give it
@@ -719,6 +725,11 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
         # card by its own x/y on a wide grid, but stacks them in page order in one
         # column (a phone), and so does the CSS grid painted before it starts. Keyboard
         # and screen-reader order then follow what's on screen too.
+        # Rows packed as gridstack packs them (float: false): a stored gap (a card
+        # removed) isn't painted and then closed when gridstack starts (T1-1).
+        rows = packed_rows(cells)
+        for c in cells:
+            c["y"] = rows.get(str(c.get("id")), c.get("y", 0))
         cells.sort(key=lambda c: (c.get("y", 0), c.get("x", 0)))
         context.update(
             {
@@ -734,7 +745,7 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
         if can_edit:
             context["editor"] = self.editor(dashboard, user)
             # Said while arranging: a channel name with one end here is a broken click.
-            context["link_gaps"] = link_gaps(dashboard.layout, shown={str(c["id"]) for c in cells if c.get("id")})
+            context["link_gaps"] = link_gaps(dashboard.layout, shown=readable_ids(dashboard, user))
         return context
 
     @staticmethod
@@ -772,7 +783,7 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
             "widgets": widget_choices() if getattr(user, "is_staff", False) else [],
             # The channels this dashboard's cards use, for the Add card dialog's suggestions.
             "channels": channel_directory(
-                (str(c.get("title") or c.get("name") or c.get("id")), c, True)
+                (card_name(c), c, True)
                 for c in readable_layout(visible_layout(dashboard, user), user)
                 if isinstance(c, dict)
             ),
@@ -2198,13 +2209,29 @@ class DashboardDuplicateMixin(_DuplicateMixin):
     def get_initial(self) -> dict[str, Any]:
         initial = super().get_initial()
         if initial.get("layout"):
-            initial["layout"], changed, dropped = _layout_for(self.request.user, initial["layout"])
-            if changed or dropped:
+            user = self.request.user
+            # What the person sees of the original, as the board page shows it: on a
+            # system board, not the widgets hidden from them (T5-9).
+            original = Dashboard.objects.filter(slug=self.request.GET.get("from", "").strip()).first()
+            seen = visible_layout(original, user) if original is not None else initial["layout"]
+            # A card whose data they can't open is left out: the page shows them only
+            # its place and title, and a copy of theirs couldn't draw it anyway
+            # ("would draw data you can't open"). Its definition — filter values,
+            # channels — never reaches the create page's hidden layout (G1-1, G1-2).
+            readable = [c for c in seen if not cell_unreadable(c, user)]
+            unreadable = len(seen) - len(readable)
+            # A publish a card can't send (stored before that rule) isn't copied (G1-2).
+            readable = [drop_inert_publish(c) for c in readable]
+            initial["layout"], changed, dropped = _layout_for(user, readable)
+            # Said on the page that offers the copy, not again when it is saved (G2-3).
+            if (changed or dropped or unreadable) and self.request.method == "GET":
                 said = []
                 if changed:
                     said.append(f"{changed} card(s) over someone else's personal metric now filter its data themselves")
                 if dropped:
                     said.append(f"{dropped} card(s) over a metric you can't use were left out")
+                if unreadable:
+                    said.append(f"{unreadable} card(s) whose data you can't open were left out")
                 messages.info(self.request, "; ".join(said) + ".")
         return initial
 

@@ -457,7 +457,8 @@ def _beyond(actor: Any, granted: set[str]) -> list[str]:
 
 def directory_refusal(group: Group) -> str:
     """Why nobody here may change ``group``'s membership, or "": the group is
-    directory-managed (its declaration carries a ``directory_role``), so the
+    directory-managed (its declaration, or the Access pages, gave it a
+    ``directory_role``), so the
     directory sets membership at sign-in and a local change would be undone
     at the next one. ``SMALLSTACK_DIRECTORY_LOCAL_OVERRIDE`` lifts it."""
     from .directory import local_override_allowed, providers_seen
@@ -494,6 +495,10 @@ def membership_refusal(actor: Any, group: Group, member: bool) -> str:
         return refusal
     if not (actor.is_active and (actor.is_staff or actor.is_superuser)):
         return f"{actor.get_username()} is not staff; changing membership needs a staff account."
+    if not can_read_access(actor):
+        # The read bar every access write asks (REST did; the page, the CLI and
+        # an approval now ask it here too; G2-1).
+        return READ_ACCESS_REFUSAL
     if not actor.has_perm(CHANGE_MEMBERSHIP):
         return f"{actor.get_username()} lacks {CHANGE_MEMBERSHIP}, which changing membership needs."
     if member:
@@ -518,7 +523,8 @@ def set_membership(user: Any, group: Group, member: bool, *, actor: Any, source:
     as an :class:`AccessEvent`, a log line and a history entry. ``None`` is a
     local command. Otherwise, on every surface, ``actor`` must
 
-    - be staff and hold :data:`CHANGE_MEMBERSHIP`, and
+    - be staff, read access (:data:`READ_ACCESS`) and hold
+      :data:`CHANGE_MEMBERSHIP`, and
     - to *add* a member, hold every permission the group carries (see
       :func:`permissions_actor_lacks`), so a User manager can't hand out, or
       take, more than they have. Superusers hold everything; removal needs
@@ -585,6 +591,10 @@ def group_refusal(actor: Any, group: Group | None = None, *, action: str) -> str
     if actor is not None:
         if not (actor.is_active and (actor.is_staff or actor.is_superuser)):
             return f"{actor.get_username()} is not staff; changing groups needs a staff account."
+        if not can_read_access(actor):
+            # The page asks for it (it shows the group's members and grants);
+            # REST and the CLI ask the same here.
+            return READ_ACCESS_REFUSAL
         needed = {"create": ADD_GROUP, "delete": DELETE_GROUP}.get(action, MANAGE_GROUPS)
         if not actor.has_perm(needed):
             return f"{actor.get_username()} lacks {needed}, which this needs."
@@ -643,6 +653,60 @@ def group_name_key(name: str) -> str:
     return unicodedata.normalize("NFKC", normalize_group_name(name)).casefold()
 
 
+#: Scripts with letters drawn like Latin ones (UTS #39's confusables are
+#: mostly these): a word mixing two of them is a lookalike of another name.
+_LOOKALIKE_SCRIPTS = frozenset({"LATIN", "CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE", "COPTIC"})
+
+#: The Greek letters drawn like Latin ones. The others (μ, Ω, Δ, λ, π, Σ, ...)
+#: are used as symbols in Latin names (*μService*, *Ωmega*) and can't be read
+#: as a Latin letter, so they count as no script (G1-9).
+_GREEK_LOOKALIKES = frozenset("ΑΒΕΖΗΙΚΜΝΟΡΤΥΧαγικνορυχ")
+
+
+def _script_letters(word: str) -> dict[str, list[str]]:
+    """The letters of ``word`` by look-alike script (Greek symbols left out)."""
+    import unicodedata
+
+    found: dict[str, list[str]] = {}
+    for ch in word:
+        if not ch.isalpha():
+            continue
+        script = unicodedata.name(ch, "").split(" ", 1)[0]
+        if script == "GREEK" and unicodedata.normalize("NFD", ch)[0] not in _GREEK_LOOKALIKES:
+            continue
+        if script in _LOOKALIKE_SCRIPTS:
+            found.setdefault(script, []).append(ch)
+    return found
+
+
+def mixed_script_word(name: str) -> str:
+    """The first word of ``name`` whose letters come from two of the scripts
+    that share shapes (Latin, Cyrillic, Greek, ...), or "". ``t3_сyr`` with a
+    Cyrillic ``с`` reads as ``t3_cyr`` (T3-10). Read after NFKC, as uniqueness
+    is (G1-8): math-bold or fullwidth letters are Latin ones. A name may hold
+    words in different scripts (*Ops Москва*); one word may not mix them.
+    Greek letters that look like no Latin one are symbols (*μService*)."""
+    import re
+    import unicodedata
+
+    folded = unicodedata.normalize("NFKC", name)
+    return next((w for w in re.split(r"[\W_]+", folded) if len(_script_letters(w)) > 1), "")
+
+
+def mixed_script_refusal(name: str) -> str:
+    """The refusal for a name :func:`mixed_script_word` finds, naming the
+    letter that's out of place, or ""."""
+    word = mixed_script_word(name)
+    if not word:
+        return ""
+    letters = _script_letters(word)
+    odd = min(letters, key=lambda script: (len(letters[script]), script == "LATIN"))
+    return (
+        f"{word!r} mixes {' and '.join(sorted(letters))} letters ({letters[odd][0]!r} is {odd}), so it can be read "
+        "as another name; write each word in one script."
+    )
+
+
 def group_name_refusal(name: str, *, group: Group | None = None) -> str:
     """Why ``name`` can't name a group (``group`` when renaming it), or "":
     empty, longer than the column (SQLite would store it, Postgres refuses),
@@ -655,6 +719,9 @@ def group_name_refusal(name: str, *, group: Group | None = None) -> str:
         return f"A group name is at most {GROUP_NAME_MAX} characters (this one is {len(name)})."
     if name.isdigit():
         return f"{name!r} is only digits, which reads as a group id; add a word."
+    mixed = mixed_script_refusal(name)
+    if mixed:
+        return mixed
     # Compared in Python: SQLite's iexact folds ASCII only, and lookalikes
     # (non-breaking or doubled spaces, Unicode case) must collide too (G9-7).
     key = group_name_key(name)
@@ -727,10 +794,18 @@ def set_group_permission(group: Group, perm: str, held: bool, *, actor: Any, sou
 def delete_group(group: Group, *, actor: Any, source: str) -> None:
     """Deleting a group takes what it granted from every member; the members
     stay. Recorded as ``group_deleted`` (and the signals record each member's
-    removal)."""
+    removal). A directory-managed group with members is refused: deleting it
+    removes members the directory put there, a local membership change; make
+    it local first (which needs ``accounts.change_user``), then delete it."""
     refusal = group_refusal(actor, group, action="delete")
     if refusal:
         raise GroupRefused(refusal)
+    managed = managed_for(group)
+    if managed is not None and managed.directory_role and group.user_set.exists():
+        raise GroupRefused(
+            f"{group.name!r} is directory-managed and has members, which the directory put there. "
+            "Make it local first, then delete it."
+        )
     with acting_as(actor, source):
         group.delete()
 
@@ -793,22 +868,12 @@ def directory_role_refusal(actor: Any, group: Group, *, linking: bool = True) ->
     return ""
 
 
-def set_directory_role(group: Group, role: str, *, staff: bool = False, actor: Any, source: str) -> bool:
-    """Mark a group made on the Access pages directory-managed with ``role`` (an
-    Entra app-role value, an Okta group name), or unmark it with ``role=""``.
-
-    Managed: from each member's next directory sign-in, membership is exactly
-    what the directory sends, and local adds and removals are refused, as for a
-    group declared with ``directory_role=``. Its name and permissions stay the
-    page's. Current members keep the group until their next directory sign-in
-    (someone who never signs in through the directory keeps it; the group page
-    lists them for the directory administrator). ``staff`` makes the sync set
-    ``is_staff`` on the members it adds.
-
-    Unmarked: the group is local again with the members it has. Both are
-    recorded as ``directory_role_set``. Returns whether anything changed."""
+def check_directory_role(group: Group, role: str, *, actor: Any) -> str:
+    """The checks :func:`set_directory_role` makes before writing, on their
+    own (a REST PATCH asks them before renaming, so a refused role writes
+    nothing, not even a log line; G9-1). Returns the role, validated; raises
+    :class:`GroupRefused`."""
     from .directory import directory_groups
-    from .record import record
     from .registry import role_claims, validate_directory_role
 
     refusal = directory_role_refusal(actor, group, linking=bool(role))
@@ -818,7 +883,6 @@ def set_directory_role(group: Group, role: str, *, staff: bool = False, actor: A
         role = validate_directory_role(role)
     except ValueError as exc:
         raise GroupRefused(str(exc), 400) from exc
-    staff = bool(role) and staff
     if role:
         # Matched ignoring case (T6-6): Blog.Editors on one group and blog.editors
         # on another would let a directory's casing pick the group.
@@ -841,6 +905,27 @@ def set_directory_role(group: Group, role: str, *, staff: bool = False, actor: A
                     + ("." if value == role else " (role keys are matched ignoring case)."),
                     400,
                 )
+    return role
+
+
+def set_directory_role(group: Group, role: str, *, staff: bool = False, actor: Any, source: str) -> bool:
+    """Mark a group made on the Access pages directory-managed with ``role`` (an
+    Entra app-role value, an Okta group name), or unmark it with ``role=""``.
+
+    Managed: from each member's next directory sign-in, membership is exactly
+    what the directory sends, and local adds and removals are refused, as for a
+    group declared with ``directory_role=``. Its name and permissions stay the
+    page's. Current members keep the group until their next directory sign-in
+    (someone who never signs in through the directory keeps it; the group page
+    lists them for the directory administrator). ``staff`` makes the sync set
+    ``is_staff`` on the members it adds.
+
+    Unmarked: the group is local again with the members it has. Both are
+    recorded as ``directory_role_set``. Returns whether anything changed."""
+    from .record import record
+
+    role = check_directory_role(group, role, actor=actor)
+    staff = bool(role) and staff
     managed = managed_for(group)
     before = (managed.directory_role or "", managed.grants_staff) if managed else ("", False)
     if before == (role, staff):
@@ -856,7 +941,13 @@ def set_directory_role(group: Group, role: str, *, staff: bool = False, actor: A
         record(
             AccessEvent.Kind.DIRECTORY_ROLE_SET,
             group=group,
-            detail={"from": before[0], "to": role, "staff": staff, "members": group.user_set.count()},
+            detail={
+                "from": before[0],
+                "to": role,
+                "staff": staff,
+                "from_staff": before[1],
+                "members": group.user_set.count(),
+            },
         )
     group._state.fields_cache.pop("managed", None)  # the reverse accessor's cached row is stale now
     return True
@@ -870,6 +961,8 @@ def direct_permission_refusal(actor: Any, user: Any) -> str:
         return ""
     if not (actor.is_active and (actor.is_staff or actor.is_superuser)):
         return f"{actor.get_username()} is not staff; changing permissions needs a staff account."
+    if not can_read_access(actor):
+        return READ_ACCESS_REFUSAL  # the page asks for it too
     if not actor.has_perm(CHANGE_MEMBERSHIP):
         return f"{actor.get_username()} lacks {CHANGE_MEMBERSHIP}, which this needs."
     if user.is_superuser and not actor.is_superuser:

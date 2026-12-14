@@ -110,8 +110,10 @@ group's page. On its page:
   `auth.delete_group`). Deleting takes what it granted from its members; their
   accounts stay. A name is at most 150 characters, isn't only digits, and can't
   match another group's ignoring case and spacing (*Blog editors* and
-  *blog  editors* are the same name). Renaming updates the title of any
-  membership request still waiting on the group.
+  *blog  editors* are the same name), and no word in it may mix alphabets
+  that look alike (a Cyrillic *с* in *t3_сyr* reads as Latin *c*; Greek
+  symbols such as *μService* or *Ωmega* are fine). Renaming
+  updates the title of any membership request still waiting on the group.
 
 A group **declared in code** (an app's `groups.py`, including the six
 SmallStack ships: **Access reviewer**, **Access attester**, **User manager**,
@@ -137,6 +139,11 @@ Every group is one of two kinds, shown on its page under **Membership**:
   Google, an auth proxy), set at each sign-in. *Make directory-managed…* asks
   for the **role key** the directory sends for this group (for *Blog editors*
   it suggests `Blog.Editors`; no spaces) and whether members should be staff.
+  It decides who is in the group, so it needs what adding a member needs too:
+  `accounts.change_user` and every permission the group grants. *Make local*
+  needs `accounts.change_user` too (it keeps people the directory would
+  remove). A directory-managed group with members is made local before it can
+  be deleted.
   From then on *Add people* and *Remove* are gone and every other surface
   refuses a local membership change with the reason. Its name and permissions
   stay yours to change.

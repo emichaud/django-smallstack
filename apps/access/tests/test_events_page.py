@@ -62,9 +62,7 @@ def test_columns_sort_and_the_default_is_newest_first(client, staffer, log):
     assert newest_first[-1] == "Account created" and newest_first[0] == "Account deactivated"
     assert kinds(client.get(url + "?ordering=at" + ALICE).content.decode())[0] == "Account created"
     by_kind = kinds(client.get(url + "?ordering=kind" + ALICE).content.decode())
-    assert by_kind == sorted(
-        by_kind, key=lambda label: AccessEvent.Kind(dict((v, k) for k, v in AccessEvent.Kind.choices)[label])
-    )
+    assert by_kind == sorted(by_kind)  # by the label people read (T7-9)
     html = client.get(url + "?ordering=-at").content.decode()
     assert 'aria-sort="descending"' in html and html.count("is-sorted") == 1
     assert kinds(client.get(url + "?ordering=nope" + ALICE).content.decode()) == newest_first
