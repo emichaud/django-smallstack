@@ -57,6 +57,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **The cookie banner is no longer the page's LCP element on a first visit.** Its text was often the largest block on the page, so Lighthouse reported it as LCP. It now fades in 0.5 s after the first paint; an element painted at opacity 0 isn't an LCP candidate (Lighthouse on `/` at phone width: the banner's `<p>` before, the brand mark after). Main review, T1-8, PX-5.
 - **Downloads aren't gzipped.** The gzip middleware also compressed file downloads, so a backup arrived without Content-Length (no progress bar), and would have recompressed images, video and archives for nothing. `MIDDLEWARE` now has `apps.smallstack.middleware.CompressionMiddleware`, Django's `GZipMiddleware` that leaves a `FileResponse` and already-compressed content types alone. Main review, T1-9.
 - **A superuser's user menu is on screen at 1280 px.** With the topbar nav showing (sidebar closed), seven nav items put the user menu 45–48 px off the right edge. Below 1440 px the account name in the user menu now gives way (the avatar stays), and below 1280 px the search hint does too. Main review, T1-6.
+- **The activity page passes Lighthouse's legible-font-size audit at phone width** (52% → 75% legible). The audit counts visually hidden text, and the `.sr-only` row labels inherited their table cells' 10 px; `.sr-only` now sets a 16 px size of its own (it's still clipped to 1 px, so nothing changes on screen or for screen readers). Main review, T1-7, PX-7.
 
 ## [0.35.1] - 2026-12-06
 

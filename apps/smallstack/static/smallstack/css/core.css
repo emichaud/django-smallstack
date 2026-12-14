@@ -272,4 +272,9 @@
     clip: rect(0, 0, 0, 0) !important;
     white-space: nowrap !important;
     border: 0 !important;
+    /* Clipped to 1px, so the size shows nowhere and doesn't reach the layout;
+       but Lighthouse's legible-font-size audit counts this text, and it
+       inherited a small cell's 10px: the activity page's row labels made it
+       fail (52% legible at phone width, main-review T1-7 / PX-7). */
+    font-size: 16px !important;
 }
