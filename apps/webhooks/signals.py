@@ -75,6 +75,17 @@ def _build_payload(
             )
         except Exception:  # noqa: BLE001 — fall back to a minimal envelope
             data = {"id": instance.pk}
+        # A view whose rows not every staff account may see words what an
+        # event about one may carry: deliveries go to endpoints any staff
+        # account configures, and the deliveries pages show stored payloads
+        # to every staff account (main review G5-1).
+        scope = getattr(view, "webhook_payload_data", None)
+        if scope is not None:
+            try:
+                data = scope(instance, data)
+            except Exception:  # noqa: BLE001 — fail closed: only the pk
+                logger.exception("webhooks: webhook_payload_data on %s raised; sending only the id", view.__name__)
+                data = {"id": instance.pk}
     else:
         data = {"id": instance.pk}
 

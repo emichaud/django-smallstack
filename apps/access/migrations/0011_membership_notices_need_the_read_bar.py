@@ -6,7 +6,12 @@ link. They keep the row (the bell count doesn't jump) but lose the details: the
 title becomes "An access membership request (hidden: needs accounts.view_user)",
 and the message and the link are cleared. The requester, assignees, superusers
 and staff holding ``accounts.view_user`` keep theirs as they were. Emails
-already sent can't be recalled."""
+already sent can't be recalled.
+
+One-way (G5-3): the titles, messages and links are overwritten, so reversing
+this migration (``migrate access 0010``) is a no-op and the redacted notices
+stay as they are. Someone who regains sight of a request (``view_user``) sees
+the request itself again, just not that old notice's text."""
 
 from django.conf import settings
 from django.db import migrations

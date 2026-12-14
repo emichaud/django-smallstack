@@ -42,7 +42,15 @@ Not released yet: this section takes the next version's number when it is cut. T
   *User manager* group has it) or add its people to *Access reviewer*.
 - *Migration:* `access 0010` gives old pending membership requests their group's id (one
   whose group name has moved since is refused on approval instead); `access 0011` redacts the
-  in-app notices about membership requests that such a role already received.
+  in-app notices about membership requests that such a role already received. Both are one-way:
+  reversing `access 0011` is a no-op, and the redacted notices stay redacted.
+- **Webhooks:** an event about an approval request whose kind has a `view_permission`
+  (`access.membership`, `access.review_remove`) now carries only `{id, kind, status,
+  timestamps, "restricted": true}`. An integration that read the title, reason or account from
+  such an event fetches the request from `resource.url` with a token that may see it.
+  `smallstack_approvals 0003` cuts deliveries already stored the same way (one-way). Review the
+  endpoints subscribed to `smallstack_approvals.*` or `*`: any staff account can create one, and
+  until this release they received membership requests in full.
 
 **Pending membership requests get their group's id.**
 - *Who is affected:* a project with `access.membership` approval requests still pending from v0.35.1

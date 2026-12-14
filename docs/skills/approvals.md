@@ -171,7 +171,12 @@ decide them. The view rule holds on every read surface, since they all go
 through `permissions.viewable_requests` / `can_view`: the console list, its
 filters and counts, the request page, the embedded card, REST, MCP, search, the
 approvals dataset and the dashboard widget. In-app notices already sent to
-someone who may no longer see one were redacted by migration `access 0011`.
+someone who may no longer see one were redacted by migration `access 0011`
+(one-way). Webhook events about a request of a kind with a `view_permission`
+carry only `{id, kind, status, timestamps, "restricted": true}`
+(`ApprovalRequestCRUDView.webhook_payload_data`), since any staff account can
+register an endpoint and read the deliveries pages; deliveries stored before
+were cut the same way by migration `smallstack_approvals 0003` (one-way).
 
 **Deactivating an account (`is_active=False`) removes approval authority
 everywhere, immediately.** This is enforced twice on purpose, because approvals
