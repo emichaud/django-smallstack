@@ -9,7 +9,10 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-14
+
 ### Upgrading from 0.35.1
+- **`SMALLSTACK_API_SESSION_CSRF` is removed** (the 0.33.0 escape hatch, due in 0.34.0 and deferred twice). A REST API write on a browser session without `X-CSRFToken` is now always refused (403), whatever the setting says; token (Bearer/Basic) callers are unaffected. A project that still sets it, in settings or the environment, gets `smallstack.W002` from `manage.py check`: fix the callers the log named and remove the setting.
 - **Group names and role keys are compared ignoring case.** `register_group` now raises `ValueError` at import for a declaration whose name or `directory_role` differs from another declaration's only by case (rename one of them). On the next `migrate`, a declaration whose group already exists under another case or spacing adopts it and renames it to the declared spelling (logged). Existing groups whose names now collide stay as they are, but can't be renamed into each other.
 - **Changing a group's permissions or linking it to the directory is stricter.** Staff who could edit groups (`auth.change_group`) but not members (`accounts.change_user`) can no longer mark a group directory-managed, change its role or *Members are staff*, or make it local; Django admin's group form, like the Access pages, offers and accepts only the permissions the editor holds; and taking a permission off a group needs holding it. Give the people who do this `accounts.change_user` (and the permissions their groups grant), or have a superuser do it.
 - **A role holding `accounts.change_user` without `accounts.view_user` no longer sees access membership requests** (nor decides them, nor changes membership anywhere). Give such a role `accounts.view_user` (the shipped *User manager* group has it), or the *Access reviewer* group. `make migrate` runs `access 0011`, which redacts the in-app notices such accounts already got about these requests.
@@ -35,6 +38,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **The shipped `gunicorn.conf` leaves out the `Server: gunicorn` header** (`GUNICORN_SERVER_HEADER=1` keeps it). The Kamal deployment skill has a new *Response Headers* section. Main review, T1-10.
 - **`/sitemap.xml`** of the pages an anonymous visitor can read (home, status, privacy, terms, every help page, live posts of public blogs), and `/robots.txt` now carries a `Sitemap:` line. `SMALLSTACK_SITEMAP_ENABLED = False` makes `/sitemap.xml` a 404 and leaves the `Sitemap:` line out (`/robots.txt` is still served, by the base's view); `apps.smallstack.sitemaps.SITEMAPS` takes a project's own sitemaps. Main review, T1-10.
 - **A *Site default* palette swatch** in the user menu and on Profile Edit: it goes back to following `SMALLSTACK_COLOR_PALETTE` (stores no palette), and it is the swatch marked for someone who never picked one (the site palette's own swatch was). `config.js` takes `data-site-palette`; a base template of your own that loads it should pass `data-site-palette="{{ system_color_palette }}"`. Main review, G3-7.
+
+### Removed
+- **The `SMALLSTACK_API_SESSION_CSRF` setting.** Session writes to the REST API always need the CSRF token; `smallstack.W002` now warns that the setting is no longer read instead of that it is off.
 
 ### Fixed
 - **The eval 45 rounds 4-6 port is complete** (main review T3-1). Merge `83c35e2` said rounds 4-6 were ported but carried only the round-4 core (c0a04dc, 21cd183, 2bbc9bf); this carries the rest of `fix/access-eval45-r4` and its tests (`test_round4_fixes.py`, `test_round6_fixes.py`): Explorer's group form (G9-8, G9-2, G6-9 there), the messages container and the Groups page title (T7-1, T7-2), the read bar on group writes and no group list in a REST 404 (T6-4, G9-6), all-or-nothing PATCH (T6-5, G9-1), adoption recorded and printed (G7-2, G7-4), OPTIONS (G7-5), the evidence `detail` column and `group_deleted` detail (G6-7), deleting a directory group with members (T6-9), `from_staff` (T6-11), `access.W002` (G9-11), the sync skipped during a rollback (L-4), the in-card picker outcomes and the page fixes (G8-1, T7-4, G10-1, G11-5, T7-5 to T7-13, G8-2, G8-4, G9-9, G9-10, G10-2, G10-3, G11-4), themed dark checkboxes and a permission check that takes words, and the docs. Superseded by eval 48's `access.E001` design and not ported: T6-3 (a declaration no longer takes a page group's role; it's a clash) and the page-role case of G11-7.
@@ -4016,7 +4022,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.35.1...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/emichaud/django-smallstack/compare/v0.35.1...v0.36.0
 [0.35.1]: https://github.com/emichaud/django-smallstack/compare/v0.35.0...v0.35.1
 [0.35.0]: https://github.com/emichaud/django-smallstack/compare/v0.34.1...v0.35.0
 [0.34.1]: https://github.com/emichaud/django-smallstack/compare/v0.34.0...v0.34.1
