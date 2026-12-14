@@ -401,11 +401,12 @@ class Command(BaseCommand):
 
         try:
             start, end = date.fromisoformat(opts["start"]), date.fromisoformat(opts["end"])
-            pack = evidence.build(start, end, scope=opts["scope"], generated_by="cli")
         except ValueError as exc:
-            raise CommandError(
-                str(exc) if "scope" in str(exc) or "ends" in str(exc) else "--from and --to take YYYY-MM-DD."
-            ) from exc
+            raise CommandError("--from and --to take YYYY-MM-DD.") from exc
+        try:
+            pack = evidence.build(start, end, scope=opts["scope"], generated_by="cli")
+        except ValueError as exc:  # the builder's own refusal: the scope, the period (reviews.period_problem)
+            raise CommandError(str(exc)) from exc
         if opts.get("store"):
             from apps.access import cadence, reviews
             from apps.access.models import EvidenceBundle

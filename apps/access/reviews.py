@@ -114,6 +114,22 @@ def roster_users(scope: str) -> list[Any]:
     return [u for u in users if is_privileged(u)]
 
 
+#: The dates a period may span. Outside them the period's end of day,
+#: converted to UTC, overflows ``datetime`` (9999-12-31 was a 500, T7-8).
+PERIOD_MIN = date(1900, 1, 1)
+PERIOD_MAX = date(9998, 12, 31)
+
+
+def period_problem(period_start: date, period_end: date) -> str:
+    """Why a review or evidence period can't be used, or "". The one rule the
+    page, REST, the CLI and the builders share."""
+    if period_end < period_start:
+        return "The period ends before it starts."
+    if period_start < PERIOD_MIN or period_end > PERIOD_MAX:
+        return f"The period must lie between {PERIOD_MIN.isoformat()} and {PERIOD_MAX.isoformat()}."
+    return ""
+
+
 def _period_bounds(period_start: date, period_end: date) -> tuple[datetime, datetime]:
     tz = timezone.get_current_timezone()
     start = timezone.make_aware(datetime.combine(period_start, time.min), tz)
@@ -267,8 +283,9 @@ def open_review(
         raise ReviewRefused(refusal)
     if scope not in AccessReview.Scope.values:
         raise ReviewRefused(f"scope must be one of {', '.join(AccessReview.Scope.values)}.")
-    if period_end < period_start:
-        raise ReviewRefused("The period ends before it starts.")
+    problem = period_problem(period_start, period_end)
+    if problem:
+        raise ReviewRefused(problem)
     if period_start > timezone.localdate():
         raise ReviewRefused("The period hasn't started; a review looks back.")
     existing = AccessReview.objects.filter(scope=scope, status=AccessReview.Status.OPEN).first()

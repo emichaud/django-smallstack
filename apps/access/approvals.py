@@ -58,7 +58,13 @@ def proposal(req: Any) -> dict[str, Any]:
     context = req.context or {}
     target = req.target
     user = target if isinstance(target, get_user_model()) else None
-    group = Group.objects.filter(name=str(context.get("group", ""))).first()
+    # By id when the request carries one (filed since T6-8): a rename, and a
+    # new group taking the old name, must not retarget a pending request.
+    group_id = context.get("group_id")
+    if isinstance(group_id, int):
+        group = Group.objects.filter(pk=group_id).first()
+    else:
+        group = Group.objects.filter(name=str(context.get("group", ""))).first()
     problem = ""
     if target is not None and user is None:
         problem = f"The request's target {req.target_repr!r} is not an account."
@@ -238,17 +244,16 @@ def request_membership_change(
     ``get_approval`` (the decision card counts them live either way)."""
     from apps.approvals import services as approvals
 
-    verb = "Add" if member else "Remove"
-    joiner = "to" if member else "from"
     return approvals.request_approval(
         kind=KIND,
-        title=f"{verb} {user.get_username()} {joiner} {group.name}",
+        title=membership_title(user.get_username(), group.name, member),
         description=reason,
         actor=actor,
         target=user,
         context={
             "username": user.get_username(),
             "group": group.name,
+            "group_id": group.pk,
             "member": member,
             "reason": reason,
             "requested_via": source,
@@ -257,3 +262,29 @@ def request_membership_change(
         require_known_kind=True,
         source=source,
     )
+
+
+def membership_title(username: str, group_name: str, member: bool) -> str:
+    """The title a membership request is filed with."""
+    return f"{'Add' if member else 'Remove'} {username} {'to' if member else 'from'} {group_name}"
+
+
+def retitle_pending(group: Group) -> int:
+    """After ``group`` is renamed (on any surface: the Group post_save signal
+    calls this), the pending membership requests filed for it say its new
+    name (G9-5). The decision card reads the group by id; the title is
+    rebuilt from the request's own fields, not by replacing text (G11-1).
+    Returns how many were updated."""
+    from apps.approvals.models import ApprovalRequest
+
+    changed = 0
+    for req in ApprovalRequest.objects.filter(kind=KIND, status=ApprovalRequest.Status.PENDING):
+        context = dict(req.context or {})
+        if context.get("group_id") != group.pk or context.get("group") == group.name:
+            continue
+        context["group"] = group.name
+        req.title = membership_title(str(context.get("username", "")), group.name, bool(context.get("member")))
+        req.context = context
+        req.save(update_fields=["title", "context"])
+        changed += 1
+    return changed

@@ -171,7 +171,9 @@ drift on the group's page. (The sync doesn't track who added what: a
 permission an administrator added by hand that the code later declares and
 then drops is removed with it.) In a test, `sync_groups()` (no arguments)
 re-runs the sync. A declared name that no longer exists in code leaves its
-group in place, marked "no longer declared". `SMALLSTACK_ACCESS_GROUPS_SYNC =
+group in place, marked "no longer declared"; if the declaration was renamed
+keeping its `directory_role`, the new one takes the role and the old group goes
+local (`released_roles` in the summary; see `directory-sso.md`). `SMALLSTACK_ACCESS_GROUPS_SYNC =
 False` turns the sync off.
 
 SmallStack ships six in `apps/smallstack/groups.py`: Access reviewer, Access
@@ -276,15 +278,30 @@ superuser's.
 `set_group_permission` / `delete_group`, what Django admin's group form did):
 a staff account holding `auth.add_group`, `auth.change_group` or
 `auth.delete_group` respectively (`services.group_refusal`), and to **give a
-group a permission**, the actor must hold it themselves — the same subset
-rule as adding a member, so nobody hands out more than they have (the
-picker only offers what the viewer holds; a superuser holds all). A group
+group a permission or take one off it**, the actor must hold it themselves —
+the same subset rule as adding a member, so nobody changes what a group grants
+beyond what they have (the picker only offers what the viewer holds; a
+superuser holds all). Django admin's group form keeps the same rule
+(`apps.access.group_forms.GroupRulesForm`). **Group names**
+(`services.group_name_refusal`, on every surface and in admin's form) are at
+most 150 characters, never only digits (REST and the CLI take a group by name
+or id), and unique after `services.group_name_key`: invisible characters
+dropped, whitespace collapsed, compatibility-folded and casefolded, so
+*Blog editors*, *BLOG  editors* and *Ｂlog editors* are one name. Role keys a
+page sets are unique ignoring case too, and `register_group` refuses a name or
+role key that differs from another declaration's only by case (a `ValueError`
+at import). A declaration naming a group that exists under another case or
+spacing adopts it and renames it to the declared spelling. A group
 **declared in code** can't be renamed or deleted on the page (the sync would
 make it again; change `groups.py`), though its permissions can, shown as
 drift. A **directory-managed** group changes nowhere but its declaration and
 the directory. A local group can be **marked directory-managed** on its
 page, over REST or with `access group role` (`services.set_directory_role`; see
 `directory-sso.md`); its members then come from the directory at sign-in.
+Because that decides who is in the group, setting the role or the staff flag
+takes the membership bar too (`accounts.change_user` and every permission the
+group grants); *Make local* takes `accounts.change_user`, as removing a member
+does (`services.directory_role_refusal(actor, group, linking=)`).
 Every write runs inside `acting_as`, so the signals record it
 (`group_created`, `group_renamed`, `group_permission_added` / `_removed`,
 `group_deleted`). **Direct permissions** on an account can be taken off on
@@ -516,7 +533,10 @@ callers holding `accounts.view_user` (hidden from, and refusing with
 `forbidden`, anyone else),
 `access_explain_user`, `access_check_permission`, `access_findings`, and one write tool that only
 *proposes*: `access_request_membership(username, group, member, reason)` files
-an `access.membership` approval (`apps/access/approvals.py`). Only that tool
+an `access.membership` approval (`apps/access/approvals.py`). The request
+keeps the group by id (`context.group_id`), so a rename, or a new group taking
+the old name, doesn't change what it would do; any rename retitles the pending
+requests (`approvals.retitle_pending`, from the Group signal). Only that tool
 files the kind (it is registered with `remote_filing=False`, so the generic
 REST create endpoint and MCP `request_approval` refuse it). A person holding
 `accounts.change_user` decides it in the console (never the account it acts

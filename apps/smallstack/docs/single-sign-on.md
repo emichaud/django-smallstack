@@ -96,7 +96,9 @@ Easy Auth, oauth2-proxy in front of Okta, and a hand-written OIDC callback.
 4. Under **Membership**, choose **Make directory-managed…**. Accept the
    suggested role key `Blog.Editors` (or type the one your directory
    administrator wants; letters, digits, `.`, `_`, `-`, no spaces), tick
-   *Members are staff* if editors need the admin area, and save.
+   *Members are staff* if editors need the admin area, and save. This needs
+   what adding a member needs (`accounts.change_user` and every permission
+   the group grants); the choice isn't offered to someone without it.
 
 The page now shows *directory-managed* and lists the current members' emails
 for the directory administrator. Adding and removing members here is off.

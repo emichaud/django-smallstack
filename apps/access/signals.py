@@ -161,6 +161,9 @@ def _group_created(sender: Any, instance: Group, created: bool, raw: bool = Fals
     before = getattr(instance, "_access_name_before", None)
     if before is not None and before != instance.name:
         record(Kind.GROUP_RENAMED, group=instance, detail={"from": before, "to": instance.name})
+        from .approvals import retitle_pending
+
+        retitle_pending(instance)
 
 
 @receiver(pre_delete, sender=Group, dispatch_uid="access_group_members_removed")

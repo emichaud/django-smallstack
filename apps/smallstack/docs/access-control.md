@@ -100,15 +100,18 @@ group's page. On its page:
 - **Permissions**: *Add permissions* opens a list grouped by app with a filter
   (type `blog post` to narrow to the blog's post permissions); tick several and
   add them at once. Only permissions you hold yourself are listed, so nobody
-  hands a group more than they have. Tick rows in the list to remove several.
-  Needs `auth.change_group`.
+  hands a group more than they have. Tick rows in the list to remove several;
+  removing one also needs you to hold it. Needs `auth.change_group`.
 - **Members**: *Add people* works the same way, filtering by username, name or
   email. Tick members to remove several. Needs `accounts.change_user`, and to
   add someone you must hold every permission the group grants (a superuser
   holds them all).
 - **Rename** or **Delete** the group (`auth.change_group`,
   `auth.delete_group`). Deleting takes what it granted from its members; their
-  accounts stay.
+  accounts stay. A name is at most 150 characters, isn't only digits, and can't
+  match another group's ignoring case and spacing (*Blog editors* and
+  *blog  editors* are the same name). Renaming updates the title of any
+  membership request still waiting on the group.
 
 A group **declared in code** (an app's `groups.py`, including the six
 SmallStack ships: **Access reviewer**, **Access attester**, **User manager**,
@@ -137,6 +140,11 @@ Every group is one of two kinds, shown on its page under **Membership**:
   From then on *Add people* and *Remove* are gone and every other surface
   refuses a local membership change with the reason. Its name and permissions
   stay yours to change.
+
+  It decides who is in the group, so setting the role or *Members are staff*
+  needs what adding a member needs too: `accounts.change_user` and every
+  permission the group grants. *Make local* needs `accounts.change_user`, as
+  removing a member does.
 
 Making a group directory-managed doesn't empty it: **current members keep it
 until their next directory sign-in**, and then the directory decides. The page

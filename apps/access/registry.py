@@ -110,11 +110,27 @@ def _check_role_unique(name: str, roles: Iterable[str]) -> None:
     an ``accepts`` alias: the sync couldn't tell which the directory meant.
     Checked against every claim made so far (declarations and overlays,
     declared or not); the system check ``access.E001`` and the sign-in look
-    again once everything is registered."""
-    wanted = set(roles)
+    again once everything is registered.
+
+    Compared ignoring case (G9-3): ``Blog.Editors`` and ``blog.editors`` on two
+    groups would let a directory's casing pick the group."""
+    wanted = {r.casefold() for r in roles}
     for value, group, how in role_claims():
-        if group != name and value in wanted:
-            raise ValueError(f"directory_role {value!r} is already {how} by group {group!r}.")
+        if group != name and value.casefold() in wanted:
+            raise ValueError(
+                f"directory_role {value!r} is already {how} by group {group!r} (role keys are matched ignoring case)."
+            )
+
+
+def _check_name_unique(name: str) -> None:
+    """Two declarations whose names differ only by case or spacing would be
+    two groups to the sync but one to anyone reading them (G9-3)."""
+    from .services import group_name_key
+
+    key = group_name_key(name)
+    for other in _groups:
+        if other != name and group_name_key(other) == key:
+            raise ValueError(f"Group {name!r} differs from the declared group {other!r} only by case or spacing.")
 
 
 def register_group(
@@ -141,6 +157,7 @@ def register_group(
     ``SMALLSTACK_DIRECTORY_ROLE_MAP``, which rewrites a value for everything."""
     role = validate_directory_role(directory_role)
     aliases = _validate_accepts(role, accepts)
+    _check_name_unique(name)
     _check_role_unique(name, (role, *aliases) if role else ())
     spec = GroupSpec(
         name=name,
@@ -228,6 +245,13 @@ def sync_groups(*, source: str = "migrate") -> dict[str, Any]:
     A declared name with no matching permission (a typo, or an app not yet
     migrated) is logged, returned under ``missing_permissions`` and kept in
     the stored declaration, so the group shows it as missing drift.
+
+    A declared ``directory_role`` another group already carries: a group no
+    longer declared (a declaration renamed, keeping its role) gives it up,
+    listed under ``released_roles``; a role set on the Access pages is a clash
+    for a person to settle (``access.E001``, which stops ``migrate`` first), so
+    the declared group keeps the role it had and the clash is logged and listed
+    under ``role_clashes``. Neither aborts the sync.
     """
     from .context import acting_as
     from .models import ManagedGroup
@@ -237,12 +261,14 @@ def sync_groups(*, source: str = "migrate") -> dict[str, Any]:
         "updated": [],
         "missing_permissions": {},
         "unmatched_overlays": unmatched_overlays(),
+        "released_roles": {},
+        "role_clashes": {},
     }
     for name in summary["unmatched_overlays"]:
         logger.warning("access: map_directory_role(%r, …) names a group no declaration matches", name)
     with acting_as(None, source):
         for spec in declared_groups():
-            group, created = Group.objects.get_or_create(name=spec.name)
+            group, created = _declared_group(spec.name)
             managed, _ = ManagedGroup.objects.get_or_create(group=group)
             perms, missing = resolve_permissions(spec.permissions)
             if missing:
@@ -265,11 +291,92 @@ def sync_groups(*, source: str = "migrate") -> dict[str, Any]:
             managed.description = spec.description
             managed.app_label = spec.app_label
             managed.declared_permissions = sorted(declared_now)
-            managed.directory_role = spec.directory_role or None
-            managed.grants_staff = spec.staff
+            if not spec.directory_role or _take_role(spec.directory_role, group, summary):
+                managed.directory_role = spec.directory_role or None
+                managed.grants_staff = spec.staff
             managed.save()
             (summary["created"] if created else summary["updated"]).append(spec.name)
     return summary
+
+
+def _declared_group(name: str) -> tuple[Group, bool]:
+    """The group a declaration names: by exact name, else one whose name
+    differs only by case or spacing (renamed to the declared spelling, so two
+    groups never differ only by case; G9-3), else a new one."""
+    from .services import group_name_key
+
+    group = Group.objects.filter(name=name).first()
+    if group is not None:
+        return group, False
+    key = group_name_key(name)
+    lookalike = next((g for g in Group.objects.only("pk", "name") if group_name_key(g.name) == key), None)
+    if lookalike is not None:
+        logger.warning("access: group %r is renamed %r to match its declaration", lookalike.name, name)
+        lookalike.name = name
+        lookalike.save(update_fields=["name"])
+        return lookalike, False
+    return Group.objects.create(name=name), True
+
+
+def _take_role(role: str, declared: Group, summary: dict[str, Any]) -> bool:
+    """Whether ``declared`` may carry ``role`` now that another group might.
+    The role key is unique, so saving it while another row holds it would fail
+    the whole sync (T6-3, G7-1).
+
+    - Held by a group no longer declared (a declaration renamed, keeping its
+      role): that group goes local, keeping its members; recorded as
+      ``directory_role_set`` with the role and staff flag it had (G7-3, G11-7),
+      logged, listed under ``released_roles``.
+    - Held by a group set on the Access pages: a person decided that, so it's
+      left alone; ``access.E001`` reports the clash and stops ``migrate``. Run
+      anyway (``--skip-checks``, a direct call), the declared group keeps the
+      role it had, and the clash is logged and listed under ``role_clashes``.
+
+    Two current declarations can't share a role (``register_group`` refuses it)."""
+    from .models import AccessEvent, ManagedGroup
+    from .record import record
+
+    taken = (
+        ManagedGroup.objects.filter(directory_role__iexact=role).exclude(group=declared).select_related("group").first()
+    )
+    if taken is None:
+        return True
+    other = taken.group
+    if taken.source == ManagedGroup.Source.PAGE or other.name in _groups:
+        summary["role_clashes"][declared.name] = other.name
+        logger.warning(
+            "access: group %r declares directory role %r, which group %r carries (set on the Access pages); "
+            "left as it was: make %r local or declare another role (access.E001)",
+            declared.name,
+            role,
+            other.name,
+            other.name,
+        )
+        return False
+    staff, held = taken.grants_staff, taken.directory_role or role
+    taken.directory_role = None
+    taken.grants_staff = False
+    taken.save(update_fields=["directory_role", "grants_staff"])
+    record(
+        AccessEvent.Kind.DIRECTORY_ROLE_SET,
+        group=other,
+        detail={
+            "from": held,
+            "to": "",
+            "staff": staff,
+            "members": other.user_set.count(),
+            "declared_by": declared.name,
+        },
+    )
+    summary["released_roles"][other.name] = held
+    logger.warning(
+        "access: group %r declares directory role %r, which group %r (no longer declared) had; %r is local again",
+        declared.name,
+        role,
+        other.name,
+        other.name,
+    )
+    return True
 
 
 # --- Checks -------------------------------------------------------------------

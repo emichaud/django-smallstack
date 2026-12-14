@@ -304,6 +304,7 @@ class GroupDetailView(AccessPageView):
                 "can_rename": not services.group_refusal(user, group, action="rename"),
                 "can_delete": not services.group_refusal(user, group, action="delete"),
                 "can_set_directory": not services.directory_role_refusal(user, group),
+                "can_unmark_directory": not services.directory_role_refusal(user, group, linking=False),
                 "suggested_role": services.suggested_role(group.name),
                 "events": AccessEvent.objects.filter(group=group).select_related("actor", "subject")[:50],
             }
@@ -1166,7 +1167,8 @@ def _evidence_args(request: HttpRequest) -> tuple[Any, Any, str]:
     """``?period=<start>_<end>`` (a quarter key) or ``?from=&to=``, and
     ``?scope=``. Nothing given → the last complete quarter, privileged.
     Something given that can't be used (a bad date, a period that ends
-    before it starts, an unknown scope) raises :class:`EvidenceArgsError`
+    before it starts or outside ``reviews.period_problem``'s range, an unknown
+    scope) raises :class:`EvidenceArgsError`
     with the reason, as the CLI refuses, rather than quietly building a
     different pack (T4-1)."""
     from datetime import date
@@ -1189,8 +1191,9 @@ def _evidence_args(request: HttpRequest) -> tuple[Any, Any, str]:
         start, end = date.fromisoformat(start_text), date.fromisoformat(end_text)
     except ValueError as exc:
         raise EvidenceArgsError("from and to must be dates (YYYY-MM-DD).") from exc
-    if end < start:
-        raise EvidenceArgsError("The period ends before it starts.")
+    problem = reviews.period_problem(start, end)
+    if problem:
+        raise EvidenceArgsError(problem)
     return start, end, scope
 
 
