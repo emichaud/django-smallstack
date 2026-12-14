@@ -112,9 +112,10 @@
         document.documentElement.setAttribute('data-theme', theme);
         setStoredTheme(theme);
 
-        // Update the theme preference hidden input and toggle buttons if on profile edit page
+        // The profile edit form's hidden input: only a choice changes it. On load
+        // it keeps the stored value the server rendered (main-review G1-6).
         const themeInput = document.getElementById('id_theme_preference');
-        if (themeInput) {
+        if (themeInput && save) {
             themeInput.value = theme;
         }
 
@@ -220,9 +221,11 @@
             } catch (e) { /* storage unavailable */ }
         }
 
-        // Update the hidden input on profile edit page
+        // The profile edit form's hidden input: only a pick changes it. On load it
+        // keeps the stored value ('' = follow the site's palette); writing the
+        // palette showing there made saving the form unchanged pin it (main-review G1-6).
         var paletteInput = document.getElementById('id_color_palette');
-        if (paletteInput) {
+        if (paletteInput && save) {
             paletteInput.value = palette || '';
         }
 
