@@ -322,11 +322,11 @@ def legacy_saved():
 
 
 def test_clearing_a_saved_cards_options_over_rest_and_mcp_clears_them(rest, call, legacy_saved):
-    """G2-2: one rule everywhere. ``options: {}`` from an agent kept the inert
-    publish (only the builder, which never sends it, keeps it on a rename), and
-    ``{"publish": null}`` stored a literal null where a dashboard cell removes the key."""
+    """G2-2, G4-1: one rule everywhere. ``{"publish": null}`` stored a literal
+    null where a dashboard cell removes the key; ``options: null`` clears them all,
+    as on a dashboard card. (``options: {}`` merges nothing, as on a card.)"""
     url = f"/smallstack/api/dashboards/components/{legacy_saved.pk}/"
-    resp = rest.patch(url, json.dumps({"options": {}}), "application/json")
+    resp = rest.patch(url, json.dumps({"options": {"publish": None}}), "application/json")
     assert resp.status_code == 200, resp.content.decode()[:400]
     legacy_saved.refresh_from_db()
     assert legacy_saved.options == {}
@@ -335,6 +335,40 @@ def test_clearing_a_saved_cards_options_over_rest_and_mcp_clears_them(rest, call
     assert not error, out
     legacy_saved.refresh_from_db()
     assert legacy_saved.options == {}
+    Component.objects.filter(pk=legacy_saved.pk).update(options={"publish": "lgc"})
+    assert rest.patch(url, json.dumps({"options": None}), "application/json").status_code == 200
+    legacy_saved.refresh_from_db()
+    assert legacy_saved.options == {}
+
+
+def test_a_saved_cards_options_merge_key_by_key_as_a_dashboard_cards_do(rest, call, staff):
+    """G4-1: a saved card's options were replaced whole over REST PATCH and MCP
+    update_component, while a dashboard card's merge: {dimension, listen: null}
+    silently dropped its limit. Now both merge; a key left out stays, null removes
+    one. PUT is still the whole object."""
+    opts = {"dimension": "method", "limit": 7, "listen": {"channel": "verb"}}
+    card = Component(name="Ranked", type="ranked", **SRC, options=opts)
+    card.save()
+    url = f"/smallstack/api/dashboards/components/{card.pk}/"
+    resp = rest.patch(url, json.dumps({"options": {"dimension": "path", "listen": None}}), "application/json")
+    assert resp.status_code == 200, resp.content.decode()[:400]
+    card.refresh_from_db()
+    assert card.options == {"dimension": "path", "limit": 7}
+    error, out = call("update_component", key=card.key, options={"limit": 3})
+    assert not error, out
+    card.refresh_from_db()
+    assert card.options == {"dimension": "path", "limit": 3}
+    # PUT sends the whole card: its options are what it sends.
+    whole = {"name": "Ranked", "type": "ranked", **SRC, "filter_tree": {}, "options": {"dimension": "method"}}
+    resp = rest.put(url, json.dumps(whole), "application/json")
+    assert resp.status_code == 200, resp.content.decode()[:400]
+    card.refresh_from_db()
+    assert card.options == {"dimension": "method"}
+    # The same write on a dashboard card, for comparison: the one rule.
+    d = Dashboard(name="Cmp", slug="cmp", layout=[{"id": "r", "type": "ranked", **SRC, "options": opts}])
+    d.save()
+    assert update_card(d, "r", {"options": {"dimension": "path", "listen": None}}, staff).get("ok")
+    assert _cell("cmp", "r")["options"] == {"dimension": "path", "limit": 7}
 
 
 def test_a_null_option_in_a_layout_write_removes_the_key(staff):
