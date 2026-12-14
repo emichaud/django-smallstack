@@ -75,6 +75,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **The current page's nav link carries `aria-current="page"`** (the topbar nav and its menus, the sidebar, the apps grid, the public header and its Menu), so screen readers announce it; before, only the `active` class marked it. Main review, G6-6.
 - **The drawn wordmark is the project's `BRAND_NAME`.** It always read "Django SmallStack", on screen and to screen readers, whatever `BRAND_NAME` said. The top bar and the sign-in pages now draw `BRAND_NAME` with its last word accented; the default name keeps "Django" + "SmallStack". Main review, G6-3.
 - **Light-theme top bar text and Sign Up meet WCAG AA on every palette.** On a light theme the bar is the accent: Sign Up was an accent button on it (1.00:1, it read as plain text), and white bar text was 3.79:1 on orange and 3.88:1 on gold. Sign Up is now the bar inverted (its text colour as the button), and orange and gold draw the bar's text in their dark CTA colour (5.03:1, 4.88:1). Main review, G6-4 (D40).
+- **The topbar Menu closes on Escape (focus back on its button) and on a click outside**, like the other topbar dropdowns; without script it still opens and closes. Main review, G6-2.
 
 ## [0.35.1] - 2026-12-06
 
