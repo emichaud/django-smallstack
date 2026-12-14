@@ -281,27 +281,39 @@ a staff account holding `auth.add_group`, `auth.change_group` or
 group a permission or take one off it**, the actor must hold it themselves —
 the same subset rule as adding a member, so nobody changes what a group grants
 beyond what they have (the picker only offers what the viewer holds; a
-superuser holds all). Django admin's group form keeps the same rule
-(`apps.access.group_forms.GroupRulesForm`). **Group names**
-(`services.group_name_refusal`, on every surface and in admin's form) are at
+superuser holds all). Django admin's group form, and Explorer's when Group is
+listed there, keep the same rules (`apps.access.group_forms.GroupRulesForm`,
+`GroupAdmin.form` and `explorer_form_class`). **Group names**
+(`services.group_name_refusal`, on every surface and in the admin and Explorer forms) are at
 most 150 characters, never only digits (REST and the CLI take a group by name
 or id), and unique after `services.group_name_key`: invisible characters
 dropped, whitespace collapsed, compatibility-folded and casefolded, so
-*Blog editors*, *BLOG  editors* and *Ｂlog editors* are one name. Role keys a
+*Blog editors*, *BLOG  editors* and *Ｂlog editors* are one name; and no word
+may mix Latin, Cyrillic, Greek or another script drawn alike
+(`services.mixed_script_word`: *t3_сyr* with a Cyrillic *с* is refused; *Ops
+Москва* is fine). Role keys a
 page sets are unique ignoring case too, and `register_group` refuses a name or
 role key that differs from another declaration's only by case (a `ValueError`
 at import). A declaration naming a group that exists under another case or
 spacing adopts it and renames it to the declared spelling. A group
 **declared in code** can't be renamed or deleted on the page (the sync would
 make it again; change `groups.py`), though its permissions can, shown as
-drift. A **directory-managed** group changes nowhere but its declaration and
-the directory. A local group can be **marked directory-managed** on its
+drift. Group names are unique ignoring case, at most 150 characters and
+never only digits (REST and the CLI take a group by name or id). A group
+**declared** directory-managed changes nowhere but its declaration and the
+directory; one **marked** on the page keeps a name and permissions the page
+changes, but not its members, and with members it can't be deleted until
+it's made local (deleting would remove people the directory put there).
+Taking a permission off a group needs holding it, as granting does. Every
+group write also needs the read bar (`accounts.view_user`), on every surface.
+A local group can be **marked directory-managed** on its
 page, over REST or with `access group role` (`services.set_directory_role`; see
 `directory-sso.md`); its members then come from the directory at sign-in.
 Because that decides who is in the group, setting the role or the staff flag
 takes the membership bar too (`accounts.change_user` and every permission the
-group grants); *Make local* takes `accounts.change_user`, as removing a member
-does (`services.directory_role_refusal(actor, group, linking=)`).
+group grants); *Make local* keeps the members but stops the directory
+removing them, so it takes `accounts.change_user`, as removing a member does
+(`services.directory_role_refusal(actor, group, linking=)`).
 Every write runs inside `acting_as`, so the signals record it
 (`group_created`, `group_renamed`, `group_permission_added` / `_removed`,
 `group_deleted`). **Direct permissions** on an account can be taken off on
@@ -524,6 +536,11 @@ staff account holding `accounts.view_user`, any token tier; 403 says so otherwis
 | `GET users/{user}/` | one account: groups (since, by whom), every permission with sources, changes |
 | `GET users/{user}/check/?perm=app.codename` | `has_perm` with the reasons |
 | `PUT` / `DELETE users/{user}/groups/{group}/` | add / remove; **auth-level token, a staff owner holding `accounts.change_user`** (and, to add, every permission the group grants); idempotent (`changed`) |
+| `DELETE users/{user}/permissions/{perm}/` | take a direct permission off (no PUT: grant through a group); auth-level token, `accounts.change_user`, only a superuser for a superuser's |
+| `POST groups/` | `{"name": …}` → 201; auth-level token, `auth.add_group`; 400 for an empty, taken (ignoring case), all-digit or over-150-character name |
+| `PATCH groups/{group}/` | `{"name": …}` renames (`auth.change_group`, not a declared group); `{"directory_role": "Blog.Editors", "staff": false}` marks it directory-managed (plus `accounts.change_user` and every permission the group grants), `""` makes it local (`accounts.change_user`); all or nothing |
+| `DELETE groups/{group}/` | `auth.delete_group`; not a declared group, nor a directory-managed one with members (make it local first) |
+| `PUT` / `DELETE groups/{group}/permissions/{perm}/` | grant / take away `app_label.codename`; `auth.change_group` and holding the permission; idempotent |
 | `GET groups/`, `GET groups/{group}/` | permissions, members, drift against the declaration |
 | `GET findings/` | the review, with `worst` |
 | `GET events/?who=&kind=&limit=` | the change log |
@@ -536,7 +553,11 @@ callers holding `accounts.view_user` (hidden from, and refusing with
 an `access.membership` approval (`apps/access/approvals.py`). The request
 keeps the group by id (`context.group_id`), so a rename, or a new group taking
 the old name, doesn't change what it would do; any rename retitles the pending
-requests (`approvals.retitle_pending`, from the Group signal). Only that tool
+requests (`approvals.retitle_pending`, from the Group signal). A request filed
+before requests carried the id got it from migration `access 0010` when its
+group still had the name; one whose group name was renamed away or re-created
+since can't be approved (`approvals.name_moved_since`): reject it and file it
+again. Only that tool
 files the kind (it is registered with `remote_filing=False`, so the generic
 REST create endpoint and MCP `request_approval` refuse it). A person holding
 `accounts.change_user` decides it in the console (never the account it acts

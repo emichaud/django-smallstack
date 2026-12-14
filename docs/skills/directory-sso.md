@@ -304,7 +304,7 @@ Four equivalent ways; each one records a change and gives the same result
 | Where | How | Notes |
 |---|---|---|
 | Code | `register_group("Blog editors", permissions=[…], directory_role="Blog.Editors", staff=False)` in the app's `groups.py`, or `map_directory_role("Blog editors", "Blog.Editors")` for a group declared elsewhere | Applied at the next `migrate`; the page shows it read-only. A declaration wins over a page mapping. |
-| Page | Group page → *Membership* → *Make directory-managed…* (role key, *Members are staff*); *Make local* undoes it | Setting or changing the role or *Members are staff* decides who is in the group, so it needs `auth.change_group` **and** the membership bar (`accounts.change_user` and every permission the group grants); *Make local* needs `auth.change_group` and `accounts.change_user`. Each is offered only to someone who may use it, and REST and the CLI refuse the same way. Not offered for a group declared in code. |
+| Page | Group page → *Membership* → *Make directory-managed…* (role key, *Members are staff*); *Make local* undoes it | Setting or changing the role or *Members are staff* decides who is in the group, so it needs `auth.change_group` **and** the membership bar: `accounts.change_user` and every permission the group grants (as adding a member). *Make local* needs `auth.change_group` and `accounts.change_user` (it keeps members the directory would remove). Each is offered only to someone who may use it, and REST and the CLI refuse the same way. Not offered for a group declared in code. With members, the group can't be deleted until it's local. |
 | REST | `PATCH /smallstack/api/access/groups/{group}/` with `{"directory_role": "Blog.Editors", "staff": false}`; `""` makes it local | Auth-level token; 400 for a bad or taken key. |
 | CLI | `manage.py access group role "Blog editors" Blog.Editors [--staff] [--user ACTOR]`; `""` makes it local | Without `--user`, a local command. |
 
@@ -314,7 +314,27 @@ staff=, actor=, source=)`. It stores a `ManagedGroup` with `source="page"`
 a key with spaces, a key another group already carries, and an actor below the
 membership bar (`services.directory_role_refusal(actor, group, linking=)`), and records a
 `directory_role_set` event (`detail`: from, to, staff, member count).
-**Current members keep the group until their next directory sign-in**; *make
+**Role keys are matched exactly at sign-in** (`Blog.Editors` is not
+`blog.editors`): a claim in another case is an unknown role, so the person
+leaves the group, which fails closed. Keys are unique ignoring case on every
+surface (page, REST, CLI, `register_group`, `map_directory_role`), so the
+directory's casing can never pick between two groups. Send the key exactly as
+the group carries it.
+
+A declaration (`register_group(..., directory_role=)`) whose key a group set
+on the Access pages carries is a clash for a person to settle (`access.E001`,
+below). A key still on a group **no longer declared** (a declaration renamed
+keeping its role) moves to the declaration at the next `migrate`, and the old
+group goes local (recorded as `directory_role_set` with `declared_by`, logged,
+listed under `released_roles` in `sync_groups()`'s summary, and printed by
+`migrate`). A declaration whose **name** matches an existing group made on the
+page (or by hand) takes that group over: its members get the declared
+permissions; it is logged, printed by `migrate` and listed under `adopted`,
+and a page role the declaration replaces is recorded as `directory_role_set`.
+The sync after `migrate` logs a failure and carries on, so `manage.py check`
+warns (`access.W002`) when a declared role isn't in the database (a failed
+sync, or a clash with a page role run past E001); during a rollback
+of the access migrations the sync is skipped. **Current members keep the group until their next directory sign-in**; *make
 local* keeps the members it has. A page group's name and permissions stay
 editable on the page while it's directory-managed; only membership is the
 directory's.
@@ -354,7 +374,7 @@ the identity's roles show `Events.Planner`, and it's never an *unknown role*.
 The manifest lists only `directory_role`, the group page shows the aliases,
 and no value may mean two groups: one group's `directory_role` and another's
 alias, an overlay made before its group is declared, or a role set on the
-Access pages. That is a `ValueError` at import when the clash is already
+Access pages, compared ignoring case. That is a `ValueError` at import when the clash is already
 visible, `access.E001` from `manage.py check` once everything is registered,
 a refusal on the Access page, and at sign-in a value that means two groups
 refuses the sign-in (`sign_in_or_refuse`) and grants neither (`sync_roles`).
