@@ -377,6 +377,12 @@ html[data-palette="dark-blue"][data-theme="dark"] {
    Orange Palette
    ============================================ */
 
+/* Light theme: the bar is the accent, and white on it is 3.8:1, under AA for
+   text. The bar's text and icons take the dark CTA colour instead (main-review G6-4). */
+html[data-palette="orange"]:not([data-theme="dark"]) {
+    --header-fg: var(--btn-primary-fg);
+}
+
 html[data-palette="orange"] {
     --primary: #e65100;
     --primary-hover: #bf360c;
@@ -477,6 +483,12 @@ html[data-palette="high-contrast"][data-theme="dark"] .hero-section {
 /* ============================================
    Gold Palette (Auxiom brand)
    ============================================ */
+
+/* Light theme: the bar is the accent, and white on it is 3.9:1, under AA for
+   text. The bar's text and icons take the dark CTA colour instead (main-review G6-4). */
+html[data-palette="gold"]:not([data-theme="dark"]) {
+    --header-fg: var(--btn-primary-fg);
+}
 
 html[data-palette="gold"] {
     --primary: #a17c1a;

@@ -180,6 +180,14 @@ def _get_sidebar_state(request: HttpRequest) -> tuple[str, bool]:
     return default, False
 
 
+def _wordmark_parts(name: str) -> dict[str, str]:
+    name = " ".join(str(name).split())
+    if name in ("", "SmallStack", "Django SmallStack"):
+        return {"word_main": "Django", "word_accent": "SmallStack"}
+    main, _, accent = name.rpartition(" ")
+    return {"word_main": main, "word_accent": accent}
+
+
 #: The logo files SmallStack ships. While a project still points at these, the
 #: logo is drawn from the theme instead of loaded as a fixed-colour image.
 STOCK_LOGO = "smallstack/brand/django-smallstack-logo.svg"
@@ -226,7 +234,7 @@ def branding(request: HttpRequest) -> dict[str, Any]:
     nav_has_page_section = any(g["section"] == "page" for g in nav_items)
     nav_has_topbar_section = any(g["section"] == "topbar" for g in nav_items)
 
-    topbar_nav_always = getattr(settings, "SMALLSTACK_TOPBAR_NAV_ALWAYS", False)
+    topbar_nav_always = getattr(settings, "SMALLSTACK_TOPBAR_NAV_ALWAYS", True)
 
     return {
         "smallstack_topbar_nav_always": topbar_nav_always,
@@ -252,6 +260,10 @@ def branding(request: HttpRequest) -> dict[str, Any]:
         "system_color_palette": system_palette,
         "brand": {
             "name": getattr(settings, "BRAND_NAME", "SmallStack"),
+            # The drawn wordmark's two parts (includes/brand_wordmark.html): the
+            # stock "Django" + accented "SmallStack" for the default name, else the
+            # project's name with its last word accented (main-review G6-3).
+            **_wordmark_parts(getattr(settings, "BRAND_NAME", "SmallStack")),
             "logo": getattr(settings, "BRAND_LOGO", STOCK_LOGO),
             "logo_dark": getattr(settings, "BRAND_LOGO_DARK", STOCK_LOGO_DARK),
             "logo_text": getattr(settings, "BRAND_LOGO_TEXT", STOCK_LOGO_TEXT),

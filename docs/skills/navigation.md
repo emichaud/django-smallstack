@@ -146,8 +146,9 @@ Longest matching URL wins:
 - `admin` → "Admin" dropdown (staff only, includes Admin Panel link)
 - Below 1280px, on pages with a sidebar, the topbar nav hides and the sidebar carries its links (the `topbar` section's as `.nav-topbar-item`, shown only below 1280px; a parent's own page as the first entry of its submenu). With the sidebar disabled the topbar nav stays, down to 769px
 - Hidden on mobile (below 768px)
+- The current page's link (class `active`) also carries `aria-current="page"`, in the bar, its menus, the sidebar and the public header
 - The site name is never hidden: it ends in an ellipsis when it doesn't fit (a long `BRAND_NAME`, a phone). On phones (≤560px) a signed-in visitor's light/dark switch is in the user menu only, and the apps menu is left to the sidebar
-- The public site (`templates/website/base.html`, no sidebar) moves its links into a **Menu** (`<details class="topbar-menu">`, the links from `website/includes/nav_links.html`, rendered in both places) below 1180px, phones included
+- A bar with no sidebar to fall back on — the public site (`templates/website/base.html`) and admin pages with the sidebar disabled — moves its links into a **Menu** below 1280px, phones included: `smallstack/includes/topbar_menu.html` (`<details class="topbar-menu">`; Escape and a click outside close it), included with `links_template`, the same `<li>` partial the bar renders (`website/includes/nav_links.html`, `smallstack/includes/topbar_nav_items.html`)
 
 ## Template Blocks
 

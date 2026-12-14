@@ -978,6 +978,27 @@
     });
 
     // ============================================
+    // Topbar Menu (<details class="topbar-menu">)
+    // ============================================
+    // Opens and closes without script; this adds what the other topbar dropdowns
+    // do: Escape closes it (focus back on its button, when it was inside), and a
+    // click outside closes it (main-review G6-2).
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') return;
+        document.querySelectorAll('details.topbar-menu[open]').forEach(function (menu) {
+            var hadFocus = menu.contains(document.activeElement);
+            menu.open = false;
+            var summary = menu.querySelector('summary');
+            if (hadFocus && summary) summary.focus();
+        });
+    });
+    document.addEventListener('click', function (e) {
+        document.querySelectorAll('details.topbar-menu[open]').forEach(function (menu) {
+            if (!menu.contains(e.target)) menu.open = false;
+        });
+    });
+
+    // ============================================
     // Initialize Everything
     // ============================================
 

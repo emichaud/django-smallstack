@@ -770,8 +770,21 @@ body.sidebar-closed .main-content {
 }
 
 .topbar .auth-link.btn-outline {
-    border: 1px solid rgba(255, 255, 255, 0.4);
+    border: 1px solid color-mix(in srgb, var(--header-fg) 45%, transparent);
     background-color: transparent;
+}
+
+/* On a light theme the bar is the accent, so an accent Sign Up disappeared into
+   it (1.00:1). Inverted: the bar's text colour as the button, the bar's colour
+   as its text, which is the bar's own text contrast (>= 4.5:1 on every palette,
+   test_topbar_contrast.py; main-review G6-4). */
+[data-theme="light"] .topbar .auth-link.btn-primary {
+    background-color: var(--header-fg);
+    color: var(--header-bg);
+}
+[data-theme="light"] .topbar .auth-link.btn-primary:hover {
+    background-color: color-mix(in srgb, var(--header-fg) 85%, var(--header-bg));
+    color: var(--header-bg);
 }
 
 .topbar .auth-link.btn-outline:hover {
@@ -920,11 +933,12 @@ a.topbar-nav-link.active::after {
 }
 
 /* --- Topbar Menu: a page's links in a disclosure, for a bar with no sidebar ---
-   The public site (website/base.html) has no sidebar, so where its links don't
-   fit beside the name and the controls (below 1180px; on a phone they were
-   simply hidden) they move into this Menu: <details>/<summary>, so keyboard and
-   screen readers work without script (main-review D38). Styled as the topbar's
-   dropdowns. */
+   The public site (website/base.html) and admin pages with the sidebar disabled
+   have nothing to fall back on, so where the links don't fit beside the name and
+   the controls (below 1280px; on a phone they were simply hidden) they move into
+   this Menu (includes/topbar_menu.html): <details>/<summary>, so keyboard and
+   screen readers work without script; theme.js adds Escape and a click outside
+   (main-review D38, G6-1, G6-2). Styled as the topbar's dropdowns. */
 .topbar-menu {
     display: none;
     position: relative;
@@ -991,7 +1005,26 @@ a.topbar-nav-link.active::after {
 .topbar-menu-list a.topbar-nav-link.active::after {
     display: none;
 }
-@media (max-width: 1179px) {
+/* A group (Dashboards, Resources, Admin) opens in place, below its name. */
+.topbar-menu-list button.topbar-nav-link {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    text-align: left;
+}
+.topbar-menu-list .topbar-submenu {
+    position: static;
+    min-width: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0 0 4px 12px;
+}
+.topbar-menu-panel {
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+}
+@media (max-width: 1279px) {
     .topbar-menu {
         display: block;
     }
