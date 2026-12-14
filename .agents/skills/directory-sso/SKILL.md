@@ -316,14 +316,15 @@ Four equivalent ways; each one records a change and gives the same result
 | Where | How | Notes |
 |---|---|---|
 | Code | `register_group("Blog editors", permissions=[…], directory_role="Blog.Editors", staff=False)` in the app's `groups.py`, or `map_directory_role("Blog editors", "Blog.Editors")` for a group declared elsewhere | Applied at the next `migrate`; the page shows it read-only. A declaration wins over a page mapping. |
-| Page | Group page → *Membership* → *Make directory-managed…* (role key, *Members are staff*); *Make local* undoes it | Needs `auth.change_group`. Not offered for a group declared in code. |
+| Page | Group page → *Membership* → *Make directory-managed…* (role key, *Members are staff*); *Make local* undoes it | Setting or changing the role or *Members are staff* decides who is in the group, so it needs `auth.change_group` **and** the membership bar (`accounts.change_user` and every permission the group grants); *Make local* needs `auth.change_group` and `accounts.change_user`. Each is offered only to someone who may use it, and REST and the CLI refuse the same way. Not offered for a group declared in code. |
 | REST | `PATCH /smallstack/api/access/groups/{group}/` with `{"directory_role": "Blog.Editors", "staff": false}`; `""` makes it local | Auth-level token; 400 for a bad or taken key. |
 | CLI | `manage.py access group role "Blog editors" Blog.Editors [--staff] [--user ACTOR]`; `""` makes it local | Without `--user`, a local command. |
 
 The page, REST and CLI all call `services.set_directory_role(group, role,
 staff=, actor=, source=)`. It stores a `ManagedGroup` with `source="page"`
 (a declared group's row is `source="code"`), refuses a group declared in code,
-a key with spaces, and a key another group already carries, and records a
+a key with spaces, a key another group already carries, and an actor below the
+membership bar (`services.directory_role_refusal(actor, group, linking=)`), and records a
 `directory_role_set` event (`detail`: from, to, staff, member count).
 **Current members keep the group until their next directory sign-in**; *make
 local* keeps the members it has. A page group's name and permissions stay

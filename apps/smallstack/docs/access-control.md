@@ -100,8 +100,8 @@ group's page. On its page:
 - **Permissions**: *Add permissions* opens a list grouped by app with a filter
   (type `blog post` to narrow to the blog's post permissions); tick several and
   add them at once. Only permissions you hold yourself are listed, so nobody
-  hands a group more than they have. Tick rows in the list to remove several.
-  Needs `auth.change_group`.
+  hands a group more than they have. Tick rows in the list to remove several;
+  removing one also needs you to hold it. Needs `auth.change_group`.
 - **Members**: *Add people* works the same way, filtering by username, name or
   email. Tick members to remove several. Needs `accounts.change_user`, and to
   add someone you must hold every permission the group grants (a superuser
@@ -137,6 +137,11 @@ Every group is one of two kinds, shown on its page under **Membership**:
   From then on *Add people* and *Remove* are gone and every other surface
   refuses a local membership change with the reason. Its name and permissions
   stay yours to change.
+
+  It decides who is in the group, so setting the role or *Members are staff*
+  needs what adding a member needs too: `accounts.change_user` and every
+  permission the group grants. *Make local* needs `accounts.change_user`, as
+  removing a member does.
 
 Making a group directory-managed doesn't empty it: **current members keep it
 until their next directory sign-in**, and then the directory decides. The page

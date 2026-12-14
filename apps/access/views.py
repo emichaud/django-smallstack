@@ -304,6 +304,7 @@ class GroupDetailView(AccessPageView):
                 "can_rename": not services.group_refusal(user, group, action="rename"),
                 "can_delete": not services.group_refusal(user, group, action="delete"),
                 "can_set_directory": not services.directory_role_refusal(user, group),
+                "can_unmark_directory": not services.directory_role_refusal(user, group, linking=False),
                 "suggested_role": services.suggested_role(group.name),
                 "events": AccessEvent.objects.filter(group=group).select_related("actor", "subject")[:50],
             }

@@ -7,6 +7,7 @@ from django.contrib.auth.admin import GroupAdmin as BaseGroupAdmin
 from django.contrib.auth.models import Group
 from django.http import HttpRequest
 
+from .group_forms import GroupRulesForm
 from .models import AccessEvent, AccessReview, AccessReviewItem, DirectoryIdentity, EvidenceBundle, ManagedGroup
 
 
@@ -127,7 +128,24 @@ class GroupAdmin(BaseGroupAdmin):
     and can't be deleted (G2-3): renaming it, clearing its permissions or
     deleting it (which strips its members) would undo the directory's
     membership as a local edit to it would. ``SMALLSTACK_DIRECTORY_LOCAL_OVERRIDE``
-    lifts it, as it does on every other surface."""
+    lifts it, as it does on every other surface.
+
+    Its form is :class:`~apps.access.group_forms.GroupRulesForm`: the Access
+    pages' rule that an editor only adds or removes permissions they hold (G9-8).
+    Django's stock form let anyone with ``auth.change_group`` give their own
+    group any permission."""
+
+    form = GroupRulesForm
+
+    def get_form(self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any) -> Any:
+        base = super().get_form(request, obj, change=change, **kwargs)
+
+        class _Bound(base):  # type: ignore[valid-type, misc]
+            def __init__(self, *args: Any, **kw: Any) -> None:
+                kw.setdefault("user", request.user)
+                super().__init__(*args, **kw)
+
+        return _Bound
 
     def _directory_managed(self, obj: Any) -> bool:
         from .services import directory_refusal

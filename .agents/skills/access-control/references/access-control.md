@@ -276,15 +276,21 @@ superuser's.
 `set_group_permission` / `delete_group`, what Django admin's group form did):
 a staff account holding `auth.add_group`, `auth.change_group` or
 `auth.delete_group` respectively (`services.group_refusal`), and to **give a
-group a permission**, the actor must hold it themselves — the same subset
-rule as adding a member, so nobody hands out more than they have (the
-picker only offers what the viewer holds; a superuser holds all). A group
+group a permission or take one off it**, the actor must hold it themselves —
+the same subset rule as adding a member, so nobody changes what a group grants
+beyond what they have (the picker only offers what the viewer holds; a
+superuser holds all). Django admin's group form keeps the same rule
+(`apps.access.group_forms.GroupRulesForm`). A group
 **declared in code** can't be renamed or deleted on the page (the sync would
 make it again; change `groups.py`), though its permissions can, shown as
 drift. A **directory-managed** group changes nowhere but its declaration and
 the directory. A local group can be **marked directory-managed** on its
 page, over REST or with `access group role` (`services.set_directory_role`; see
 `directory-sso.md`); its members then come from the directory at sign-in.
+Because that decides who is in the group, setting the role or the staff flag
+takes the membership bar too (`accounts.change_user` and every permission the
+group grants); *Make local* takes `accounts.change_user`, as removing a member
+does (`services.directory_role_refusal(actor, group, linking=)`).
 Every write runs inside `acting_as`, so the signals record it
 (`group_created`, `group_renamed`, `group_permission_added` / `_removed`,
 `group_deleted`). **Direct permissions** on an account can be taken off on

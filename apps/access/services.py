@@ -654,16 +654,21 @@ def rename_group(group: Group, name: str, *, actor: Any, source: str) -> bool:
 
 def set_group_permission(group: Group, perm: str, held: bool, *, actor: Any, source: str) -> bool:
     """Grant ``perm`` (``app_label.codename``) to the group, or take it away.
-    Granting needs the actor to hold it themselves (a superuser holds all):
-    nobody hands a group more than they have. Returns whether anything changed."""
+    Either needs the actor to hold it themselves (a superuser holds all):
+    nobody changes what a group grants beyond what they have. Returns whether
+    anything changed."""
     refusal = group_refusal(actor, group, action="permissions")
     if refusal:
         raise GroupRefused(refusal)
     permission = _permission(perm)
-    if held and actor is not None and not actor.is_superuser and not actor.has_perm(perm):
+    if actor is not None and not actor.is_superuser and not actor.has_perm(perm):
+        # Both ways: taking a permission off a group (access.sign_accessreview
+        # off Access attester) changes what its members may do as much as
+        # giving one does.
+        verb, where = ("grant", "give it to") if held else ("remove", "take it off")
         raise GroupRefused(
-            f"{actor.get_username()} can't grant {perm}: they don't hold it. "
-            "Only someone holding a permission (or a superuser) may give it to a group."
+            f"{actor.get_username()} can't {verb} {perm}: they don't hold it. "
+            f"Only someone holding a permission (or a superuser) may {where} a group."
         )
     is_held = group.permissions.filter(pk=permission.pk).exists()
     if is_held == held:
@@ -696,12 +701,22 @@ def suggested_role(name: str) -> str:
     return ".".join(w[:1].upper() + w[1:] for w in words)[:100]
 
 
-def directory_role_refusal(actor: Any, group: Group) -> str:
+def directory_role_refusal(actor: Any, group: Group, *, linking: bool = True) -> str:
     """Why ``actor`` may not mark ``group`` directory-managed (or unmark it)
     here, or "". The page's equivalent of ``register_group(...,
     directory_role=)``: needs ``auth.change_group``; a group declared in code
     takes its role from the declaration (``directory_role=`` or
-    ``map_directory_role``) instead."""
+    ``map_directory_role``) instead.
+
+    ``linking`` (setting a role, or changing the role or the staff flag) also
+    decides who ends up in the group: from the next sign-in the directory adds
+    whoever carries the role, makes them staff if asked, and drops local
+    members it doesn't send. So it takes the membership bar as well, the one
+    :func:`membership_refusal` applies to adding a member: staff holding
+    :data:`CHANGE_MEMBERSHIP` (who may also make an account staff) and every
+    permission the group grants. Unmarking keeps the members it has, so it
+    needs :data:`CHANGE_MEMBERSHIP` (as removing a member does), not the
+    subset rule."""
     refusal = group_refusal(actor, None, action="permissions") if actor is not None else ""
     if refusal:
         return refusal
@@ -710,6 +725,28 @@ def directory_role_refusal(actor: Any, group: Group) -> str:
             f"{group.name!r} is declared in code: set its directory role there "
             "(register_group(..., directory_role=) or map_directory_role)."
         )
+    if actor is not None and not linking and not actor.has_perm(CHANGE_MEMBERSHIP):
+        # Making it local again stops the directory removing members, which
+        # keeps people in it the directory is taking out: a membership call.
+        return (
+            f"{actor.get_username()} lacks {CHANGE_MEMBERSHIP}: making {group.name!r} local again keeps members "
+            "the directory would remove, which needs the same permission as removing members."
+        )
+    if actor is not None and linking:
+        name = actor.get_username()
+        if not actor.has_perm(CHANGE_MEMBERSHIP):
+            return (
+                f"{name} lacks {CHANGE_MEMBERSHIP}: handing the membership of {group.name!r} to the directory "
+                "decides who is in it, which needs the same permission as adding members."
+            )
+        missing = permissions_actor_lacks(actor, group)
+        if missing:
+            shown = ", ".join(missing[:10]) + (f" and {len(missing) - 10} more" if len(missing) > 10 else "")
+            return (
+                f"{name} can't hand the membership of {group.name!r} to the directory: it grants "
+                f"{len(missing)} permission{'s' if len(missing) != 1 else ''} they don't hold ({shown}). "
+                "Only someone holding all of a group's permissions (or a superuser) may decide who is in it."
+            )
     return ""
 
 
@@ -731,7 +768,7 @@ def set_directory_role(group: Group, role: str, *, staff: bool = False, actor: A
     from .record import record
     from .registry import role_claims, validate_directory_role
 
-    refusal = directory_role_refusal(actor, group)
+    refusal = directory_role_refusal(actor, group, linking=bool(role))
     if refusal:
         raise GroupRefused(refusal)
     try:
