@@ -46,6 +46,11 @@ class ApprovalKind:
     # dotted is import-order-safe (scheduler task_path idiom).
     on_decision: DecisionCallback | str | None = None
     can_decide: EligibilityHook | None = None
+    # decide_refusal(user, req) -> str: why ``can_decide`` refuses ``user``,
+    # in words the person can act on ("deciding needs accounts.view_user"),
+    # shown on the request page and returned by every decide surface instead
+    # of "not eligible". It must not reveal what the person can't read.
+    decide_refusal: Callable[[Any, Any], str] | None = None
     # can_cancel(user, req) -> bool. NARROWS who may withdraw a pending request
     # (the requester or any staff by default), ANDed and failing closed like
     # can_decide. Set it on a kind whose target must not be able to make the
@@ -119,6 +124,7 @@ def approval_kind(
     label: str = "",
     description: str = "",
     can_decide: EligibilityHook | None = None,
+    decide_refusal: Callable[[Any, Any], str] | None = None,
     can_cancel: EligibilityHook | None = None,
     view_permission: str | tuple[str, ...] = "",
     default_expires_in: timedelta | None = None,
@@ -140,6 +146,7 @@ def approval_kind(
                 description=description,
                 on_decision=fn,
                 can_decide=can_decide,
+                decide_refusal=decide_refusal,
                 can_cancel=can_cancel,
                 view_permission=view_permission,
                 default_expires_in=default_expires_in,

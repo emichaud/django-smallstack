@@ -83,6 +83,15 @@ def approval_can_decide(user: Any, req: ApprovalRequest) -> bool:
 
 
 @register.simple_tag
+def approval_decide_refusal(user: Any, req: ApprovalRequest) -> str:
+    """Why ``user`` may not decide ``req`` ("" if they may), for the note
+    where the Decide buttons would be."""
+    from .. import permissions
+
+    return permissions.decide_refusal(user, req)
+
+
+@register.simple_tag
 def approval_can_cancel(user: Any, req: ApprovalRequest) -> bool:
     from .. import permissions
 

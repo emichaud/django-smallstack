@@ -289,8 +289,9 @@ def decide_request(request: HttpRequest, pk: int) -> HttpResponse:
     except services.ApprovalRefused as exc:
         # Approving would change nothing; the request stays pending.
         messages.error(request, f"Not approved: {exc} The request is still pending.")
-    except services.NotEligible:
-        return HttpResponse(status=403)
+    except services.NotEligible as exc:
+        # Say why (G4-2), on the page the person can see, rather than a bare 403.
+        messages.error(request, str(exc))
     except services.NotPending as exc:
         messages.error(request, str(exc))
     next_url = request.POST.get("next", "")

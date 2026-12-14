@@ -20,7 +20,7 @@ from django.contrib.auth.models import Group
 
 from apps.approvals.registry import ApprovalKind, register_kind
 
-from .services import CHANGE_MEMBERSHIP, can_read_access, membership_refusal, set_membership
+from .services import CHANGE_MEMBERSHIP, READ_ACCESS, can_read_access, membership_refusal, set_membership
 
 KIND = "access.membership"
 
@@ -38,6 +38,22 @@ def _can_decide(user: Any, req: Any) -> bool:
     # The approver makes the write, so the approver needs the read bar every
     # membership write asks (G2-1); the requester only proposes.
     return can_read_access(user) and bool(user.has_perm(CHANGE_MEMBERSHIP)) and not _is_target(user, req)
+
+
+def _decide_refusal(user: Any, req: Any) -> str:
+    """Why :func:`_can_decide` refuses ``user``, in words they can act on
+    (G4-2). Names only the rule, never the account, the group or what it
+    grants: the person may be refused for not reading access."""
+    if not can_read_access(user):
+        return (
+            f"Deciding a membership request needs {READ_ACCESS} (reading access, the Access reviewer group) "
+            f"as well as {CHANGE_MEMBERSHIP}."
+        )
+    if not user.has_perm(CHANGE_MEMBERSHIP):
+        return f"Deciding a membership request needs {CHANGE_MEMBERSHIP} (the User manager group)."
+    if _is_target(user, req):
+        return "This request changes your own account; someone else decides it."
+    return ""
 
 
 def _can_cancel(user: Any, req: Any) -> bool:
@@ -187,6 +203,7 @@ MEMBERSHIP_KIND = ApprovalKind(
     ),
     on_decision=on_membership_decision,
     can_decide=_can_decide,
+    decide_refusal=_decide_refusal,
     can_cancel=_can_cancel,
     # Reading it is reading access; deciding it needs change_user.
     view_permission=("accounts.view_user", CHANGE_MEMBERSHIP),
