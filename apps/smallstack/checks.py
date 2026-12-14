@@ -25,6 +25,7 @@ of SmallStack's. Django keeps one per name and only warns, so a page breaks on
 
 from __future__ import annotations
 
+import os
 import tomllib
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as installed_version
@@ -96,17 +97,17 @@ def check_reported_version_is_not_stale(app_configs: Any, **kwargs: Any) -> list
 
 @register()
 def check_api_session_csrf_switch(app_configs: Any, **kwargs: Any) -> list[CheckWarning]:
-    """``SMALLSTACK_API_SESSION_CSRF=False`` is a one-release escape hatch."""
-    if getattr(settings, "SMALLSTACK_API_SESSION_CSRF", True):
+    """``SMALLSTACK_API_SESSION_CSRF`` was removed in 0.36.0; say so to a
+    project that still sets it, which may be counting on writes it allowed."""
+    if not hasattr(settings, "SMALLSTACK_API_SESSION_CSRF") and "SMALLSTACK_API_SESSION_CSRF" not in os.environ:
         return []
     return [
         CheckWarning(
-            "SMALLSTACK_API_SESSION_CSRF is False: REST API writes on a browser session are accepted without "
-            "a CSRF token, so another page can make a signed-in browser write.",
+            "SMALLSTACK_API_SESSION_CSRF is no longer read: REST API writes on a browser session always need "
+            "the CSRF token, and are refused (403) without it.",
             hint=(
-                "Temporary, for the release that introduced the check. Find the callers in the log "
-                "(\"allowed because SMALLSTACK_API_SESSION_CSRF=False\"), make them send X-CSRFToken (the "
-                "csrftoken cookie) or use an API token, then remove the setting. It is removed in 0.36.0."
+                "The escape hatch was removed in 0.36.0. Make the callers send X-CSRFToken (the csrftoken "
+                "cookie) or use an API token, then remove the setting."
             ),
             id="smallstack.W002",
         )
