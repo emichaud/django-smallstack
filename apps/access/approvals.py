@@ -20,7 +20,7 @@ from django.contrib.auth.models import Group
 
 from apps.approvals.registry import ApprovalKind, register_kind
 
-from .services import CHANGE_MEMBERSHIP, membership_refusal, set_membership
+from .services import CHANGE_MEMBERSHIP, can_read_access, membership_refusal, set_membership
 
 KIND = "access.membership"
 
@@ -35,7 +35,9 @@ def _can_decide(user: Any, req: Any) -> bool:
     """Narrows the default (staff) rule: the approver must be able to make the
     change by hand, and is never the account the request acts on (G2-1: a
     User manager under review can't reject its own removal)."""
-    return bool(user.has_perm(CHANGE_MEMBERSHIP)) and not _is_target(user, req)
+    # The approver makes the write, so the approver needs the read bar every
+    # membership write asks (G2-1); the requester only proposes.
+    return can_read_access(user) and bool(user.has_perm(CHANGE_MEMBERSHIP)) and not _is_target(user, req)
 
 
 def _can_cancel(user: Any, req: Any) -> bool:

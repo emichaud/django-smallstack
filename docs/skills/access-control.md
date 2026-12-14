@@ -264,8 +264,9 @@ The dashboard's *API Tokens* card stays visible to all staff: it shows
 system-wide counts (active, total, revoked, per level) and nothing per token,
 no name, owner or label, on the card or in `/api/dashboard/widgets/`.
 
-**Changing a membership** needs a staff account holding `accounts.change_user`,
-and, to **add** someone, every permission the group grants: a User manager
+**Changing a membership** needs a staff account that reads access
+(`accounts.view_user`, the read bar every access write asks) and holds
+`accounts.change_user`, and, to **add** someone, every permission the group grants: a User manager
 can't hand out (or take) more than they hold. Superusers may add to any group;
 removing needs only the first rule. The same rule applies on every surface
 (the pages, REST, an approval, the CLI), because all of them call
@@ -525,7 +526,7 @@ from apps.access import services
 
 services.set_membership(user, group, True, actor=request.user, source="my-sync")
 # → True when it changed, False when it already held. services.MembershipRefused
-#   (a PermissionError) when actor isn't staff, lacks accounts.change_user, or
+#   (a PermissionError) when actor isn't staff, lacks accounts.view_user or accounts.change_user, or
 #   (adding) lacks a permission the group grants. actor=None is a local command.
 #   The m2m signal records it from `source`.
 services.user_payload(user)            # the user page as JSON
@@ -541,7 +542,7 @@ staff account holding `accounts.view_user`, any token tier; 403 says so otherwis
 | `GET users/?q=&show=` | accounts with groups, direct-permission and token counts |
 | `GET users/{user}/` | one account: groups (since, by whom), every permission with sources, changes |
 | `GET users/{user}/check/?perm=app.codename` | `has_perm` with the reasons |
-| `PUT` / `DELETE users/{user}/groups/{group}/` | add / remove; **auth-level token, a staff owner holding `accounts.change_user`** (and, to add, every permission the group grants); idempotent (`changed`) |
+| `PUT` / `DELETE users/{user}/groups/{group}/` | add / remove; **auth-level token, a staff owner holding `accounts.view_user` and `accounts.change_user`** (and, to add, every permission the group grants); idempotent (`changed`) |
 | `DELETE users/{user}/permissions/{perm}/` | take a direct permission off (no PUT: grant through a group); auth-level token, `accounts.change_user`, only a superuser for a superuser's |
 | `POST groups/` | `{"name": …}` → 201; auth-level token, `auth.add_group`; 400 for an empty, taken (ignoring case), all-digit or over-150-character name |
 | `PATCH groups/{group}/` | `{"name": …}` renames (`auth.change_group`, not a declared group); `{"directory_role": "Blog.Editors", "staff": false}` marks it directory-managed (plus `accounts.change_user` and every permission the group grants), `""` makes it local (`accounts.change_user`); all or nothing |
@@ -567,7 +568,8 @@ access log) can't be approved (`approvals.name_moved_since`): reject it and
 file it again. Only that tool
 files the kind (it is registered with `remote_filing=False`, so the generic
 REST create endpoint and MCP `request_approval` refuse it). A person holding
-`accounts.change_user` decides it in the console (never the account it acts
+`accounts.view_user` and `accounts.change_user` decides it (the approver makes
+the write, so the approver needs the read bar; the requester only proposes) in the console (never the account it acts
 on, which also can't cancel it); only staff holding `accounts.view_user` or
 `change_user` see it, and its notices go to the people who could decide it; the card shows the account
 and group the approval will change, read from the database, the reason and the
@@ -596,7 +598,7 @@ tell the caller more than the read tools would.
 <group> [--user ACTOR] [--reason …]`, `groups`, `findings`. Without `--user` a
 change is recorded from `cli` with no actor, a local administrator's shell
 change; with it, the named person must be staff and pass the same rule as the
-pages (`accounts.change_user`, and every permission of a group they add to).
+pages (`accounts.view_user`, `accounts.change_user`, and every permission of a group they add to).
 
 ## Access reviews (attestation)
 

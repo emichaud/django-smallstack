@@ -495,6 +495,10 @@ def membership_refusal(actor: Any, group: Group, member: bool) -> str:
         return refusal
     if not (actor.is_active and (actor.is_staff or actor.is_superuser)):
         return f"{actor.get_username()} is not staff; changing membership needs a staff account."
+    if not can_read_access(actor):
+        # The read bar every access write asks (REST did; the page, the CLI and
+        # an approval now ask it here too; G2-1).
+        return READ_ACCESS_REFUSAL
     if not actor.has_perm(CHANGE_MEMBERSHIP):
         return f"{actor.get_username()} lacks {CHANGE_MEMBERSHIP}, which changing membership needs."
     if member:
@@ -519,7 +523,8 @@ def set_membership(user: Any, group: Group, member: bool, *, actor: Any, source:
     as an :class:`AccessEvent`, a log line and a history entry. ``None`` is a
     local command. Otherwise, on every surface, ``actor`` must
 
-    - be staff and hold :data:`CHANGE_MEMBERSHIP`, and
+    - be staff, read access (:data:`READ_ACCESS`) and hold
+      :data:`CHANGE_MEMBERSHIP`, and
     - to *add* a member, hold every permission the group carries (see
       :func:`permissions_actor_lacks`), so a User manager can't hand out, or
       take, more than they have. Superusers hold everything; removal needs
