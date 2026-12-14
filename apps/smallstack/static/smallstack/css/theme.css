@@ -1126,6 +1126,21 @@ body[data-topbar-nav="hidden"] .topbar-nav-auto {
     display: none !important;
 }
 
+/* With the topbar nav showing, the bar is full: the user menu's name (it varies
+   in length; the avatar stays and the menu names the account) and then the
+   search hint make room, so the user menu isn't pushed off the right edge. A
+   superuser's seven nav items put it 45-48px off-screen at 1280px (main-review T1-6). */
+@media (max-width: 1439px) {
+    body:is([data-sidebar-state="closed"], [data-sidebar-state="disabled"], .sidebar-closed, [data-topbar-nav="always"]):not([data-topbar-nav="hidden"]) .user-menu-toggle .user-name {
+        display: none;
+    }
+}
+@media (max-width: 1279px) {
+    body:is([data-sidebar-state="closed"], [data-sidebar-state="disabled"], .sidebar-closed, [data-topbar-nav="always"]):not([data-topbar-nav="hidden"]) .omnibar-trigger :is(.omnibar-hint, .omnibar-kbd) {
+        display: none;
+    }
+}
+
 .sidebar-overlay {
     display: none;
     position: fixed;
