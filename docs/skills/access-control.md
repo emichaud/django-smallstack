@@ -601,7 +601,9 @@ tell the caller more than the read tools would.
 `check <user> <app.codename>` (exit 1 when not held), `grant` / `revoke <user>
 <group> [--user ACTOR] [--reason …]`, `groups`, `findings`. Without `--user` a
 change is recorded from `cli` with no actor, a local administrator's shell
-change; with it, the named person must be staff and pass the same rule as the
+change; with it, the named person must be staff holding `accounts.view_user`
+(refused before any account or group is looked up, so a refusal names none)
+and pass the same rule as the
 pages (`accounts.view_user`, `accounts.change_user`, and every permission of a group they add to).
 
 ## Access reviews (attestation)
@@ -785,8 +787,14 @@ review_signed`, in the signer's name — the one to hand the auditor), and the
 **`access.review.signed` webhook event** goes out to every endpoint whose
 filter matches (`access.review.*`, `*`). Its envelope is a CRUDView's —
 `event`, `action: "signed"`, `model: "access.accessreview"`, `id`,
-`occurred_at`, `data` (the review payload with its `summary`), `event_id`,
-`origin`, `resource` — so the GRC tool's receiver handles it like any other.
+`occurred_at`, `data`, `event_id`, `origin`, `resource` — so the GRC tool's
+receiver handles it like any other. `data` is only `{id, scope, period_start,
+period_end, status, signed_at, "restricted": true}`: any staff account can
+register an endpoint and read stored deliveries, while who signed, the note
+and the counts need `accounts.view_user` (G7-1). The receiver fetches the
+review from `resource.url` (`GET /smallstack/api/access/reviews/<id>/`) with a
+token whose owner holds it. Migration `access 0012` cut deliveries stored
+before (one-way).
 The event is declared with `webhooks.services.register_event`, so the
 endpoint picker offers it. Deliveries run on the `webhooks` task queue: run
 `manage.py db_worker --queue-name webhooks` (a plain `db_worker` serves only

@@ -626,3 +626,74 @@ def test_g5_1_deliveries_stored_before_are_redacted(approvals_endpoint, plain_an
     migration.redact(global_apps, None)
     old.refresh_from_db()
     assert "OLDREASON" not in str(old.payload) and old.payload["data"]["id"] == req.pk
+
+
+# --- Round 6 (gate G7) ---------------------------------------------------------------
+
+
+def test_g7_1_the_signed_review_payload_carries_no_details():
+    """access.review.signed goes to endpoints any staff account configures and
+    is stored where any staff account reads it: only id, scope, period, status
+    and when it was signed."""
+    from datetime import date
+
+    from apps.access import cadence
+    from apps.access.models import AccessReview
+
+    review = AccessReview.objects.create(
+        period_start=date(2026, 7, 1), period_end=date(2026, 9, 30), scope="staff", note="SECRETNOTE",
+        signed_by_label="SECRETSIGNER", signed_name="Secret Signer", status="signed",
+    )
+    data = cadence.signed_payload(review, "5f3b2a7e-0000-4000-8000-000000000000")["data"]
+    assert "SECRETNOTE" not in str(data) and "SECRETSIGNER" not in str(data) and "Secret Signer" not in str(data)
+    assert data["id"] == review.pk and data["restricted"] is True and "summary" not in data
+
+
+def test_g7_1_signed_review_deliveries_stored_before_are_cut():
+    import importlib
+    from unittest import mock
+
+    from django.apps import apps as global_apps
+
+    from apps.webhooks.models import WebhookDelivery, WebhookEndpoint
+
+    with mock.patch("apps.webhooks.services._enqueue_delivery"):
+        ep = WebhookEndpoint.objects.create(name="h", target_url="https://example.com/h", event_filter=["*"])
+        old = WebhookDelivery.objects.create(
+            endpoint=ep,
+            event_type="access.review.signed",
+            payload={"event": "access.review.signed", "id": 3, "data": {"id": 3, "status": "signed", "note": "OLD"}},
+        )
+    importlib.import_module("apps.access.migrations.0012_signed_review_webhook_payloads").redact(global_apps, None)
+    old.refresh_from_db()
+    assert "OLD" not in str(old.payload) and old.payload["data"] == {"id": 3, "status": "signed", "restricted": True}
+
+
+def test_g7_4_an_assignee_fallback_logs_no_title(caplog, plain_and_member):
+    import logging
+
+    from apps.access import approvals as access_approvals
+    from apps.approvals import emails
+
+    plain, member = plain_and_member
+    plain.name = "SECRETGRP"
+    plain.save()
+    req = access_approvals.request_membership_change(
+        member, plain, False, actor=staff_with("agent", "accounts.view_user"), reason="x"
+    )
+    gone = User.objects.create_user("gone", password="p", is_active=False)
+    req.assignees.add(gone)
+    with caplog.at_level(logging.WARNING, logger="apps.approvals.emails"):
+        emails.approver_users(req)
+    assert "routed" in caplog.text and "SECRETGRP" not in caplog.text and str(req.pk) in caplog.text
+
+
+def test_g7_5_cli_rename_refuses_before_any_lookup():
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+
+    Group.objects.create(name="SECRETGROUP")
+    staff_with("gn", *BLIND)
+    with pytest.raises(CommandError) as exc:
+        call_command("access", "group", "rename", "no_such", "x", "--user", "gn")
+    assert "accounts.view_user" in str(exc.value) and "SECRETGROUP" not in str(exc.value)

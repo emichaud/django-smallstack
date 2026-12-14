@@ -75,7 +75,9 @@ gets the serialized `data` and returns what to send and store (if it raises,
 only the id goes). Approvals uses it: a request whose kind has a
 `view_permission` (an access membership request) goes out as `{id, kind,
 status, timestamps, "restricted": true}`, and the consumer fetches the rest
-from `resource.url` with a token that may see it.
+from `resource.url` with a token that may see it. An event you `fan_out`
+yourself follows the same rule in the payload you build: `access.review.signed`
+carries only the review's id, scope, period and status.
 
 **An event that isn't a model save** (a review signed, a report built, a
 threshold crossed) is emitted from code: declare it once in `ready()` so the

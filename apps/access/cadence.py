@@ -454,11 +454,22 @@ def signed_payload(review: AccessReview, event_id: str) -> dict[str, Any]:
         "model": "access.accessreview",
         "id": review.pk,
         "occurred_at": timezone.now().isoformat(),
-        "data": reviews.review_payload(review, items=False),
+        "data": restricted_review_data(reviews.review_payload(review, items=False)),
         "event_id": event_id,
         "origin": origin,
         "resource": {"type": "access.accessreview", "id": review.pk, "url": url},
     }
+
+
+#: What the signed event carries (G7-1): any staff account may register an
+#: endpoint and read stored deliveries, but who signed, the note and the
+#: counts need accounts.view_user. The consumer fetches the review from
+#: ``resource.url`` with a token that may read it.
+SIGNED_EVENT_KEYS = ("id", "scope", "period_start", "period_end", "status", "signed_at")
+
+
+def restricted_review_data(data: dict[str, Any]) -> dict[str, Any]:
+    return {**{key: data[key] for key in SIGNED_EVENT_KEYS if key in data}, "restricted": True}
 
 
 def emit_signed(review: AccessReview) -> int:

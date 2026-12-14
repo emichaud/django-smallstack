@@ -202,11 +202,10 @@ def test_signing_retires_bells_stores_the_attested_pack_and_emits_the_webhook(at
     p = delivery.payload
     assert delivery.event_type == p["event"] == "access.review.signed" and p["action"] == "signed"
     assert p["model"] == "access.accessreview" and p["id"] == review.pk and p["event_id"] == str(delivery.event_id)
-    assert (
-        p["data"]["status"] == "signed"
-        and p["data"]["signed_by"] == "attester"
-        and p["data"]["summary"]["flagged"] == 1
-    )
+    # Only what any staff account may read (G7-1): who signed, the note and the
+    # counts need accounts.view_user; the consumer fetches them from resource.url.
+    assert p["data"]["status"] == "signed" and p["data"]["id"] == review.pk and p["data"]["restricted"] is True
+    assert "signed_by" not in p["data"] and "summary" not in p["data"] and "note" not in p["data"]
     assert p["resource"]["type"] == "access.accessreview" and p["resource"]["id"] == review.pk
 
 

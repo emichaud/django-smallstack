@@ -98,12 +98,14 @@ def approver_users(req: ApprovalRequest) -> list[Any]:
         return [u for u in assignees if u.pk != req.requested_by_id]
 
     if named:
+        # By id and kind, never the title: the log viewer shows every staff
+        # account this line, and a kind may narrow who sees the request (G7-4).
         logger.warning(
-            "approvals: request %s (%r) was routed to %s, but every named assignee "
-            "is deactivated — falling back to ALL active staff. Re-assign it: a "
-            "routed request has become a broadcast.",
+            "approvals: request %s (kind %s) was routed to %s, but every named assignee "
+            "is deactivated — falling back to every active staff account who may decide it. "
+            "Re-assign it: a routed request has become a broadcast.",
             req.pk,
-            req.title,
+            req.kind,
             ", ".join(sorted(u.get_username() for u in named)),
         )
     users = list(get_user_model().objects.filter(is_staff=True, is_active=True))
