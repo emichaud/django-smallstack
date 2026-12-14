@@ -538,3 +538,91 @@ def test_view_a_notice_already_sent_to_someone_without_the_read_bar_is_redacted(
     assert "Plain" not in hidden.title and hidden.url == "" and hidden.message == ""
     assert Notification.objects.get(recipient=reader).title.endswith(req.title)
     assert Notification.objects.get(recipient=agent).title.endswith(req.title)
+
+
+# --- Round 5 (gate G5) ---------------------------------------------------------------
+# G5-1: webhook deliveries carried a membership request in full to any endpoint,
+# and the deliveries pages show stored payloads to every staff account. A
+# request whose kind narrows who may see it is now sent (and stored) without
+# its details.
+
+
+@pytest.fixture
+def approvals_endpoint():
+    from unittest import mock
+
+    from apps.webhooks.models import WebhookEndpoint
+
+    owner = staff_with("plain")  # staff, no permissions
+    ep = WebhookEndpoint.objects.create(
+        name="hook", target_url="https://example.com/hook", event_filter=["smallstack_approvals.*"], owner=owner
+    )
+    with mock.patch("apps.webhooks.services._enqueue_delivery"):
+        yield ep, owner
+
+
+def test_g5_1_a_membership_request_event_carries_no_details(approvals_endpoint, plain_and_member, client):
+    import json
+
+    from apps.access import approvals as access_approvals
+    from apps.smallstack.models import APIToken
+    from apps.webhooks.models import WebhookDelivery
+
+    ep, owner = approvals_endpoint
+    plain, member = plain_and_member
+    plain.name = "SECRETGRP"
+    plain.save()
+    req = access_approvals.request_membership_change(
+        member, plain, True, actor=staff_with("agent", "accounts.view_user"), reason="SECRETREASON"
+    )
+    delivery = WebhookDelivery.objects.filter(endpoint=ep).latest("pk")
+    stored = json.dumps(delivery.payload)
+    assert "SECRETGRP" not in stored and "SECRETREASON" not in stored
+    assert "target_repr" not in delivery.payload["data"] and delivery.payload["data"]["restricted"] is True
+    assert delivery.payload["data"]["id"] == req.pk and delivery.payload["data"]["kind"] == "access.membership"
+    # ...and so nothing to read on the deliveries surfaces either.
+    _token, raw = APIToken.create_token(user=owner, name="t", access_level="staff")
+    body = client.get(f"/smallstack/api/webhooks/deliveries/{delivery.pk}/", HTTP_AUTHORIZATION=f"Bearer {raw}")
+    assert "SECRETGRP" not in body.content.decode()
+
+
+def test_g5_1_an_unrestricted_kind_keeps_its_payload(approvals_endpoint, root):
+    from apps.approvals import services as approvals
+    from apps.approvals.registry import ApprovalKind, register_kind, unregister
+    from apps.webhooks.models import WebhookDelivery
+
+    ep, _owner = approvals_endpoint
+    register_kind(ApprovalKind(key="test.open"))
+    try:
+        approvals.request_approval(kind="test.open", title="OPENTITLE", actor=root)
+        assert WebhookDelivery.objects.filter(endpoint=ep).latest("pk").payload["data"]["title"] == "OPENTITLE"
+    finally:
+        unregister("test.open")
+
+
+def test_g5_1_deliveries_stored_before_are_redacted(approvals_endpoint, plain_and_member):
+    import importlib
+
+    from django.apps import apps as global_apps
+
+    from apps.access import approvals as access_approvals
+    from apps.webhooks.models import WebhookDelivery
+
+    ep, _owner = approvals_endpoint
+    plain, member = plain_and_member
+    req = access_approvals.request_membership_change(
+        member, plain, True, actor=staff_with("agent", "accounts.view_user"), reason="OLDREASON"
+    )
+    old = WebhookDelivery.objects.create(
+        endpoint=ep,
+        event_type="smallstack_approvals.approvalrequest.created",
+        payload={
+            "event": "x",
+            "id": req.pk,
+            "data": {"id": req.pk, "kind": "access.membership", "description": "OLDREASON"},
+        },
+    )
+    migration = importlib.import_module("apps.approvals.migrations.0003_restricted_kind_webhook_payloads")
+    migration.redact(global_apps, None)
+    old.refresh_from_db()
+    assert "OLDREASON" not in str(old.payload) and old.payload["data"]["id"] == req.pk
