@@ -311,3 +311,71 @@ def test_g1_9_a_greek_lookalike_is_refused_and_named(root):
 def test_a_role_key_pattern_refuses_a_trailing_newline():
     assert registry.DIRECTORY_ROLE_PATTERN.match("Blog.Editors")
     assert not registry.DIRECTORY_ROLE_PATTERN.match("Blog.Editors\n")
+
+
+# --- Round 3 (gate G2) ---------------------------------------------------------------
+# G2-1: membership writes need the read bar (accounts.view_user) on every road,
+# as REST already asked and group writes do (T3-5, G1-4).
+
+CHANGER = ("accounts.change_user", "auth.view_group")  # no accounts.view_user
+
+
+@pytest.fixture
+def plain_and_member():
+    return Group.objects.create(name="Plain"), User.objects.create_user("member", password="p")
+
+
+def test_g2_1_the_access_page_posts_refuse_membership_writes_without_the_read_bar(client, plain_and_member):
+    plain, member = plain_and_member
+    client.force_login(staff_with("cu", *CHANGER))
+    resp = client.post(f"/smallstack/access/groups/{plain.pk}/members/", {"action": "add", "user": [member.pk]})
+    assert resp.status_code == 403
+    resp = client.post(f"/smallstack/access/users/{member.pk}/groups/", {"action": "add", "group": [plain.pk]})
+    assert resp.status_code == 403
+    assert not member.groups.exists()
+    member.groups.add(plain)
+    client.post(f"/smallstack/access/groups/{plain.pk}/members/", {"action": "remove", "user": [member.pk]})
+    client.post(f"/smallstack/access/users/{member.pk}/groups/", {"action": "remove", "group": [plain.pk]})
+    assert member.groups.filter(pk=plain.pk).exists()
+
+
+def test_g2_1_set_membership_refuses_without_the_read_bar(plain_and_member):
+    plain, member = plain_and_member
+    with pytest.raises(services.MembershipRefused, match="accounts.view_user"):
+        services.set_membership(member, plain, True, actor=staff_with("cu", *CHANGER), source="test")
+
+
+def test_g2_1_the_cli_refuses_membership_writes_without_the_read_bar(plain_and_member):
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+
+    plain, member = plain_and_member
+    staff_with("cu", *CHANGER)
+    with pytest.raises(CommandError, match="accounts.view_user"):
+        call_command("access", "grant", "member", "Plain", "--user", "cu")
+    assert not member.groups.exists()
+
+
+def test_g2_1_an_approver_without_the_read_bar_cannot_decide(plain_and_member):
+    from apps.access import approvals as access_approvals
+    from apps.approvals import services as approvals
+
+    plain, member = plain_and_member
+    agent = staff_with("agent", "accounts.view_user")
+    req = access_approvals.request_membership_change(member, plain, True, actor=agent, reason="x")
+    blind = staff_with("cu", *CHANGER)
+    assert not access_approvals.MEMBERSHIP_KIND.can_decide(blind, req)
+    with pytest.raises(approvals.ApprovalError):
+        approvals.approve(req, actor=blind)
+    assert not member.groups.exists()
+
+
+def test_g2_1_a_requester_without_the_read_bar_may_still_propose(plain_and_member):
+    """Filing changes nothing; the approver, who acts, needs the bar."""
+    from apps.access import approvals as access_approvals
+
+    plain, member = plain_and_member
+    req = access_approvals.request_membership_change(
+        member, plain, True, actor=staff_with("agent", "auth.view_group"), reason="x"
+    )
+    assert req.status == "pending"
