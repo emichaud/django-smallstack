@@ -95,6 +95,10 @@ SMALLSTACK_COLOR_PALETTE = config("SMALLSTACK_COLOR_PALETTE", default="django")
 # Show/hide bundled SmallStack reference docs in /smallstack/help/
 SMALLSTACK_DOCS_ENABLED = config("SMALLSTACK_DOCS_ENABLED", default=True, cast=bool)
 
+# Where a bundled doc's link to a repo file that isn't a help page goes:
+# this URL + the file's repo path. Blank renders such links as plain text.
+SMALLSTACK_DOCS_SOURCE_URL = config("SMALLSTACK_DOCS_SOURCE_URL", default="https://github.com/emichaud/django-smallstack/blob/main/")
+
 # Show/hide Login/Sign Up in topbar
 SMALLSTACK_LOGIN_ENABLED = config("SMALLSTACK_LOGIN_ENABLED", default=True, cast=bool)
 
