@@ -184,7 +184,7 @@ The topbar renders a horizontal nav bar from the registry data. By default it on
 
 | Setting | Default | Source | Description |
 |---------|---------|--------|-------------|
-| `SMALLSTACK_TOPBAR_NAV_ALWAYS` | `False` | `.env` | Show topbar nav even when sidebar is open |
+| `SMALLSTACK_TOPBAR_NAV_ALWAYS` | `True` | `.env` | Show topbar nav even when sidebar is open |
 
 ### Per-Page Topbar Control
 

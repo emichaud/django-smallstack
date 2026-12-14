@@ -148,8 +148,9 @@ SMALLSTACK_SIDEBAR_DEFAULT = config("SMALLSTACK_SIDEBAR_DEFAULT", default="open"
 # ---------------------------------------------------------------------------
 # Topbar Navigation
 # ---------------------------------------------------------------------------
-# Always show the unified topbar nav (from registry), even when sidebar is open.
-# When False (default), topbar nav only appears when sidebar is closed/disabled.
+# Always show the unified topbar nav (from registry), even when sidebar is open
+# (the default, True). When False, the topbar nav only appears when the sidebar
+# is closed/disabled.
 SMALLSTACK_TOPBAR_NAV_ALWAYS = config("SMALLSTACK_TOPBAR_NAV_ALWAYS", default=True, cast=bool)
 
 # Legacy topbar nav (DEPRECATED — use the nav registry instead)

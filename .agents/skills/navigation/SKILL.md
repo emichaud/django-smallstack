@@ -140,7 +140,7 @@ Longest matching URL wins:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `SMALLSTACK_TOPBAR_NAV_ALWAYS` | `False` | Show topbar nav even when sidebar is open |
+| `SMALLSTACK_TOPBAR_NAV_ALWAYS` | `True` | Show topbar nav even when sidebar is open |
 
 ### Per-Page Control
 
