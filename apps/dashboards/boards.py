@@ -33,6 +33,7 @@ from .components import (
     CellContext,
     cell_source,
     cell_title,
+    drop_inert_publish,
     get_component_type,
     heard_channel,
     inline_source,
@@ -487,6 +488,10 @@ def same_design(stored: dict[str, Any], posted: dict[str, Any]) -> bool:
 
     def norm(value: Any) -> Any:
         return None if value in (None, "", {}, []) else value
+
+    # The dialog never sends a publish its card can't send (it shows no field for
+    # it): a stored one doesn't make a retitle a design change (G1-7).
+    stored = drop_inert_publish(stored)
 
     keys = ("type", "metric", *SOURCE_KEYS, "options")
     if any(norm(stored.get(k)) != norm(posted.get(k)) for k in keys if k != "agg"):

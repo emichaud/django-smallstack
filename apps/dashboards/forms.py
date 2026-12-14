@@ -954,7 +954,19 @@ class ComponentForm(_OwnedForm):
         return key
 
     def clean_options(self) -> Any:
-        return self.cleaned_data.get("options") or {}
+        options = self.cleaned_data.get("options") or {}
+        stored = self.instance.options if self.instance.pk else None
+        if isinstance(stored, dict) and isinstance(options, dict) and stored.get("publish") not in (None, ""):
+            from .components import sent_channel
+
+            kind = self.cleaned_data.get("type") or self.instance.type
+            inert = not sent_channel({"type": kind, "options": stored})
+            if inert and options == {k: v for k, v in stored.items() if k != "publish"}:
+                # The builder shows no field for a publish its card can't send, so it
+                # never sends one: that alone isn't a change. A design change drops it
+                # (Component.clean); a rename keeps the card as stored (G1-7).
+                return stored
+        return options
 
 
 def builder_payload(user: Any, owner_id: Any) -> dict[str, Any]:

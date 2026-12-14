@@ -249,3 +249,60 @@ def test_the_arrange_list_agrees_with_several_names_and_names_an_untitled_card_b
     assert "Pie A, Pie B send clicks to “x”" in html
     assert "Calendar (cal) sends clicks to “day”" in html
     assert link_warnings(Dashboard.objects.get(slug="legacy").layout)[0].startswith("Pie A, Pie B publish to 'x'")
+
+
+# -- round 2 (gate G1) ------------------------------------------------------------------
+
+
+def test_a_saved_card_stored_with_a_publish_can_be_placed(staff):
+    """G1-3: placing it is a new write, and the stored (inert) publish was refused."""
+    from apps.dashboards.boards import add_card
+
+    card = Component(name="Legacy saved", type="metric", **SRC)
+    card.save()
+    Component.objects.filter(pk=card.pk).update(options={"publish": "lgc"})
+    d = Dashboard(name="Place", slug="place", layout=[])
+    d.save()
+    out = add_card(d, {"component": card.key}, staff)
+    assert out.get("ok"), out
+    placed = Dashboard.objects.get(slug="place").layout[0]
+    assert placed["component"] == card.key and "publish" not in (placed.get("options") or {})
+
+
+def test_a_retitle_in_the_edit_card_dialog_keeps_an_inert_publish_as_stored(page):
+    """G1-7: one rule on every surface: only a design change drops it. The dialog
+    never sends the publish (it shows no field for it), so a retitle mustn't."""
+    _legacy(STAT)
+    url = reverse("dashboards_card_edit", kwargs={"slug": "legacy", "cell_id": "s"})
+    posted = {"type": "metric", "name": "Renamed", "metric": "",
+              **{k: v for k, v in SRC.items() if k != "filter_tree"}, "filter_tree": "{}", "options": "{}"}
+    assert page.post(url, posted).status_code == 200
+    stored = _cell("legacy", "s")
+    assert stored["title"] == "Renamed" and stored["options"] == {"publish": "old"}
+
+
+def test_renaming_a_saved_card_in_its_builder_keeps_an_inert_publish(page):
+    card = Component(name="Legacy saved", type="metric", **SRC)
+    card.save()
+    Component.objects.filter(pk=card.pk).update(options={"publish": "lgc"})
+    posted = {"name": "Renamed saved", "type": "metric", "metric": "", "visibility": "shared",
+              **{k: v for k, v in SRC.items() if k != "filter_tree"}, "filter_tree": "{}", "options": "{}"}
+    resp = page.post(reverse("dashboards/components-update", args=[card.pk]), posted)
+    assert resp.status_code == 302, resp.content.decode()[:500]
+    card.refresh_from_db()
+    assert card.name == "Renamed saved" and card.options == {"publish": "lgc"}
+
+
+def test_an_untitled_card_has_one_name_everywhere(page, staff):
+    """T2-8: the arrange list, the Add card dialog's suggestions and the Edit card
+    builder each named an untitled card differently."""
+    from apps.dashboards.templatetags.dashboard_tags import _channels_for
+
+    pie = {"id": "p1", "type": "pie", **SRC, "x": 0, "y": 0, "w": 4, "h": 3,
+           "options": {"dimension": "method", "publish": "one"}}
+    d = Dashboard(name="Names", slug="names", layout=[pie])
+    d.save()
+    assert link_gaps(d.layout)[0]["names"] == ["Pie chart (p1)"]
+    editor = page.get("/smallstack/dashboards/d/names/").context["editor"]
+    assert editor["channels"][0]["senders"][0]["name"] == "Pie chart (p1)"
+    assert _channels_for(staff, None, None, "")[0]["senders"][0]["name"] == "Pie chart (p1)"

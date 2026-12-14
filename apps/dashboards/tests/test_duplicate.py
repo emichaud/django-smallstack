@@ -4,6 +4,8 @@ personal, named "(copy)", and gets its own key from its name."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.urls import reverse
@@ -231,3 +233,58 @@ def test_a_duplicated_dashboard_is_saved_with_its_cards(client, staff):
     plain = _posted_by_the_page(client.get(create).content.decode(), "df-form")
     assert client.post(create, {**plain, "name": "Fresh", "slug": "fresh"}).status_code == 302
     assert Dashboard.objects.get(slug="fresh").layout == []
+
+
+def test_a_duplicate_leaves_out_cards_the_person_cant_read_and_says_so(client):
+    """G1-1, G1-2: the create page carried the whole definition of a card whose data
+    the person can't open (its filter values, its channel), and Save was then
+    refused with no message. The copy leaves such a card out, as the board page
+    hides its definition, and says how many it left out."""
+    from apps.dashboards.models import Dashboard
+    from apps.dashboards.tests.test_dashboards import DS_STAFF
+
+    reader = User.objects.create_user(username="dup-reader", password="pw-123456")
+    client.force_login(reader)
+    secret = {"field": "path", "op": "=", "value": "/DUPSECRETPATH"}
+    layout = [
+        {"id": "note", "type": "text", "x": 0, "y": 0, "w": 3, "h": 2, "options": {"markdown": "hello"}},
+        {"id": "xs", "type": "metric", "dataset": DS_STAFF, "filter_tree": secret, "agg": "count",
+         "x": 3, "y": 0, "w": 3, "h": 2, "title": "Staff only", "options": {"listen": {"channel": "dupchan"}}},
+    ]
+    Dashboard(name="Shared", slug="shared", layout=layout, shared_with_everyone=True).save()
+    create = reverse("dashboards/boards-create")
+    html = client.get(create, {"from": "shared"}).content.decode()
+    assert "DUPSECRETPATH" not in html and "dupchan" not in html and DS_STAFF not in html
+    from html import unescape
+
+    assert "1 card(s) whose data you can't open were left out" in unescape(html)
+    resp = client.post(f"{create}?from=shared", _posted_by_the_page(html, "df-form"))
+    assert resp.status_code == 302, resp.content.decode()[:600]
+    assert [c["id"] for c in Dashboard.objects.get(slug="shared-copy").layout] == ["note"]
+
+
+def test_a_duplicate_of_a_card_stored_with_a_publish_it_cant_send_saves_without_it(client, staff):
+    """G1-2: a single stat stored with a publish (before 6ee0f19) made the copy fail."""
+    from apps.dashboards.models import Dashboard
+
+    stat = {"id": "s", "type": "metric", "dataset": DS, "filter_tree": {}, "agg": "count",
+            "x": 0, "y": 0, "w": 3, "h": 2, "options": {"publish": "old"}}
+    d = Dashboard(name="Legacy", slug="legacy", layout=[])
+    d.save()
+    Dashboard.objects.filter(pk=d.pk).update(layout=[stat])
+    create = reverse("dashboards/boards-create")
+    html = client.get(create, {"from": "legacy"}).content.decode()
+    resp = client.post(f"{create}?from=legacy", _posted_by_the_page(html, "df-form"))
+    assert resp.status_code == 302, resp.content.decode()[:600]
+    copy = Dashboard.objects.get(slug="legacy-copy")
+    assert [c["id"] for c in copy.layout] == ["s"] and "publish" not in copy.layout[0].get("options", {})
+
+
+def test_a_refused_copied_layout_says_why(client, staff):
+    """G1-2: the layout is a hidden field, and its errors were rendered nowhere."""
+    create = reverse("dashboards/boards-create")
+    posted = _posted_by_the_page(client.get(create).content.decode(), "df-form")
+    bad = [{"id": "s", "type": "metric", "dataset": DS, "agg": "count", "options": {"publish": "new"}}]
+    resp = client.post(create, {**posted, "name": "Bad", "slug": "bad", "layout": json.dumps(bad)})
+    assert resp.status_code == 200
+    assert "nothing to send" in resp.content.decode()

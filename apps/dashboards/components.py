@@ -526,7 +526,8 @@ def _expand_components(raw: list[Any], owner_id: Any, problems: list[str]) -> li
             out.append(None)
         else:
             placed = {k: v for k, v in cell.items() if k in _PLACEMENT_KEYS}
-            out.append({**comp.as_cell(), **placed, "component": comp.key, "name": comp.name})
+            # A publish the saved card can't send (stored before that rule) isn't placed (G1-3).
+            out.append({**drop_inert_publish(comp.as_cell()), **placed, "component": comp.key, "name": comp.name})
     return out
 
 
@@ -812,6 +813,33 @@ def heard_channel(cell: Any) -> str:
     return channel if isinstance(channel, str) else ""
 
 
+def drop_inert_publish(cell: Any) -> Any:
+    """*cell* without a ``publish`` its type can't send (:func:`sent_channel`):
+    the copy a duplicate or a placed saved card takes (G1-2, G1-3). Returns
+    *cell*, or a copy without it."""
+    if not isinstance(cell, dict) or not isinstance(cell.get("options"), dict):
+        return cell
+    if cell["options"].get("publish") in (None, "") or sent_channel(cell):
+        return cell
+    return {**cell, "options": {k: v for k, v in cell["options"].items() if k != "publish"}}
+
+
+def card_name(cell: Any) -> str:
+    """What a card is called wherever it's named (the arrange list, warnings,
+    the builder's channel suggestions): its title, a saved card's name, or for
+    an untitled card its design and id, "Pie chart (p1)" — the id is what an
+    agent addresses it by (T2-8)."""
+    if not isinstance(cell, dict):
+        return "A card"
+    if cell.get("title") or cell.get("name"):
+        return str(cell.get("title") or cell.get("name"))
+    ct = get_component_type(str(cell.get("type", "")))
+    label, cell_id = (ct.label if ct else ""), cell.get("id")
+    if label and cell_id:
+        return f"{label} ({cell_id})"
+    return str(label or cell_id or "A card")
+
+
 def drop_carried_publish(cell: Any, stored: Any) -> Any:
     """*cell* without the ``publish`` it carries over from *stored* (the same
     card as saved) when its type can't send: a card stored with one before
@@ -845,11 +873,7 @@ def link_gaps(layout: Any, *, shown: Optional[set[str]] = None) -> list[dict[str
         if not isinstance(cell, dict):
             continue
         named = shown is None or str(cell.get("id")) in shown
-        ct = get_component_type(str(cell.get("type", "")))
-        # An untitled card by its design, as the builder names it, and its id, which
-        # an agent addresses it by: "Calendar (cal)" (T2-8).
-        label = f"{ct.label} ({cell['id']})" if ct is not None and cell.get("id") else ct.label if ct else ""
-        name = str(cell.get("title") or cell.get("name") or label or cell.get("id") or "a card")
+        name = card_name(cell)
         if sent_channel(cell):
             published.setdefault(sent_channel(cell), []).extend([name] if named else [])
         if heard_channel(cell):
