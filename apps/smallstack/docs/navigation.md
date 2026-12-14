@@ -64,7 +64,7 @@ Sections control where items appear and in what order:
 
 ### The `topbar` Section
 
-When `topbar` items are registered, the topbar renders them **instead of** `main`. The sidebar always renders `main` and ignores `topbar`. This lets you show different navigation in each location:
+When `topbar` items are registered, the topbar renders them **instead of** `main`. The sidebar always renders `main`; it renders the `topbar` items too, but only below 1280px, where the topbar nav gives way to the sidebar. This lets you show different navigation in each location:
 
 ```python
 # Sidebar gets these
@@ -207,6 +207,7 @@ In any template that extends `smallstack/base.html`:
 - Items with children render as dropdown menus
 - `resources` section → single "Resources" dropdown
 - `admin` section → single "Admin" dropdown (staff only, includes Admin Panel link)
+- Below 1280px, on pages with a sidebar, the topbar nav hides and the sidebar carries its links (the `topbar` section's as `.nav-topbar-item`, shown only below 1280px; a parent's own page as the first entry of its submenu). With the sidebar disabled the topbar nav stays, down to 769px
 - Hidden on mobile (below 768px)
 
 ### Replacing the Entire Topbar

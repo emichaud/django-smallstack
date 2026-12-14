@@ -144,6 +144,7 @@ Longest matching URL wins:
 - Items with children as dropdown menus
 - `resources` → "Resources" dropdown
 - `admin` → "Admin" dropdown (staff only, includes Admin Panel link)
+- Below 1280px, on pages with a sidebar, the topbar nav hides and the sidebar carries its links (the `topbar` section's as `.nav-topbar-item`, shown only below 1280px; a parent's own page as the first entry of its submenu). With the sidebar disabled the topbar nav stays, down to 769px
 - Hidden on mobile (below 768px)
 
 ## Template Blocks

@@ -1126,6 +1126,23 @@ body[data-topbar-nav="hidden"] .topbar-nav-auto {
     display: none !important;
 }
 
+/* Below 1280px the topbar nav gives way to the sidebar, which carries the same
+   links (the topbar section's too, as .nav-topbar-item; the brand mark opens a
+   closed sidebar). A superuser's seven menus, the wordmark and the controls need
+   about 1,190px, so 1280 is the first width they all fit (main-review T1-6).
+   With the sidebar disabled the topbar nav is the only nav, so it stays. */
+.sidebar .nav-topbar-item {
+    display: none;
+}
+@media (max-width: 1279px) {
+    body:not([data-sidebar-state="disabled"]) .topbar-nav-auto {
+        display: none;
+    }
+    .sidebar .nav-topbar-item {
+        display: block;
+    }
+}
+
 /* With the topbar nav showing, the bar is full: the user menu's name (it varies
    in length; the avatar stays and the menu names the account) and then the
    search hint make room, so the user menu isn't pushed off the right edge. A
@@ -1137,10 +1154,6 @@ body[data-topbar-nav="hidden"] .topbar-nav-auto {
 }
 @media (max-width: 1279px) {
     body:is([data-sidebar-state="closed"], [data-sidebar-state="disabled"], .sidebar-closed, [data-topbar-nav="always"]):not([data-topbar-nav="hidden"]) .omnibar-trigger :is(.omnibar-hint, .omnibar-kbd) {
-        display: none;
-    }
-    /* ...then the wordmark (the brand mark stays, and the nav and sidebar lead home). */
-    body:is([data-sidebar-state="closed"], [data-sidebar-state="disabled"], .sidebar-closed, [data-topbar-nav="always"]):not([data-topbar-nav="hidden"]) .topbar-left .site-logo {
         display: none;
     }
 }
