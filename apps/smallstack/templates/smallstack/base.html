@@ -99,6 +99,7 @@
             data-user-theme="{% if user.is_authenticated and user.profile %}{{ user.profile.theme_preference }}{% endif %}"
             data-user-palette="{% if user.is_authenticated and user.profile %}{{ user.profile.color_palette }}{% endif %}"
             data-color-palette="{{ color_palette }}"
+            data-site-palette="{{ system_color_palette }}"
             data-authenticated="{% if user.is_authenticated %}true{% else %}false{% endif %}"
             data-sidebar-enabled="{{ smallstack_sidebar_enabled|yesno:'true,false' }}"
             data-sidebar-default="{{ smallstack_sidebar_default }}"

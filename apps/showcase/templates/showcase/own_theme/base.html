@@ -27,6 +27,7 @@ project to load.
             data-user-theme="{% if user.is_authenticated and user.profile %}{{ user.profile.theme_preference }}{% endif %}"
             data-user-palette="{% if user.is_authenticated and user.profile %}{{ user.profile.color_palette }}{% endif %}"
             data-color-palette="{{ color_palette }}"
+            data-site-palette="{{ system_color_palette }}"
             data-authenticated="{% if user.is_authenticated %}true{% else %}false{% endif %}"
             data-theme-url="{% url 'theme_preference' %}"
             data-palette-url="{% url 'palette_preference' %}"></script>

@@ -174,7 +174,8 @@
     // Color Palette
     // ============================================
 
-    function getPreferredPalette() {
+    // The palette someone picked, or '' when they follow the site's.
+    function getChosenPalette() {
         // Priority 1: User's saved profile preference (if logged in)
         if (config.isAuthenticated && config.userPalette) {
             return config.userPalette;
@@ -187,13 +188,13 @@
                 stored = localStorage.getItem(PALETTE_KEY);
             }
         } catch (e) { /* storage unavailable */ }
-        if (stored) {
-            return stored;
-        }
+        return stored || '';
+    }
 
-        // Priority 3: the site's palette — from config.js, else the one the
-        // server rendered on <html> (pages without config.js: sign-in, errors)
-        return config.colorPalette || document.documentElement.getAttribute('data-palette') || 'django';
+    // The site's palette (SMALLSTACK_COLOR_PALETTE): from config.js, else the one
+    // the server rendered on <html> (pages without config.js: sign-in, errors).
+    function getSitePalette() {
+        return config.sitePalette || config.colorPalette || document.documentElement.getAttribute('data-palette') || 'django';
     }
 
     // save: as setTheme. Saving on page load also pinned someone who never chose a
@@ -204,7 +205,8 @@
         // Removing the attribute meant the django palette inherited the
         // base [data-theme="dark"] surfaces (warm-gray) instead of the
         // explicit modern-black override defined for data-palette="django".
-        var effective = palette || config.colorPalette || 'django';
+        // palette '' = follow the site's ("Site default" swatch, main-review G3-7).
+        var effective = palette || getSitePalette();
         document.documentElement.setAttribute('data-palette', effective);
         // Only a choice is remembered: storing the palette on every page load
         // pinned the browser to it, so a later change of the site's palette (or
@@ -229,9 +231,10 @@
             paletteInput.value = palette || '';
         }
 
-        // Update swatch active states
+        // Mark the choice: the "Site default" swatch (data-palette="") when
+        // nothing was picked, not the site palette's own swatch.
         document.querySelectorAll('.palette-swatch, .palette-swatch-inline').forEach(function(btn) {
-            if (btn.dataset.palette === (palette || 'django')) {
+            if ((btn.dataset.palette || '') === (palette || '')) {
                 btn.classList.add('active');
             } else {
                 btn.classList.remove('active');
@@ -248,7 +251,7 @@
     }
 
     function initPalette() {
-        setPalette(getPreferredPalette());
+        setPalette(getChosenPalette());
 
         // Listen for palette swatch clicks
         document.querySelectorAll('.palette-swatch, .palette-swatch-inline').forEach(function(btn) {
