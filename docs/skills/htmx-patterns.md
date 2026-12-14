@@ -55,7 +55,9 @@ templates/
 </div>
 ```
 
-Include this in any htmx partial response to show messages without a full page reload.
+Include this in any htmx partial response to show messages without a full page reload. The page always renders the container (empty), so the swap has a target.
+
+When the change happens far down a long page (a card on a phone), the top of the page is off screen: render the outcome inside the swapped fragment instead, and bring it into view. The Access group page does this (`apps/access/templates/access/partials/card_messages.html`, `pickers.js`).
 
 ## View Patterns
 

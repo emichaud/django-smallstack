@@ -581,7 +581,10 @@ ul.pagination li.active span {
 [data-theme="dark"] :where(.content-wrapper) input[type="datetime-local"],
 [data-theme="dark"] :where(.content-wrapper) input[type="time"],
 [data-theme="dark"] :where(.content-wrapper) input[type="month"],
-[data-theme="dark"] :where(.content-wrapper) input[type="week"] {
+[data-theme="dark"] :where(.content-wrapper) input[type="week"],
+[data-theme="dark"] :where(.content-wrapper) input[type="checkbox"],
+[data-theme="dark"] :where(.content-wrapper) input[type="radio"] {
+    /* Unticked boxes otherwise draw the browser's light, white square on a dark card. */
     color-scheme: dark;
 }
 
@@ -2025,7 +2028,10 @@ button.btn-danger {
 .filter-toggle.active {
     background: color-mix(in srgb, var(--primary) 15%, var(--body-bg));
     border-color: var(--primary);
-    color: var(--primary);
+    /* Body text, not --primary: --primary text is under 4.5:1 on several
+       palettes (orange/gold light); the border and an underline carry the accent. */
+    color: var(--body-fg);
+    box-shadow: inset 0 -2px 0 var(--primary);
     font-weight: 600;
 }
 

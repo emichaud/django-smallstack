@@ -2,8 +2,9 @@
 {% comment %}The group page's Permissions card. Rendered inside the page and, after an add or
 remove, swapped whole by htmx (views.group_permissions); the OOB messages ride along then.{% endcomment %}
 <div class="card" id="group-permissions">
-    <div class="card-header card-header--compact"><h2>Permissions <span class="quiet">{{ permission_count }}</span></h2></div>
+    <div class="card-header card-header--compact"><h2 tabindex="-1" data-picker-heading>Permissions <span class="quiet">{{ permission_count }}</span></h2></div>
     <div class="card-body" style="padding: 0;">
+        {% if request.htmx %}{% include "access/partials/card_messages.html" %}{% endif %}
         {% if permissions_by_app %}
         {% comment %}The list scrolls inside the card past ~9 rows, app headings pinned (the bar and Add stay put); a filter appears past 8.{% endcomment %}
         <div data-picker>
@@ -77,4 +78,4 @@ remove, swapped whole by htmx (views.group_permissions); the OOB messages ride a
         {% if managed and managed.from_code %}<p class="access-note picker-note">Declared in <code>{{ managed.app_label|default:"code" }}</code>{% if not declared_in_code %}, no longer{% endif %}; synced {{ managed.synced_at|date:"M d, Y H:i" }}.{% if can_manage %} A permission changed here is drift until <code>groups.py</code> says the same.{% endif %}</p>{% endif %}
     </div>
 </div>
-{% if request.htmx %}{% include "smallstack/partials/messages.html" %}{% endif %}
+

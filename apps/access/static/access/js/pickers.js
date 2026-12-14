@@ -41,10 +41,11 @@
     }
 
     function filter(root, text) {
-        var q = (text || "").trim().toLowerCase();
+        // Every word must match, anywhere: "blog post" finds smallstack_blog.add_post (T7-7).
+        var words = (text || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
         root.querySelectorAll("[data-picker-item]").forEach(function (item) {
             var hay = (item.getAttribute("data-text") || item.textContent || "").toLowerCase();
-            item.hidden = q !== "" && hay.indexOf(q) === -1;
+            item.hidden = !words.every(function (w) { return hay.indexOf(w) !== -1; });
         });
         root.querySelectorAll("[data-picker-group]").forEach(function (group) {
             group.hidden = group.querySelectorAll("[data-picker-item]:not([hidden])").length === 0;
@@ -80,5 +81,19 @@
         (scope || document).querySelectorAll("[data-picker]").forEach(update);
     }
     document.addEventListener("DOMContentLoaded", function () { initAll(); });
-    document.body && document.body.addEventListener("htmx:afterSettle", function (e) { initAll(e.target); });
+    // After a card is swapped, put focus back on its heading so a keyboard or
+    // screen-reader user keeps their place (T7-4); the outcome shows inside it.
+    document.body && document.body.addEventListener("htmx:afterSettle", function (e) {
+        initAll(e.target);
+        var card = (e.target.closest && e.target.closest(".card")) || e.target;
+        var heading = card.querySelector && card.querySelector("[data-picker-heading]");
+        if (heading) { heading.focus({ preventScroll: true }); }
+        // The outcome sits just under the heading; on a tall card on a phone
+        // both can be above the screen. Bring the heading (and so the outcome
+        // under it) into view below the topbar, so the focus is visible too
+        // (G10-1, G11-5; scroll-margin-top in access.css clears the topbar).
+        var outcome = card.querySelector && card.querySelector(".card-messages");
+        if (outcome && heading) { heading.scrollIntoView({ block: "nearest" }); }
+        if (outcome) { outcome.scrollIntoView({ block: "nearest" }); }
+    });
 })();

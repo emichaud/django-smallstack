@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from typing import Any, Union
 
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
@@ -144,11 +145,14 @@ def api_user_check(request: HttpRequest, user: str) -> ApiResult:
 def api_user_group(request: HttpRequest, user: str, group: str) -> ApiResult:
     """PUT adds the account to the group, DELETE removes it. Idempotent: the
     reply's ``changed`` says whether anything happened."""
+    refused = _read_refusal(request)  # before any lookup: a 404 mustn't say what exists (G9-6)
+    if refused:
+        return refused
     if not request.user.has_perm(services.CHANGE_MEMBERSHIP):
         return api_error(f"{services.CHANGE_MEMBERSHIP} is required to change membership.", 403)
     try:
         target = services.resolve_user(user)
-        grp = services.resolve_group(group)
+        grp = services.resolve_group(group, list_known=True)
     except LookupError as exc:
         return api_error(str(exc), 404)
     member = request.method == "PUT"
@@ -163,6 +167,9 @@ def api_user_group(request: HttpRequest, user: str, group: str) -> ApiResult:
 def api_user_permission(request: HttpRequest, user: str, perm: str) -> ApiResult:
     """Take a direct permission off the account (there is no PUT: grant
     through a group). Idempotent."""
+    refused = _read_refusal(request)  # before any lookup: a 404 mustn't say what exists (G9-6)
+    if refused:
+        return refused
     try:
         target = services.resolve_user(user)
     except LookupError as exc:
@@ -197,6 +204,9 @@ def _groups_read(request: HttpRequest) -> ApiResult:
 @api_view(methods=["POST"], require_staff=True, require_auth_token=True)
 def _groups_create(request: HttpRequest) -> ApiResult:
     """``{"name": "..."}`` → 201 with the group."""
+    refused = _read_refusal(request)  # before any lookup: a 404 mustn't say what exists (G9-6)
+    if refused:
+        return refused
     try:
         grp = services.create_group(_posted_name(request), actor=request.user, source="rest")
     except services.GroupRefused as exc:
@@ -204,9 +214,19 @@ def _groups_create(request: HttpRequest) -> ApiResult:
     return services.group_payload(grp), 201
 
 
+def _allow(*methods: str) -> HttpResponse:
+    """The OPTIONS reply of a route that dispatches to two ``api_view``s, each
+    of which would list only its own methods."""
+    resp = JsonResponse({"methods": list(methods)})
+    resp["Allow"] = ", ".join([*methods, "OPTIONS"])
+    return resp
+
+
 @csrf_exempt  # the api_view it dispatches to runs the session CSRF check itself
 def api_groups(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
     """GET lists; POST creates."""
+    if request.method == "OPTIONS":
+        return _allow("GET", "POST")
     view = _groups_create if request.method == "POST" else _groups_read
     return view(request, *args, **kwargs)  # type: ignore[no-any-return]
 
@@ -217,7 +237,7 @@ def _group_read(request: HttpRequest, group: str) -> ApiResult:
     if refused:
         return refused
     try:
-        grp = services.resolve_group(group)
+        grp = services.resolve_group(group, list_known=True)
     except LookupError as exc:
         return api_error(str(exc), 404)
     return services.group_payload(grp)
@@ -228,8 +248,11 @@ def _group_write(request: HttpRequest, group: str) -> ApiResult:
     """PATCH renames (``{"name": ...}``) and/or sets who decides membership
     (``{"directory_role": "Blog.Editors", "staff": false}``; ``""`` makes the
     group local again); DELETE deletes (members keep their accounts)."""
+    refused = _read_refusal(request)  # before any lookup: a 404 mustn't say what exists (G9-6)
+    if refused:
+        return refused
     try:
-        grp = services.resolve_group(group)
+        grp = services.resolve_group(group, list_known=True)
     except LookupError as exc:
         return api_error(str(exc), 404)
     body = getattr(request, "json", None) or {}
@@ -243,16 +266,33 @@ def _group_write(request: HttpRequest, group: str) -> ApiResult:
         if not ({"name", "directory_role", "staff"} & set(body)):
             return api_error("Send name, directory_role or staff.", 400)
         changed = False
-        if "name" in body:
-            changed |= services.rename_group(grp, _posted_name(request), actor=request.user, source="rest")
-        if "directory_role" in body or "staff" in body:
+        sets_role = "directory_role" in body or "staff" in body
+        if sets_role:
             managed = services.managed_for(grp)
             role = body.get("directory_role", (managed.directory_role or "") if managed else "")
             staff = body.get("staff", bool(managed and managed.grants_staff))
             if not isinstance(role, str) or not isinstance(staff, bool):
                 return api_error("directory_role is a string and staff a boolean.", 400)
-            changed |= services.set_directory_role(grp, role, staff=staff, actor=request.user, source="rest")
+        # All or nothing: check both before writing either (a refused role
+        # leaves no rename, and no log line of one), then write in one go.
+        if "name" in body:
+            new_name = services.normalize_group_name(_posted_name(request))
+            refusal = services.group_refusal(request.user, grp, action="rename")
+            if not refusal and new_name != grp.name:
+                bad = services.group_name_refusal(new_name, group=grp)
+                if bad:
+                    return api_error(bad, 400)
+            if refusal:
+                return api_error(refusal, 403)
+        if sets_role:
+            services.check_directory_role(grp, role, actor=request.user)
+        with transaction.atomic():
+            if "name" in body:
+                changed |= services.rename_group(grp, _posted_name(request), actor=request.user, source="rest")
+            if sets_role:
+                changed |= services.set_directory_role(grp, role, staff=staff, actor=request.user, source="rest")
     except services.GroupRefused as exc:
+        grp.refresh_from_db()
         return api_error(str(exc), exc.status)
     return {**services.group_payload(grp, members=False), "changed": changed}
 
@@ -260,6 +300,8 @@ def _group_write(request: HttpRequest, group: str) -> ApiResult:
 @csrf_exempt  # as api_groups
 def api_group(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
     """GET reads; PATCH renames; DELETE deletes."""
+    if request.method == "OPTIONS":
+        return _allow("GET", "PATCH", "DELETE")
     view = _group_write if request.method in ("PATCH", "DELETE") else _group_read
     return view(request, *args, **kwargs)  # type: ignore[no-any-return]
 
@@ -268,8 +310,11 @@ def api_group(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
 def api_group_permission(request: HttpRequest, group: str, perm: str) -> ApiResult:
     """PUT grants ``perm`` (``app_label.codename``) to the group, DELETE takes
     it away. Granting needs the caller to hold it. Idempotent."""
+    refused = _read_refusal(request)  # before any lookup: a 404 mustn't say what exists (G9-6)
+    if refused:
+        return refused
     try:
-        grp = services.resolve_group(group)
+        grp = services.resolve_group(group, list_known=True)
     except LookupError as exc:
         return api_error(str(exc), 404)
     held = request.method == "PUT"
@@ -540,7 +585,13 @@ _NAME_BODY = {
         }
     },
 }
-_WRITE_403 = {**_ERR, "description": "Auth-level token and the matching auth.*_group permission required"}
+_WRITE_403 = {
+    **_ERR,
+    "description": (
+        "Refused for who is asking: an auth-level token, accounts.view_user (the read bar, asked first), and the "
+        "write's own permission (auth.*_group, accounts.change_user, holding what is granted or removed)"
+    ),
+}
 register_api_path(
     "access-api-users",
     subpath="{user}/permissions/{perm}/",
@@ -585,7 +636,8 @@ register_api_path(
     methods=["PATCH"],
     summary=(
         "Rename the group and/or set who decides its membership: directory_role makes it directory-managed "
-        '("" makes it local again), staff makes directory members staff. Not for a group declared in code.'
+        '(needs accounts.change_user and every permission the group grants; "" makes it local again, needs '
+        "accounts.change_user), staff makes directory members staff. All or nothing. Not for a group declared in code."
     ),
     tags=_TAG,
     parameters=[_GROUP],
@@ -613,7 +665,10 @@ register_api_path(
     "access-api-groups",
     subpath="{group}/",
     methods=["DELETE"],
-    summary="Delete the group; its members keep their accounts (not one declared in code)",
+    summary=(
+        "Delete the group; its members keep their accounts (not one declared in code, nor a directory-managed "
+        "one with members: make it local first)"
+    ),
     tags=_TAG,
     parameters=[_GROUP],
     responses={"200": _ok("group, deleted"), "401": _ERR, "403": _WRITE_403, "404": _ERR},
@@ -622,7 +677,7 @@ register_api_path(
     "access-api-groups",
     subpath="{group}/permissions/{perm}/",
     methods=["PUT", "DELETE"],
-    summary="Grant the permission to the group (PUT; you must hold it yourself) or take it away (DELETE)",
+    summary="Grant the permission to the group (PUT) or take it away (DELETE); either way you must hold it yourself",
     tags=_TAG,
     parameters=[_GROUP, _PERM],
     responses={"200": _ok("group, permission, held, changed"), "401": _ERR, "403": _WRITE_403, "404": _ERR},

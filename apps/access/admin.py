@@ -130,12 +130,12 @@ class GroupAdmin(BaseGroupAdmin):
     membership as a local edit to it would. ``SMALLSTACK_DIRECTORY_LOCAL_OVERRIDE``
     lifts it, as it does on every other surface.
 
-    Its form is :class:`~apps.access.group_forms.GroupRulesForm`: the Access
-    pages' rule that an editor only adds or removes permissions they hold (G9-8).
-    Django's stock form let anyone with ``auth.change_group`` give their own
-    group any permission."""
+    The form (here and in Explorer) is :class:`~apps.access.group_forms.GroupRulesForm`:
+    the Access pages' subset and name rules (G9-8), and a group declared in
+    code can't be deleted."""
 
     form = GroupRulesForm
+    explorer_form_class = GroupRulesForm
 
     def get_form(self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any) -> Any:
         base = super().get_form(request, obj, change=change, **kwargs)
@@ -158,7 +158,9 @@ class GroupAdmin(BaseGroupAdmin):
         return super().has_change_permission(request, obj)
 
     def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        if self._directory_managed(obj):
+        from .services import declared_in_code
+
+        if self._directory_managed(obj) or (obj is not None and declared_in_code(obj)):
             return False
         return super().has_delete_permission(request, obj)
 
@@ -166,11 +168,17 @@ class GroupAdmin(BaseGroupAdmin):
         """*Delete selected* skips directory-managed groups."""
         from django.contrib import messages
 
-        keep = [g.pk for g in queryset if self._directory_managed(g)]
+        from .services import declared_in_code
+
+        # Declared groups never get here: has_delete_permission refuses them, so
+        # Django's Delete selected stops on its permission page (fails closed).
+        keep = [g.pk for g in queryset if self._directory_managed(g) or declared_in_code(g)]
         super().delete_queryset(request, queryset.exclude(pk__in=keep))
         if keep:
             self.message_user(
-                request, f"Kept {len(keep)} directory-managed group(s): change them in the directory.", messages.WARNING
+                request,
+                f"Kept {len(keep)} directory-managed or declared group(s): change them in the directory or groups.py.",
+                messages.WARNING,
             )
 
 

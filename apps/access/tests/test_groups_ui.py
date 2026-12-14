@@ -67,6 +67,9 @@ def test_create_rename_permissions_and_delete_are_recorded(group_manager):
 def test_the_refusals(group_manager, root, monkeypatch):
     monkeypatch.setattr(registry, "_groups", dict(registry._groups))
     plain = User.objects.create_user("plain", password="p", is_staff=True)
+    assert "accounts.view_user" in services.group_refusal(plain, action="create")  # the read bar first
+    plain.user_permissions.add(Permission.objects.get(content_type__app_label="accounts", codename="view_user"))
+    plain = User.objects.get(pk=plain.pk)
     assert "lacks auth.add_group" in services.group_refusal(plain, action="create")
     with pytest.raises(services.GroupRefused):
         services.create_group("X", actor=plain, source="web:/x/")
@@ -155,7 +158,7 @@ def test_the_group_page_edits_permissions_over_htmx(client, group_manager, staff
     resp = client.post(url, {"action": "add", "perm": "accounts.view_user"}, **HX)
     html = resp.content.decode()
     assert resp.status_code == 200 and html.lstrip().startswith("<div") and "<html" not in html
-    assert 'id="group-permissions"' in html and "accounts.view_user" in html and "hx-swap-oob" in html
+    assert 'id="group-permissions"' in html and "accounts.view_user" in html and "card-messages" in html
     assert "added to Helpdesk" in html
     assert group.permissions.filter(codename="view_user").exists()
     resp = client.post(url, {"action": "remove", "perm": "accounts.view_user"}, **HX)

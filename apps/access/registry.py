@@ -98,11 +98,23 @@ def role_collisions(extra: Iterable[tuple[str, str, str]] = ()) -> dict[str, lis
     ``extra`` adds claims from elsewhere (the roles set on the Access pages,
     :func:`apps.access.directory.page_role_claims`). The sign-in refuses a
     value listed here (it can't tell which group the directory meant), and
-    ``manage.py check`` reports the code's own (``access.E001``)."""
+    ``manage.py check`` reports the code's own (``access.E001``). Values are
+    compared ignoring case; each spelling claimed is a key."""
     owners: dict[str, dict[str, str]] = {}
+    spellings: dict[str, list[str]] = {}
     for value, group, how in [*role_claims(), *extra]:
-        owners.setdefault(value, {}).setdefault(group, how)
-    return {value: sorted(groups.items()) for value, groups in owners.items() if len(groups) > 1}
+        # Ignoring case, as role writes and the sync compare them (T3-7): a
+        # page role ``Blog.Editors`` and a declared ``blog.editors`` clash.
+        key = value.casefold()
+        owners.setdefault(key, {}).setdefault(group, how)
+        if value not in spellings.setdefault(key, []):
+            spellings[key].append(value)
+    return {
+        value: sorted(groups.items())
+        for key, groups in owners.items()
+        if len(groups) > 1
+        for value in spellings[key]
+    }
 
 
 def _check_role_unique(name: str, roles: Iterable[str]) -> None:
@@ -263,13 +275,17 @@ def sync_groups(*, source: str = "migrate") -> dict[str, Any]:
         "unmatched_overlays": unmatched_overlays(),
         "released_roles": {},
         "role_clashes": {},
+        "adopted": [],
     }
     for name in summary["unmatched_overlays"]:
         logger.warning("access: map_directory_role(%r, …) names a group no declaration matches", name)
     with acting_as(None, source):
         for spec in declared_groups():
             group, created = _declared_group(spec.name)
-            managed, _ = ManagedGroup.objects.get_or_create(group=group)
+            managed, new_row = ManagedGroup.objects.get_or_create(group=group)
+            adopted_role = None
+            if not created and (new_row or managed.source == ManagedGroup.Source.PAGE):
+                adopted_role = _adopt(group, managed, summary)
             perms, missing = resolve_permissions(spec.permissions)
             if missing:
                 summary["missing_permissions"][spec.name] = missing
@@ -295,6 +311,8 @@ def sync_groups(*, source: str = "migrate") -> dict[str, Any]:
                 managed.directory_role = spec.directory_role or None
                 managed.grants_staff = spec.staff
             managed.save()
+            if adopted_role is not None:
+                _record_adopted_role(group, adopted_role, managed)
             (summary["created"] if created else summary["updated"]).append(spec.name)
     return summary
 
@@ -316,6 +334,50 @@ def _declared_group(name: str) -> tuple[Group, bool]:
         lookalike.save(update_fields=["name"])
         return lookalike, False
     return Group.objects.create(name=name), True
+
+
+def _adopt(group: Group, managed: Any, summary: dict[str, Any]) -> tuple[str, bool]:
+    """A declaration names a group that already exists and wasn't declared:
+    made on the Access pages or by hand. The declaration takes it over (its
+    members get the declared permissions; Django admin groups adopted on a
+    first deploy are the common case), so say so: logged and listed under
+    ``adopted`` (G7-2). Returns the page directory role (and staff flag) it
+    had, so :func:`sync_groups` can record it if the declaration replaces it."""
+    members = group.user_set.count()
+    summary["adopted"].append(group.name)
+    logger.warning(
+        "access: the declaration of group %r takes over the existing group of that name (%d member%s); "
+        "its members now get the declared permissions",
+        group.name,
+        members,
+        "" if members == 1 else "s",
+    )
+    return managed.directory_role or "", managed.grants_staff
+
+
+def _record_adopted_role(group: Group, before: tuple[str, bool], managed: Any) -> None:
+    """The page directory role an adopted group had, replaced (or dropped) by
+    its declaration: recorded as ``directory_role_set`` (G7-2), so the review
+    shows who decided membership before."""
+    from .models import AccessEvent
+    from .record import record
+
+    old_role, old_staff = before
+    new_role = managed.directory_role or ""
+    if not old_role or (old_role, old_staff) == (new_role, managed.grants_staff):
+        return
+    record(
+        AccessEvent.Kind.DIRECTORY_ROLE_SET,
+        group=group,
+        detail={
+            "from": old_role,
+            "to": new_role,
+            "staff": managed.grants_staff,
+            "from_staff": old_staff,
+            "members": group.user_set.count(),
+            "declared_by": group.name,
+        },
+    )
 
 
 def _take_role(role: str, declared: Group, summary: dict[str, Any]) -> bool:

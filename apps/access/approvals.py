@@ -61,12 +61,21 @@ def proposal(req: Any) -> dict[str, Any]:
     # By id when the request carries one (filed since T6-8): a rename, and a
     # new group taking the old name, must not retarget a pending request.
     group_id = context.get("group_id")
+    moved = ""
     if isinstance(group_id, int):
         group = Group.objects.filter(pk=group_id).first()
     else:
+        # Filed before requests carried the id (migration 0010 backfilled the
+        # ones it could): by name, unless the name has moved since (T4-1).
         group = Group.objects.filter(name=str(context.get("group", ""))).first()
+        moved = name_moved_since(str(context.get("group", "")), req.created_at) if req.created_at else ""
     problem = ""
-    if target is not None and user is None:
+    if moved:
+        problem = (
+            f"This request was filed before requests kept their group's id, and since then {moved}. "
+            "Approving can't tell which group was meant: reject it and file it again."
+        )
+    elif target is not None and user is None:
         problem = f"The request's target {req.target_repr!r} is not an account."
     elif user is not None and context.get("username") not in (None, user.get_username()):
         problem = (
@@ -81,6 +90,28 @@ def proposal(req: Any) -> dict[str, Any]:
         "member": bool(context.get("member")),
         "problem": problem,
     }
+
+
+def name_moved_since(name: str, since: Any) -> str:
+    """How the group name ``name`` changed hands since ``since``, or "": a
+    group renamed away from it, or a group created with it (the access log
+    records both on every surface). A request filed before requests carried a
+    group id can't follow such a change, so it's refused, not guessed (T4-1)."""
+    from .models import AccessEvent
+
+    if not name:
+        return ""
+    renamed = (
+        AccessEvent.objects.filter(kind=AccessEvent.Kind.GROUP_RENAMED, at__gte=since, detail__from=name)
+        .order_by("at")
+        .first()
+    )
+    if renamed is not None:
+        return f"the group {name!r} was renamed {str((renamed.detail or {}).get('to', ''))!r}"
+    created = AccessEvent.objects.filter(kind=AccessEvent.Kind.GROUP_CREATED, at__gte=since, group_label=name).first()
+    if created is not None:
+        return f"a group named {name!r} was created"
+    return ""
 
 
 def _check_approve(actor: Any, req: Any) -> str | None:

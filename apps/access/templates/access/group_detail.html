@@ -42,7 +42,7 @@
                 {% if can_unmark_directory %}
                 <form method="post" action="{% url 'access:group_directory' group.pk %}" class="inline-form">{% csrf_token %}
                     <input type="hidden" name="action" value="unmark">
-                    <button type="submit" class="btn-outline btn-sm" data-confirm="Make {{ group.name }} local again? Its {{ members|length }} member{{ members|length|pluralize }} stay, members are then added and removed here, and the directory no longer changes them.">Make local</button>
+                    <button type="submit" class="btn-outline btn-sm" data-confirm="Make {{ group.name }} local again? Its {{ members|length }} member{{ members|length|pluralize:' stays,s stay' }}, members are then added and removed here, and the directory no longer changes them.">Make local</button>
                 </form>
                 {% endif %}
                 {% endif %}
@@ -51,6 +51,7 @@
             {% else %}
             <div class="group-setting-body">
                 <p class="group-setting-state">{% status_badge "local" "muted" %} Members are added and removed here.</p>
+                {% if managed.from_code %}<p class="access-note">Declared in <code>{{ managed.app_label|default:"code" }}/groups.py</code>: to have the directory set its members, give it <code>directory_role=</code> there (or <code>map_directory_role</code>).</p>{% endif %}
                 {% if can_set_directory %}
                 <details class="group-setting-more">
                     <summary class="btn-outline btn-sm">Make directory-managed…</summary>

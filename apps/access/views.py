@@ -323,12 +323,19 @@ def _posted_pks(request: HttpRequest, name: str) -> list[int]:
 
 
 def _report(
-    request: HttpRequest, done: list[str], verb: str, where: str, unchanged: list[str], refused: list[str]
+    request: HttpRequest,
+    done: list[str],
+    verb: str | tuple[str, str],
+    where: str,
+    unchanged: list[str],
+    refused: list[str],
 ) -> None:
-    """One message per outcome of a bulk change, not one per row."""
+    """One message per outcome of a bulk change, not one per row. ``verb`` is
+    a phrase, or (one, several) when it agrees with the count."""
     if done:
         shown = ", ".join(done[:5]) + (f" and {len(done) - 5} more" if len(done) > 5 else "")
-        messages.success(request, f"{shown} {verb} {where}.")
+        said = verb if isinstance(verb, str) else verb[0 if len(done) == 1 else 1]
+        messages.success(request, f"{shown} {said} {where}.")
     if unchanged:
         messages.info(request, f"Nothing to do for {', '.join(unchanged[:5])}{' …' if len(unchanged) > 5 else ''}.")
     for reason in dict.fromkeys(refused):  # each distinct refusal once
@@ -437,14 +444,15 @@ def group_directory(request: HttpRequest, pk: int) -> HttpResponse:
     elif unmark:
         messages.success(
             request,
-            f"{group.name} is local again: its {n} member{'s' if n != 1 else ''} stay, "
+            f"{group.name} is local again: its {n} member{' stays' if n == 1 else 's stay'}, "
             "and members are added and removed here.",
         )
     else:
         messages.success(
             request,
-            f"{group.name} is directory-managed with role {role}. Its {n} current member{'s' if n != 1 else ''} "
-            "keep it until their next directory sign-in; from then on the directory decides.",
+            f"{group.name} is directory-managed with role {role}. "
+            f"Its {n} current {'member keeps' if n == 1 else 'members keep'} it until their next directory sign-in; "
+            "from then on the directory decides.",
         )
     return redirect("access:group_detail", pk=pk)
 
@@ -576,6 +584,28 @@ class UserDetailView(AccessPageView):
         grants = services.effective_permissions(user)
         groups = list(user.groups.select_related("managed").order_by("name"))
         perm = self.request.GET.get("perm", "").strip()
+        # Every permission with its readable name: the check suggests them as
+        # you type, and takes plain words too ("delete post"), since nobody
+        # should need to know codenames to ask what a person can do.
+        perm_choices = [
+            (services.perm_name(p), str(p.name))
+            for p in Permission.objects.select_related("content_type").order_by("content_type__app_label", "codename")
+        ]
+        perm_matches: list[tuple[str, str]] = []
+        if perm and perm not in {code for code, _ in perm_choices}:
+            words = perm.lower().replace("_", " ").replace(".", " ").split()
+            perm_matches = [
+                (code, label)
+                for code, label in perm_choices
+                if all(w in f"{code.replace('_', ' ').replace('.', ' ')} {label}".lower() for w in words)
+            ]
+            # An exact name wins ("change user" is accounts.change_user, not also "change user profile").
+            exact = [m for m in perm_matches if m[1].lower() == f"can {' '.join(words)}"]
+            if len(exact) == 1:
+                perm_matches = exact
+            if len(perm_matches) == 1:
+                perm, perm_matches = perm_matches[0][0], []
+            # No match: the check runs on what was typed and says there's no such permission.
         context.update(
             {
                 "crumbs": [("Users", reverse("access:users")), (user.get_username(), "")],
@@ -607,8 +637,15 @@ class UserDetailView(AccessPageView):
                 "events": AccessEvent.objects.filter(Q(subject=user) | Q(actor=user)).select_related(
                     "actor", "subject", "group"
                 )[:50],
-                "check": services.explain(user, perm) if perm else None,
+                "check": services.explain(user, perm) if perm and not perm_matches else None,
                 "perm": perm,
+                "perm_choices": perm_choices,
+                "perm_matches": perm_matches,
+                # "may delete user" reads better than the codename alone ("Can delete user" → "delete user").
+                "perm_action": next(
+                    (label[4:] if label.startswith("Can ") else label for code, label in perm_choices if code == perm),
+                    "",
+                ),
                 "can_revoke": not services.revoke_all_refusal(self.request.user, user),
                 "can_view_as": not view_as.refusal(self.request.user, user),
                 "can_remove_direct": not services.direct_permission_refusal(self.request.user, user),
@@ -667,7 +704,8 @@ def user_groups(request: HttpRequest, pk: int) -> HttpResponse:
             continue
         (done if changed else unchanged).append(group.name)
     where = user.get_username()
-    _report(request, done, "now include" if action == "add" else "no longer include", where, unchanged, refused)
+    verb = ("now includes", "now include") if action == "add" else ("no longer includes", "no longer include")
+    _report(request, done, verb, where, unchanged, refused)
     return redirect("access:user_detail", pk=pk)
 
 
@@ -760,7 +798,7 @@ EVENT_FAMILIES: dict[str, tuple[str, frozenset[str]]] = {
 #: The change log's columns: key → (label, order-by fields). Default ``-at``.
 EVENT_COLUMNS: dict[str, tuple[str, tuple[str, ...]]] = {
     "at": ("When", ("at", "pk")),
-    "kind": ("Change", ("kind", "-at")),
+    "kind": ("Change", ("kind_label", "-at")),  # by the label people read, not the stored key (T7-9)
     "subject": ("Account", ("subject_label", "-at")),
     "what": ("Group / permission", ("group_label", "permission", "-at")),
     "actor": ("By", ("actor_label", "-at")),
@@ -802,6 +840,15 @@ def _events_queryset(request: HttpRequest) -> Any:
         qs = qs.filter(kind__in=EVENT_FAMILIES[kind][1])
     elif kind:
         qs = qs.filter(kind=kind)
+    from django.db.models import Case, CharField, Value, When
+
+    qs = qs.annotate(
+        kind_label=Case(
+            *[When(kind=value, then=Value(str(label))) for value, label in AccessEvent.Kind.choices],
+            default="kind",
+            output_field=CharField(),
+        )
+    )
     return qs.order_by(*_ordering(request, EVENT_COLUMNS, "-at")[1])
 
 

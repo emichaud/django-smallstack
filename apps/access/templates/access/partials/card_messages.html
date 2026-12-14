@@ -1,0 +1,11 @@
+{% comment %}The outcome of an htmx change, shown inside the card that changed (where the
+person acted, which on a phone is far below the page's messages; G8-1). The same
+look as the page's messages; errors stay until closed.{% endcomment %}
+{% if messages %}<div class="messages-container card-messages">
+    {% for message in messages %}
+    <div class="message {% if message.tags %}{{ message.tags }}{% endif %}" role="alert">
+        <span class="message-text">{{ message }}</span>
+        <button type="button" class="message-close" aria-label="Close">&times;</button>
+    </div>
+    {% endfor %}
+</div>{% endif %}

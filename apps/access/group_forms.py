@@ -1,14 +1,12 @@
-"""The group form Django admin uses (G9-8): the Access pages' permission rule on
-a ModelForm over ``auth.Group``, given the ``user`` filling it in.
+"""The group form Django admin and Explorer share (G9-8): the Access pages'
+rules on a ModelForm over ``auth.Group``, given the ``user`` filling it in.
 
-Django's stock group form lets anyone with ``auth.change_group`` give a group
-any permission, so an editor could hand their own group what they don't hold.
-Here the list offers what ``user`` holds (and what the group already grants, so
-it can be read), and adding or removing a permission ``user`` doesn't hold is
-refused, as :func:`apps.access.services.set_group_permission` does (a superuser
-holds all). The name takes :func:`apps.access.services.group_name_refusal`
-(unique ignoring case, at most 150 characters, not only digits; G9-2), and a
-group declared in code keeps its name (the sync would make it again).
+- **Permissions:** the list offers what ``user`` holds (and what the group
+  already grants, so it can be read); adding or removing one ``user`` doesn't
+  hold is refused, as on the Access pages (a superuser holds all).
+- **Name:** :func:`apps.access.services.group_name_refusal` (unique ignoring
+  case, at most 150 characters, not only digits); a group declared in code
+  keeps its name (the sync would make it again).
 
 Without a ``user`` it fails closed: nothing changes."""
 
