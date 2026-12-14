@@ -31,6 +31,14 @@ Not released yet: this section takes the next version's number when it is cut. T
 - *Migration:* give the people who do this `accounts.change_user` (and the permissions their
   groups grant), or have a superuser do it.
 
+**Pending membership requests get their group's id.**
+- *Who is affected:* a project with `access.membership` approval requests still pending from v0.35.1
+  or earlier (they named their group only by name).
+- Migration `access 0010` fills in the group's id for each pending request whose group still has
+  that name. A request whose group was renamed away, or whose name another group took since, is
+  refused when someone decides it, with the reason, instead of adding the person to whichever group
+  now carries the name. Nothing to do beyond `migrate`; re-file any refused request.
+
 **Gzip.**
 - *Who is affected:* a project whose settings define their own `MIDDLEWARE` list instead of
   extending the base one.
