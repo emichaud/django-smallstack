@@ -17,6 +17,8 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.test import Client
 
+from apps.smallstack.tests.html_support import element
+
 pytestmark = pytest.mark.django_db
 
 
@@ -42,11 +44,9 @@ class _Links(HTMLParser):
             self._open = None
 
 
-def _links(html: str, start: str, end: str) -> list[tuple[str, str, bool]]:
-    i = html.index(start)
-    block = html[i : html.index(end, i)]
+def _links(html: str, tag: str, cls: str) -> list[tuple[str, str, bool]]:
     parser = _Links()
-    parser.feed(block)
+    parser.feed(element(html, tag, cls))
     return parser.links
 
 
@@ -62,8 +62,8 @@ def _page(role: str, path: str = "/smallstack/help/") -> str:
 
 
 def _check(html: str) -> list:
-    topbar = _links(html, '<nav class="topbar-nav-auto"', "</nav>")
-    sidebar = _links(html, '<aside class="sidebar"', "</aside>")
+    topbar = _links(html, "nav", "topbar-nav-auto")
+    sidebar = _links(html, "aside", "sidebar")
     assert topbar, "the topbar nav rendered no links"
     return [link for link in topbar if link not in sidebar]
 
@@ -85,7 +85,7 @@ def test_a_registered_topbar_section_is_in_the_sidebar_too(monkeypatch) -> None:
     nav.register(section="topbar", label="Staff corner", url_name="smallstack_dashboard", staff_required=True, order=1)
     for role in ("super", "user"):
         html = _page(role)
-        topbar = _links(html, '<nav class="topbar-nav-auto"', "</nav>")
+        topbar = _links(html, "nav", "topbar-nav-auto")
         assert ("/status/", "Status page", False) in topbar
         assert (("/smallstack/", "Staff corner", False) in topbar) is (role == "super")
         assert not _check(html), role

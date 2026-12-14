@@ -8,13 +8,13 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.test import Client
 
+from apps.smallstack.tests.html_support import element, has_element, start_tag
+
 pytestmark = pytest.mark.django_db
 
 
-def _hrefs(html: str, start: str) -> list[str]:
-    i = html.index(start)
-    block = html[i : html.index("</nav>", i)]
-    return re.findall(r'<a href="([^"]+)"', block)
+def _hrefs(html: str, cls: str) -> list[str]:
+    return re.findall(r'<a href="([^"]+)"', element(html, "nav", cls))
 
 
 @pytest.mark.parametrize("role", ["anon", "user", "super"])
@@ -24,8 +24,9 @@ def test_the_menu_has_the_bars_links(role) -> None:
         flags = {"is_staff": True, "is_superuser": True} if role == "super" else {}
         client.force_login(get_user_model().objects.create_user(f"c3_pub_{role}", f"{role}@x.test", "x", **flags))
     html = client.get("/").content.decode()
-    assert '<details class="topbar-menu">' in html
-    assert '<summary class="topbar-menu-toggle" aria-label="Menu">' in html
-    menu = _hrefs(html, '<nav class="topbar-menu-panel"')
-    bar = _hrefs(html, '<nav class="topbar-nav-auto"')
+    assert has_element(html, "details", "topbar-menu")
+    toggle = start_tag(html, "summary", "topbar-menu-toggle")
+    assert toggle and 'aria-label="Menu"' in toggle.group(0)
+    menu = _hrefs(html, "topbar-menu-panel")
+    bar = _hrefs(html, "topbar-nav-auto")
     assert bar and menu == bar
