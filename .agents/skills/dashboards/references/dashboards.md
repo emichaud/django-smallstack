@@ -384,8 +384,11 @@ A channel with only one end on the dashboard (published and never heard, or hear
   card dialog, `dashboard_update_card`, a layout write, a saved card's own edit) drops
   the publish it carries over instead of refusing the edit
   (`components.drop_carried_publish`); so does switching a sending pie to one of those
-  designs. A retitle or rename keeps it on every surface (the builder never sends it, and
-  that alone isn't a change). Placing a saved card stored with one, and duplicating a
+  designs. A retitle or rename keeps it: the builder (the Edit card dialog, a saved card's
+  page) has no field for it and marks its form `builder=1`, so not sending it isn't a
+  change. Over REST or MCP the options sent are what's stored: `options: {}` on a saved card
+  clears it, and an option set to `null` is removed (on a saved card and in a layout write,
+  as `dashboard_update_card` merges), never stored as null. Placing a saved card stored with one, and duplicating a
   dashboard, leave it out of the copy (`components.drop_inert_publish`). A publish the write *adds*, or a channel it changes, is refused. App defaults
   (`Defaults`) are a new write: one that ships such a publish syncs as `error` until the
   app drops it.

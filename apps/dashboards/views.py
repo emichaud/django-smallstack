@@ -2223,7 +2223,8 @@ class DashboardDuplicateMixin(_DuplicateMixin):
             # A publish a card can't send (stored before that rule) isn't copied (G1-2).
             readable = [drop_inert_publish(c) for c in readable]
             initial["layout"], changed, dropped = _layout_for(user, readable)
-            if changed or dropped or unreadable:
+            # Said on the page that offers the copy, not again when it is saved (G2-3).
+            if (changed or dropped or unreadable) and self.request.method == "GET":
                 said = []
                 if changed:
                     said.append(f"{changed} card(s) over someone else's personal metric now filter its data themselves")

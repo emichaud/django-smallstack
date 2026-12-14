@@ -52,6 +52,13 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **A dashboard with an empty row no longer jumps either.** After a card was removed, the others kept their stored rows, so the first paint showed the gap and gridstack then pulled the cards up into it (CLS 0.089 at 1280 px). The page and `{% dashboard %}` embeds now place cards in the rows gridstack packs them into (`boards.packed_rows`); the stored layout is unchanged. Main review T1-1.
 - **A duplicate shows and copies only what you can read.** Duplicating a dashboard shared with you put the whole definition of cards whose data you can't open (their filter values and channels) into the create page, and Save then failed with no message. Such cards are now left out of the copy (a message says how many), a card's publish it can't send isn't copied, and a copied layout the save refuses says why. Main review G1-1, G1-2.
 - **A saved card stored with *Send clicks to* on a single stat, gauge or table can be placed.** Placing it was refused over the stored (inert) publish; the placed copy now leaves it out. A retitle or rename in the Edit card dialog or the builder keeps it as stored, as REST and MCP do; a design change drops it. Untitled cards are named one way everywhere ("Pie chart (p1)": the arrange list, `warnings`, and the Add card and Edit card suggestions; `components.card_name`). Main review G1-3, G1-7, T2-8.
+- **Small linked-card and duplicate follow-ups.**
+  - An option set to `null` is removed rather than stored as `null`, on a saved card and in a layout write, as `dashboard_update_card` already did.
+  - `options: {}` sent to a saved card over REST or MCP clears a dead publish. Only the builder, which has no field for one, keeps it on a rename.
+  - Duplicate's "N card(s) … were left out" message is said once, on the create page, and no longer again after Save.
+  - Placing a saved card you can't read is refused in a plain sentence ("the saved card 'x' draws data you can't open, so you can't place it").
+
+  Main review G2-2, G2-3, G2-4.
 - **A card that listens and sends no longer resends what it was sent when you click its blank space.** Once narrowed, a click on its title or between its bars sent the narrowing on again, under a label made of all the card's text.
 
 ## [0.35.1] - 2026-12-06

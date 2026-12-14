@@ -630,6 +630,9 @@ def normalize_layout(raw: Any, *, owner_id: Any = None) -> tuple[list[dict[str, 
         if not isinstance(options, dict):
             problems.append(f"{where}.options: expected an object")
             options = {}
+        # An option set to null is removed, never stored as null (G2-2), as
+        # update_card's merge does.
+        options = {k: v for k, v in options.items() if v is not None}
         c["options"] = options
         problems.extend(f"{where}.options: {p}" for p in _unknown_option_problems(ct, options))
 
