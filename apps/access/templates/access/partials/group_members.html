@@ -3,12 +3,13 @@
 remove, swapped whole by htmx (views.group_members); the OOB messages ride along then.
 A directory-managed group lists its members read-only: the directory sets them at sign-in.{% endcomment %}
 <div class="card" id="group-members">
-    <div class="card-header card-header--compact list-toolbar"><h2>Members <span class="quiet">{{ members|length }}</span></h2>{% if managed.directory_role %}{% status_badge "from the directory" "info" %}{% endif %}</div>
+    <div class="card-header card-header--compact list-toolbar"><h2 tabindex="-1" data-picker-heading>Members <span class="quiet">{{ members|length }}</span></h2>{% if managed.directory_role %}{% status_badge "from the directory" "info" %}{% endif %}</div>
     <div class="card-body" style="padding: 0;">
+        {% if request.htmx %}{% include "access/partials/card_messages.html" %}{% endif %}
         {% if members %}
-        {% comment %}The list scrolls inside the card past ~9 rows (the bar and Add stay put); a filter appears past 8.{% endcomment %}
+        {% comment %}The list scrolls inside the card past ~7 member rows (the bar and Add stay put); a filter appears from 7.{% endcomment %}
         <div data-picker>
-        {% if members|length > 8 %}<div class="picker-head list-filter"><label for="filter-members" class="sr-only">Filter members</label><input id="filter-members" type="search" class="vTextField" placeholder="Filter {{ members|length }} members" data-picker-filter autocomplete="off"></div>{% endif %}
+        {% if members|length > 6 %}<div class="picker-head list-filter"><label for="filter-members" class="sr-only">Filter members</label><input id="filter-members" type="search" class="vTextField" placeholder="Filter {{ members|length }} members" data-picker-filter autocomplete="off"></div>{% endif %}
         {% if can_change %}<form hx-post="{% url 'access:group_members' group.pk %}" hx-target="#group-members" hx-swap="outerHTML"
               method="post" action="{% url 'access:group_members' group.pk %}">{% csrf_token %}
             <input type="hidden" name="action" value="remove">{% endif %}
@@ -33,7 +34,7 @@ A directory-managed group lists its members read-only: the directory sets them a
             </div>
             {% if can_change %}
             <div class="access-add-row picker-bar">
-                <label class="pick quiet"><input type="checkbox" data-picker-all> All{% if members|length > 8 %} shown{% endif %}</label>
+                <label class="pick quiet"><input type="checkbox" data-picker-all> All{% if members|length > 6 %} shown{% endif %}</label>
                 <button type="submit" class="btn-outline btn-sm" data-picker-submit disabled data-confirm="Remove the selected accounts from {{ group.name }}? They lose what it grants.">Remove <span data-picker-count>0</span></button>
             </div>
             </form>
@@ -78,4 +79,4 @@ A directory-managed group lists its members read-only: the directory sets them a
         {% endif %}
     </div>
 </div>
-{% if request.htmx %}{% include "smallstack/partials/messages.html" %}{% endif %}
+

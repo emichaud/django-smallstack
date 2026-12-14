@@ -519,8 +519,9 @@
         setTimeout(() => {
             var container = message.closest('.messages-container');
             message.remove();
+            // Keep the container (an htmx out-of-band swap targets it); emptied, :empty hides it.
             if (container && !container.querySelector('.message')) {
-                container.remove();
+                container.textContent = '';
             }
         }, 300);
     }
@@ -537,8 +538,9 @@
             });
         });
 
-        // Auto-dismiss messages after 5 seconds
-        const messages = document.querySelectorAll('.message');
+        // Auto-dismiss messages after 5 seconds; an error stays until closed
+        // (a refusal is the one a person must not miss).
+        const messages = document.querySelectorAll('.message:not(.error)');
         messages.forEach((message) => {
             setTimeout(() => {
                 if (message.parentNode) {

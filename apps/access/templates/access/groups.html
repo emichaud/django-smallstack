@@ -1,47 +1,11 @@
 {% extends "smallstack/base.html" %}
 {% load static theme_tags %}
 
-{% block title %}Groups · Access{% if can_add %}
-<dialog id="new-group" class="access-dialog" aria-labelledby="new-group-title">
-    <div class="crud-modal">
-        <div class="crud-modal-header">
-            <h3 id="new-group-title">New group</h3>
-            <button type="button" class="crud-modal-close" data-dialog-close aria-label="Close">&times;</button>
-        </div>
-        {% include "access/partials/group_create_form.html" with name="" error="" %}
-    </div>
-</dialog>
-<script src="{% static 'access/js/dialogs.js' %}" defer></script>
-{% endif %}
-{% endblock %}
-{% block breadcrumbs %}{% if can_add %}
-<dialog id="new-group" class="access-dialog" aria-labelledby="new-group-title">
-    <div class="crud-modal">
-        <div class="crud-modal-header">
-            <h3 id="new-group-title">New group</h3>
-            <button type="button" class="crud-modal-close" data-dialog-close aria-label="Close">&times;</button>
-        </div>
-        {% include "access/partials/group_create_form.html" with name="" error="" %}
-    </div>
-</dialog>
-<script src="{% static 'access/js/dialogs.js' %}" defer></script>
-{% endif %}
-{% endblock %}
+{% block title %}Groups · Access{% endblock %}
+{% block breadcrumbs %}{% endblock %}
 
 {% block page_header %}
 {% include "access/_header.html" with title="Groups" subtitle="A group is a job: the permissions it needs and the people who do it." crumbs=crumbs section="groups" %}
-{% if can_add %}
-<dialog id="new-group" class="access-dialog" aria-labelledby="new-group-title">
-    <div class="crud-modal">
-        <div class="crud-modal-header">
-            <h3 id="new-group-title">New group</h3>
-            <button type="button" class="crud-modal-close" data-dialog-close aria-label="Close">&times;</button>
-        </div>
-        {% include "access/partials/group_create_form.html" with name="" error="" %}
-    </div>
-</dialog>
-<script src="{% static 'access/js/dialogs.js' %}" defer></script>
-{% endif %}
 {% endblock %}
 
 {% block content %}

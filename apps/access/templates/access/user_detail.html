@@ -42,17 +42,24 @@
     <div class="card" id="check">
         <div class="card-body">
             <form method="get" class="access-check" action="{% url 'access:user_detail' target.pk %}#check">
-                <label for="perm" class="access-check-label">Check a permission</label>
-                <input id="perm" name="perm" value="{{ perm }}" class="vTextField" placeholder="app_label.codename, e.g. accounts.change_user" required>
+                <label for="perm" class="access-check-label">Can {{ target.get_username }}…</label>
+                <input id="perm" name="perm" value="{{ perm }}" class="vTextField" list="perm-choices" autocomplete="off"
+                       placeholder="type what they'd do: delete post, change user…"{% if not check and not perm_matches %} aria-describedby="perm-help"{% endif %} required>
+                <datalist id="perm-choices">{% for code, label in perm_choices %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</datalist>
                 <button type="submit" class="btn-primary btn-sm">Check</button>
             </form>
-            {% if check %}
+            {% if perm_matches %}
+            <div class="access-choices" role="status">
+                <p>{{ perm_matches|length }} permission{{ perm_matches|length|pluralize }} match <strong>{{ perm }}</strong>{% if perm_matches|length > 20 %}; here are the first 20, add a word to narrow it{% endif %}. Which one?</p>
+                <ul>{% for code, label in perm_matches|slice:":20" %}<li><a href="?perm={{ code|urlencode }}#check">{{ label }}</a> <code class="quiet">{{ code }}</code></li>{% endfor %}</ul>
+            </div>
+            {% elif check %}
             <div class="access-verdict{% if not check.allowed %} access-verdict--no{% endif %}" role="status">
-                <p><strong>{{ target.get_username }} {% if check.allowed %}may{% else %}may not{% endif %}</strong> <code>{{ check.perm }}</code>{% if not check.exists %} <span class="quiet">(no such permission)</span>{% endif %}</p>
+                <p><strong>{{ target.get_username }} {% if check.allowed %}may{% else %}may not{% endif %}{% if perm_action %} {{ perm_action }}{% endif %}</strong> <code>{{ check.perm }}</code>{% if not check.exists %} <span class="quiet">(no such permission)</span>{% endif %}</p>
                 <ul>{% for r in check.reasons %}<li>{{ r }}</li>{% endfor %}</ul>
             </div>
             {% else %}
-            <p class="access-note">The answer <code>user.has_perm()</code> gives every page, API route and MCP tool, with the reason.</p>
+            <p class="access-note" id="perm-help">Ask whether this person can do something, even something they can't. Type a word or two (<em>delete post</em>, <em>change user</em>) and pick from the list; the answer says which group or setting gives it, or why not, as every page, API route and AI tool will see it.</p>
             {% endif %}
         </div>
     </div>
@@ -96,6 +103,7 @@
                     <div class="picker-head">
                         <label for="pick-groups" class="sr-only">Filter groups</label>
                         <input id="pick-groups" type="search" class="vTextField" placeholder="Filter groups" data-picker-filter autocomplete="off">
+                        <label class="pick quiet"><input type="checkbox" data-picker-all> All shown</label>
                     </div>
                     <div class="picker-list scroll-frame scroll-frame--short">
                         {% for g in other_groups %}
@@ -106,7 +114,7 @@
                         <p class="access-empty" data-picker-none hidden>No group matches.</p>
                     </div>
                     <div class="access-add-row picker-bar">
-                        <span class="quiet">Directory-managed groups aren't listed: the directory sets those.</span>
+                        <span class="quiet">Directory-managed groups aren't listed: the directory sets those. Adding reloads the page, since the permissions below change with the groups.</span>
                         <button type="submit" class="btn-primary btn-sm" data-picker-submit disabled>Add to <span data-picker-count>0</span></button>
                     </div>
                 </form>

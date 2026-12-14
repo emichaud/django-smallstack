@@ -250,14 +250,16 @@ class Command(BaseCommand):
                         f"{group.name} already {'has role ' + role if role else 'is local'}; nothing changed"
                     )
                 elif role:
+                    keep = "member keeps" if n == 1 else "members keep"
                     self.stdout.write(
                         self.style.SUCCESS(
-                            f"{group.name} is directory-managed with role {role}; its {n} member(s) keep it until "
+                            f"{group.name} is directory-managed with role {role}; its {n} {keep} it until "
                             "their next directory sign-in"
                         )
                     )
                 else:
-                    self.stdout.write(self.style.SUCCESS(f"{group.name} is local again; its {n} member(s) stay"))
+                    stay = "member stays" if n == 1 else "members stay"
+                    self.stdout.write(self.style.SUCCESS(f"{group.name} is local again; its {n} {stay}"))
             elif verb == "rm":
                 name, members = group.name, group.user_set.count()
                 services.delete_group(group, actor=actor, source=source)
