@@ -979,11 +979,13 @@ class ComponentForm(_OwnedForm):
         builder = self.data.get("builder") == "1"
         had_publish = isinstance(stored, dict) and stored.get("publish") not in (None, "")
         if builder and had_publish and isinstance(stored, dict) and isinstance(options, dict):
-            from .components import sent_channel
+            from .components import sent_channel, without_defaults
 
             kind = self.cleaned_data.get("type") or self.instance.type
             inert = not sent_channel({"type": kind, "options": stored})
-            if inert and options == {k: v for k, v in stored.items() if k != "publish"}:
+            # Read alike: the type's defaults, which the builder fills in (G11-1).
+            unpublished = {k: v for k, v in stored.items() if k != "publish"}
+            if inert and without_defaults(kind, options) == without_defaults(kind, unpublished):
                 # The builder shows no field for a publish its card can't send, so it
                 # never sends one: that alone isn't a change. A design change drops it
                 # (Component.clean); a rename keeps the card as stored (G1-7). Over

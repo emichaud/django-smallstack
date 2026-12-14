@@ -43,6 +43,7 @@ from .components import (
     listened_narrow,
     sent_channel,
     source_rows_url,
+    without_defaults,
 )
 from .forms import DashboardPictureForm
 from .metrics import evaluate, group_values, may_read
@@ -505,8 +506,11 @@ def same_design(stored: dict[str, Any], posted: dict[str, Any]) -> bool:
         return None if value in (None, "", {}, []) else value
 
     # The dialog never sends a publish its card can't send (it shows no field for
-    # it): a stored one doesn't make a retitle a design change (G1-7).
+    # it): a stored one doesn't make a retitle a design change (G1-7). Nor do the
+    # type's defaults the builder fills in for options the card doesn't set (G11-1).
     stored = drop_inert_publish(stored)
+    stored = {**stored, "options": without_defaults(stored.get("type", ""), stored.get("options"))}
+    posted = {**posted, "options": without_defaults(posted.get("type", ""), posted.get("options"))}
 
     keys = ("type", "metric", *SOURCE_KEYS, "options")
     if any(norm(stored.get(k)) != norm(posted.get(k)) for k in keys if k != "agg"):

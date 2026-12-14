@@ -32,6 +32,8 @@ PIE = {"id": "p", "type": "pie", **SRC, "x": 0, "y": 0, "w": 4, "h": 3, "title":
        "options": {"dimension": "method", "publish": "verb"}}
 STAT = {"id": "s", "type": "metric", **SRC, "x": 4, "y": 0, "w": 3, "h": 2, "title": "Legacy",
         "options": {"publish": "old"}}
+TABLE = {"id": "t", "type": "table", **SRC, "x": 0, "y": 3, "w": 6, "h": 4, "title": "Legacy table",
+         "options": {"publish": "lgy", "listen": {"channel": "verb"}}}
 
 
 @pytest.fixture
@@ -44,7 +46,7 @@ def browser_page(live_server, monkeypatch):
     d = Dashboard(name="Links", slug="links-ui", layout=[PIE])
     d.save()
     # A single stat stored with a publish before the rule (as v0.35.1 saved it).
-    Dashboard.objects.filter(pk=d.pk).update(layout=[PIE, STAT])
+    Dashboard.objects.filter(pk=d.pk).update(layout=[PIE, STAT, TABLE])
     with sync_api.sync_playwright() as pw:
         browser = pw.chromium.launch()
         context = browser.new_context(viewport={"width": 1280, "height": 1000})
@@ -120,4 +122,18 @@ def test_a_legacy_stat_with_a_channel_can_be_edited_in_the_dialog(browser_page):
     quiet.settle()
     saved = _cells()["s"]
     assert saved["title"] == "Edited" and saved["options"] == {"listen": {"channel": "verb"}}
+    assert errors == []
+
+
+def test_a_retitle_of_a_legacy_table_in_the_dialog_keeps_it_as_stored(browser_page):
+    """G11-1: the builder fills a table's defaults (rows, totals), so the save
+    read as a design change and dropped the stored publish."""
+    page, quiet, errors = browser_page
+    _open_edit_card(page, quiet, "t")
+    page.fill('#cb-form [name="name"]', "Legacy table (edited)")
+    with page.expect_navigation():
+        page.click("#cb-form .cb-dialog-actions button[type=submit]")
+    quiet.settle()
+    saved = _cells()["t"]
+    assert saved["title"] == "Legacy table (edited)" and saved["options"] == TABLE["options"]
     assert errors == []
