@@ -1139,6 +1139,10 @@ body[data-topbar-nav="hidden"] .topbar-nav-auto {
     body:is([data-sidebar-state="closed"], [data-sidebar-state="disabled"], .sidebar-closed, [data-topbar-nav="always"]):not([data-topbar-nav="hidden"]) .omnibar-trigger :is(.omnibar-hint, .omnibar-kbd) {
         display: none;
     }
+    /* ...then the wordmark (the brand mark stays, and the nav and sidebar lead home). */
+    body:is([data-sidebar-state="closed"], [data-sidebar-state="disabled"], .sidebar-closed, [data-topbar-nav="always"]):not([data-topbar-nav="hidden"]) .topbar-left .site-logo {
+        display: none;
+    }
 }
 
 .sidebar-overlay {
@@ -1693,12 +1697,25 @@ body.sidebar-closed .site-footer {
     padding: 16px 24px;
     z-index: 1000;
     box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.15);
+    /* Shown 0.5s after the page's first paint: text painted at opacity 0 isn't
+       an LCP candidate, so the banner stops being the page's LCP element
+       (main-review T1-8 / PX-5). pointer-events (discrete) keeps the unseen
+       banner from taking a tap until it is half shown (G1-10). */
     animation: cookie-banner-in 0.3s ease-out 0.5s both;
 }
 
 @keyframes cookie-banner-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
+    from { opacity: 0; pointer-events: none; }
+    to { opacity: 1; pointer-events: auto; }
+}
+
+/* No fade under reduced motion: the banner appears at once, still after the
+   first paint (G1-10). */
+@media (prefers-reduced-motion: reduce) {
+    .cookie-banner {
+        animation-duration: 1ms;
+        animation-timing-function: step-end;
+    }
 }
 
 .cookie-banner-content {

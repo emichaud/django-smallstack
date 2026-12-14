@@ -34,6 +34,7 @@ from apps.smallstack.api import (
     api_schema,
 )
 from apps.smallstack.dashboard import api_widgets as api_dashboard_widgets
+from apps.smallstack.sitemaps import robots_txt, sitemap
 from apps.telemetry.api import (
     api_logger_capture,
     api_logger_config,
@@ -99,10 +100,10 @@ urlpatterns = [
     # system publishes, as Markdown links, plus the full concatenation.
     path("llms.txt", llms_txt, name="llms_txt"),
     path("llms-full.txt", llms_full_txt, name="llms_full_txt"),
-    path(
-        "robots.txt",
-        RedirectView.as_view(url=f"{settings.STATIC_URL}robots.txt", permanent=True),
-    ),
+    # robots.txt (static/robots.txt plus a Sitemap: line) and the sitemap of the
+    # public pages; SMALLSTACK_SITEMAP_ENABLED turns the sitemap off.
+    path("robots.txt", robots_txt, name="robots_txt"),
+    path("sitemap.xml", sitemap, name="sitemap"),
 ]
 
 # REST API surface — gated by SMALLSTACK_API_ENABLED. Off ⇒ no /api/* routes at all

@@ -155,7 +155,8 @@ for (const c of JSON.parse(casesJson)) {
                    dataset: {}, classList: { add: noop, remove: noop, contains: () => false, toggle: noop } };
     const document = {
         readyState: 'complete', documentElement: root, body: root,
-        addEventListener: noop, getElementById: () => null, querySelector: () => null,
+        addEventListener: noop, querySelector: () => null,
+        getElementById: (id) => (c.inputs && id in c.inputs ? c.inputs[id] : null),
         querySelectorAll: (sel) => (c.click && sel.includes('palette-swatch') ? [swatch] : []),
     };
     const window = { SMALLSTACK: c.config, matchMedia: () => ({ matches: false, addEventListener: noop }),
@@ -165,7 +166,8 @@ for (const c of JSON.parse(casesJson)) {
     new Function('window', 'document', 'localStorage', 'htmx', 'requestAnimationFrame', code)(
         window, document, localStorage, undefined, noop);
     if (c.click) swatch.onclick.call(swatch, { preventDefault: noop });
-    out.push([attrs['data-palette'], store['smallstack-palette'] || null]);
+    out.push(c.inputs ? [attrs['data-palette'], c.inputs.id_color_palette.value, c.inputs.id_theme_preference.value]
+                      : [attrs['data-palette'], store['smallstack-palette'] || null]);
 }
 process.stdout.write(JSON.stringify(out));
 """
@@ -186,7 +188,48 @@ def test_theme_js_stores_a_palette_only_when_one_is_chosen():
         (None, {"data-palette": "purple"}, chosen, None, ["orange", "orange"]),
         (None, {"data-palette": "purple"}, {}, "blue", ["blue", "blue"]),
     ]
-    payload = [{"config": cfg, "html": html, "storage": st, "click": click} for cfg, html, st, click, _ in cases]
+    assert _run_theme_js(cases) == [want for *_, want in cases]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run theme.js")
+def test_profile_form_keeps_no_palette_choice_as_none():
+    """main-review G1-6: on the profile edit page theme.js wrote the palette
+    showing (the site's) into the form's hidden color_palette input on load, so
+    saving the form unchanged stored it, and a later change of the site's
+    palette no longer reached that user. Only a pick changes the inputs."""
+    signed_in = {
+        "isAuthenticated": True,
+        "userPalette": None,
+        "userTheme": "dark",
+        "colorPalette": "purple",
+        "urls": {},
+    }
+
+    def form(palette, theme):
+        return {"id_color_palette": {"value": palette}, "id_theme_preference": {"value": theme}}
+
+    cases = [
+        # (config, <html> attrs, storage, click, inputs) -> (data-palette, palette input, theme input)
+        (signed_in, {"data-palette": "purple"}, {}, None, form("", "dark"), ["purple", "", "dark"]),
+        (
+            {**signed_in, "userPalette": "orange"},
+            {"data-palette": "orange"},
+            {},
+            None,
+            form("orange", "dark"),
+            ["orange", "orange", "dark"],
+        ),
+        (signed_in, {"data-palette": "purple"}, {"smallstack-theme": "light"}, None, form("", "dark"), ["purple", "", "dark"]),  # noqa: E501
+        (signed_in, {"data-palette": "purple"}, {}, "blue", form("", "dark"), ["blue", "blue", "dark"]),
+    ]
+    assert _run_theme_js(cases) == [want for *_, want in cases]
+
+
+def _run_theme_js(cases: list) -> list:
+    payload = [
+        {"config": c[0], "html": c[1], "storage": c[2], "click": c[3], "inputs": c[4] if len(c) == 6 else None}
+        for c in cases
+    ]
     result = subprocess.run(
         ["node", "-e", _THEME_JS_HARNESS, str(THEME_JS), json.dumps(payload)],
         capture_output=True,
@@ -194,4 +237,4 @@ def test_theme_js_stores_a_palette_only_when_one_is_chosen():
         timeout=30,
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == [want for *_, want in cases]
+    return json.loads(result.stdout)

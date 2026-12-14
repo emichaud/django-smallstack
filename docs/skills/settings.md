@@ -95,6 +95,12 @@ SMALLSTACK_COLOR_PALETTE = config("SMALLSTACK_COLOR_PALETTE", default="django")
 # Permissions-Policy header on every response (config/settings/base.py); blank sends none
 SMALLSTACK_PERMISSIONS_POLICY = config("SMALLSTACK_PERMISSIONS_POLICY", default="accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()")
 
+# /sitemap.xml of the public pages (home, status, legal, every help page, live
+# posts of public blogs) and a "Sitemap:" line in /robots.txt (which serves
+# static/robots.txt). Add your own public pages to
+# apps.smallstack.sitemaps.SITEMAPS (a dict of django.contrib.sitemaps.Sitemap classes).
+SMALLSTACK_SITEMAP_ENABLED = config("SMALLSTACK_SITEMAP_ENABLED", default=True, cast=bool)
+
 # Show/hide bundled SmallStack reference docs in /smallstack/help/
 SMALLSTACK_DOCS_ENABLED = config("SMALLSTACK_DOCS_ENABLED", default=True, cast=bool)
 
