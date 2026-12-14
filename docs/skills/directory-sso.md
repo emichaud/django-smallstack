@@ -358,6 +358,15 @@ Access pages. That is a `ValueError` at import when the clash is already
 visible, `access.E001` from `manage.py check` once everything is registered,
 a refusal on the Access page, and at sign-in a value that means two groups
 refuses the sign-in (`sign_in_or_refuse`) and grants neither (`sync_roles`).
+`access.E001` stops `migrate` before the group sync; run anyway
+(`--skip-checks`, a direct `sync_groups()`), the sync leaves a role set on the
+Access pages where it is, keeps the declared group's previous role, logs the
+clash and lists it under `role_clashes` in its summary. Settle it by making
+the page group local (or declaring another role); the next sync applies the
+declaration. A role still on a group **no longer declared** (a declaration
+renamed in a release, keeping its role) is different: the sync moves it to the
+declaration, makes the old group local, records `directory_role_set` with the
+role and staff flag it had, and lists it under `released_roles`.
 Prefer it to
 `SMALLSTACK_DIRECTORY_ROLE_MAP`: the setting rewrites a value for every
 declaration, SmallStack's own tests included, while an alias belongs to its

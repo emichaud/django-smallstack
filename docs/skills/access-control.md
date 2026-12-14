@@ -171,7 +171,9 @@ drift on the group's page. (The sync doesn't track who added what: a
 permission an administrator added by hand that the code later declares and
 then drops is removed with it.) In a test, `sync_groups()` (no arguments)
 re-runs the sync. A declared name that no longer exists in code leaves its
-group in place, marked "no longer declared". `SMALLSTACK_ACCESS_GROUPS_SYNC =
+group in place, marked "no longer declared"; if the declaration was renamed
+keeping its `directory_role`, the new one takes the role and the old group goes
+local (`released_roles` in the summary; see `directory-sso.md`). `SMALLSTACK_ACCESS_GROUPS_SYNC =
 False` turns the sync off.
 
 SmallStack ships six in `apps/smallstack/groups.py`: Access reviewer, Access

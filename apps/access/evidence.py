@@ -709,8 +709,9 @@ def build(
     previews one at a time); the cover is always derivable from the result."""
     if scope not in AccessReview.Scope.values:
         raise ValueError(f"scope must be one of {', '.join(AccessReview.Scope.values)}.")
-    if period_end < period_start:
-        raise ValueError("The period ends before it starts.")
+    problem = reviews.period_problem(period_start, period_end)
+    if problem:
+        raise ValueError(problem)
     start, end = _bounds(period_start, period_end)
     wanted = set(only) if only is not None else set(sheet_keys())
     who = generated_by.get_username() if getattr(generated_by, "pk", None) is not None else str(generated_by or "cli")
