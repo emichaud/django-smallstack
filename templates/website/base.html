@@ -7,20 +7,7 @@
 {% block topbar %}
 <header class="topbar">
     <div class="topbar-left">
-        {% comment %}Below 1180px the links don't fit beside the name and the controls (a
-        superuser's bar is about 1,100px), so they move into this Menu: a native
-        disclosure, keyboard- and screen-reader-ready without script (main-review D38).
-        On a phone it is the only way to the links.{% endcomment %}
-        <details class="topbar-menu">
-            <summary class="topbar-menu-toggle" aria-label="Menu">
-                <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
-            </summary>
-            <nav class="topbar-menu-panel" aria-label="Main navigation">
-                <ul class="topbar-menu-list">
-                    {% include "website/includes/nav_links.html" %}
-                </ul>
-            </nav>
-        </details>
+        {% include "smallstack/includes/topbar_menu.html" with links_template="website/includes/nav_links.html" %}
         <a href="{% url 'website:home' %}" class="site-logo">
             {% include "smallstack/includes/brand_wordmark.html" %}
         </a>

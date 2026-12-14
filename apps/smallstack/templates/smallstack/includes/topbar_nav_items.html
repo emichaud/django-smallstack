@@ -1,0 +1,57 @@
+{% comment %}The topbar nav's items, from the nav registry: rendered in the bar
+(topbar.html) and, with the sidebar disabled, in its Menu (topbar_menu.html).{% endcomment %}
+{% for group in nav_items %}
+{% if group.section == "topbar" or group.section == "main" and not nav_has_topbar_section %}
+    {% for item in group.items %}
+    <li class="topbar-nav-item{% if item.children %} has-submenu{% endif %}">
+        {% if item.children %}
+        <button class="topbar-nav-link{% if item.has_active_child %} active{% endif %}"
+                type="button" aria-expanded="false" aria-haspopup="true">
+            {{ item.label }}
+            <svg aria-hidden="true" class="topbar-nav-chevron" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                <path d="M7 10l5 5 5-5z"/>
+            </svg>
+        </button>
+        <ul class="topbar-submenu">
+            {% for child in item.children %}
+            <li><a href="{{ child.url }}" class="topbar-submenu-link{% if child.active %} active{% endif %}"{% if child.active %} aria-current="page"{% endif %}>{{ child.label }}</a></li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <a href="{{ item.url }}" class="topbar-nav-link{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
+        {% endif %}
+    </li>
+    {% endfor %}
+{% elif group.section == "resources" %}
+    <li class="topbar-nav-item has-submenu">
+        <button class="topbar-nav-link" type="button" aria-expanded="false" aria-haspopup="true">
+            Resources
+            <svg aria-hidden="true" class="topbar-nav-chevron" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                <path d="M7 10l5 5 5-5z"/>
+            </svg>
+        </button>
+        <ul class="topbar-submenu">
+            {% for item in group.items %}
+            <li><a href="{{ item.url }}" class="topbar-submenu-link{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
+            {% endfor %}
+        </ul>
+    </li>
+{% elif group.section == "admin" %}
+    {% if user.is_staff %}
+    <li class="topbar-nav-item has-submenu">
+        <button class="topbar-nav-link" type="button" aria-expanded="false" aria-haspopup="true">
+            Admin
+            <svg aria-hidden="true" class="topbar-nav-chevron" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                <path d="M7 10l5 5 5-5z"/>
+            </svg>
+        </button>
+        <ul class="topbar-submenu">
+            {% for item in group.items %}
+            <li><a href="{{ item.url }}" class="topbar-submenu-link{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
+            {% endfor %}
+            <li><a href="{% url 'admin:index' %}" class="topbar-submenu-link">Admin Panel</a></li>
+        </ul>
+    </li>
+    {% endif %}
+{% endif %}
+{% endfor %}

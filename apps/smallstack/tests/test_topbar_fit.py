@@ -40,7 +40,8 @@ def test_below_1280_the_topbar_nav_gives_way_to_the_sidebar_unless_it_is_disable
     hides, except when the sidebar is disabled and the topbar nav is the only nav."""
     css = THEME_CSS.read_text()
     assert re.search(r"\.sidebar \.nav-topbar-item\s*\{\s*display: none;\s*\}", css)
-    block = re.search(r"@media \(max-width: 1279px\) \{\s*(.*?)\n\}", css, re.S)
+    start = css.index("Below 1280px the topbar nav gives way to the sidebar")
+    block = re.search(r"@media \(max-width: 1279px\) \{\s*(.*?)\n\}", css[start:], re.S)
     assert block
     body = block.group(1)
     assert re.search(
@@ -76,12 +77,14 @@ def test_the_site_name_gives_way_with_an_ellipsis():
     assert ".topbar-right:has(.user-menu-toggle) > .theme-toggle" in phone.group(1)
 
 
-def test_the_public_site_moves_its_links_into_the_menu_below_1180():
-    """D38: the public header overflowed between 769 and about 1,100px (Sign Up
-    cut off at 1024) and had no links at all on a phone."""
+def test_a_bar_without_a_sidebar_moves_its_links_into_the_menu_below_1280():
+    """D38, G6-1: the public header, and the admin bar with the sidebar
+    disabled, overflowed between 769 and about 1,100-1,190px (Sign Up, or the
+    user menu with Sign out, off-screen) and had no links at all on a phone."""
     css = THEME_CSS.read_text()
-    block = re.search(r"@media \(max-width: 1179px\) \{(.*?)\n\}", css, re.S)
-    assert block, "no 1179px block"
+    start = css.index("--- Topbar Menu:")
+    block = re.search(r"@media \(max-width: 1279px\) \{(.*?)\n\}", css[start:], re.S)
+    assert block, "no 1279px block after the Topbar Menu rules"
     assert re.search(r"\.topbar-menu\s*\{\s*display: block;", block.group(1))
     assert re.search(
         r"\.topbar:has\(\.topbar-menu\) \.topbar-nav-auto\s*\{\s*display: none !important;", block.group(1)
