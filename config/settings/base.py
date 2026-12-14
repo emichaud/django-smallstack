@@ -75,6 +75,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.sitemaps",  # /sitemap.xml (apps.smallstack.sitemaps)
     # Explorer must come after django.contrib.admin (discovers admin-registered models)
     "apps.explorer",
     # Third-party apps
