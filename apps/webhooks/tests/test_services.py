@@ -62,3 +62,12 @@ def test_url_guard_enforces_allowlist():
     # (may still fail the private-IP resolve step depending on DNS, but must not
     # be rejected for the allowlist reason)
     assert ok2 or "allowlist" not in (_ or "")
+
+
+def test_an_event_pattern_with_a_trailing_newline_is_refused():
+    """'$' also matches before a final newline: "support.*\\n" was accepted as a
+    pattern that matches nothing (main review, the T2-4 class)."""
+    from apps.webhooks.services import validate_event_patterns
+
+    assert validate_event_patterns(["support.*"]) == []
+    assert validate_event_patterns(["support.*\n"])

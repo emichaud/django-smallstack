@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 #: What a directory role key may look like: the value an identity provider
 #: puts in a token claim. Entra app-role values allow no spaces; keeping to
 #: this everywhere makes one key work for every provider.
-DIRECTORY_ROLE_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+DIRECTORY_ROLE_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,100}\Z")  # \Z: "$" also matches before a final newline
 
 
 @dataclass(frozen=True)
