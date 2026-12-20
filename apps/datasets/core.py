@@ -427,9 +427,25 @@ class Dataset:
             takes_arg = False
         return fn(request) if takes_arg else fn()
 
+    def _shape(self) -> QuerySet:
+        """The dataset's queryset as built with no request, kept on its
+        definition: for what the dataset *is* (its model, the ``.values()``
+        keys it selects, its annotations and their types, its database), never
+        for rows. Every schema question used to call the dataset's function
+        again (35 calls for one number card, 169 for a 31-card dashboard page),
+        which costs seconds when the function builds a heavy query. Registration
+        is first-wins, so a definition never changes under its cache; a fresh
+        registry (a test's) makes fresh definitions. Rows always come from
+        :meth:`_queryset`, built afresh for each read."""
+        cached = getattr(self.dfn, "_shape_qs", None)
+        if cached is None:
+            cached = self._queryset()
+            self.dfn._shape_qs = cached  # type: ignore[attr-defined]
+        return cached
+
     @property
     def model(self) -> type[Model]:
-        return self._queryset().model
+        return self._shape().model
 
     # -- columns (DB-free) ---------------------------------------------------
 
@@ -486,7 +502,7 @@ class Dataset:
     def _values_keys(self) -> list[str]:
         """The model fields a ``.values(...)`` queryset selects (DB-free)."""
         try:
-            return list(getattr(self._queryset().query, "values_select", ()) or ())
+            return list(getattr(self._shape().query, "values_select", ()) or ())
         except Exception:  # noqa: BLE001 — a dataset that can't build lists what it declared
             return []
 
@@ -621,7 +637,7 @@ class Dataset:
         from django.db import models as _m
 
         try:
-            annotations = set(self._queryset().query.annotations)
+            annotations = set(self._shape().query.annotations)
         except Exception:  # noqa: BLE001
             annotations = set()
         out: dict[str, Callable[[Any], Any]] = {}
@@ -651,7 +667,7 @@ class Dataset:
         out: set[str] = set()
         annotations: dict[str, Any] = {}
         try:
-            annotations = dict(self._queryset().query.annotations)
+            annotations = dict(self._shape().query.annotations)
         except Exception:  # noqa: BLE001 — a dataset that can't build has no annotations to read
             logger.debug("Dataset %s couldn't build its queryset to read its columns", self.key, exc_info=True)
         for name in names:
@@ -929,7 +945,7 @@ class Dataset:
             "description": self.dfn.description,
             "columns": columns,
             "filters": filters,
-            "aggs": [a for a in _AGG_NAMES if a != "median" or median_supported(self._queryset().db)],
+            "aggs": [a for a in _AGG_NAMES if a != "median" or median_supported(self._shape().db)],
             # Rows carry a ``url`` key pointing at the object's page.
             "links": self.has_links(),
             # How a filter value is written: whole days, relative days, HH:MM…
@@ -1118,7 +1134,7 @@ class Dataset:
         from django.db import models as _m
 
         try:
-            annotation = self._queryset().query.annotations.get(name)
+            annotation = self._shape().query.annotations.get(name)
         except Exception:  # noqa: BLE001 — a dataset that can't build is not our problem here
             logger.debug("Dataset %s couldn't build its queryset to read %s", self.key, name, exc_info=True)
             return None
@@ -1387,7 +1403,7 @@ class Dataset:
         # The dataset's own queryset, emptied: a lookup on a computed column
         # names an annotation the bare model doesn't have (a FieldError → 500).
         try:
-            empty = self._queryset().none()
+            empty = self._shape().none()
         except Exception:  # noqa: BLE001 — a dataset that can't build: check against the model
             empty = self.model._default_manager.none()
         problems = []
