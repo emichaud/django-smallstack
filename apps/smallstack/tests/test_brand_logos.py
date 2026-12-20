@@ -64,6 +64,7 @@ def test_the_files_that_ship_match_the_palettes_that_ship():
 
 
 def _brand(settings, **overrides):
+    settings.BRAND_NAME = "SmallStack"  # the stock name, not the project's
     for name, value in overrides.items():
         setattr(settings, name, value)
     request = RequestFactory().get("/")
