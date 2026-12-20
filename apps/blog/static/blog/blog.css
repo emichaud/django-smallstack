@@ -46,6 +46,39 @@
     color: var(--primary);
 }
 
+/* Write | Preview: one control in two halves, so it reads as a switch, not a label. */
+.blog-editor-modes {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid var(--card-border);
+    border-radius: 7px;
+    background: var(--card-bg);
+}
+.blog-editor-mode,
+.blog-editor-mode:link,
+.blog-editor-mode:visited {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: var(--body-quiet-color);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    line-height: 1.3;
+    cursor: pointer;
+}
+.blog-editor-mode svg { width: 15px; height: 15px; fill: currentColor; }
+.blog-editor-mode:hover { color: var(--body-fg); }
+.blog-editor-mode:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.blog-editor-mode[aria-pressed="true"] {
+    background: var(--accent-band-bg);
+    color: var(--primary);
+}
+
 .blog-editor-spacer { flex: 1 1 auto; }
 
 .blog-editor-hint {

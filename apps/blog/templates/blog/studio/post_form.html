@@ -60,6 +60,13 @@ implementation of "publish" (the service).
           {% else %}
             <p class="studio-panel-p">A draft. Only you and staff can see it.</p>
           {% endif %}
+          {% comment %}Not live yet: its own page already opens for its author and staff, under a Draft preview banner (PostDetailView). The whole page, cover and the blog's look included, as last saved; the editor's Preview shows the text as it's typed.{% endcomment %}
+          {% if not post.is_live and post.status != "archived" and post.public_url %}
+            <p class="studio-panel-p studio-preview-page">
+              <a href="{{ post.public_url }}" target="_blank" rel="noopener">Preview the page<span class="sr-only"> (opens in a new tab)</span> <span aria-hidden="true">↗</span></a>
+              <span class="studio-help">As last saved, with its cover and the blog's look. Only you and staff can open it.</span>
+            </p>
+          {% endif %}
         {% else %}
           <p class="studio-panel-p">Save to keep a draft, or publish straight away.</p>
         {% endif %}

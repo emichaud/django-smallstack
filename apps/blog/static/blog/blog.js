@@ -1,7 +1,9 @@
 /* Markdown editor enhancement for the blog console.
  *
  * Attaches to any `textarea.blog-markdown-input` and adds a toolbar, a live
- * preview pane and a font-size control. Deliberately *additive*: the
+ * preview pane and a font-size control. The toolbar opens with a Write |
+ * Preview switch (Preview sits beside the text on a wide screen, below it on a
+ * narrow one); the choice is remembered on this device, like the text size. Deliberately *additive*: the
  * framework's generated form markup is untouched, so field validation, CSRF,
  * error rendering and the messages framework all keep working, and an upstream
  * change to object_form.html flows straight through.
@@ -16,6 +18,9 @@
 
     var FONT_SIZES = ["0.75rem", "0.85rem", "0.95rem", "1.05rem"];
     var STORE_KEY = "smallstack.blog.editorFontSize";
+    var PREVIEW_KEY = "smallstack.blog.editorPreview";
+    var PENCIL = "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z";
+    var EYE = "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z";
 
     function csrfToken(form) {
         var input = form && form.querySelector('input[name="csrfmiddlewaretoken"]');
@@ -39,6 +44,39 @@
         } catch (e) {
             /* per-viewer convenience only — never load-bearing */
         }
+    }
+
+    function readStoredPreview() {
+        try {
+            return window.localStorage.getItem(PREVIEW_KEY) === "1";
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function writeStoredPreview(on) {
+        try {
+            if (on) { window.localStorage.setItem(PREVIEW_KEY, "1"); } else { window.localStorage.removeItem(PREVIEW_KEY); }
+        } catch (e) {
+            /* per-viewer convenience only */
+        }
+    }
+
+    // One half of the Write | Preview switch: an icon and its word, pressed or not.
+    function makeMode(label, path) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "blog-editor-mode";
+        b.setAttribute("aria-pressed", "false");
+        var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("aria-hidden", "true");
+        var p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        p.setAttribute("d", path);
+        svg.appendChild(p);
+        b.appendChild(svg);
+        b.appendChild(document.createTextNode(label));
+        return b;
     }
 
     function makeButton(label, title) {
@@ -74,9 +112,19 @@
         var toolbar = document.createElement("div");
         toolbar.className = "blog-editor-toolbar";
 
-        var previewBtn = makeButton("Preview", "Toggle the rendered preview");
-        previewBtn.setAttribute("aria-pressed", "false");
-        toolbar.appendChild(previewBtn);
+        // Write | Preview: which the editor shows. Preview is the page as readers
+        // will see it, beside the text where there's room, so writing goes on.
+        var modes = document.createElement("div");
+        modes.className = "blog-editor-modes";
+        modes.setAttribute("role", "group");
+        modes.setAttribute("aria-label", "Editor view");
+        var writeBtn = makeMode("Write", PENCIL);
+        var previewBtn = makeMode("Preview", EYE);
+        writeBtn.title = "Just the text";
+        previewBtn.title = "The post as readers will see it, beside your text, updating as you type";
+        modes.appendChild(writeBtn);
+        modes.appendChild(previewBtn);
+        toolbar.appendChild(modes);
 
         var spacer = document.createElement("span");
         spacer.className = "blog-editor-spacer";
@@ -151,11 +199,16 @@
             pending = window.setTimeout(refreshPreview, 400);
         }
 
-        previewBtn.addEventListener("click", function () {
-            var on = split.classList.toggle("is-previewing");
+        function setPreview(on, remember) {
+            split.classList.toggle("is-previewing", on);
             previewBtn.setAttribute("aria-pressed", on ? "true" : "false");
+            writeBtn.setAttribute("aria-pressed", on ? "false" : "true");
+            if (remember) { writeStoredPreview(on); }
             if (on) { refreshPreview(); }
-        });
+        }
+        writeBtn.addEventListener("click", function () { setPreview(false, true); });
+        previewBtn.addEventListener("click", function () { setPreview(true, true); });
+        setPreview(!!previewUrl && readStoredPreview(), false);
 
         textarea.addEventListener("input", schedule);
     }
