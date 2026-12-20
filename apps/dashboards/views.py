@@ -1875,6 +1875,15 @@ def _owner_cell(value: Any, obj: OwnedModel) -> str:
     return "Shared" if obj.owner_id is None else str(obj.owner)
 
 
+def _periods_cell(value: Any, obj: Any) -> str:
+    """A report's periods as its column headings read ("This month so far, Last
+    month"), not the stored keys; none is the one All-time column it shows.
+    Read from the row: the table hands a JSON field over already as text."""
+    keys = getattr(obj, "periods", None)
+    keys = keys if isinstance(keys, list) else []
+    return ", ".join(period_heading(str(k)) for k in keys if k) or "All time"
+
+
 def browse_prefill(params: Any, user: Any) -> dict[str, Any]:
     """What the dataset browser hands over — ``dataset``, ``filter_tree``,
     ``agg``, ``measure`` and maybe a ``name`` — checked and kept as a metric
@@ -2448,7 +2457,8 @@ class ReportCRUDView(_OwnedCRUD):
     column_labels = {"updated_at": "Updated"}
     column_widths = {"owner": "140px"}
     link_field = "name"
-    field_transforms = {"owner": _owner_cell, "updated_at": "localtime"}
+    # Periods read as the report's column headings (the table view; REST and MCP keep the keys).
+    field_transforms = {"owner": _owner_cell, "periods": _periods_cell, "updated_at": "localtime"}
     url_base = "dashboards/reports"
     view_mixins = {Action.CREATE: [ReportDuplicateMixin], Action.DELETE: [ReportDeleteMixin]}
     displays = [ReportLibraryDisplay, TableDisplay]

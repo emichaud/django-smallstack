@@ -9,6 +9,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Fixed
+- **The Reports table reads periods as words.** Its Periods column showed the stored keys as JSON (`["mtd", "pmtd", "ytd"]`, or `[]` for a report with none); it now shows them as the report's column headings (*This month so far, Last month, This year so far*), and *All time* when there are none. A CRUD table cell whose `field_transforms` entry words its value as plain text now gives that text as its tooltip, rather than the stored form.
+
 ## [0.37.0] - 2026-12-20
 
 ### Upgrading from 0.36.2
