@@ -8,6 +8,39 @@ listed, no downstream migration is required.
 
 ---
 
+## v0.37.0 — card downloads and links, a quieter dashboard header, the wallboard
+
+The CHANGELOG's *Upgrading from 0.36.2* says the same in brief. No settings, migrations or
+`INSTALLED_APPS` changes.
+
+**The dashboard header's controls.**
+- *Who is affected:* a page of your own that includes `dashboards/includes/dashboard_controls.html`,
+  or tests that read a dashboard page's header.
+- The controls are one row: how fresh the cards are (Refresh is the ↻ icon, `#dash-refresh`; Full
+  screen the ⛶, `#dash-wall`), then **Edit layout** (`#dash-edit`) and a ⋯ menu (`<details
+  data-dash-more>`) with Settings, Saved cards (was *Cards*), Share… (`#dash-share`), Duplicate…,
+  Wall screen, Reset to default… and Archive…/Restore. A viewer gets a Duplicate button instead.
+- *Migration:* nothing for a page that includes the template. A test that looked for `>Duplicate<`
+  or `>Cards<` on an editor's dashboard page looks for `>Duplicate…<` / `>Saved cards<`.
+  `dashboards/partials/default_badge.html` takes two new optional flags (`badge_only`,
+  `reset_only`); without them it draws as before.
+
+**`options.more` on every card.**
+- *Who is affected:* a card type of your own (`register_component_type`) with an option named `more`.
+- Every card now takes `options.more = {url, label?, new_tab?}`, a link to a page at its foot,
+  checked on save (a page of this site or an http(s) address) and drawn by `render_cell`.
+- *Migration:* rename your option, or a card that sets it is refused on save.
+
+**Table header labels.**
+- *Who is affected:* a project that overrides `smallstack/crud/includes/table.html` or
+  `smallstack/crud/includes/sortable_th.html`.
+- The label is now `<span class="th-label">`, so it can shrink with its column. Resizable headers
+  (`th[data-field]`) clip what they hold, and `.col-resizer` sits inside the header's right edge.
+- *Migration:* add the class to your override's label span; without it the header still clips, it
+  just can't shorten the label.
+
+---
+
 ## v0.36.2 — dimension columns, a sitemap without the home page
 
 **`SMALLSTACK_SITEMAP_HOME`.**

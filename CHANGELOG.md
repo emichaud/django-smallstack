@@ -9,6 +9,14 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-20
+
+### Upgrading from 0.36.2
+- **A page of your own that includes `dashboards/includes/dashboard_controls.html`** gets the new one-row header: Settings, Saved cards (was *Cards*), Share…, Duplicate… and Archive… move into a ⋯ menu beside Edit layout, and Refresh is a ↻ icon. `#dash-refresh`, `#dash-edit` and `#dash-share` keep their ids. A test of yours that looks for `>Duplicate<` on a dashboard page an editor opens finds `>Duplicate…<` in the menu (a viewer still gets a Duplicate button).
+- **A card type of your own with an option named `more`** collides with the new card page link, which every card now takes as `options.more = {url, label?, new_tab?}` and checks on save. Rename your option.
+- **If you override `smallstack/crud/includes/table.html` or `sortable_th.html`**, wrap the header label in `<span class="th-label">` for it to shrink with its column. Resizable headers now clip what they hold, and the resize handle sits inside the header's right edge.
+- No settings, migrations or `INSTALLED_APPS` changes.
+
 ### Added
 - **A playlist's pace can change while it plays.** A clock picker in the player's bar, beside full screen, sets how long each dashboard stays up for this viewing only. It shows the playlist's own time (*30s*, or *8s–30s* when its dashboards differ) in grey; picking 10 seconds to 10 minutes turns it the accent colour. It restarts the current dashboard's timer, goes into the address as `?seconds=` (so a copied link keeps it) and is remembered for the tab. Nothing is saved: the playlist's times, and anyone else watching it, don't change.
 - **A dashboard goes full screen as a wallboard.** The ⛶ beside *Updated* (or the **F** key) shows the dashboard alone in the browser's full screen: no site menus, header, period bar or card menus, a strip with its name, period, last update and a clock, and the cards stretched to the screen's height. The cards refresh every minute (or at the dashboard's own refresh), the pointer hides when still, and the screen is kept awake where the browser allows (Screen Wake Lock). **Esc** leaves. For a TV, **⋯ → Wall screen** is the same view as a link, `?kiosk=1` (the playlist player's word), that needs no click; it keeps the period in its address.
@@ -4060,7 +4068,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.36.2...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/emichaud/django-smallstack/compare/v0.36.2...v0.37.0
 [0.36.2]: https://github.com/emichaud/django-smallstack/compare/v0.36.1...v0.36.2
 [0.36.1]: https://github.com/emichaud/django-smallstack/compare/v0.36.0...v0.36.1
 [0.36.0]: https://github.com/emichaud/django-smallstack/compare/v0.35.1...v0.36.0
