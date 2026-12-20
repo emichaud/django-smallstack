@@ -9,6 +9,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Fixed
+- **The dataset browser's headers no longer run into each other.** Its headers stay on one line (`browse.css`) and nothing clipped them, so a column narrower than its label (after a resize, or at the table's default widths) let the label paint over its neighbour: *REQUEST COUNT ▲* over *CREATED AT*. The label is now its own element (`.th-label`) that shortens with an ellipsis as its column narrows, the sort arrow keeps its place, and hovering a shortened label shows it in full. CRUD tables keep wrapping their headers as before. Every resizable header now clips what it holds (a word longer than its column is cut, not spilled), and the resize handle moved inside the header's edge so the clip leaves it whole.
+
 ## [0.36.2] - 2026-12-20
 
 ### Upgrading from 0.36.1
