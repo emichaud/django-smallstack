@@ -43,6 +43,37 @@ from .models import Dashboard, GoalList, Playlist
 MAX_ITEMS = 50
 MIN_SECONDS = 5
 MAX_SECONDS = 3600
+#: What the player's pace picker offers for this session (``?seconds=``), beside
+#: the playlist's own times (its first choice, labelled with them).
+PACE_CHOICES = (10, 15, 30, 60, 120, 300, 600)
+
+
+def pace_label(seconds: int) -> str:
+    """``45`` → "45s", ``120`` → "2 min", ``90`` → "1 min 30s"."""
+    minutes, rest = divmod(seconds, 60)
+    if not minutes:
+        return f"{rest}s"
+    return f"{minutes} min" + (f" {rest}s" if rest else "")
+
+
+def pace_saved(slides: list[dict[str, Any]]) -> tuple[str, Optional[int]]:
+    """The playlist's own pace, as the picker's first choice shows it:
+    ``("30s", 30)`` when every slide shows for the same time, else its range
+    (``("12s–1 min", None)``)."""
+    times = sorted({int(s["seconds"]) for s in slides if s.get("seconds")})
+    if not times:
+        return "", None
+    if len(times) == 1:
+        return pace_label(times[0]), times[0]
+    return f"{pace_label(times[0])}–{pace_label(times[-1])}", None
+
+
+def pace_choices(current: Optional[int], saved: Optional[int] = None) -> list[tuple[int, str]]:
+    """The picker's other choices: :data:`PACE_CHOICES` without the time the
+    playlist already shows every slide for (its first choice is that), and
+    with a link's own ``?seconds=`` among them when it isn't one."""
+    values = sorted({*PACE_CHOICES, *([current] if current else [])} - ({saved} - {current}))
+    return [(v, pace_label(v)) for v in values]
 _ITEM_KEYS = {"dashboard", "goals", "show", "seconds", "period"}
 #: What a goal-list slide shows: its goals now, last week, or week over week.
 GOAL_SHOWS = {"now": "Goals now", "week": "Last week", "weeks": "Week over week"}
@@ -273,6 +304,8 @@ def player_context(
         "skipped": len(playlist.items) - len(slides),
         "link_base": "" if sync_url else playlist.get_absolute_url(),
         "link_keep": kept,
+        "pace_saved": pace_saved(slides)[0],
+        "pace_choices": pace_choices(options["seconds"], pace_saved(slides)[1]),
         "prev_position": ((options["start"] - 1) % count) + 1 if count else 1,
         "next_position": ((options["start"] + 1) % count) + 1 if count else 1,
     }

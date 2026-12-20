@@ -33,6 +33,15 @@ the steps are links to ?slide=N, and the current slide is rendered here.
         <ol class="pl-steps" aria-label="Dashboards in this playlist">
             {% for s in slides %}<li><a href="{{ link_base }}?slide={{ s.position }}{{ link_keep }}" class="pl-step{% if s.position == current.position %} is-current{% elif s.position < current.position %} is-done{% endif %}" data-pl-step="{{ forloop.counter0 }}" data-seconds="{{ s.seconds }}" data-name="{{ s.name }}" data-url="{{ s.url }}" title="{{ s.name }}"{% if s.position == current.position %} aria-current="step"{% endif %}><span class="sr-only">{{ s.position }}. {{ s.name }}</span><span class="pl-step-fill" aria-hidden="true"></span></a></li>{% endfor %}
         </ol>
+        {% comment %}How long each dashboard stays up, for this viewing only: playlist.js keeps it in this tab (sessionStorage) and the address bar's ?seconds=, never in the playlist. The first choice is the playlist's own times, shown as they are (30s, or 12s–1 min); quiet while it's on, accented while another is (.is-changed).{% endcomment %}
+        <label class="pl-pace{% if options.seconds %} is-changed{% endif %}" data-pl-pace title="{% if options.seconds %}Showing each dashboard for {{ options.seconds }}s in this tab only. The playlist's own time is {{ pace_saved }}.{% else %}The playlist's own time for each dashboard. A change lasts for this tab only.{% endif %}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg>
+            <span class="sr-only">Time on each dashboard</span>
+            <select data-pl-seconds>
+                <option value="">{{ pace_saved }}</option>
+                {% for value, label in pace_choices %}<option value="{{ value }}"{% if value == options.seconds %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+        </label>
         <button type="button" class="pl-btn" data-pl="fullscreen" aria-label="Full screen" title="Full screen (f)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
         </button>

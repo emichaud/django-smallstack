@@ -2047,6 +2047,8 @@ a.pl-step:visited {
 .pl-player.is-fullscreen { padding: 1rem 1.25rem; overflow: auto; background: var(--body-bg); }
 .pl-player.is-fullscreen .pl-bar,
 body.pl-kiosk .pl-bar { top: 0; }
+body.pl-kiosk .main-container { padding-top: 0; }   /* the room kept for the top bar it doesn't have */
+body.pl-kiosk .cookie-banner { display: none; }
 body.pl-kiosk .main-content { margin-left: 0; padding-top: 0; }
 body.pl-kiosk .content-wrapper { max-width: none; padding: 1rem 1.25rem; }
 .pl-kiosk-exit { margin: 0; text-align: right; font-size: 0.76rem; }
@@ -3490,3 +3492,49 @@ body.dash-wall.is-idle * { cursor: none !important; }
 body.dash-wall.is-idle .dash-wall-exit { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .dash-wall-exit { transition: none; } }
 
+/* the player's pace: seconds per dashboard for this session (playlist_player.html),
+   a pill the height of the bar's round buttons, beside Full screen */
+.pl-pace {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: 2.1rem;
+    margin-left: auto;
+    border: 1px solid var(--card-border);
+    border-radius: 999px;
+    color: var(--body-quiet-color);
+}
+.pl-pace:hover, .pl-pace:focus-within { border-color: var(--primary); color: var(--primary); }
+/* the playlist's own times: quiet; a pace of this tab's own: the accent, so it's plain it isn't the usual */
+.pl-pace:not(.is-changed) select { color: var(--body-quiet-color); }
+.pl-pace.is-changed { border-color: var(--primary); color: var(--primary); background: var(--accent-band-bg); }
+.pl-pace.is-changed select { color: var(--primary); font-weight: 650; }
+.pl-pace svg { position: absolute; left: 0.6rem; width: 1rem; height: 1rem; fill: currentColor; pointer-events: none; }
+.pl-pace select {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 100%;
+    min-height: 0;
+    padding: 0 1.6rem 0 2rem;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--body-fg);
+    font: inherit;
+    font-size: 0.82rem;
+    font-feature-settings: "tnum";
+    cursor: pointer;
+}
+.pl-pace::after {
+    content: "";
+    position: absolute;
+    right: 0.7rem;
+    width: 0.35rem;
+    height: 0.35rem;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-25%) rotate(45deg);
+    pointer-events: none;
+}
+.pl-pace select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.pl-pace select option { color: var(--body-fg); background: var(--card-bg); }

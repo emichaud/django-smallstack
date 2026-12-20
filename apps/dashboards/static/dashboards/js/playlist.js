@@ -14,7 +14,14 @@
  *   full screen. Page-wide on the playlist page (data-keys="page"), inside
  *   the player when it's embedded;
  * - data-sync-url: the address bar follows (?slide=N&play=1|0), so a copied
- *   link opens on the same dashboard, playing or not.
+ *   link opens on the same dashboard, playing or not;
+ * - the pace picker ([data-pl-seconds]): how long each dashboard stays up,
+ *   for this viewing only. It overrides every step's time, restarts the
+ *   current one's, and is kept in this tab (sessionStorage, per playlist) and
+ *   the address bar's ?seconds=; nothing is sent to the server, so the
+ *   playlist's own times never change. A link's own ?seconds= wins over what
+ *   the tab kept. The first choice is the playlist's own times (quiet); any
+ *   other marks the picker (.is-changed).
  */
 (function () {
     "use strict";
@@ -35,6 +42,10 @@
         var nameEl = root.querySelector("[data-pl-name]");
         var prevLink = root.querySelector('[data-pl="prev"]');
         var nextLink = root.querySelector('[data-pl="next"]');
+        var paceSel = root.querySelector("[data-pl-seconds]");
+        var paceBox = root.querySelector("[data-pl-pace]");
+        var paceSaved = paceSel && paceSel.options[0] ? paceSel.options[0].textContent : "";
+        var paceKey = "smallstack-playlist-seconds:" + root.getAttribute("data-playlist");
 
         var playing = false;
         var started = false;
@@ -95,6 +106,7 @@
             var u = new URL(window.location.href);
             u.searchParams.set("slide", String(index + 1));
             u.searchParams.set("play", playing ? "1" : "0");
+            if (override) u.searchParams.set("seconds", String(override)); else u.searchParams.delete("seconds");
             history.replaceState(history.state, "", u.pathname + u.search + u.hash);
         }
         function showPlaying() {
@@ -228,6 +240,49 @@
             if (document.hidden) { resumeOnShow = playing; pause(); }
             else if (resumeOnShow) { resumeOnShow = false; play(); }
         });
+
+        // -- the pace: seconds per dashboard, for this session ------------------
+        function store(value) {
+            try {
+                if (value) sessionStorage.setItem(paceKey, String(value));
+                else sessionStorage.removeItem(paceKey);
+            } catch (e) { /* storage off: the choice lasts as long as the page */ }
+        }
+        function showPace() {
+            if (!paceSel) return;
+            var v = override ? String(override) : "";
+            if (v && !paceSel.querySelector('option[value="' + v + '"]')) {
+                var opt = document.createElement("option");
+                opt.value = v;
+                opt.textContent = v + "s";
+                paceSel.appendChild(opt);
+            }
+            paceSel.value = v;
+            // The playlist's own times read quiet; a pace of this tab's own is marked, and says so.
+            if (paceBox) {
+                paceBox.classList.toggle("is-changed", !!override);
+                paceBox.title = override
+                    ? "Showing each dashboard for " + paceSel.options[paceSel.selectedIndex].textContent
+                      + " in this tab only. The playlist's own time is " + paceSaved + "."
+                    : "The playlist's own time for each dashboard. A change lasts for this tab only.";
+            }
+        }
+        if (paceSel) {
+            if (!override) {
+                var kept = 0;
+                try { kept = parseInt(sessionStorage.getItem(paceKey), 10) || 0; } catch (e) { kept = 0; }
+                if (kept >= 5 && kept <= 3600) override = kept;
+            }
+            showPace();
+            paceSel.addEventListener("change", function () {
+                override = parseInt(paceSel.value, 10) || 0;
+                store(override);
+                showPace();
+                syncUrl();
+                if (playing) arm(duration(index));   // the new pace starts on this dashboard now
+                else remaining = 0;
+            });
+        }
 
         // -- start -------------------------------------------------------------
         showPosition(index);

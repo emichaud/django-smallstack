@@ -617,7 +617,16 @@ hand like slides, or rotated on a timer for a wall screen.
 **Link options** (the player page `…/p/<slug>/`):
 - `?slide=N` — start position, 1-based and clamped.
 - `?play=1|0` — overrides `auto_start`.
-- `?seconds=N` — this viewing only, clamped to 5–3600.
+- `?seconds=N` — this viewing only, clamped to 5–3600. The bar's pace picker
+  (`[data-pl-seconds]`) sets the same override from the player. Its first choice
+  is the playlist's own times, labelled as they are (`playlists.pace_saved`:
+  "30s", or "8s–30s" when slides differ) and drawn quiet; the rest
+  (`pace_choices`: 10s … 10 min, without the saved time, plus a link's own value)
+  mark the picker `.is-changed` (accent). It restarts the current step's timer,
+  writes `?seconds=` into the address (the player page) and keeps the choice in
+  `sessionStorage` per playlist, so a reload in the same tab keeps it; a link's
+  own `?seconds=` wins over the stored one. Nothing is sent to the server: the
+  playlist's `seconds` and its items' never change.
 - `?loop=1|0` — overrides `loop`.
 - `?kiosk=1` — no topbar, sidebar or header, for a wall screen.
 
