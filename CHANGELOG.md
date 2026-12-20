@@ -10,6 +10,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 ## [Unreleased]
 
 ### Added
+- **Help on a dashboard and its cards, shown only when there is some.** A dashboard's new *Help* (Settings, `Dashboard.about`; REST/MCP `about`) sits behind an ⓘ beside its title. A card's ⓘ, beside its menu, shows its own *About this card* (the Edit card dialog; the cell's `about`, a placement key like `title`), else its saved card's description, else its metric's. The text shows on hover or keyboard focus; no text, no ⓘ; a card its viewer can't read shows none. Embedded dashboards show the card ⓘ too. `make migrate` adds the field (`smallstack_dashboards 0016`).
 - **An app's info card can download its rows.** A widget renders its own markup, so its card on a dashboard had no table behind it and no *Download data*. A widget can now supply its rows with `DashboardWidget.get_rows()` (one dict per row, its keys the headings, told the viewer like `get_data`); its card then offers *Download data (CSV)*, and `dashboard_snapshot` carries the widget's `headline`, `detail`, `status` and rows. Widgets without it are unchanged. Card types can say when their download applies with `ComponentType.downloadable(cell, user)`. Reported from a downstream project's leaderboard widgets.
 
 ### Fixed

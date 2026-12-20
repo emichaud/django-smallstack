@@ -73,6 +73,7 @@ from .boards import (
     board_attention,
     board_cards,
     board_values,
+    card_abouts,
     card_version,
     cell_ends,
     cell_period,
@@ -678,6 +679,7 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
         saved_cards = {c.key: c for c in Component.objects.filter(key__in=placed)} if can_edit and placed else {}
         shown_on = placement_counts(set(saved_cards))
         metrics = {m.key: m for m in Metric.objects.filter(key__in=dashboard.metric_keys())} if can_edit else {}
+        abouts = card_abouts(dashboard.layout, user)  # each card's ⓘ
         # A rate has no rows of its own to download (its parts do).
         rates = set(
             Metric.objects.filter(key__in=dashboard.metric_keys(), source=SOURCE_RATE).values_list("key", flat=True)
@@ -730,6 +732,7 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
                     else "",
                     # Download data / Download rows, for anyone who can read the card.
                     **card_downloads(dashboard.slug, cell, ct, user, period, rates),
+                    "about_text": abouts.get(str(cell.get("id")), ""),
                 }
             )
         # In reading order, top row first and left to right: gridstack places each
@@ -968,6 +971,7 @@ class DashboardCardEditView(LoginRequiredMixin, View):
         else:
             values = {
                 "name": cell.get("title", ""),
+                "description": cell.get("about", ""),
                 "type": cell.get("type", ""),
                 "metric": cell.get("metric", ""),
                 "options": cell.get("options") or {},
@@ -989,6 +993,7 @@ class DashboardCardEditView(LoginRequiredMixin, View):
         kind = posted.get("type", "").strip()
         metric = posted.get("metric", "").strip()
         title = posted.get("name", "").strip()[:120]
+        about = posted.get("description", "").strip()  # the card's help text (the ⓘ), checked with the layout
         try:
             options = json.loads(posted.get("options") or "{}")
         except ValueError:
@@ -1026,6 +1031,8 @@ class DashboardCardEditView(LoginRequiredMixin, View):
                 )
         if title:
             fresh["title"] = title
+        if about:
+            fresh["about"] = about
         conflict = False
         if not problems:
             from django.db import transaction
@@ -1049,11 +1056,11 @@ class DashboardCardEditView(LoginRequiredMixin, View):
                 else:
                     fresh.update({k: current[k] for k in ("x", "y", "w", "h") if k in current})
                     if same_design(current, fresh):
-                        # Only the title changed: keep the stored design byte for byte, so a
-                        # card stored before a rule tightened can still be renamed (X2-9).
+                        # Only the title or help changed: keep the stored design byte for byte,
+                        # so a card stored before a rule tightened can still be renamed (X2-9).
                         fresh = {
-                            **{k: v for k, v in current.items() if k != "title"},
-                            **({"title": fresh["title"]} if fresh.get("title") else {}),
+                            **{k: v for k, v in current.items() if k not in ("title", "about")},
+                            **{k: fresh[k] for k in ("title", "about") if fresh.get(k)},
                         }
                     before = dashboard.layout
                     dashboard.layout = [fresh if c.get("id") == cell_id else c for c in before]
@@ -2392,6 +2399,7 @@ class DashboardCRUDView(_OwnedCRUD):
         "name",
         "slug",
         "description",
+        "about",
         "cover_image",
         "cover_alt",
         "default_period",

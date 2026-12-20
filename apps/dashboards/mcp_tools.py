@@ -854,6 +854,10 @@ def register_dashboard_tools() -> int:
                     "measure": {"type": "string", "description": "The column agg reads (not for count)."},
                     "period_field": {"type": "string", "description": "The date column the period narrows."},
                     "title": {"type": "string"},
+                    "about": {
+                        "type": "string",
+                        "description": "What the card means, shown behind an ⓘ on it (else its metric's description).",
+                    },
                     "id": {"type": "string", "description": "The card's id (default: the next free c<N>)."},
                     "options": {"type": "object"},
                     "w": {"type": "integer", "minimum": 1, "maximum": 12},
@@ -900,6 +904,7 @@ def register_dashboard_tools() -> int:
                     "w": {"type": "integer", "minimum": 1, "maximum": 12},
                     "h": {"type": "integer", "minimum": 1, "maximum": 12},
                     "title": {"type": ["string", "null"]},
+                    "about": {"type": ["string", "null"], "description": "The card's help (the ⓘ); null removes it."},
                     "use_period": {"type": ["boolean", "null"], "description": "false = ignore the dashboard period."},
                     "type": {"type": "string", "description": "A card type (list_dashboard_components)."},
                     "metric": {"type": ["string", "null"], "description": "A saved metric (one-number designs)."},

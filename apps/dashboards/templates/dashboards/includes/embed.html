@@ -2,6 +2,7 @@
 {% if embed %}{% with d=embed.dashboard %}
 <link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
 {% component_media embed.cells %}
+<script src="{% static 'dashboards/js/about-info.js' %}" defer></script>
 <section class="dash-embed" aria-labelledby="dash-embed-{{ d.slug }}">
     {% if title %}
     <header class="dash-embed-head">
@@ -12,7 +13,8 @@
     {% if embed.cells %}
     <div class="dash-embed-grid">
         {% for cell in embed.cells %}
-        <div class="dash-cell dash-cell--{{ cell.type }} dash-embed-cell" style="--x: {{ cell.x|add:1 }}; --y: {{ cell.y|add:1 }}; --w: {{ cell.w }}; --h: {{ cell.h }};"{% include "dashboards/partials/cell_links.html" with url=cell.url %}>
+        <div class="dash-cell dash-cell--{{ cell.type }} dash-embed-cell{% if cell.about_text %} has-about{% endif %}" style="--x: {{ cell.x|add:1 }}; --y: {{ cell.y|add:1 }}; --w: {{ cell.w }}; --h: {{ cell.h }};"{% include "dashboards/partials/cell_links.html" with url=cell.url %}>
+            {% if cell.about_text %}<button type="button" class="dash-cell-about" data-about="{{ cell.about_text }}" aria-label="About this card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 7h2v2h-2V7zm0 4h2v6h-2v-6zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg></button>{% endif %}
             {% if cell.html is not None %}
             <div class="dash-cell-body">{{ cell.html }}</div>
             {% else %}

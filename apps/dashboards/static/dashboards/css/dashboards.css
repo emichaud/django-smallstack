@@ -289,7 +289,8 @@ a.dash-tag.is-current:link, a.dash-tag.is-current:visited { color: var(--primary
 .dash-cell .nav-card-title,
 .dash-cell .stat-card-label,
 .dash-cell .widget-header,
-.dash-cell .dash-text > :first-child { padding-right: 2.5rem; box-sizing: border-box; }  /* the button: 1.75rem wide, 6px in */
+.dash-cell .dash-text > :first-child { padding-right: var(--dash-top-room, 2.5rem); box-sizing: border-box; }  /* the button: 1.75rem wide, 6px in */
+.dash-cell.has-about { --dash-top-room: 4.4rem; }  /* the ⓘ beside it */
 .dash-cell:hover .dash-cell-more,
 .dash-cell:focus-within .dash-cell-more,
 .dash-cell-more[aria-expanded="true"] { opacity: 1; }
@@ -3538,3 +3539,39 @@ body.dash-wall.is-idle .dash-wall-exit { opacity: 0; }
 }
 .pl-pace select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .pl-pace select option { color: var(--body-fg); background: var(--card-bg); }
+
+/* What a card means, and the dashboard's own help: an ⓘ whose text shows on hover or
+   focus (about-info.js). The card's sits left of its ⋯ and stays visible, so a reader
+   knows there's something to read; the dashboard's sits beside its title. */
+.dash-cell-about,
+.dash-about {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--body-quiet-color);
+    cursor: help;
+}
+.dash-cell-about svg, .dash-about svg { fill: currentColor; }
+.dash-cell-about:hover, .dash-cell-about:focus-visible,
+.dash-about:hover, .dash-about:focus-visible { color: var(--primary); }
+.dash-cell-about:focus-visible, .dash-about:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.dash-cell-about {
+    position: absolute;
+    top: 6px;
+    right: calc(6px + 1.75rem + 2px);
+    z-index: 3;
+    width: 1.75rem;
+    height: 1.75rem;
+}
+.dash-cell-about svg { width: 1rem; height: 1rem; }
+.dash-about { width: 1.6rem; height: 1.6rem; }
+.dash-about svg { width: 1.15rem; height: 1.15rem; }
+.dash-editing .dash-cell-about { display: none; }
+/* An embedded card has no ⋯: its ⓘ takes the corner, and the top row keeps the usual room. */
+.dash-embed-cell .dash-cell-about { right: 6px; }
+.dash-embed-cell.has-about { --dash-top-room: 2.5rem; }
+body.dash-wall .dash-cell-about { opacity: 0.6; }

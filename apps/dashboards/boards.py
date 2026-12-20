@@ -294,6 +294,8 @@ def cell_definition(cell: dict[str, Any]) -> dict[str, Any]:
     snapshot entry, so an agent can check a card's design without reading the
     whole layout (or scraping its HTML)."""
     entry: dict[str, Any] = {k: cell.get(k) for k in ("id", "type", "metric", "title", "x", "y", "w", "h")}
+    if cell.get("about"):
+        entry["about"] = cell["about"]
     entry["options"] = cell.get("options") or {}
     if cell.get("use_period") is False:
         entry["use_period"] = False
@@ -390,7 +392,7 @@ def board_values(
 #: What one card's edit may change (``update_card``). Placement moves and
 #: resizes it; the rest is its design, which a saved card's placement takes
 #: from the saved card instead.
-CARD_PLACEMENT_CHANGES = ("x", "y", "w", "h", "title", "use_period")
+CARD_PLACEMENT_CHANGES = ("x", "y", "w", "h", "title", "about", "use_period")
 CARD_CHANGES = (*CARD_PLACEMENT_CHANGES, "type", "metric", *SOURCE_KEYS, "options")
 #: What adding one card takes (``add_card``): a saved card's key, or a card of its own.
 CARD_ADD_KEYS = frozenset({*CARD_CHANGES, "component", "id"})
@@ -461,7 +463,7 @@ def update_card(dashboard: Dashboard, cell_id: str, changes: Any, user: Any = No
                     else:
                         merged[name] = option
                 cell["options"] = merged
-            elif value is None or (key in ("title", "metric", "dataset") and value == ""):
+            elif value is None or (key in ("title", "about", "metric", "dataset") and value == ""):
                 cell.pop(key, None)
             else:
                 cell[key] = value
@@ -587,10 +589,10 @@ def add_card(dashboard: Dashboard, args: dict[str, Any], user: Any) -> dict[str,
         }
         if component is not None:
             cell["component"] = component.key  # its type, metric and options come from the saved card
-            placed_keys: tuple[str, ...] = ("title", "id")
+            placed_keys: tuple[str, ...] = ("title", "about", "id")
         else:
             cell["type"] = ct.key
-            placed_keys = ("metric", *SOURCE_KEYS, "title", "options", "id")
+            placed_keys = ("metric", *SOURCE_KEYS, "title", "about", "options", "id")
         for key in placed_keys:
             if args.get(key) not in (None, ""):
                 cell[key] = args[key]
@@ -716,6 +718,36 @@ def packed_rows(cells: Any) -> dict[str, int]:
     return {cell_id: box[1] for cell_id, box in nodes}
 
 
+def card_abouts(layout: list[Any], user: Any) -> dict[str, str]:
+    """What each card means, by its id, for its ⓘ: its own ``about``, else its
+    saved card's description, else its metric's. Two queries for the layout;
+    a card *user* can't read has none (its text could say what's in it)."""
+    from .models import Component
+
+    cells = [c for c in layout if isinstance(c, dict) and c.get("id")]
+    card_keys = {c["component"] for c in cells if c.get("component")}
+    metric_keys = {c["metric"] for c in cells if isinstance(c.get("metric"), str)}
+    explained: dict[tuple[str, Any], str] = {
+        **{
+            ("component", k): d
+            for k, d in Component.objects.filter(key__in=card_keys).values_list("key", "description")
+        },
+        **{("metric", k): d for k, d in Metric.objects.filter(key__in=metric_keys).values_list("key", "description")},
+    }
+    out = {}
+    for c in cells:
+        if cell_unreadable(c, user):
+            continue
+        text = (
+            c.get("about")
+            or explained.get(("component", c.get("component")))
+            or explained.get(("metric", c.get("metric")))
+        )
+        if text:
+            out[str(c["id"])] = str(text)
+    return out
+
+
 def board_embed(
     dashboard: Dashboard, request: HttpRequest, *, period: Optional[str] = None, lazy: bool = True
 ) -> dict[str, Any]:
@@ -736,6 +768,7 @@ def board_embed(
         if isinstance(c, dict) and not (dashboard.system_key and widget_refused(c, request.user))  # as the page (T5-9)
     ]
     rows = packed_rows(shown)  # no empty rows, as on the page (T1-1)
+    abouts = card_abouts(shown, request.user)
     for cell in sorted(shown, key=lambda c: (rows.get(str(c.get("id")), 0), c.get("x", 0))):
         url = reverse("dashboards_cell", kwargs={"slug": dashboard.slug, "cell_id": cell["id"]})
         html: SafeString | None = None
@@ -752,6 +785,7 @@ def board_embed(
                 "url": f"{url}?period={period or 'all'}",
                 "html": html,
                 "ends": cell_ends(cell, request.user),  # publish / listen: linked cards (cards.js)
+                "about_text": abouts.get(str(cell["id"]), ""),  # the card's ⓘ
             }
         )
     return {
