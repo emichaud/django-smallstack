@@ -116,6 +116,10 @@ SMALLSTACK_PERMISSIONS_POLICY = config("SMALLSTACK_PERMISSIONS_POLICY", default=
 # served). Needs "django.contrib.sitemaps" in INSTALLED_APPS (check smallstack.W004).
 SMALLSTACK_SITEMAP_ENABLED = config("SMALLSTACK_SITEMAP_ENABLED", default=True, cast=bool)
 
+# List the home page in the sitemap. Set False when "/" redirects (to a dashboard, to
+# sign-in) or needs sign-in: a sitemap should list only pages an anonymous visitor can read.
+SMALLSTACK_SITEMAP_HOME = config("SMALLSTACK_SITEMAP_HOME", default=True, cast=bool)
+
 # Show/hide bundled SmallStack reference docs in /smallstack/help/
 SMALLSTACK_DOCS_ENABLED = config("SMALLSTACK_DOCS_ENABLED", default=True, cast=bool)
 

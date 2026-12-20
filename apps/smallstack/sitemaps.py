@@ -1,9 +1,10 @@
 """``/sitemap.xml``: the pages an anonymous visitor can read, and ``/robots.txt``.
 
-The home page, the status page, the legal pages, every help page and the live
-posts of public blogs. Off with ``SMALLSTACK_SITEMAP_ENABLED = False`` (then
-``/sitemap.xml`` is a 404 and robots.txt has no ``Sitemap:`` line). A project
-adds its own public pages by extending ``SITEMAPS`` (see docs/skills/settings.md).
+The home page (unless ``SMALLSTACK_SITEMAP_HOME = False``), the status page,
+the legal pages, every help page and the live posts of public blogs. Off with
+``SMALLSTACK_SITEMAP_ENABLED = False`` (then ``/sitemap.xml`` is a 404 and
+robots.txt has no ``Sitemap:`` line). A project adds its own public pages by
+extending ``SITEMAPS`` (see docs/skills/settings.md).
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ class PublicPagesSitemap(Sitemap):
 
     def items(self) -> list[str]:
         candidates = [
-            ("website:home", True),
+            ("website:home", getattr(settings, "SMALLSTACK_SITEMAP_HOME", True)),
             ("public_status", _public_status_enabled()),
             ("privacy_policy", _legal_page_exists("privacy-policy")),
             ("terms_of_service", _legal_page_exists("terms-of-service")),

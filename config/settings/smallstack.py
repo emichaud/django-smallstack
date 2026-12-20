@@ -96,6 +96,9 @@ SMALLSTACK_DOCS_ENABLED = config("SMALLSTACK_DOCS_ENABLED", default=True, cast=b
 # /sitemap.xml of the public pages (home, status, legal, help, public blog
 # posts) and a Sitemap: line in /robots.txt. False: no sitemap, no line.
 SMALLSTACK_SITEMAP_ENABLED = config("SMALLSTACK_SITEMAP_ENABLED", default=True, cast=bool)
+# List the home page (website:home) in the sitemap. False when "/" redirects or
+# needs sign-in, so the sitemap lists only pages an anonymous visitor can read.
+SMALLSTACK_SITEMAP_HOME = config("SMALLSTACK_SITEMAP_HOME", default=True, cast=bool)
 # Where a bundled doc's link to a repo file that isn't a help page (e.g.
 # docs/skills/*.md) points: this URL + the file's path in the repo. Blank
 # renders such links as plain text. Forks can point it at their own repo.

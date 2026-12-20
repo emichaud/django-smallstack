@@ -50,8 +50,10 @@ def posts():
     return made
 
 
-def test_the_sitemap_lists_the_public_pages(posts) -> None:
+def test_the_sitemap_lists_the_public_pages(settings, posts) -> None:
     from apps.help.utils import _resolve_help_url, get_all_sections
+
+    settings.SMALLSTACK_SITEMAP_HOME = True
 
     locs = _locs(_client().get("/sitemap.xml"))
     paths = {re.sub(r"^https?://localhost", "", loc) for loc in locs}
@@ -69,7 +71,16 @@ def test_every_sitemap_url_answers_an_anonymous_visitor(posts) -> None:
     client = _client()
     for loc in _locs(client.get("/sitemap.xml")):
         path = re.sub(r"^https?://localhost", "", loc)
-        assert client.get(path).status_code == 200, path
+        status = client.get(path).status_code
+        if path == "/" and status != 200:
+            pytest.fail(f"/ answers {status}: set SMALLSTACK_SITEMAP_HOME = False when the home page isn't public")
+        assert status == 200, path
+
+
+def test_the_home_page_can_leave_the_sitemap(settings) -> None:
+    settings.SMALLSTACK_SITEMAP_HOME = False
+    paths = _paths(_client())
+    assert "/" not in paths and "/status/" in paths
 
 
 def test_robots_txt_points_to_the_sitemap() -> None:
