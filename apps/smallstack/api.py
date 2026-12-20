@@ -781,7 +781,7 @@ def _compute_aggregations(request: HttpRequest, qs, crud_config) -> tuple[dict, 
     if count_by:
         if count_by not in filter_fields:
             return {}, _error(f"count_by field '{count_by}' not in filter_fields", 400)
-        rows = qs.values(count_by).annotate(_count=Count("id")).order_by(count_by)
+        rows = qs.values(count_by).annotate(_count=Count("pk")).order_by(count_by)  # any key name
         extra["counts"] = {
             str(row[count_by]).lower() if isinstance(row[count_by], bool) else str(row[count_by]): row["_count"]
             for row in rows

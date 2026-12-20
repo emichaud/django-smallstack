@@ -9,6 +9,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Fixed
+- **Counting rows works on a model whose key isn't `id`.** Count metrics, a dataset's auto buckets and the REST API's `?count_by=` counted `Count("id")`, so over a model keyed on anything else (`game_id`, Django's `Session`) every one raised `FieldError: Cannot resolve keyword 'id'`. They count the primary key (`pk`) now. A project that worked around it by summing a column of 1s can go back to a plain count. Reported from a downstream project.
+
 ## [0.36.2] - 2026-12-20
 
 ### Upgrading from 0.36.1
