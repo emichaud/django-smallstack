@@ -159,7 +159,7 @@ def _dashboard(user: Any, slug: Any) -> Any:
 
 
 def _snapshot(args: dict[str, Any]) -> dict[str, Any]:
-    from .boards import board_values, board_warnings
+    from .boards import board_links, board_values, board_warnings
     from .metrics import request_for
     from .periods import period_problem
 
@@ -178,6 +178,7 @@ def _snapshot(args: dict[str, Any]) -> dict[str, Any]:
         "url": dashboard.get_absolute_url(),
         "period": period,
         "cells": board_values(dashboard, request_for(user), period),
+        **board_links(dashboard, user),
         **board_warnings(dashboard, user),
     }
 
@@ -798,7 +799,9 @@ def register_dashboard_tools() -> int:
             "placement, type, title, options and source (metric, or an inline card's dataset, filter_tree, agg, "
             "measure, period_field), and what it shows: result (a one-number card), groups (a split or a chart "
             "by a column: label, value, display), series (a trend's buckets), columns + rows + total (a table's "
-            "first page), events (a calendar card's window), goals, markdown; or restricted / error. Optional "
+            "first page), events (a calendar card's window), goals, markdown; or restricted / error. links: one "
+            "entry per linked-card channel, its senders (cell id, name, the column a click filters) and "
+            "listeners (cell id, name, map); warnings: a channel with one end. Optional "
             "period (default: the dashboard's own).",
             {
                 "type": obj,
@@ -827,7 +830,9 @@ def register_dashboard_tools() -> int:
             'widget: {"widget": "<key>"}); a card with its own source formats itself through options.style '
             "({format, unit}) and options.thresholds. Link cards so a click on one narrows others: "
             'options.publish: "<channel>" on the clicked card, options.listen: {"channel": "<channel>"} on the '
-            "others (list_dashboard_components: shared_options). Any card may link to a page at its foot: "
+            "others (list_dashboard_components: shared_options); name the channel after the column the sender "
+            'splits by ("method" for a pie by method), and dashboard_snapshot\'s links list who is wired to whom. '
+            "Any card may link to a page at its foot: "
             'options.more: {"url": "/…" or "https://…", "label"?: "More", "new_tab"?: true}. '
             "An option the type doesn't take is refused; a "
             "channel with only one end comes back in warnings.",

@@ -956,11 +956,13 @@ def sent_column(cell: dict[str, Any], ct: Optional[ComponentType], source: Optio
 
 def channel_directory(cards: Iterable[tuple[str, dict[str, Any], bool]]) -> list[dict[str, Any]]:
     """Every channel the given cards use, for the builder's suggestions and its
-    checks: ``[{"channel", "senders": [{"name", "column", "here", "also"?}],
-    "listeners": [{"name", "here"}]}]``. *cards* are ``(name, cell, here)``,
-    *here* for a card on the dashboard being edited; the same card named twice
+    checks: ``[{"channel", "senders": [{"name", "column", "here", "id"?, "also"?}],
+    "listeners": [{"name", "here", "id"?, "map"?}]}]``. *cards* are ``(name, cell, here)``,
+    *here* for a card on the dashboard being edited (``id``: its cell id there);
+    the same card named twice
     (a saved card and its placements) is listed once, here winning. A sender is
-    a card that can send (:func:`sent_channel`). ``also``: the columns a card
+    a card that can send (:func:`sent_channel`). ``map``: a listener's column
+    match, as stored. ``also``: the columns a card
     that listens and sends passes on besides its own, the slice it was sent
     (its senders' columns, after its map), so a card listening to it can be
     checked against all of them (T2-3)."""
@@ -973,24 +975,29 @@ def channel_directory(cards: Iterable[tuple[str, dict[str, Any], bool]]) -> list
     # Per channel, its senders: (row, the channel it listens to, its map).
     feeds: dict[str, list[tuple[dict[str, Any], str, dict[str, Any]]]] = {}
 
-    def note(channel: str, end: str, name: str, column: str, here: bool) -> dict[str, Any]:
+    def note(channel: str, end: str, name: str, column: str, cell: dict[str, Any], here: bool) -> dict[str, Any]:
         rows = found.setdefault(channel, {"senders": {}, "listeners": {}})[end]
         extra = {"column": column} if end == "senders" else {}
         row = rows.setdefault((name, column), {"name": name, "here": here, **extra})
         row["here"] = row["here"] or here
+        if here and cell_key(cell) is not None:
+            row["id"] = str(cell_key(cell))
         return row
 
     for name, cell, here in cards:
         publish, heard = sent_channel(cell), heard_channel(cell)
+        mapping = ((cell.get("options") or {}).get("listen") or {}).get("map") if heard else None
+        mapping = mapping if isinstance(mapping, dict) else {}
         if publish:
             ct = get_component_type(str(cell.get("type", "")))
             source = cell_source(cell, metrics=metrics) if ct is not None and ct.needs_metric else None
-            row = note(publish, "senders", name, sent_column(cell, ct, source), here)
+            row = note(publish, "senders", name, sent_column(cell, ct, source), cell, here)
             if heard:
-                mapping = ((cell.get("options") or {}).get("listen") or {}).get("map")
-                feeds.setdefault(publish, []).append((row, heard, mapping if isinstance(mapping, dict) else {}))
+                feeds.setdefault(publish, []).append((row, heard, mapping))
         if heard:
-            note(heard, "listeners", name, "", here)
+            row = note(heard, "listeners", name, "", cell, here)
+            if mapping:
+                row["map"] = mapping
 
     def passed_on(channel: str, seen: frozenset[str]) -> set[str]:
         """Every column a click on *channel* can carry: its senders' own, and
@@ -1017,6 +1024,49 @@ def channel_directory(cards: Iterable[tuple[str, dict[str, Any], bool]]) -> list
         {"channel": ch, "senders": ordered(ends["senders"]), "listeners": ordered(ends["listeners"])}
         for ch, ends in sorted(found.items())
     ]
+
+
+def channel_name(text: str) -> str:
+    """*text* (a column name) as a channel name :data:`CHANNEL_RE` takes, or "":
+    what *Send clicks to* starts from, so a pie split by ``method`` sends on
+    ``method`` and a listener over the same data needs no column match."""
+    name = re.sub(r"[^a-z0-9_-]+", "-", str(text).lower()).strip("-_")[:40].strip("-_")
+    return name if CHANNEL_RE.match(name) else ""
+
+
+def idle_senders(layout: Any, *, shown: Optional[set[str]] = None, skip: str = "") -> list[dict[str, Any]]:
+    """The cards on a dashboard that could send their clicks but don't yet:
+    ``[{"id", "name", "column", "channel"}]``, *channel* the name sending would
+    take (:func:`channel_name` of its column, made unique among the channels
+    already on the dashboard). What *Listen to* offers to switch on: picking one
+    sets the sender's ``publish`` too. A saved card's placement is left out (its
+    options are the saved card's, edited there), and so is *skip* (the card
+    being edited) and any card not in *shown* (the ids a reader may read)."""
+    from .models import Metric
+
+    cells = [c for c in layout or [] if isinstance(c, dict)]
+    taken = {ch for c in cells for ch in (sent_channel(c), heard_channel(c)) if ch}
+    keys = {c.get("metric") for c in cells if isinstance(c.get("metric"), str) and c.get("metric")}
+    metrics = {m.key: m for m in Metric.objects.filter(key__in=keys)} if keys else {}
+    out = []
+    for cell in cells:
+        cell_id = cell_key(cell)
+        if cell_id is None or str(cell_id) == skip or cell.get("component") or sent_channel(cell):
+            continue
+        if shown is not None and str(cell_id) not in shown:
+            continue
+        ct = get_component_type(str(cell.get("type", "")))
+        if ct is None or not can_publish(ct):
+            continue
+        source = cell_source(cell, metrics=metrics) if ct.needs_metric else None
+        column = sent_column(cell, ct, source)
+        base = channel_name(column) or "clicks"
+        channel, n = base, 2
+        while channel in taken:
+            channel, n = f"{base[:37]}-{n}", n + 1
+        taken.add(channel)
+        out.append({"id": str(cell_id), "name": card_name(cell), "column": column, "channel": channel})
+    return out
 
 
 def link_problems(ct: ComponentType, options: dict[str, Any], source: Optional["Metric"]) -> list[str]:

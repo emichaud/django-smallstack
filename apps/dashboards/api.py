@@ -53,6 +53,7 @@ from apps.smallstack.api import authenticate_api_request
 from .boards import (
     CARD_ADD_KEYS,
     add_card,
+    board_links,
     board_values,
     board_warnings,
     clear_picture,
@@ -325,6 +326,7 @@ class BoardValuesApiView(_ApiView):
                 "period": period,
                 "url": dashboard.get_absolute_url(),
                 "cells": board_values(dashboard, request, period),
+                **board_links(dashboard, request.user),
                 **board_warnings(dashboard, request.user),
             }
         )

@@ -356,6 +356,14 @@ in it, instead of opening the rows window; a card with
 `options.listen: {"channel": "<name>", "map"?: {"their_column": "my_column"}}`
 redraws narrowed to whatever arrives, with a "Showing POST ✕" chip that clears it.
 
+**Name a channel after the column the sender splits by** (`"method"` for a pie by
+method): the builder starts from that name (`components.channel_name`), and a listener
+over the same data then needs no `map`. Channels reach only the cards on the same page,
+so a name never needs the dashboard in it, and two senders may share one (the last click
+wins). `dashboard_snapshot` and `GET dashboards/api/boards/<slug>/values/` carry `links`
+(`boards.board_links`): per channel, its senders (`id`, `name`, `column`, `also`?) and
+listeners (`id`, `name`, `map`?), so an agent reads back who is wired to whom.
+
 A channel with only one end on the dashboard (published and never heard, or heard and never published) is saved, and named in `warnings` on `dashboard_add_card`, `dashboard_update_card`, `dashboard_snapshot` and `GET dashboards/api/boards/<slug>/values/`: a typo in a channel name otherwise breaks the click with no sign. The warnings name only cards the caller may read (`boards.board_warnings`): a card whose data they can't open still counts as an end, but its title and channel aren't said.
 
 ```json
@@ -415,6 +423,21 @@ A channel with only one end on the dashboard (published and never heard, or hear
   dashboard, leave it out of the copy (`components.drop_inert_publish`). A publish the write *adds*, or a channel it changes, is refused. App defaults
   (`Defaults`) are a new write: one that ships such a publish syncs as `error` until the
   app drops it.
+- **People pick cards, not names.** *Send clicks to other cards* is a switch; on, its
+  name starts from the column a click filters (the split, else the period column; a
+  calendar's `date`), made unique on the dashboard. *Narrowed by clicks on* (the Edit card
+  dialog, the builder, Add card) is a list of the cards that send, by name and column;
+  then the cards here that could send but don't yet (`components.idle_senders`: a
+  grouping or trend card of this dashboard's own, not a saved card's placement), and
+  picking one switches its sending on as the card is saved (the page PATCHes
+  `…/cells/<id>/` with `options.publish`); then *Other channel name…*, a typed name.
+  *Match a different column…* stays folded until a match is stored or needed: the
+  sender filters a column this card's data doesn't have, and then it opens on that
+  column, asking for this card's.
+- **While arranging, every link shows.** Each card carries a badge: `← method` for
+  the channel it listens to, `status →` for the one it sends on. A *Linked cards* panel
+  in the edit band lists each channel as senders → listeners (with any `map`). Hovering
+  or focusing a badge or a panel chip outlines every card on that channel.
 - **The builder suggests and checks names.** Its data carries `channels`
   (`components.channel_directory` over the dashboards and saved cards the person can
   read; each card named by `components.card_name`: its title, a saved card's name, or
@@ -422,8 +445,9 @@ A channel with only one end on the dashboard (published and never heard, or hear
   channel's senders, with the column each sends
   (`components.sent_column`: a calendar's `date`, a grouping card's `dimension`, else
   its period column) plus, for a card that listens and sends, `also`: the columns it
-  passes on from what it was sent (after its `map`), and its listeners. The Listen and
-  Send fields suggest them, say who's at the other end or that no card is, offer the
+  passes on from what it was sent (after its `map`), and its listeners (each row with its
+  cell `id` when it's on the dashboard being edited, and a listener's `map`), and
+  `idle_senders`. The fields suggest them, say who's at the other end or that no card is, offer the
   sender's columns for *Match their column* (the choices for *…to this card's column*
   are the filters of its data), and flag a match with only one half, or a sent column
   (a chained one too) this card's data can't filter. The builder keeps a `publish` only

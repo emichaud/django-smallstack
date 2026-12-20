@@ -211,7 +211,7 @@ def test_the_edit_card_dialog_knows_this_dashboards_channels(client, staff):
     data = json.loads(html.split('id="cb-data" type="application/json">')[1].split("</script>")[0])
     assert data["on_dashboard"] is True
     verb = next(c for c in data["channels"] if c["channel"] == "verb")
-    assert verb["senders"] == [{"name": "By method", "here": True, "column": "method"}]
+    assert verb["senders"] == [{"name": "By method", "here": True, "column": "method", "id": "by"}]
     assert verb["listeners"] == []  # the card being edited isn't listed as its own listener
 
 
@@ -247,3 +247,123 @@ def test_a_gap_between_cards_the_reader_cant_see_isnt_named():
     ]
     assert link_gaps(layout, shown={"b"}) == []  # x's only end is hidden; y has both ends
     assert [g["names"] for g in link_gaps(layout)] == [["Hidden"]]
+
+
+# -- picking cards, not names: idle senders, the Links panel, links for agents ----------------------
+
+
+def test_a_channel_name_starts_from_the_column_a_click_filters():
+    from apps.dashboards.components import channel_name
+
+    assert channel_name("method") == "method"
+    assert channel_name("Status Code") == "status-code"
+    assert channel_name("__x__") == "x"
+    assert channel_name("") == "" and channel_name("!!!") == ""
+
+
+def test_idle_senders_are_the_cards_here_that_could_send_but_dont():
+    from apps.dashboards.components import idle_senders
+
+    layout = [
+        {"id": "by", "type": "pie", **SRC, "options": {"dimension": "method", "publish": "method"}},
+        {"id": "st", "type": "bars", **SRC, "title": "Statuses", "options": {"dimension": "status_code"}},
+        {"id": "again", "type": "pie", **SRC, "title": "Methods again", "options": {"dimension": "method"}},
+        {"id": "n", "type": "metric", **SRC, "options": {}},  # a single stat has nothing to send
+        {"id": "saved", "component": "some-card"},  # its options are the saved card's
+        {"id": "me", "type": "trend", **SRC, "options": {}},
+    ]
+    found = idle_senders(layout, skip="me")
+    assert [(c["id"], c["column"], c["channel"]) for c in found] == [
+        ("st", "status_code", "status_code"),
+        ("again", "method", "method-2"),  # "method" is taken: a new name, not a second sender on it
+    ]
+    assert found[0]["name"] == "Statuses"
+    assert idle_senders(layout, shown={"by", "n"}) == []  # only cards the reader may read
+
+
+def test_the_edit_card_dialog_offers_the_cards_that_could_send(client, staff):
+    _board(
+        {"id": "st", "type": "bars", **SRC, "x": 0, "y": 0, "w": 4, "h": 3, "title": "Statuses",
+         "options": {"dimension": "status_code"}},
+        {"id": "n", "type": "metric", **SRC, "x": 4, "y": 0, "w": 3, "h": 2, "options": {}},
+        {"id": "t", "type": "trend", **SRC, "x": 7, "y": 0, "w": 3, "h": 2, "options": {}},
+    )
+    html = client.get("/smallstack/dashboards/d/linked/cards/t/edit/").content.decode()
+    data = json.loads(html.split('id="cb-data" type="application/json">')[1].split("</script>")[0])
+    assert [c["id"] for c in data["idle_senders"]] == ["st"]  # not the trend being edited
+    page = client.get("/smallstack/dashboards/d/linked/").content.decode()
+    editor = json.loads(page.split('id="dash-editor-data" type="application/json">')[1].split("</script>")[0])
+    assert {c["id"] for c in editor["idle_senders"]} == {"st", "t"}
+
+
+def test_picking_a_card_that_could_send_switches_it_on_through_the_page(client, staff):
+    """The dialogs switch a sender on with the page's session: PATCH …/cells/<id>/ with
+    the CSRF token, merging options.publish into the card and nothing else."""
+    from django.test import Client
+
+    browser = Client(enforce_csrf_checks=True)
+    browser.force_login(staff)
+    _board({"id": "st", "type": "bars", **SRC, "title": "Statuses", "options": {"dimension": "status_code"}})
+    page = browser.get("/smallstack/dashboards/d/linked/")
+    url = page.content.decode().split('data-card-api-url="')[1].split('"')[0].replace("CELL", "st")
+    resp = browser.patch(
+        url,
+        json.dumps({"options": {"publish": "status_code"}}),
+        content_type="application/json",
+        headers={"x-csrftoken": page.cookies["csrftoken"].value},
+    )
+    assert resp.status_code == 200, resp.content
+    cell = Dashboard.objects.get(slug="linked").cell("st")
+    assert cell["options"] == {"dimension": "status_code", "publish": "status_code"}
+
+
+def _links_board():
+    return _board(
+        {"id": "by", "type": "pie", **SRC, "x": 0, "y": 0, "w": 4, "h": 3, "title": "By method",
+         "options": {"dimension": "method", "publish": "method"}},
+        {"id": "n", "type": "metric", **SRC, "x": 4, "y": 0, "w": 3, "h": 2, "title": "Total",
+         "options": {"listen": {"channel": "method", "map": {"method": "method"}}}},
+        {"id": "st", "type": "bars", **SRC, "x": 7, "y": 0, "w": 4, "h": 3, "title": "Statuses",
+         "options": {"dimension": "status_code", "listen": {"channel": "method"}, "publish": "status"}},
+        {"id": "rows", "type": "table", **SRC, "x": 0, "y": 3, "w": 8, "h": 4, "title": "Rows",
+         "options": {"listen": {"channel": "status"}}},
+    )
+
+
+def test_an_agent_reads_back_who_is_linked_to_whom(staff):
+    from apps.dashboards.boards import board_links
+    from apps.dashboards.tests.test_dashboards import _call
+
+    _links_board()
+    snap = _call("dashboard_snapshot", {"dashboard": "linked"}, staff)
+    by = {link["channel"]: link for link in snap["links"]}
+    assert by["method"]["senders"] == [{"name": "By method", "column": "method", "id": "by"}]
+    assert by["method"]["listeners"] == [
+        {"name": "Statuses", "id": "st"},
+        {"name": "Total", "id": "n", "map": {"method": "method"}},
+    ]
+    assert by["status"]["senders"] == [{"name": "Statuses", "column": "status_code", "id": "st", "also": ["method"]}]
+    assert by["status"]["listeners"] == [{"name": "Rows", "id": "rows"}]
+    assert "warnings" not in snap
+    # Nothing linked: no links key at all.
+    assert board_links(Dashboard(name="E", slug="e", layout=[]), staff) == {}
+
+
+def test_the_rest_read_carries_the_links_and_hides_unreadable_cards(client, staff):
+    _links_board()
+    got = client.get("/smallstack/dashboards/api/boards/linked/values/").json()
+    assert {link["channel"] for link in got["links"]} == {"method", "status"}
+    reader = get_user_model().objects.create_user("lk-reader2", password="x")
+    Dashboard.objects.filter(slug="linked").update(shared_with_everyone=True)
+    client.force_login(reader)
+    got = client.get("/smallstack/dashboards/api/boards/linked/values/").json()
+    assert "links" not in got  # DS_STAFF cards: a reader isn't told what they send
+
+
+def test_arranging_shows_each_cards_links_and_the_links_panel(client, staff):
+    _links_board()
+    page = client.get("/smallstack/dashboards/d/linked/").content.decode()
+    assert 'class="dash-links-panel"' in page and "Linked cards (2)" in page
+    assert 'data-link-channel="method" title="Clicks here are sent on “method”"' in page
+    assert 'data-link-channel="status" title="Narrowed by clicks on “status”"' in page
+    assert "Total (method as method)" in page

@@ -1270,6 +1270,34 @@ a.ix-metric-main:hover .ix-metric-name { text-decoration: underline; }
 .dash-edit-band p { margin: 0; flex: 1; font-size: 0.85rem; color: var(--body-quiet-color); }
 /* A linked card whose channel has nothing at the other end: a click that does nothing. */
 .dash-link-gaps { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.85rem; color: var(--warning-fg); }
+.dash-link-fields .dash-check { display: flex; align-items: center; gap: 0.4rem; }
+.dash-link-fields select + input, .dash-link-fields .dash-check + input { margin-top: 0.35rem; }
+/* The Links panel: each channel, its senders → its listeners. */
+.dash-links-panel { margin-top: 0.4rem; font-size: 0.85rem; color: var(--body-quiet-color); }
+.dash-links-panel summary { cursor: pointer; color: var(--body-fg); font-weight: 500; width: fit-content; }
+.dash-links-panel ul { margin: 0.35rem 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.3rem; }
+.dash-link-chip,
+.dash-link-badge {
+    display: inline-block;
+    padding: 0 0.45rem;
+    border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--card-border));
+    border-radius: 999px;
+    color: var(--body-fg);
+    background: var(--card-bg);
+    font-size: 0.75rem;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+.dash-link-chip { margin-right: 0.35rem; }
+/* On each card while arranging: ← the channel it listens to, the one it sends on →. */
+.dash-cell-linkbadges { display: none; gap: 4px; position: absolute; left: 8px; bottom: 6px; z-index: 3; flex-wrap: wrap; max-width: calc(100% - 16px); }
+.dash-editing .dash-cell-linkbadges { display: inline-flex; }
+.dash-link-badge { cursor: help; }
+.dash-link-badge--sends { background: color-mix(in srgb, var(--primary) 18%, var(--card-bg)); }
+.dash-link-badge:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+/* Hovering a badge or a panel chip: the cards on that channel, outlined. */
+.dash-editing .dash-cell.is-link-lit { border-style: solid; border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 35%, transparent); }
+.dash-link-chip.is-link-lit, .dash-link-badge.is-link-lit { border-color: var(--primary); }
 .dash-edit-band strong { color: var(--body-fg); }
 .dash-editing-page .dash-edit-band { display: flex; }
 .dash-edit-band .dash-edit-bar { display: inline-flex; }
@@ -3296,6 +3324,26 @@ a.cc-name::after { content: ""; position: absolute; inset: 0; }
 /* What a channel name reaches, under its field; a name nothing answers is a warning. */
 .cb-link-status { margin-top: 0.3rem; }
 .cb-link-status.is-warning { color: var(--warning-fg); }
+/* Send clicks: the switch beside its label, the name under the help. */
+.cb-link-send { display: grid; grid-template-columns: auto 1fr; column-gap: 0.5rem; align-items: center; }
+.cb-link-send > label { grid-column: 2; grid-row: 1; margin: 0; }
+.cb-link-send > input[type="checkbox"] { grid-column: 1; grid-row: 1; margin: 0; }
+.cb-link-send > :not(label):not(input[type="checkbox"]) { grid-column: 1 / -1; }
+.cb-links-block select + input, .cb-link-send .mb-help + input { margin-top: 0.35rem; }
+.cb-link-map-body { display: flex; flex-direction: column; gap: 0.3rem; }
+.cb-link-map-body[hidden], .cb-link-map-toggle[hidden], .cb-links-block [hidden] { display: none; }
+.cb-link-map-toggle {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--primary);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+.cb-link-map-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* the builder's links editor (a "links" option: the menu card) */
 .cb-links-label { display: block; margin-bottom: 0.35rem; font-weight: 500; }

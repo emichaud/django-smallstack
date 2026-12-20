@@ -488,7 +488,8 @@ def component_builder_data(user: Any, component: Any, dashboard: Any = None, cel
     may draw (``forms.builder_payload``), the dashboards already showing it, and
     the linked-card channels in use (``channels``). In the Edit card dialog,
     *dashboard* and *cell_id* say which board the card is on, so its cards come
-    first and the card itself isn't listed."""
+    first and the card itself isn't listed, and ``idle_senders`` lists the
+    cards there that could send but don't yet."""
     from ..forms import builder_payload
     from ..models import Dashboard
 
@@ -507,6 +508,13 @@ def component_builder_data(user: Any, component: Any, dashboard: Any = None, cel
     data["used_on"] = used
     data["channels"] = _channels_for(user, component, dashboard, cell_id)
     data["on_dashboard"] = getattr(dashboard, "pk", None) is not None
+    data["idle_senders"] = []
+    if data["on_dashboard"]:
+        from ..boards import readable_ids
+        from ..components import idle_senders
+
+        # Cards here that could send but don't: Listen to offers to switch one on.
+        data["idle_senders"] = idle_senders(dashboard.layout, shown=readable_ids(dashboard, user), skip=cell_id)
     return data
 
 

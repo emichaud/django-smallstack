@@ -170,7 +170,7 @@ def test_a_publish_its_card_cant_send_isnt_a_sender(page):
     d = _legacy({**STAT, "title": "Legacy stat"}, {**LISTENER, "title": "Rows"})
     assert link_gaps(d.layout) == [{"channel": "old", "names": ["Rows"], "sends": False}]
     found = channel_directory([("Legacy stat", d.layout[0], True), ("Rows", d.layout[1], True)])
-    assert found == [{"channel": "old", "senders": [], "listeners": [{"name": "Rows", "here": True}]}]
+    assert found == [{"channel": "old", "senders": [], "listeners": [{"name": "Rows", "here": True, "id": "t"}]}]
     html = page.get("/smallstack/dashboards/d/legacy/").content.decode()
     assert 'data-cell-id="s" data-publish' not in html and 'data-cell-id="t" data-listen="old"' in html
 

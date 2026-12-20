@@ -1309,6 +1309,24 @@ def board_warnings(dashboard: Dashboard, user: Any = None) -> dict[str, Any]:
     return {"warnings": found} if found else {}
 
 
+def board_links(dashboard: Dashboard, user: Any = None) -> dict[str, Any]:
+    """``{"links": [...]}`` (or ``{}``): how the dashboard's cards are linked,
+    one entry per channel — ``{"channel", "senders": [{"id", "name",
+    "column", "also"?}], "listeners": [{"id", "name", "map"?}]}``
+    (``components.channel_directory``). What the arranging page's Links panel
+    lists, and what an agent reads back to check its wiring. Only cards *user*
+    may read are listed (T2-7)."""
+    from .components import card_name, channel_directory
+
+    cells = visible_layout(dashboard, user) if user is not None else list(dashboard.layout or [])
+    readable = [c for c in cells if isinstance(c, dict) and (user is None or not cell_unreadable(c, user))]
+    found = channel_directory((card_name(c), c, True) for c in readable)
+    for channel in found:
+        for row in (*channel["senders"], *channel["listeners"]):
+            row.pop("here", None)
+    return {"links": found} if found else {}
+
+
 def cell_ends(cell: dict[str, Any], user: Any) -> dict[str, str]:
     """What the page writes on a card for cards.js: the channel its clicks
     are sent to (only for a type that can send, ``sent_channel``) and the one

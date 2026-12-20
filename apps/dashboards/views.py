@@ -72,6 +72,7 @@ from .boards import (
     METRIC_COPIED,
     board_attention,
     board_cards,
+    board_links,
     board_values,
     card_abouts,
     card_version,
@@ -108,6 +109,7 @@ from .components import (
     drill_params,
     drop_inert_publish,
     get_component_type,
+    idle_senders,
     is_inline,
     link_gaps,
     widget_choices,
@@ -763,6 +765,8 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
             context["editor"] = self.editor(dashboard, user)
             # Said while arranging: a channel name with one end here is a broken click.
             context["link_gaps"] = link_gaps(dashboard.layout, shown=readable_ids(dashboard, user))
+            # ...and the Links panel: every channel, who sends on it and who listens.
+            context["links"] = board_links(dashboard, user).get("links", [])
         return context
 
     @staticmethod
@@ -804,6 +808,8 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
                 for c in readable_layout(visible_layout(dashboard, user), user)
                 if isinstance(c, dict)
             ),
+            # Cards that could send but don't yet: Listen to offers them, and switches them on.
+            "idle_senders": idle_senders(dashboard.layout, shown=readable_ids(dashboard, user)),
         }
 
 

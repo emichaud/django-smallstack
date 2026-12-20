@@ -11,6 +11,11 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ### Added
 - **Preview the page before publishing.** The writing studio's Publishing panel links a draft, scheduled or not-yet-live post to its own page (*Preview the page ↗*, a new tab), which its author and staff already see under a *Draft preview* banner: the whole page, cover and the blog's look included, as last saved. Readers still get a 404.
+- **Linked cards are wired by picking a card, not typing a name.** *Narrowed by clicks on* (the Edit card dialog, the component builder and Add card) lists the cards that send clicks, by name and the column they filter. It also lists the cards on the dashboard that could send but don't yet; picking one switches its sending on when you save. A typed channel name is still there under *Other channel name…*.
+- ***Send clicks to other cards* is a switch whose name starts from the column a click filters**: a pie split by `method` sends on `method`, so a card over the same data listens with no column to match.
+- **The column match appears only when it's needed.** *Match a different column…* stays folded until the sender filters a column this card's data doesn't have; then it opens on that column and asks for this card's.
+- **Arranging shows every link.** Each card carries a badge for the channel it listens to (`← method`) and sends on (`status →`), and a *Linked cards* panel in the edit band lists each channel's senders and listeners. Hovering a badge outlines every card on that channel.
+- **Agents read back how cards are linked.** `dashboard_snapshot` and `GET dashboards/api/boards/<slug>/values/` carry `links`: per channel, its senders (cell id, name, the column a click filters) and listeners (cell id, name, column match). Only cards the caller may read are listed.
 
 ### Changed
 - **The blog editor's preview is a Write | Preview switch.** It was a small *Preview* button that read as a label. Now a two-part switch with icons sits above the text; *Preview* shows the rendered post beside it (below on a narrow screen), and the choice is remembered on this device. In the studio and the staff post and newsletter forms alike (`blog.js`).
