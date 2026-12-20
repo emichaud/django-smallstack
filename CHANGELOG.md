@@ -9,6 +9,11 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.38.1] - 2026-12-20
+
+### Upgrading from 0.38.0
+- No changes to a downstream build: no migrations or settings. A dataset's function is now called once with no request to learn its shape (model, `.values()`, annotations), which is kept for the process; its rows are still read fresh. A function that returns a different *kind* of queryset per viewer (another model, other `.values()`) must return the same one for everyone (`datasets.md`). Every shipped dataset already does.
+
 ### Fixed
 - **Dashboards and goal pages no longer rebuild a dataset's query to learn its columns.** Every schema question (the model, the columns, a column's label or type) called the dataset's function again: 35 times for one number card, 60 for a split, 169 for a 31-card dashboard page, 870 for a goal list of 15 goals. A function that builds a heavy query (many annotated columns) made cards take seconds and goal pages tens of seconds under load. What a dataset *is* is now read once and kept on its definition (`Dataset._shape`); its rows are still read fresh on every request, with the viewer's request and the function's own "now". The same goal list now calls it 30 times (a value and a trend per goal); with a 5 ms function the page went from 5.5 s to 0.25 s. A dataset's function must return the same kind of queryset (model, `.values()`, annotations) for every viewer, as all of them do: `datasets.md`. Reported from a downstream project.
 
@@ -4086,7 +4091,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.38.0...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.38.1...HEAD
+[0.38.1]: https://github.com/emichaud/django-smallstack/compare/v0.38.0...v0.38.1
 [0.38.0]: https://github.com/emichaud/django-smallstack/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/emichaud/django-smallstack/compare/v0.36.2...v0.37.0
 [0.36.2]: https://github.com/emichaud/django-smallstack/compare/v0.36.1...v0.36.2
