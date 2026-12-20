@@ -8,6 +8,25 @@ listed, no downstream migration is required.
 
 ---
 
+## v0.36.2 — dimension columns, a sitemap without the home page
+
+**`SMALLSTACK_SITEMAP_HOME`.**
+- *Who is affected:* a project whose `/` redirects (to a dashboard, to sign-in) or needs sign-in.
+- The sitemap listed `/` unconditionally, so it advertised a URL that isn't a page and
+  `test_every_sitemap_url_answers_an_anonymous_visitor` failed. Set `SMALLSTACK_SITEMAP_HOME = False`.
+
+**`@dataset(dimensions=[...])`.**
+- *Who is affected:* a dataset that declared a number column (a pod, store or floor number, a fiscal
+  year) as `"string"` so builders would group by it, and now gets `datasets.W003`.
+- Declare the column as its real type and list it in `dimensions=`. It stays groupable, number
+  filters (`pod__gte`) apply again, and the warning goes. Saved filters on that column that compared
+  it as text (`pod__icontains`) need rewriting as number comparisons.
+
+**Test skips you can drop.** The framework tests that assumed the stock home page, branding, logos,
+nav groups or `apps/showcase` now hold on a project that changes them; the CHANGELOG lists them.
+
+---
+
 ## v0.36.0 — stricter group rules, gzip, linked-card publishes, session CSRF always on
 
 The CHANGELOG's *Upgrading from 0.35.1* says the same in brief.
@@ -137,6 +156,12 @@ The CHANGELOG's *Upgrading from 0.35.1* says the same in brief.
   `ComponentType(sends_slices=False)` to stop offering *Send clicks to*.
 - `listen.map` now also refuses a target column the card's data can't filter (it failed on every
   click before), and channel names with a trailing newline are refused.
+
+**Tests that assert a URL is absent from a page.**
+- *Who is affected:* a project whose own tests check a path isn't on a page (`"/things/" not in body`).
+- The cookie banner is now rendered on the server, and its form carries a hidden `next` input holding
+  the page's own URL, so such an assertion can fail on the page's own address. Match the link
+  instead: `'href="/things/"' not in body`.
 
 **Optional, for a base template of your own.**
 - If it links `theme.css`, add

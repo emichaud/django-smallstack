@@ -83,11 +83,17 @@ def test_the_menu_shows_only_where_the_sidebar_is_disabled() -> None:
     assert re.search(hide_nav, body), body
 
 
-def test_groups_in_the_menu_need_no_script(settings) -> None:
+def test_groups_in_the_menu_need_no_script(settings, monkeypatch) -> None:
     """G8-3: in the Menu a group (Dashboards, Resources, Admin) was the bar's
     script-driven button, so with JavaScript off its links were unreachable.
     In the Menu a group is a label over its links, always open; the bar keeps
     its dropdown buttons."""
+    from apps.smallstack.navigation import nav
+
+    # Its own group, not the stock Dashboards/Resources/Admin a project may change.
+    monkeypatch.setattr(nav, "_items", list(nav._items))
+    nav.register(section="topbar", label="Field ops", url_name="public_status", order=900)
+    nav.register(section="topbar", label="Crews", url_name="public_status", parent="Field ops")
     settings.SMALLSTACK_SIDEBAR_ENABLED = False
     client = Client(SERVER_NAME="localhost")
     client.force_login(get_user_model().objects.create_superuser("c3_grp", "grp@x.test", "x"))
@@ -96,7 +102,7 @@ def test_groups_in_the_menu_need_no_script(settings) -> None:
     bar = element(html, "nav", "topbar-nav-auto")
     assert "<button" not in menu and "has-submenu" not in menu
     labels = re.findall(r'<span class="topbar-menu-group-label" id="([^"]+)">([^<]+)</span>', menu)
-    assert {"Resources", "Admin"} <= {label.strip() for _, label in labels}
+    assert {"Field ops", "Resources", "Admin"} <= {label.strip() for _, label in labels}
     for label_id, _ in labels:
         assert f'aria-labelledby="{label_id}"' in menu
-    assert bar.count("<button") >= 3 and "has-submenu" in bar
+    assert re.search(r"<button[^>]*>\s*Field ops\b", bar) and "has-submenu" in bar

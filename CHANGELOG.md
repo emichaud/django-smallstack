@@ -9,6 +9,21 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.36.2] - 2026-12-20
+
+### Upgrading from 0.36.1
+- **New setting `SMALLSTACK_SITEMAP_HOME`** (default `True`). Set it to `False` when your `/` redirects or needs sign-in: the sitemap then leaves the home page out, and `test_every_sitemap_url_answers_an_anonymous_visitor` passes. Unset, nothing changes.
+- If you skipped any of these on 0.36.x because your project has its own home page, branding, logos or nav, remove the skips: `test_brand_name_wordmark.py`, `test_brand_logos.py::test_the_stock_logo_is_drawn_live_and_a_projects_own_logo_is_its_image`, `test_aria_current.py`, `website/tests/test_public_menu.py`, `test_topbar_menu_without_sidebar.py::test_groups_in_the_menu_need_no_script`, the two sitemap tests, and `apps/help/tests/test_doc_links.py::test_rendered_help_pages_link_to_no_missing_page` (with `apps/showcase` deleted).
+- A dataset that declared a number column `"string"` so builders would group by it can declare it as a number again and list it in `@dataset(dimensions=[...])`; `datasets.W003` goes quiet.
+
+### Added
+- **`@dataset(dimensions=[...])`: a number column that is a category.** A pod, store or floor number, or a fiscal year, was always a measure, so builders left it out of group-by, and declaring it `"string"` to get it in is `datasets.W003`. A listed column's schema role is `dimension` and its type stays a number, so `pod__gte` and the number filters still apply; it is no longer offered as a measure or an API aggregate. W003's hint now points at `dimensions=`, and `datasets.W004` flags an entry that names no number column.
+- **`SMALLSTACK_SITEMAP_HOME`** (default `True`): `False` leaves the home page out of `/sitemap.xml`, for a project whose `/` redirects or needs sign-in.
+
+### Fixed
+- **Help pages no longer link to pages the project doesn't have.** The bundled docs link to the showcase's `/starter/`, `/starter/basic/`, `/starter/forms/` and `/about/`; a project that deletes `apps/showcase` (as the docs allow) served those as dead links, and `test_rendered_help_pages_link_to_no_missing_page` failed. A same-site link in a help page whose path doesn't resolve is now rendered as its text, like an unresolvable `.md` link. `test_without_showcase.py` runs the help-link check without the app.
+- **Tests of the top bar, Menu, wordmark and sitemap no longer assume the stock home page, branding or nav.** They failed on a fork whose `/` redirects, or with its own `BRAND_NAME`, logos or nav groups, though its pages worked. The wordmark tests pin the stock name and logo and read SmallStack's own pages; `_brand()` in `test_brand_logos.py` pins `BRAND_NAME`; the public header's Menu and `aria-current` checks render `website/base.html` directly instead of reading `/`; the Menu-groups test registers its own group; the sitemap test pins `SMALLSTACK_SITEMAP_HOME`, and the every-URL-answers test names that setting when `/` doesn't answer.
+
 ## [0.36.1] - 2026-12-14
 
 ### Upgrading from 0.36.0
@@ -28,6 +43,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **Group writes on REST and the CLI need `accounts.view_user`** (the read bar the Access pages already asked for), as do direct-permission removals. A script whose token owner holds only `auth.*_group` now gets 403: add the owner to *Access reviewer*. The same goes for membership changes on the Access pages, the CLI and approvals by someone holding `accounts.change_user` alone. A directory-managed group with members can't be deleted until it's made local. A group name may not mix look-alike alphabets in one word (Latin and Cyrillic, Greek, ...); existing names stay.
 - If your project defines its own `MIDDLEWARE` list rather than extending the base one, add `"apps.smallstack.middleware.CompressionMiddleware"` (Django's `GZipMiddleware`, minus file downloads and already-compressed formats) right after `WhiteNoiseMiddleware` to get compressed pages; if a proxy in front of you compresses, you can leave it out.
 - A single stat, gauge or table card can no longer *send clicks* (`options.publish`): its only click opens all its rows, so it sent nothing. A write that adds or changes such a `publish` is refused. One already stored is inert (no click sends on it, and it is no end of a channel) and stays as stored while the card is left alone; the card's next design change drops it instead of being refused. App defaults (`Defaults`) are new writes: a default that ships a `publish` on a single stat, gauge or table now syncs as `error` (nothing is created) until the app removes it. A card type of your own whose only click opens all its rows can set `ComponentType(sends_slices=False)` to stop offering *Send clicks to*.
+- Every page now carries the cookie banner, rendered on the server, with a hidden `next` input holding the page's own URL. A test of yours asserting a path is absent from a page (`"/things/" not in body`) can now match that input: assert `'href="/things/"' not in body` instead.
 - Palettes stored in browsers by earlier versions are dropped once (they were written on every page load, not chosen), so an anonymous visitor who had picked a palette from the user menu sees the site's palette until they pick again. Signed-in users' profile palettes are unaffected.
 - If your project defines its own `MIDDLEWARE` list, add `"apps.smallstack.middleware.PermissionsPolicyMiddleware"` after `SecurityMiddleware` to send the new Permissions-Policy header. A page of yours that uses the camera, microphone or location needs that feature allowed in `SMALLSTACK_PERMISSIONS_POLICY` (e.g. `camera=(self)`).
 - `/robots.txt` is now served by a view (`apps.smallstack.sitemaps.robots_txt`) instead of redirecting to `/static/robots.txt`; it still serves your `static/robots.txt` and adds a `Sitemap:` line unless you have one. If your project defines its own `INSTALLED_APPS`, add `"django.contrib.sitemaps"` for `/sitemap.xml`.
@@ -4030,7 +4046,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.36.1...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.36.2...HEAD
+[0.36.2]: https://github.com/emichaud/django-smallstack/compare/v0.36.1...v0.36.2
 [0.36.1]: https://github.com/emichaud/django-smallstack/compare/v0.36.0...v0.36.1
 [0.36.0]: https://github.com/emichaud/django-smallstack/compare/v0.35.1...v0.36.0
 [0.35.1]: https://github.com/emichaud/django-smallstack/compare/v0.35.0...v0.35.1

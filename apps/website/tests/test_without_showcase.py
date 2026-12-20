@@ -77,3 +77,15 @@ def test_nothing_outside_showcase_reverses_it_unguarded():
             if not re.search(r"\sas\s+\w+\s*%\}$", match.group(0)):
                 offenders.append(f"{rel}: {match.group(0)}")
     assert not offenders, "reverse showcase URLs with {% url … as x %}{% if x %}:\n" + "\n".join(offenders)
+
+
+@override_settings(ROOT_URLCONF=WITHOUT_SHOWCASE, SMALLSTACK_DOCS_ENABLED=True)
+def test_help_pages_link_to_no_showcase_page_without_it(client, django_user_model):
+    """The bundled docs link to showcase's /about/ and /starter/ pages; without
+    the app those links are rendered as their text, not left to 404."""
+    from apps.help.tests.test_doc_links import broken_help_links
+
+    client.force_login(django_user_model.objects.create_superuser("noshow_help", "nh@x.test", "x"))
+    assert not broken_help_links(client)
+    html = client.get("/smallstack/help/smallstack/components/").content.decode()
+    assert "Basic" in html and 'href="/starter/basic/"' not in html

@@ -20,7 +20,10 @@ rules compare exactly), so it warns too, naming the spelling meant.
 field or annotation it reads (``("est_cost", "date")`` over a ``FloatField``
 annotation). The type rules follow the declaration, so a filter on it is a
 500 (a date compared with a float) or narrows nothing (``team_name`` declared
-``integer``: ``team_name__gte=3`` returns every row).
+``integer``: ``team_name__gte=3`` returns every row). A number column
+declared ``"string"`` only so builders group by it belongs in ``dimensions=``.
+
+``datasets.W004``: a ``dimensions=`` entry that names no number column.
 """
 
 from __future__ import annotations
@@ -212,7 +215,13 @@ def check_dataset_column_types(app_configs: Any, **kwargs: Any) -> list[CheckWar
                             f"Dataset {dfn.key!r} declares column {name!r} as {typ!r}, but it reads a {real} "
                             "field. The type rules follow the declaration, so a filter on it errors or narrows "
                             "nothing (returning every row).",
-                            hint=f"Declare it as {real!r}, or leave the type out to read it from the field.",
+                            hint=f"Declare it as {real!r}, or leave the type out to read it from the field."
+                            + (
+                                f" If you declared it {typ!r} to group by it, list it in "
+                                f"@dataset(dimensions=[{name!r}]) instead."
+                                if typ == "string" and real in ("integer", "float", "decimal")
+                                else ""
+                            ),
                             obj=dfn.key,
                             id="datasets.W003",
                         )
@@ -232,4 +241,30 @@ def check_dataset_column_types(app_configs: Any, **kwargs: Any) -> list[CheckWar
                     id="datasets.W002",
                 )
             )
+        out.extend(_dimension_warnings(dfn))
     return out
+
+
+def _dimension_warnings(dfn: Any) -> list[CheckWarning]:
+    """``datasets.W004``: a ``dimensions=`` name that isn't a number column
+    of the dataset does nothing (a typo, or a column that is already one)."""
+    if not dfn.dimensions:
+        return []
+    from .core import Dataset
+
+    try:
+        types = dict(Dataset(dfn).columns())
+    except Exception:  # noqa: BLE001 — a dataset that can't build is refused at runtime anyway
+        return []
+    return [
+        CheckWarning(
+            f"Dataset {dfn.key!r} lists {name!r} in dimensions=, but "
+            + (f"it is a {types[name]} column, already a dimension." if name in types else "it has no such column.")
+            + " The entry does nothing.",
+            hint="dimensions= is for integer, float and decimal columns that are categories; remove the entry.",
+            obj=dfn.key,
+            id="datasets.W004",
+        )
+        for name in dfn.dimensions
+        if types.get(name) not in ("integer", "float", "decimal")
+    ]

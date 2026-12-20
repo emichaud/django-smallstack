@@ -3,6 +3,9 @@
 Every navigation link marked ``active`` (the topbar nav, its menus, the
 sidebar, the apps grid, the public header and its Menu) carries
 ``aria-current="page"``, and no other link does.
+
+These read pages SmallStack owns. The public header is ``website/base.html``,
+which a project owns, so its check is in ``apps/website/tests``.
 """
 
 from __future__ import annotations
@@ -26,7 +29,8 @@ def _client(role: str) -> Client:
 
 
 @pytest.mark.parametrize(
-    ("role", "path"), [("anon", "/"), ("super", "/"), ("super", "/smallstack/activity/"), ("anon", "/smallstack/help/")]
+    ("role", "path"),
+    [("super", "/smallstack/activity/"), ("super", "/smallstack/help/"), ("anon", "/smallstack/help/")],
 )
 def test_active_nav_links_carry_aria_current(role, path) -> None:
     html = _client(role).get(path).content.decode()

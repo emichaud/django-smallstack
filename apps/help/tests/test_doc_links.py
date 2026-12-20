@@ -65,11 +65,18 @@ def _internal_targets(page_url: str, html: str) -> set[str]:
 
 
 def test_rendered_help_pages_link_to_no_missing_page(client, django_user_model, settings) -> None:
+    settings.SMALLSTACK_DOCS_ENABLED = True
+    client.force_login(django_user_model.objects.create_superuser("px12", "px12@example.com", "x"))
+    broken = broken_help_links(client)
+    assert not broken, f"{len(broken)} broken help links:\n" + "\n".join(broken)
+
+
+def broken_help_links(client) -> list[str]:
+    """Every rendered help page's same-site links that 404, as ``page -> target``
+    (``client`` signed in as a superuser, the docs switched on)."""
     import pytest
     from django.contrib.staticfiles import finders
 
-    settings.SMALLSTACK_DOCS_ENABLED = True
-    client.force_login(django_user_model.objects.create_superuser("px12", "px12@example.com", "x"))
     pages = _help_page_urls()
     assert len(pages) > 40, pages
     seen: dict[str, int] = dict.fromkeys(pages, 200)  # each asserted below
@@ -90,7 +97,7 @@ def test_rendered_help_pages_link_to_no_missing_page(client, django_user_model, 
                 broken.append(f"{page_url} -> {target}")
     if not seen:
         pytest.fail("no internal links followed")
-    assert not broken, f"{len(broken)} broken help links:\n" + "\n".join(broken)
+    return broken
 
 
 def test_doc_links_go_to_help_page_source_url_or_text(settings) -> None:

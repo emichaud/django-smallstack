@@ -73,7 +73,7 @@ class DatasetIndexView(StaffRequiredMixin, TemplateView):
                 cols = ds.columns()  # DB-free
             except Exception:  # noqa: BLE001 — a broken dataset must not hide the rest
                 cols = []
-            measures = sum(1 for _, typ in cols if typ in ("integer", "float", "decimal"))
+            measures = sum(1 for name, typ in cols if ds.role(name, typ) == "measure")
             measures += len(ds.declared_measures())
             row = {
                 **entry,
