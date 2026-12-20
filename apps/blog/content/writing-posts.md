@@ -5,10 +5,12 @@ order: 2
 
 # Writing posts
 
-Posts are written in Markdown. The editor — **My blogs → your blog → New post** — has a
-**Preview** toggle that renders exactly what readers will see — the preview and
-the published page go through the same renderer, so what you see really is what
-you get.
+Posts are written in Markdown. The editor — **My blogs → your blog → New post** — opens
+with a **Write | Preview** switch above the text. **Preview** shows the post as readers
+will see it, beside your text on a wide screen (below it on a narrow one), and updates
+as you type: the preview and the published page go through the same renderer, so
+what you see really is what you get. The editor remembers which you chose, on this
+device.
 
 ## What Markdown supports
 
@@ -85,4 +87,6 @@ A post is a **draft** until you publish it. On the post's page:
 
 While a post is unpublished, only you and staff can open its public URL, and
 you'll see a **Draft preview** banner so there's no doubt about what a reader
-would get. Everyone else gets a 404.
+would get. Everyone else gets a 404. **Preview the page**, in the editor's
+Publishing panel, opens it in a new tab: the whole page, cover and the blog's look
+included, as you last saved it.

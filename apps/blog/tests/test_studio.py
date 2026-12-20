@@ -386,3 +386,33 @@ def test_a_long_post_gets_an_on_this_page_rail(client, blog, owner):
 def test_a_short_post_gets_no_rail(client, blog, post):
     html = client.get(f"/blog/{blog.slug}/{post.slug}/").content.decode()
     assert 'class="blog-toc"' not in html
+
+
+# -- seeing a post before it's live: the editor's switch, and the page itself ----------------
+
+
+def test_the_body_field_offers_the_preview_switch(client, owner, blog, draft):
+    """blog.js turns the body field into the Write | Preview editor; the field
+    carries the preview endpoint and the page loads the script."""
+    client.force_login(owner)
+    html = client.get(f"/my/blogs/{blog.slug}/posts/{draft.pk}/").content.decode()
+    assert "blog-markdown-input" in html and "data-preview-url=" in html
+    assert "blog/blog.js" in html
+
+
+def test_an_unpublished_post_links_to_its_own_page(client, owner, blog, draft):
+    client.force_login(owner)
+    html = client.get(f"/my/blogs/{blog.slug}/posts/{draft.pk}/").content.decode()
+    assert f'<a href="{draft.public_url}" target="_blank" rel="noopener">Preview the page' in html
+    assert "Only you and staff can open it." in html
+    # The page it opens: the author sees it under the banner; a reader gets nothing.
+    page = client.get(draft.public_url).content.decode()
+    assert "<strong>Draft preview.</strong>" in page
+    client.logout()
+    assert client.get(draft.public_url).status_code == 404
+
+
+def test_a_live_post_opens_its_page_instead(client, owner, blog, post):
+    client.force_login(owner)
+    html = client.get(f"/my/blogs/{blog.slug}/posts/{post.pk}/").content.decode()
+    assert "Preview the page" not in html and ">Open the page</a>" in html

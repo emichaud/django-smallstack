@@ -9,6 +9,12 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Added
+- **Preview the page before publishing.** The writing studio's Publishing panel links a draft, scheduled or not-yet-live post to its own page (*Preview the page ↗*, a new tab), which its author and staff already see under a *Draft preview* banner: the whole page, cover and the blog's look included, as last saved. Readers still get a 404.
+
+### Changed
+- **The blog editor's preview is a Write | Preview switch.** It was a small *Preview* button that read as a label. Now a two-part switch with icons sits above the text; *Preview* shows the rendered post beside it (below on a narrow screen), and the choice is remembered on this device. In the studio and the staff post and newsletter forms alike (`blog.js`).
+
 ## [0.38.1] - 2026-12-20
 
 ### Upgrading from 0.38.0
