@@ -209,12 +209,12 @@ class TestTools:
 
     def test_fill_zero_is_refused_not_a_capture_of_now(self, call, goal_list):
         got = call("goal_list_capture", goal_list="r2", cadence="weekly", fill=0)
-        assert "1 or more" in got["error"]
+        assert got["error"]["code"] == "invalid_argument" and "1 or more" in got["error"]["message"]
         assert not Snapshot.objects.exists()
 
     def test_deleting_a_value_of_a_dataset_metric_is_refused(self, call, timed):
         got = call("metric_delete_value", key=timed.key, date="2026-01-01")
-        assert "isn't entered by hand" in got["error"]
+        assert got["error"]["code"] == "unsupported" and "isn't entered by hand" in got["error"]["message"]
 
     def test_a_rate_can_be_previewed_without_a_dataset(self, call, timed):
         other = Metric.objects.create(key="r2_other", name="O", dataset=DS, agg="count", period_field="timestamp")

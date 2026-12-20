@@ -163,3 +163,36 @@ def _isolate_framework_tests(request, settings):
         request.getfixturevalue("db")
     isolate_from_downstream(settings, db=uses_db)
     yield
+
+
+# ---------------------------------------------------------------------------
+# MCP outputSchema coverage: which schema'd tools did this run actually prove?
+# ---------------------------------------------------------------------------
+#
+# Under MCP_VALIDATE_OUTPUT_SCHEMAS (test settings) every call to a tool with an
+# outputSchema checks the result against it (apps.mcp.server._validating). A
+# schema no test calls is a promise nobody checked, and a client that validates
+# rejects the tool's results if it is wrong. `pytest --mcp-schema-coverage`
+# lists those tools after a run (meaningful on the full suite).
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--mcp-schema-coverage",
+        action="store_true",
+        default=False,
+        help="List MCP tools with an outputSchema that no test called.",
+    )
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:  # type: ignore[no-untyped-def]
+    if not config.getoption("--mcp-schema-coverage"):
+        return
+    from apps.mcp.server import TOOL_REGISTRY, VALIDATED_TOOLS
+
+    schemad = sorted(n for n, t in TOOL_REGISTRY.items() if t.output_schema)
+    unproven = [n for n in schemad if n not in VALIDATED_TOOLS]
+    terminalreporter.section("MCP outputSchema coverage")
+    terminalreporter.write_line(f"{len(schemad) - len(unproven)} of {len(schemad)} schema'd tools called by a test")
+    for name in unproven:
+        terminalreporter.write_line(f"  not called: {name}")

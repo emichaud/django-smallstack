@@ -16,7 +16,7 @@ import logging
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, TypedDict
 
 from django.contrib.auth.models import Group, Permission
 
@@ -446,6 +446,23 @@ def _take_role(role: str, declared: Group, summary: dict[str, Any]) -> bool:
 Severity = str  # "ok" | "info" | "warning" | "danger"
 
 
+class FindingRow(TypedDict):
+    label: Any
+    meta: Any
+
+
+class FindingPayload(TypedDict):
+    """One least-privilege finding, as REST and MCP return it."""
+
+    key: str
+    title: str
+    severity: str
+    count: int
+    summary: str
+    advice: str
+    rows: list[FindingRow]
+
+
 @dataclass
 class Finding:
     """One least-privilege finding on the Access overview.
@@ -462,7 +479,7 @@ class Finding:
     rows: list[dict[str, Any]] = field(default_factory=list)
     advice: str = ""
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> FindingPayload:
         return {
             "key": self.key,
             "title": self.title,

@@ -128,14 +128,15 @@ def test_mcp_option_set_to_null_is_removed_and_title_null_clears(call, board):
 def test_mcp_move_onto_another_card_is_refused_and_nothing_changes(call, board):
     before = Dashboard.objects.get(slug="edit-me").layout
     is_error, out = call("dashboard_update_card", dashboard="edit-me", cell_id="t", x=0, y=0)
-    assert is_error is True and "overlap" in json.dumps(out["problems"])
+    assert is_error is True and out["error"]["code"] == "validation_error"
+    assert "overlap" in json.dumps(out["error"]["fields"])
     assert Dashboard.objects.get(slug="edit-me").layout == before
 
 
 def test_mcp_bad_option_is_refused_like_a_layout_write(call, board):
     is_error, out = call("dashboard_update_card", dashboard="edit-me", cell_id="b", options={"direction": "sideways"})
     assert is_error is True
-    assert any(p.startswith("card.options") and "direction" in p for p in out["problems"]), out
+    assert any(p.startswith("card.options") and "direction" in p for p in out["error"]["fields"]), out
 
 
 def test_mcp_switching_to_a_metric_drops_the_own_source(call, board):
@@ -151,9 +152,9 @@ def test_mcp_switching_to_a_metric_drops_the_own_source(call, board):
 def test_mcp_refuses_unknown_key_missing_cell_and_both_sources(call, board):
     assert call("dashboard_update_card", dashboard="edit-me", cell_id="zz", x=1)[0] is True
     is_error, out = call("dashboard_update_card", dashboard="edit-me", cell_id="b", metric="edit_all", dataset=DS)
-    assert is_error is True and "not both" in out["error"]
+    assert is_error is True and "not both" in out["error"]["message"]
     is_error, out = call("dashboard_update_card", dashboard="edit-me", cell_id="b")
-    assert is_error is True and "at least one" in out["error"]
+    assert is_error is True and "at least one" in out["error"]["message"]
 
 
 def test_mcp_a_saved_cards_design_is_not_edited_through_the_placement(call, board, staff):
@@ -161,7 +162,7 @@ def test_mcp_a_saved_cards_design_is_not_edited_through_the_placement(call, boar
     call("dashboard_add_card", dashboard="edit-me", component="edit-comp", x=0, y=6)
     cell_id = next(c["id"] for c in Dashboard.objects.get(slug="edit-me").layout if c.get("component"))
     is_error, out = call("dashboard_update_card", dashboard="edit-me", cell_id=cell_id, options={"x": 1})
-    assert is_error is True and "update_component" in out["error"]
+    assert is_error is True and "update_component" in out["error"]["message"]
     is_error, out = call("dashboard_update_card", dashboard="edit-me", cell_id=cell_id, x=6, title="Moved")
     assert is_error is False, out
     cell = _layout()[cell_id]

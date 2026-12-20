@@ -600,7 +600,7 @@ def test_mcp_agent_loop_builds_a_dashboard(staff):
     assert added["ok"], added
     _call("dashboard_add_card", {"dashboard": "agent", "type": "text", "options": {"markdown": "hi"}}, staff)
     bad = _call("dashboard_add_card", {"dashboard": "agent", "type": "metric", "metric": "ghost"}, staff)
-    assert "problems" in bad
+    assert bad["error"]["code"] == "validation_error" and "ghost" in bad["error"]["fields"][0]
     snap = _call("dashboard_snapshot", {"dashboard": "agent"}, staff)
     assert snap["cells"][0]["result"]["value"] == 1 and len(snap["cells"]) == 2
     first, second = snap["cells"]

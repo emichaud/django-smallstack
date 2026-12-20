@@ -31,19 +31,383 @@ The intended loop: ``list_datasets`` → ``describe_dataset`` → ``metric_previ
 
 Every tool reads as the token's user: ownership (``can_view`` / ``can_edit``)
 and each dataset's ``access`` tier apply exactly as on the pages.
+
+Each handler's success shape is a TypedDict below, and the tool's outputSchema
+is derived from its ``-> Result | ToolError`` annotation. A refusal is
+``tool_error(code, message)``: ``{"error": {"code", "message", "fields"?}}``,
+``code`` one of invalid_argument / not_found / not_permitted /
+validation_error / unsupported. The shared helpers (also behind REST) refuse
+with ``{"error": "<sentence>", "problems"?}``; ``_helper_refusal`` maps that
+here, ``problems`` going into ``fields``.
 """
 
 from __future__ import annotations
 
 import logging
 from datetime import timedelta
-from typing import Any
+from typing import Annotated, Any, NotRequired, TypedDict, cast
 
 from apps.datasets.filter_tree import FILTER_TREE_TOOL_DOC
+from apps.mcp.server import ToolError, tool_error
 
 logger = logging.getLogger(__name__)
 
 _CADENCES = ["hourly", "daily", "weekly", "monthly", "quarterly"]
+
+
+# -- result shapes ---------------------------------------------------------------------
+
+
+class PeriodChoice(TypedDict):
+    key: str
+    label: str
+
+
+class ComponentsResult(TypedDict):
+    """The card types, period keys and grid a dashboard layout may use."""
+
+    types: Annotated[list[dict[str, Any]], "The card types: key, label, options, default size …"]
+    periods: list[PeriodChoice]
+    grid: Annotated[dict[str, Any], "columns, max_rows_per_cell."]
+    style: Annotated[Any, "What options.style may hold."]
+    thresholds: Annotated[Any, "Threshold ops and states."]
+    drilldown: Annotated[Any, "What options.drilldown may hold, and its defaults."]
+    widgets: NotRequired[Annotated[Any, "The admin widgets (staff only)."]]
+    shared_options: Annotated[dict[str, str], "Options every data card takes beside its own."]
+
+
+class MetricReading(TypedDict):
+    """A metric evaluated (``MetricResult.as_dict``)."""
+
+    value: Annotated[Any, "The number (or a date, or null when it can't be worked out)."]
+    display: str
+    unit: str
+    state: str | None
+    error: str | None
+    restricted: bool
+    summary: Annotated[str, "A one-line reading of the filter."]
+    period: str | None
+    period_label: str
+    problems: list[str]
+
+
+class MetricPreviewResult(TypedDict):
+    ok: bool
+    problems: Annotated[list[str], "Every validation problem; empty when the metric is sound."]
+    result: NotRequired[MetricReading]
+    row_count: NotRequired[int]
+    note: NotRequired[str]
+
+
+class MetricValueResult(MetricReading):
+    key: str
+    name: str
+    url: str
+    comparison: Annotated[
+        dict[str, Any] | None, "Against the previous period: {dir: up|down|flat, text, previous, unit}, or null."
+    ]
+    note: NotRequired[str]
+
+
+class TrendPoint(TypedDict):
+    label: str
+    lo: Annotated[Any, "The bucket's first day."]
+    hi: Annotated[Any, "The day after the bucket."]
+    value: Any
+    display: str
+    state: str | None
+    partial: Annotated[bool, "The running bucket."]
+    narrow: Annotated[Any, "A filter tree narrowing the metric to this bucket."]
+
+
+class MetricTrendResult(TypedDict):
+    key: str
+    name: str
+    ok: bool
+    error: str | None
+    restricted: bool
+    period: str | None
+    heading: str
+    period_label: str
+    grain: str | None
+    unit: str
+    points: list[TrendPoint]
+
+
+class UsagePlaces(TypedDict):
+    key: str
+    dashboards: Annotated[list[dict[str, Any]], "{name, slug, cards, can_edit}"]
+    reports: Annotated[list[dict[str, Any]], "{name, slug, rows, can_edit}"]
+    goal_lists: Annotated[list[dict[str, Any]], "{name, slug, goals, can_edit}"]
+    saved_cards: list[str]
+    rates: Annotated[list[str], "Rate metrics built on this one."]
+
+
+class SnapshotResult(TypedDict):
+    slug: str
+    name: str
+    url: str
+    period: str | None
+    cells: Annotated[list[dict[str, Any]], "Every card: placement, type, title, options, source and what it shows."]
+    links: NotRequired[Annotated[list[Any], "One entry per linked-card channel: senders and listeners."]]
+    warnings: NotRequired[Annotated[list[Any], "Channels with only one end."]]
+
+
+class CardResult(TypedDict):
+    """A card added or changed, as stored."""
+
+    ok: bool
+    cell: Annotated[dict[str, Any], "The card as stored."]
+    url: str
+    version: Annotated[str, "The layout's fingerprint after the write."]
+    cells: NotRequired[Annotated[int, "How many cards the dashboard has now (add only)."]]
+    warnings: NotRequired[list[Any]]
+
+
+class RemoveCardResult(TypedDict):
+    ok: bool
+    cells: Annotated[int, "How many cards are left."]
+    version: str
+
+
+class SharePerson(TypedDict):
+    username: str
+    name: str
+
+
+class ShareResult(TypedDict):
+    ok: bool
+    everyone: Annotated[bool, "Shared with everyone who can sign in."]
+    people: list[SharePerson]
+    audience: Annotated[str, "Who may open it, in a few words."]
+    added: NotRequired[list[str]]
+    cant_read: NotRequired[Annotated[dict[str, list[str]], "{username: [card titles they can't read]}"]]
+    unknown: NotRequired[Annotated[list[str], "Usernames that matched no active user."]]
+    warning: NotRequired[str]
+    note: NotRequired[str]
+
+
+class PictureResult(TypedDict):
+    ok: bool
+    cover_image: Annotated[str | None, "The picture's URL, or null when there is none."]
+    cover_alt: str
+
+
+class PlaylistSlide(TypedDict):
+    position: int
+    kind: Annotated[str, "dashboard or goals."]
+    slug: str
+    name: str
+    seconds: int
+    period: Annotated[Any, "The period the slide shows; null = the item's own."]
+    url: str
+    show: NotRequired[Any]
+
+
+class PlaylistResult(TypedDict):
+    slug: str
+    name: str
+    url: Annotated[str, "The player; add ?slide=N&play=1&seconds=N&loop=0&kiosk=1."]
+    seconds: int
+    loop: bool
+    auto_start: bool
+    slides: list[PlaylistSlide]
+
+
+#: ``pass`` is a keyword, hence the functional form.
+GoalSummary = TypedDict(
+    "GoalSummary",
+    {
+        "total": int,
+        "scored": int,
+        "pass": int,
+        "warn": int,
+        "fail": int,
+        "none": int,
+        "pct": Any,
+        "headline": Annotated[str, 'e.g. "7 of 9 on target".'],
+    },
+)
+
+
+class GoalRow(TypedDict):
+    id: Any
+    label: str
+    value: Any
+    display: str
+    status: Annotated[str, "pass = on target, warn = at risk, fail = missed, none = no number."]
+    target: Any
+    warn: Any
+    target_text: Any
+    gap_text: Any
+    change: Annotated[Any, "{dir, text} against the previous period, or null."]
+    error: Any
+    restricted: bool
+
+
+class GoalSection(TypedDict):
+    title: Any
+    summary: GoalSummary
+    goals: list[GoalRow]
+
+
+class GoalValuesResult(TypedDict):
+    slug: str
+    name: str
+    url: str
+    period: str | None
+    summary: GoalSummary
+    sections: list[GoalSection]
+
+
+class WeekColumn(TypedDict):
+    start: str
+    label: str
+    snapshot: Annotated[bool, "A saved week (values and targets as they were)."]
+    state: Any
+    on_target: Any
+    scored: Any
+
+
+class WeekGoal(TypedDict):
+    id: Any
+    section: Any
+    label: Any
+    target_text: Any
+    weeks: Annotated[list[dict[str, Any] | None], "{value, display, status, error, target_text} per week."]
+
+
+class WeeksResult(TypedDict):
+    slug: str
+    name: str
+    weeks: list[WeekColumn]
+    goals: list[WeekGoal]
+
+
+class SaveWeekResult(TypedDict):
+    """One week saved (week, summary, complete), or past weeks filled (saved_weeks, total_saved)."""
+
+    ok: bool
+    week: NotRequired[str]
+    summary: NotRequired[Any]
+    complete: NotRequired[bool]
+    saved_weeks: NotRequired[int]
+    total_saved: NotRequired[int]
+
+
+class TrackingResult(TypedDict):
+    goal_list: str
+    tracked: list[str]
+
+
+class CaptureResult(TypedDict):
+    """The current period captured (period, summary), or past periods filled (captured)."""
+
+    ok: bool
+    period: NotRequired[str]
+    summary: NotRequired[Any]
+    captured: NotRequired[int]
+
+
+class HistoryPeriod(TypedDict):
+    start: str
+    end: str
+    label: Any
+    state: Any
+    captured: bool
+    taken_at: str | None
+    on_target: Any
+    scored: Any
+
+
+class HistoryGoal(TypedDict):
+    id: Any
+    section: Any
+    label: Any
+    periods: Annotated[list[dict[str, Any] | None], "{value, display, status, error, target_text}; null = none."]
+
+
+class HistoryResult(TypedDict):
+    slug: str
+    name: str
+    cadence: str
+    tracked: list[str]
+    periods: list[HistoryPeriod]
+    goals: list[HistoryGoal]
+
+
+class RecordValueResult(TypedDict):
+    key: str
+    date: str
+    value: float
+    note: str
+
+
+class DeleteValueResult(TypedDict):
+    key: str
+    date: str
+    deleted: Annotated[bool, "Whether there was a value to remove."]
+
+
+class DrillRow(TypedDict):
+    cells: list[Any]
+    url: Annotated[Any, "The row's page, when it has one."]
+
+
+class MetricRowsResult(TypedDict):
+    columns: Annotated[list[dict[str, Any]], "{name, label, format, type}"]
+    rows: list[DrillRow]
+    total: Annotated[int, "Every matching row (a count metric's value)."]
+    sort: str
+
+
+class AddGoalResult(TypedDict):
+    ok: bool
+    goal: Annotated[dict[str, Any], "The goal as stored, with its id."]
+    url: str
+
+
+class CardPreviewResult(TypedDict):
+    html: str
+    problems: Annotated[list[str], "Every validation problem; empty when the card is sound."]
+
+
+class ReportRow(TypedDict):
+    label: str
+    metric: NotRequired[str]
+    values: NotRequired[Annotated[list[dict[str, Any] | None], "One reading per column; null = not applicable."]]
+    error: NotRequired[str]
+    target: NotRequired[Any]
+    warn: NotRequired[Any]
+    target_text: NotRequired[Any]
+
+
+class ReportValuesResult(TypedDict):
+    slug: str
+    name: str
+    columns: list[Any]
+    rows: list[ReportRow]
+    url: str
+    csv_url: str
+
+
+def _helper_refusal(out: dict[str, Any]) -> ToolError | None:
+    """A shared helper's ``{"error": "<sentence>", "problems"?}`` as a ToolError, or
+    None when *out* is a success. ``problems`` (per-field detail) goes into ``fields``."""
+    message = out.get("error")
+    if not message:
+        return None
+    problems = out.get("problems")
+    text = str(message)
+    if problems is not None:
+        code = "validation_error"
+    elif "you can't open" in text:
+        code = "not_permitted"
+    elif text.startswith(("no cell ", "no saved card ")):
+        code = "not_found"
+    else:
+        code = "invalid_argument"
+    return tool_error(code, text, fields=problems)
 
 
 def _user() -> Any:
@@ -52,7 +416,7 @@ def _user() -> Any:
     return getattr(current_context(), "user", None)
 
 
-def _components(args: dict[str, Any]) -> dict[str, Any]:
+def _components(args: dict[str, Any]) -> ComponentsResult:
     from .components import components_payload
 
     payload = components_payload(_user())
@@ -73,40 +437,40 @@ def _components(args: dict[str, Any]) -> dict[str, Any]:
         "more": '{"url": "/reports/weekly/" or "https://…", "label"?: "More", "new_tab"?: true}: a link to a '
         "page at the foot of the card, any type. A blank url removes it.",
     }
-    return payload
+    return cast(ComponentsResult, payload)
 
 
-def _integer(value: Any, name: str) -> tuple[Any, Any]:
+def _integer(value: Any, name: str) -> tuple[int | None, ToolError | None]:
     """``(int or None, error dict or None)`` for an optional integer argument."""
     if value in (None, ""):
         return None, None
     try:
         return int(value), None
     except (TypeError, ValueError):
-        return None, {"error": f"{name} must be a whole number, not {value!r}"}
+        return None, tool_error("invalid_argument", f"{name} must be a whole number, not {value!r}")
 
 
-def _preview(args: dict[str, Any]) -> dict[str, Any]:
+def _preview(args: dict[str, Any]) -> MetricPreviewResult:
     from .previews import preview_metric
 
-    return preview_metric(_user(), args)
+    return cast(MetricPreviewResult, preview_metric(_user(), args))
 
 
-def _metric_value(args: dict[str, Any]) -> dict[str, Any]:
+def _metric_value(args: dict[str, Any]) -> MetricValueResult | ToolError:
     from .metrics import evaluate, request_for
     from .models import Metric
 
     user = _user()
     metric = Metric.objects.filter(key=str(args.get("key") or "")).first()
     if metric is None or not metric.can_view(user):
-        return {"error": f"no metric {args.get('key')!r} — use list_metrics"}
+        return tool_error("not_found", f"no metric {args.get('key')!r} — use list_metrics")
     from .comparison import compare_with_previous
     from .periods import NO_PERIOD_FIELD_NOTE, period_problem
 
     period = str(args.get("period") or "") or None
     problem = period_problem(period)
     if problem:
-        return {"error": problem}
+        return tool_error("invalid_argument", problem)
     req = request_for(user)
     result = evaluate(metric, req, period=period)
     out = {
@@ -118,12 +482,14 @@ def _metric_value(args: dict[str, Any]) -> dict[str, Any]:
         # for all time or a rolling window — they have no defined predecessor).
         "comparison": compare_with_previous(metric, req, period, result),
     }
+    if result.error:  # the metric can't be worked out (its dataset or filter no longer fits)
+        return tool_error("unsupported", result.error)
     if period and period != "all" and not metric.period_field:
         out["note"] = NO_PERIOD_FIELD_NOTE
-    return out
+    return cast(MetricValueResult, out)
 
 
-def _metric_trend(args: dict[str, Any]) -> dict[str, Any]:
+def _metric_trend(args: dict[str, Any]) -> MetricTrendResult | ToolError:
     from .metrics import request_for
     from .models import Metric
     from .trends import metric_trend
@@ -131,7 +497,7 @@ def _metric_trend(args: dict[str, Any]) -> dict[str, Any]:
     user = _user()
     metric = Metric.objects.filter(key=str(args.get("key") or "")).first()
     if metric is None or not metric.can_view(user):
-        return {"error": f"no metric {args.get('key')!r} — use list_metrics"}
+        return tool_error("not_found", f"no metric {args.get('key')!r} — use list_metrics")
     from apps.datasets.core import GRAINS
 
     from .periods import period_problem
@@ -140,13 +506,15 @@ def _metric_trend(args: dict[str, Any]) -> dict[str, Any]:
     grain = str(args.get("grain") or "") or None
     problem = period_problem(period)
     if problem:
-        return {"error": problem}
+        return tool_error("invalid_argument", problem)
     if grain and grain not in GRAINS:
-        return {"error": f"unknown grain {grain!r} — use one of {', '.join(GRAINS)}"}
+        return tool_error("invalid_argument", f"unknown grain {grain!r} — use one of {', '.join(GRAINS)}")
     if period == "all":
         period = None
     trend = metric_trend(metric, request_for(user), period, grain)
-    return {"key": metric.key, "name": metric.name, **trend}
+    if trend.get("error"):  # no period field, an unavailable dataset, a filter that no longer applies
+        return tool_error("unsupported", str(trend["error"]))
+    return cast(MetricTrendResult, {"key": metric.key, "name": metric.name, **trend})
 
 
 def _dashboard(user: Any, slug: Any) -> Any:
@@ -158,7 +526,7 @@ def _dashboard(user: Any, slug: Any) -> Any:
     return dashboard
 
 
-def _snapshot(args: dict[str, Any]) -> dict[str, Any]:
+def _snapshot(args: dict[str, Any]) -> SnapshotResult | ToolError:
     from .boards import board_links, board_values, board_warnings
     from .metrics import request_for
     from .periods import period_problem
@@ -166,13 +534,13 @@ def _snapshot(args: dict[str, Any]) -> dict[str, Any]:
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
-        return {"error": f"no dashboard {args.get('dashboard')!r} — use list_dashboards"}
+        return tool_error("not_found", f"no dashboard {args.get('dashboard')!r} — use list_dashboards")
     raw = args.get("period")
     problem = period_problem(raw)
     if problem:
-        return {"error": problem}
+        return tool_error("invalid_argument", problem)
     period = dashboard.default_period or None if raw is None else (raw if raw not in ("", "all") else None)
-    return {
+    out = {
         "slug": dashboard.slug,
         "name": dashboard.name,
         "url": dashboard.get_absolute_url(),
@@ -181,62 +549,67 @@ def _snapshot(args: dict[str, Any]) -> dict[str, Any]:
         **board_links(dashboard, user),
         **board_warnings(dashboard, user),
     }
+    return cast(SnapshotResult, out)
 
 
-def _add_card(args: dict[str, Any]) -> dict[str, Any]:
+def _add_card(args: dict[str, Any]) -> CardResult | ToolError:
     from .boards import add_card
 
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
-        return {"error": f"no dashboard {args.get('dashboard')!r} — use list_dashboards"}
+        return tool_error("not_found", f"no dashboard {args.get('dashboard')!r} — use list_dashboards")
     if not dashboard.can_edit(user):
-        return {"error": "you may not edit this dashboard"}
-    return add_card(dashboard, {k: v for k, v in args.items() if k != "dashboard"}, user)
+        return tool_error("not_permitted", "you may not edit this dashboard")
+    out = add_card(dashboard, {k: v for k, v in args.items() if k != "dashboard"}, user)
+    return _helper_refusal(out) or cast(CardResult, out)
 
 
-def _remove_card(args: dict[str, Any]) -> dict[str, Any]:
+def _remove_card(args: dict[str, Any]) -> RemoveCardResult | ToolError:
     from .boards import remove_card
 
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
-        return {"error": f"no dashboard {args.get('dashboard')!r} — use list_dashboards"}
+        return tool_error("not_found", f"no dashboard {args.get('dashboard')!r} — use list_dashboards")
     if not dashboard.can_edit(user):
-        return {"error": "you may not edit this dashboard"}
-    return remove_card(dashboard, str(args.get("cell_id") or ""))
+        return tool_error("not_permitted", "you may not edit this dashboard")
+    out = remove_card(dashboard, str(args.get("cell_id") or ""))
+    return _helper_refusal(out) or cast(RemoveCardResult, out)
 
 
-def _update_card(args: dict[str, Any]) -> dict[str, Any]:
+def _update_card(args: dict[str, Any]) -> CardResult | ToolError:
     from .boards import update_card
 
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
-        return {"error": f"no dashboard {args.get('dashboard')!r} — use list_dashboards"}
+        return tool_error("not_found", f"no dashboard {args.get('dashboard')!r} — use list_dashboards")
     if not dashboard.can_edit(user):
-        return {"error": "you may not edit this dashboard"}
+        return tool_error("not_permitted", "you may not edit this dashboard")
     changes = {k: v for k, v in args.items() if k not in ("dashboard", "cell_id")}
-    return update_card(dashboard, str(args.get("cell_id") or ""), changes, user)
+    out = update_card(dashboard, str(args.get("cell_id") or ""), changes, user)
+    return _helper_refusal(out) or cast(CardResult, out)
 
 
-def _share(args: dict[str, Any]) -> dict[str, Any]:
+def _share(args: dict[str, Any]) -> ShareResult | ToolError:
     from .boards import set_sharing, share_payload
 
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
-        return {"error": f"no dashboard {args.get('dashboard')!r} — use list_dashboards"}
+        return tool_error("not_found", f"no dashboard {args.get('dashboard')!r} — use list_dashboards")
     if not dashboard.can_edit(user):
-        return {"error": "you may not edit this dashboard"}
+        return tool_error("not_permitted", "you may not edit this dashboard")
     if dashboard.owner_id is None:
-        return {**share_payload(dashboard), "note": "an ownerless dashboard is everyone's already; nothing to set"}
+        payload = {**share_payload(dashboard), "note": "an ownerless dashboard is everyone's already; nothing to set"}
+        return cast(ShareResult, payload)
     everyone = args.get("everyone")
     add, remove = args.get("add") or [], args.get("remove") or []
     if everyone is None and not add and not remove:
-        return share_payload(dashboard)  # just asking
+        return cast(ShareResult, share_payload(dashboard))  # just asking
     if not isinstance(add, list) or not isinstance(remove, list):
-        return {"error": "add and remove are lists of usernames"}
+        return tool_error("invalid_argument", "add and remove are lists of usernames")
     from django.contrib.auth import get_user_model
 
     User = get_user_model()
@@ -248,10 +621,10 @@ def _share(args: dict[str, Any]) -> dict[str, Any]:
         out["unknown"] = unknown
         missed = f"no active user named {', '.join(map(repr, unknown))} (usernames are case-sensitive)"
         out["warning"] = f"{out['warning']}; {missed}" if out.get("warning") else missed
-    return out
+    return _helper_refusal(out) or cast(ShareResult, out)
 
 
-def _set_picture(args: dict[str, Any]) -> dict[str, Any]:
+def _set_picture(args: dict[str, Any]) -> PictureResult | ToolError:
     import base64
     import binascii
 
@@ -263,36 +636,37 @@ def _set_picture(args: dict[str, Any]) -> dict[str, Any]:
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
-        return {"error": f"no dashboard {args.get('dashboard')!r} — use list_dashboards"}
+        return tool_error("not_found", f"no dashboard {args.get('dashboard')!r} — use list_dashboards")
     if not dashboard.can_edit(user):
-        return {"error": "you may not edit this dashboard"}
+        return tool_error("not_permitted", "you may not edit this dashboard")
     if args.get("remove"):
-        return clear_picture(dashboard)
+        return cast(PictureResult, clear_picture(dashboard))
     encoded = str(args.get("image_base64") or "")
     if not encoded:
-        return {"error": "send image_base64 (or remove: true)"}
+        return tool_error("invalid_argument", "send image_base64 (or remove: true)")
     if len(encoded) > (MAX_COVER_BYTES * 4) // 3 + 4:
-        return {"error": f"the picture is over the {MAX_COVER_BYTES // (1024 * 1024)}MB limit"}
+        return tool_error("invalid_argument", f"the picture is over the {MAX_COVER_BYTES // (1024 * 1024)}MB limit")
     try:
         raw = base64.b64decode(encoded, validate=True)
     except (binascii.Error, ValueError):
-        return {"error": "image_base64 is not valid base64"}
+        return tool_error("invalid_argument", "image_base64 is not valid base64")
     name = str(args.get("filename") or "picture.png")
-    return set_picture(dashboard, SimpleUploadedFile(name, raw), str(args.get("alt") or ""))
+    out = set_picture(dashboard, SimpleUploadedFile(name, raw), str(args.get("alt") or ""))
+    return _helper_refusal(out) or cast(PictureResult, out)
 
 
-def _playlist_slides(args: dict[str, Any]) -> dict[str, Any]:
+def _playlist_slides(args: dict[str, Any]) -> PlaylistResult | ToolError:
     from .models import Playlist
     from .playlists import playlist_payload
 
     user = _user()
     playlist = Playlist.objects.filter(slug=str(args.get("playlist") or "")).first()
     if playlist is None or not playlist.can_view(user):
-        return {"error": f"no playlist {args.get('playlist')!r} — use list_playlists"}
-    return playlist_payload(playlist, user)
+        return tool_error("not_found", f"no playlist {args.get('playlist')!r} — use list_playlists")
+    return cast(PlaylistResult, playlist_payload(playlist, user))
 
 
-def _goal_list_values(args: dict[str, Any]) -> dict[str, Any]:
+def _goal_list_values(args: dict[str, Any]) -> GoalValuesResult | ToolError:
     from .goals import goal_values
     from .metrics import request_for
     from .models import GoalList
@@ -300,19 +674,18 @@ def _goal_list_values(args: dict[str, Any]) -> dict[str, Any]:
     user = _user()
     goal_list = GoalList.objects.filter(slug=str(args.get("goal_list") or "")).first()
     if goal_list is None or not goal_list.can_view(user):
-        return {"error": f"no goal list {args.get('goal_list')!r} — use list_goal_lists"}
+        return tool_error("not_found", f"no goal list {args.get('goal_list')!r} — use list_goal_lists")
     period = args.get("period")
     if period not in (None, ""):
         from apps.datasets.dateranges import is_period
 
         if period != "all" and not is_period(str(period)):
-            return {"error": f"unknown period {period!r} — list_dashboard_components lists them"}
-    return goal_values(
-        goal_list, request_for(user), period=None if period in (None, "") else ("" if period == "all" else str(period))
-    )
+            return tool_error("invalid_argument", f"unknown period {period!r} — list_dashboard_components lists them")
+    chosen = None if period in (None, "") else ("" if period == "all" else str(period))
+    return cast(GoalValuesResult, goal_values(goal_list, request_for(user), period=chosen))
 
 
-def _goal_list_weeks(args: dict[str, Any]) -> dict[str, Any]:
+def _goal_list_weeks(args: dict[str, Any]) -> WeeksResult | ToolError:
     from .metrics import request_for
     from .models import GoalList
     from .weeks import GRID_WEEKS, parse_week, this_week, week_grid, weeks_payload
@@ -320,27 +693,30 @@ def _goal_list_weeks(args: dict[str, Any]) -> dict[str, Any]:
     user = _user()
     goal_list = GoalList.objects.filter(slug=str(args.get("goal_list") or "")).first()
     if goal_list is None or not goal_list.can_view(user):
-        return {"error": f"no goal list {args.get('goal_list')!r} — use list_goal_lists"}
+        return tool_error("not_found", f"no goal list {args.get('goal_list')!r} — use list_goal_lists")
     last = parse_week(args.get("week")) or this_week()
     if args.get("week") and parse_week(args.get("week")) is None:
-        return {"error": f"unknown week {args['week']!r} — use a date (2026-11-02) or an ISO week (2026-W45)"}
+        return tool_error(
+            "invalid_argument", f"unknown week {args['week']!r} — use a date (2026-11-02) or an ISO week (2026-W45)"
+        )
     weeks, problem = _integer(args.get("weeks"), "weeks")
     if problem:
         return problem
     count = max(1, min(weeks or GRID_WEEKS, 26))
-    return weeks_payload(goal_list, week_grid(goal_list, request_for(user), min(last, this_week()), count))
+    grid = week_grid(goal_list, request_for(user), min(last, this_week()), count)
+    return cast(WeeksResult, weeks_payload(goal_list, grid))
 
 
-def _goal_list_save_week(args: dict[str, Any]) -> dict[str, Any]:
+def _goal_list_save_week(args: dict[str, Any]) -> SaveWeekResult | ToolError:
     from .models import GoalList
     from .weeks import backfill, parse_week, take_snapshot, this_week
 
     user = _user()
     goal_list = GoalList.objects.filter(slug=str(args.get("goal_list") or "")).first()
     if goal_list is None or not goal_list.can_view(user):
-        return {"error": f"no goal list {args.get('goal_list')!r} — use list_goal_lists"}
+        return tool_error("not_found", f"no goal list {args.get('goal_list')!r} — use list_goal_lists")
     if not goal_list.can_edit(user):
-        return {"error": "you can view this goal list but not edit it"}
+        return tool_error("not_permitted", "you can view this goal list but not edit it")
     fill, problem = _integer(args.get("fill"), "fill")
     if problem:
         return problem
@@ -350,11 +726,13 @@ def _goal_list_save_week(args: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, "saved_weeks": done, "total_saved": total}
     start = parse_week(args.get("week")) if args.get("week") else this_week() - timedelta(weeks=1)
     if start is None:
-        return {"error": f"unknown week {args['week']!r} — use a date (2026-11-02) or an ISO week (2026-W45)"}
+        return tool_error(
+            "invalid_argument", f"unknown week {args['week']!r} — use a date (2026-11-02) or an ISO week (2026-W45)"
+        )
     try:
         snapshot = take_snapshot(goal_list, start, by=user)
     except ValueError as exc:
-        return {"error": str(exc)}
+        return tool_error("invalid_argument", str(exc))
     return {
         "ok": True,
         "week": snapshot.week_start.isoformat(),
@@ -363,20 +741,20 @@ def _goal_list_save_week(args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _goal_list_for(args: dict[str, Any], *, edit: bool = False) -> tuple[Any, Any]:
+def _goal_list_for(args: dict[str, Any], *, edit: bool = False) -> tuple[Any, ToolError | None]:
     """``(goal list, None)``, or ``(None, an error answer)``."""
     from .models import GoalList
 
     user = _user()
     goal_list = GoalList.objects.filter(slug=str(args.get("goal_list") or "")).first()
     if goal_list is None or not goal_list.can_view(user):
-        return None, {"error": f"no goal list {args.get('goal_list')!r} — use list_goal_lists"}
+        return None, tool_error("not_found", f"no goal list {args.get('goal_list')!r} — use list_goal_lists")
     if edit and not goal_list.can_edit(user):
-        return None, {"error": "you can view this goal list but not edit it"}
+        return None, tool_error("not_permitted", "you can view this goal list but not edit it")
     return goal_list, None
 
 
-def _goal_list_tracking(args: dict[str, Any]) -> dict[str, Any]:
+def _goal_list_tracking(args: dict[str, Any]) -> TrackingResult | ToolError:
     from .snapshots import set_tracking, tracked_cadences
 
     wanted = args.get("cadences")
@@ -388,10 +766,10 @@ def _goal_list_tracking(args: dict[str, Any]) -> dict[str, Any]:
     try:
         return {"goal_list": goal_list.slug, "tracked": set_tracking(goal_list, wanted, by=_user())}
     except (ValueError, TypeError) as exc:
-        return {"error": str(exc)}
+        return tool_error("invalid_argument", str(exc))
 
 
-def _goal_list_capture(args: dict[str, Any]) -> dict[str, Any]:
+def _goal_list_capture(args: dict[str, Any]) -> CaptureResult | ToolError:
     from .snapshots import capture, current_period, fill
 
     goal_list, problem = _goal_list_for(args, edit=True)
@@ -400,8 +778,11 @@ def _goal_list_capture(args: dict[str, Any]) -> dict[str, Any]:
     count, bad = _integer(args.get("fill"), "fill")
     if bad:
         return bad
-    if args.get("fill") is not None and count < 1:
-        return {"error": "fill is how many past periods to capture: 1 or more. Leave it out for the current period."}
+    if args.get("fill") is not None and (count is None or count < 1):
+        return tool_error(
+            "invalid_argument",
+            "fill is how many past periods to capture: 1 or more. Leave it out for the current period.",
+        )
     try:
         if count:
             replace = bool(args.get("replace"))
@@ -409,11 +790,12 @@ def _goal_list_capture(args: dict[str, Any]) -> dict[str, Any]:
             return {"ok": True, "captured": done}
         snapshot = capture(goal_list, current_period(str(args.get("cadence"))), by=_user())
     except (ValueError, KeyError) as exc:
-        return {"error": str(exc) if isinstance(exc, ValueError) else f"unknown cadence {args.get('cadence')!r}"}
+        message = str(exc) if isinstance(exc, ValueError) else f"unknown cadence {args.get('cadence')!r}"
+        return tool_error("invalid_argument", message)
     return {"ok": True, "period": snapshot.period_start.isoformat(), "summary": snapshot.summary}
 
 
-def _goal_list_history(args: dict[str, Any]) -> dict[str, Any]:
+def _goal_list_history(args: dict[str, Any]) -> HistoryResult | ToolError:
     from .metrics import request_for
     from .snapshots import history_grid, history_payload
 
@@ -421,18 +803,21 @@ def _goal_list_history(args: dict[str, Any]) -> dict[str, Any]:
     if problem:
         return problem
     try:
-        return history_payload(goal_list, history_grid(goal_list, request_for(_user()), str(args.get("cadence"))))
+        grid = history_grid(goal_list, request_for(_user()), str(args.get("cadence")))
+        return cast(HistoryResult, history_payload(goal_list, grid))
     except (ValueError, KeyError):
-        return {"error": f"unknown cadence {args.get('cadence')!r} — hourly, daily, weekly, monthly or quarterly"}
+        return tool_error(
+            "invalid_argument", f"unknown cadence {args.get('cadence')!r} — hourly, daily, weekly, monthly or quarterly"
+        )
 
 
-def _metric_usage(args: dict[str, Any]) -> dict[str, Any]:
+def _metric_usage(args: dict[str, Any]) -> UsagePlaces | ToolError:
     from .models import Metric, metric_usage
 
     user = _user()
     metric = Metric.objects.filter(key=str(args.get("key") or "")).first()
     if metric is None or not metric.can_view(user):
-        return {"error": f"no metric {args.get('key')!r} — use list_metrics"}
+        return tool_error("not_found", f"no metric {args.get('key')!r} — use list_metrics")
     usage = metric_usage(metric, user)
 
     def places(rows: list[dict[str, Any]], count: str) -> list[dict[str, Any]]:
@@ -450,26 +835,26 @@ def _metric_usage(args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _record_value(args: dict[str, Any]) -> dict[str, Any]:
+def _record_value(args: dict[str, Any]) -> RecordValueResult | ToolError:
     from .entries import parse_entry, record_entry
     from .models import Metric
 
     user = _user()
     metric = Metric.objects.filter(key=str(args.get("key") or "")).first()
     if metric is None or not metric.can_view(user):
-        return {"error": f"no metric {args.get('key')!r} — use list_metrics"}
+        return tool_error("not_found", f"no metric {args.get('key')!r} — use list_metrics")
     if not metric.can_edit(user):
-        return {"error": f"you can't edit {metric.key!r}"}
+        return tool_error("not_permitted", f"you can't edit {metric.key!r}")
     if not metric.is_manual:
-        return {"error": f"{metric.key!r} isn't entered by hand (its source is {metric.source})"}
+        return tool_error("unsupported", f"{metric.key!r} isn't entered by hand (its source is {metric.source})")
     day, value, errors = parse_entry(args.get("date"), args.get("value"))
     if errors or day is None or value is None:
-        return {"error": "; ".join(errors.values())}
+        return tool_error("validation_error", "; ".join(errors.values()), fields=errors or None)
     entry = record_entry(metric, day, value, str(args.get("note") or ""), by=user)
     return {"key": metric.key, "date": entry.date.isoformat(), "value": float(entry.value), "note": entry.note}
 
 
-def _delete_value(args: dict[str, Any]) -> dict[str, Any]:
+def _delete_value(args: dict[str, Any]) -> DeleteValueResult | ToolError:
     from datetime import date
 
     from .entries import delete_entry
@@ -478,19 +863,19 @@ def _delete_value(args: dict[str, Any]) -> dict[str, Any]:
     user = _user()
     metric = Metric.objects.filter(key=str(args.get("key") or "")).first()
     if metric is None or not metric.can_view(user):
-        return {"error": f"no metric {args.get('key')!r} — use list_metrics"}
+        return tool_error("not_found", f"no metric {args.get('key')!r} — use list_metrics")
     if not metric.can_edit(user):
-        return {"error": f"you can't edit {metric.key!r}"}
+        return tool_error("not_permitted", f"you can't edit {metric.key!r}")
     if not metric.is_manual:
-        return {"error": f"{metric.key!r} isn't entered by hand (its source is {metric.source})"}
+        return tool_error("unsupported", f"{metric.key!r} isn't entered by hand (its source is {metric.source})")
     try:
         day = date.fromisoformat(str(args.get("date") or ""))
     except ValueError:
-        return {"error": "date must be YYYY-MM-DD"}
+        return tool_error("invalid_argument", "date must be YYYY-MM-DD")
     return {"key": metric.key, "date": day.isoformat(), "deleted": delete_entry(metric, day)}
 
 
-def _metric_rows(args: dict[str, Any]) -> dict[str, Any]:
+def _metric_rows(args: dict[str, Any]) -> MetricRowsResult | ToolError:
     from .metrics import drill_rows, may_read, request_for
     from .models import Metric
     from .periods import period_problem
@@ -498,27 +883,29 @@ def _metric_rows(args: dict[str, Any]) -> dict[str, Any]:
     user = _user()
     metric = Metric.objects.filter(key=str(args.get("key") or "")).first()
     if metric is None or not metric.can_view(user):
-        return {"error": f"no metric {args.get('key')!r} — use list_metrics"}
+        return tool_error("not_found", f"no metric {args.get('key')!r} — use list_metrics")
     if not may_read(metric, user):
-        return {"error": "you don't have access to this metric's data"}
+        return tool_error("not_permitted", "you don't have access to this metric's data")
     period = str(args.get("period") or "") or None
     problem = period_problem(period)
     if problem:
-        return {"error": problem}
-    limit, problem = _integer(args.get("limit"), "limit")
-    if problem:
-        return problem
+        return tool_error("invalid_argument", problem)
+    limit, bad = _integer(args.get("limit"), "limit")
+    if bad:
+        return bad
     if limit is not None and limit < 1:
-        return {"error": f"limit must be at least 1, not {limit}"}
+        return tool_error("invalid_argument", f"limit must be at least 1, not {limit}")
     order = str(args.get("order") or "")
     from apps.datasets.core import get_dataset
 
     ds = get_dataset(metric.dataset)
     columns = ds.column_names() if ds is not None else []
     if order and order.lstrip("-") not in columns:
-        return {"error": f"unknown order {order!r} — a column of {metric.dataset}: {', '.join(columns)}"}
+        return tool_error(
+            "invalid_argument", f"unknown order {order!r} — a column of {metric.dataset}: {', '.join(columns)}"
+        )
     try:
-        return drill_rows(
+        rows = drill_rows(
             metric,
             request_for(user),
             period=None if period == "all" else period,
@@ -526,10 +913,11 @@ def _metric_rows(args: dict[str, Any]) -> dict[str, Any]:
             order=order,
         )
     except ValueError as exc:
-        return {"error": str(exc)}
+        return tool_error("unsupported", str(exc))
+    return cast(MetricRowsResult, rows)
 
 
-def _goal_list_add_goal(args: dict[str, Any]) -> dict[str, Any]:
+def _goal_list_add_goal(args: dict[str, Any]) -> AddGoalResult | ToolError:
     from django.core.exceptions import ValidationError
 
     from .goals import add_goal
@@ -538,27 +926,28 @@ def _goal_list_add_goal(args: dict[str, Any]) -> dict[str, Any]:
     user = _user()
     goal_list = GoalList.objects.filter(slug=str(args.get("goal_list") or "")).first()
     if goal_list is None or not goal_list.can_view(user):
-        return {"error": f"no goal list {args.get('goal_list')!r} — use list_goal_lists"}
+        return tool_error("not_found", f"no goal list {args.get('goal_list')!r} — use list_goal_lists")
     if not goal_list.can_edit(user):
-        return {"error": "you can view this goal list but not edit it"}
+        return tool_error("not_permitted", "you can view this goal list but not edit it")
     keys = ("metric", "component", "label", "target", "warn", "targets", "period", "note")
     goal: dict[str, Any] = {k: args[k] for k in keys if k in args}
     try:
         stored = add_goal(goal_list, goal, str(args.get("section") or ""))
     except ValidationError as exc:
-        return {"error": "the goal doesn't fit", "problems": exc.message_dict.get("sections", exc.messages)}
+        problems = exc.message_dict.get("sections", exc.messages)
+        return tool_error("validation_error", "the goal doesn't fit", fields=problems)
     return {"ok": True, "goal": stored, "url": goal_list.get_absolute_url()}
 
 
-def _card_preview(args: dict[str, Any]) -> dict[str, Any]:
+def _card_preview(args: dict[str, Any]) -> CardPreviewResult:
     from .metrics import request_for
     from .previews import preview_card
 
     user = _user()
-    return preview_card(user, args, request_for(user))
+    return cast(CardPreviewResult, preview_card(user, args, request_for(user)))
 
 
-def _report_values(args: dict[str, Any]) -> dict[str, Any]:
+def _report_values(args: dict[str, Any]) -> ReportValuesResult | ToolError:
     from .metrics import request_for
     from .models import Report
     from .reports import report_values
@@ -566,12 +955,12 @@ def _report_values(args: dict[str, Any]) -> dict[str, Any]:
     user = _user()
     report = Report.objects.filter(slug=str(args.get("report") or "")).first()
     if report is None or not report.can_view(user):
-        return {"error": f"no report {args.get('report')!r} — use list_reports"}
+        return tool_error("not_found", f"no report {args.get('report')!r} — use list_reports")
     out = report_values(report, request_for(user))
     out["url"] = report.get_absolute_url()
     # The same table as a file, for a person with access: the page's Download CSV.
     out["csv_url"] = f"{out['url']}?format=csv"
-    return out
+    return cast(ReportValuesResult, out)
 
 
 #: The filter-tree argument's description on every dashboards tool that takes
@@ -1125,7 +1514,13 @@ def register_dashboard_tools() -> int:
     count = 0
     for name, description, schema, handler, write in specs:
         try:
-            tool(name, description, schema, write=write, requires_access=None if write else "readonly")(handler)
+            tool(
+                name,
+                description,
+                schema,
+                write=write,
+                requires_access=None if write else "readonly",
+            )(handler)
             count += 1
         except Exception:
             logger.exception("dashboards: failed to register MCP tool %s", name)

@@ -7,11 +7,13 @@ to get the authenticated user/token, set by views.py before invoking.
 
 from __future__ import annotations
 
+import functools
+import inspect
 import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Iterator, Optional, Union
+from typing import Any, Awaitable, Callable, Iterable, Iterator, NotRequired, Optional, Protocol, TypedDict, Union
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +53,100 @@ class ToolDef:
     # from the list AND tools/call's existing check_tool_access still
     # gates the call itself (defense in depth).
     visible_to: Optional[Callable[[Any], bool]] = None
+    # Emitted verbatim as the tool's ``_meta`` in tools/list. The MCP Apps
+    # extension reads ``_meta.ui.resourceUri`` here to find the interactive
+    # view a host renders for this tool's result; see ``ui_meta()``.
+    meta: Optional[dict[str, Any]] = None
+    # JSON Schema for the tool's success result, emitted as ``outputSchema``
+    # (MCP 2025-06-18). Root must be ``{"type": "object", ...}``. Clients
+    # validate ``structuredContent`` against it and THROW on a mismatch (the
+    # TypeScript SDK even on error results), so declare only what every
+    # success genuinely satisfies; the dispatcher sends refusals as text only
+    # for these tools. Test settings turn on ``MCP_VALIDATE_OUTPUT_SCHEMAS``,
+    # which checks every call the suite makes against the declared schema.
+    output_schema: Optional[dict[str, Any]] = None
+
+
+class ToolErrorDetail(TypedDict):
+    code: str  # the stable, branchable part: not_found, not_permitted, invalid_argument, …
+    message: str
+    fields: NotRequired[Any]  # per-field validation errors, when there are any
+
+
+class ToolError(TypedDict):
+    """A tool's refusal. Any top-level ``error`` makes the dispatcher set
+    ``isError``; for a tool with an outputSchema the refusal goes out as text
+    only. Annotate a handler ``-> MyResult | ToolError``: the schema is derived
+    from ``MyResult`` alone (``apps.mcp.typed_output``)."""
+
+    error: ToolErrorDetail
+
+
+def tool_error(code: str, message: str, *, fields: Any = None) -> ToolError:
+    """Build a ``ToolError``. ``code`` is what an agent branches on."""
+    detail: ToolErrorDetail = {"code": code, "message": message}
+    if fields is not None:
+        detail["fields"] = fields
+    return {"error": detail}
+
+
+class OutputSchemaMismatch(AssertionError):
+    """A tool's success result broke its declared outputSchema (test settings only)."""
+
+
+#: Schema'd tools a call actually reached while MCP_VALIDATE_OUTPUT_SCHEMAS was
+#: on, i.e. whose schema the test run proved. The root conftest reports the rest.
+VALIDATED_TOOLS: set[str] = set()
+
+
+def output_mismatch(schema: dict[str, Any], value: Any) -> str | None:
+    """Why ``value`` breaks ``schema``, or None. Needs the dev-only jsonschema."""
+    if not isinstance(value, dict):
+        return f"returned {type(value).__name__}, but a tool with an outputSchema must return an object"
+    import jsonschema
+
+    error = jsonschema.exceptions.best_match(jsonschema.Draft202012Validator(schema).iter_errors(value))
+    if error is None:
+        return None
+    where = "/".join(str(p) for p in error.absolute_path) or "(root)"
+    return f"at {where}: {error.message}"
+
+
+def _check_result(name: str, schema: dict[str, Any], value: Any) -> None:
+    # A refusal ({"error": ...}) is sent as text only, so the schema never sees it.
+    if isinstance(value, dict) and value.get("error"):
+        return
+    VALIDATED_TOOLS.add(name)
+    mismatch = output_mismatch(schema, value)
+    if mismatch:
+        raise OutputSchemaMismatch(f"MCP tool {name!r} broke its outputSchema {mismatch}")
+
+
+def _validating(name: str, schema: dict[str, Any], fn: ToolHandler) -> ToolHandler:
+    """Wrap ``fn`` so every result is checked against ``schema``.
+
+    Only under ``MCP_VALIDATE_OUTPUT_SCHEMAS`` (test settings). On the handler,
+    not in the dispatcher, so a test that calls the tool function directly
+    proves the schema as surely as one that goes through /mcp. Clients that
+    validate (both official SDKs) reject a mismatching result outright.
+    """
+    if inspect.iscoroutinefunction(fn):
+
+        @functools.wraps(fn)
+        async def checked_async(*args: Any, **kwargs: Any) -> Any:
+            value = await fn(*args, **kwargs)
+            _check_result(name, schema, value)
+            return value
+
+        return checked_async
+
+    @functools.wraps(fn)
+    def checked(*args: Any, **kwargs: Any) -> Any:
+        value = fn(*args, **kwargs)
+        _check_result(name, schema, value)
+        return value
+
+    return checked
 
 
 # Module-level registries — populated by @tool, read by views.py + factory.
@@ -70,6 +166,8 @@ def tool(
     write: bool = False,
     requires_access: str | None = None,
     visible_to: Callable[[Any], bool] | None = None,
+    meta: dict[str, Any] | None = None,
+    output_schema: dict[str, Any] | None = None,
 ) -> Callable[[Callable], Callable]:
     """Register a tool callback with the MCP server.
 
@@ -86,12 +184,31 @@ def tool(
 
     Idempotent: registering the same name twice logs a warning and keeps
     the first registration (so the factory can be re-run safely).
+
+    ``output_schema`` declares the shape of a successful result (see
+    ``ToolDef.output_schema``); the handler must then return a dict. Without
+    it, a handler annotated ``-> MyResult`` or ``-> MyResult | ToolError``
+    (``MyResult`` a TypedDict) gets the schema derived from that annotation:
+    see ``apps.mcp.typed_output``.
     """
+    if output_schema is not None and output_schema.get("type") != "object":
+        raise ValueError(f"MCP tool {name!r}: output_schema must have type 'object' at its root")
 
     def decorator(fn: ToolHandler) -> Callable:
         if name in TOOL_REGISTRY:
             logger.warning("MCP tool %r already registered — skipping duplicate", name)
             return fn
+        from django.conf import settings
+
+        from .typed_output import output_schema_from_annotation
+
+        schema = output_schema
+        if schema is None:
+            schema = output_schema_from_annotation(getattr(fn, "__wrapped__", fn))
+        if schema is not None and getattr(settings, "MCP_VALIDATE_OUTPUT_SCHEMAS", False):
+            if getattr(fn, "__wrapped_output_schema__", None) is None:
+                fn = _validating(name, schema, fn)
+                fn.__wrapped_output_schema__ = schema  # type: ignore[attr-defined]
         TOOL_REGISTRY[name] = ToolDef(
             name=name,
             description=description,
@@ -99,12 +216,174 @@ def tool(
             write=write,
             requires_access=requires_access,
             visible_to=visible_to,
+            meta=meta,
+            output_schema=schema,
         )
         TOOL_HANDLERS[name] = fn
         logger.debug("MCP registered tool %r (write=%s, requires=%s)", name, write, requires_access)
         return fn
 
     return decorator
+
+
+# ---------------------------------------------------------------------------
+# MCP Apps: interactive views a host renders for a tool's result
+# ---------------------------------------------------------------------------
+#
+# The MCP Apps extension (SEP-1865, ``io.modelcontextprotocol/ui``) lets a tool
+# name a ``ui://`` resource in its ``_meta``. A host that supports it fetches
+# the resource with ``resources/read`` and shows the HTML in a sandboxed iframe
+# beside the tool result; the page talks to the host over postMessage JSON-RPC
+# (``ui/initialize``, ``ui/notifications/tool-result``, ``tools/call`` …), and
+# every ``tools/call`` it makes comes back here through the host, under the
+# same token and the same access checks as a call the model makes. A host
+# without the extension ignores ``_meta`` and shows the text result as before.
+#
+# The HTML is served to the host, not to a browser tab of ours, so SmallStack's
+# CSP does not apply to it: it must be self-contained (inline script + style),
+# and the host's sandbox CSP governs what it may load.
+
+MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
+
+
+@dataclass
+class UiResource:
+    """A ``ui://`` resource served through resources/list + resources/read."""
+
+    uri: str
+    name: str
+    description: str
+    render: Callable[[], str]
+    # ``_meta.ui`` on the resource contents: ``csp`` (connectDomains /
+    # resourceDomains the page needs; omit for a self-contained page) and
+    # ``prefersBorder``.
+    ui: dict[str, Any] = field(default_factory=dict)
+
+
+UI_RESOURCES: dict[str, UiResource] = {}
+
+
+def register_ui_resource(
+    uri: str,
+    name: str,
+    description: str,
+    render: Callable[[], str],
+    *,
+    ui: dict[str, Any] | None = None,
+) -> UiResource:
+    """Register an MCP App view. Idempotent by ``uri`` (first one wins)."""
+    if not uri.startswith("ui://"):
+        raise ValueError(f"MCP App resource URIs must use the ui:// scheme, got {uri!r}")
+    if uri not in UI_RESOURCES:
+        UI_RESOURCES[uri] = UiResource(uri=uri, name=name, description=description, render=render, ui=ui or {})
+    return UI_RESOURCES[uri]
+
+
+def ui_meta(resource_uri: str, *, visibility: list[str] | None = None) -> dict[str, Any]:
+    """The tool ``_meta`` that links a tool to its MCP App view.
+
+    ``visibility`` is the host-side hint: ``["model", "app"]`` (the default) lists
+    the tool for the model and lets the view call it; ``["app"]`` hides it from
+    the model. It is a hint the HOST honours; the server cannot tell a view's
+    ``tools/call`` from the model's, so it is never an access control. The legacy
+    flat ``ui/resourceUri`` key is sent too for hosts built on the early drafts.
+    """
+    ui: dict[str, Any] = {"resourceUri": resource_uri}
+    if visibility is not None:
+        ui["visibility"] = list(visibility)
+    return {"ui": ui, "ui/resourceUri": resource_uri}
+
+
+# ---------------------------------------------------------------------------
+# Resources: resources/list + resources/read
+# ---------------------------------------------------------------------------
+#
+# A resource is a document an MCP client can list and read (and a user can
+# attach to a conversation), addressed by URI. Apps contribute them through a
+# *provider*: an object that lists the resources a given user may see and reads
+# one by URI. Providers decide access themselves, and existence-hide: a URI the
+# user may not read is "not found", exactly like a generated tool's row.
+#
+# The MCP App views above are one built-in provider. ``apps.help`` registers the
+# help pages as another (``smallstack://help/...``).
+
+
+@dataclass
+class Resource:
+    """One resources/list entry."""
+
+    uri: str
+    name: str
+    description: str = ""
+    mime_type: str = "text/plain"
+    title: str | None = None
+
+    def as_rpc(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"uri": self.uri, "name": self.name, "mimeType": self.mime_type}
+        if self.title:
+            out["title"] = self.title
+        if self.description:
+            out["description"] = self.description
+        return out
+
+
+@dataclass
+class ResourceContents:
+    """One resources/read result."""
+
+    uri: str
+    text: str
+    mime_type: str = "text/plain"
+    meta: dict[str, Any] | None = None
+
+    def as_rpc(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"uri": self.uri, "mimeType": self.mime_type, "text": self.text}
+        if self.meta:
+            out["_meta"] = self.meta
+        return out
+
+
+class ResourceProvider(Protocol):
+    def list_resources(self, user: Any) -> Iterable[Resource]:
+        """What ``user`` may see. Called per resources/list; keep it cheap."""
+        ...
+
+    def read_resource(self, uri: str, user: Any) -> ResourceContents | None:
+        """The resource at ``uri``, or None when it is not this provider's or ``user`` may not read it."""
+        ...
+
+
+RESOURCE_PROVIDERS: dict[str, ResourceProvider] = {}
+
+
+def register_resource_provider(name: str, provider: ResourceProvider) -> None:
+    """Register (or replace) the provider called ``name``. Idempotent."""
+    RESOURCE_PROVIDERS[name] = provider
+
+
+class _UiResourceProvider:
+    """The MCP App views registered with ``register_ui_resource``. Their pages
+    are static shells (data arrives later through the host), so every
+    authenticated user may list and read them."""
+
+    def list_resources(self, user: Any) -> Iterable[Resource]:
+        return [
+            Resource(uri=r.uri, name=r.name, description=r.description, mime_type=MCP_APP_MIME_TYPE)
+            for r in UI_RESOURCES.values()
+        ]
+
+    def read_resource(self, uri: str, user: Any) -> ResourceContents | None:
+        r = UI_RESOURCES.get(uri)
+        if r is None:
+            return None
+        return ResourceContents(
+            uri=r.uri, text=r.render(), mime_type=MCP_APP_MIME_TYPE, meta={"ui": r.ui} if r.ui else None
+        )
+
+
+def resource_providers() -> list[ResourceProvider]:
+    """The built-in MCP App provider first, then every registered one."""
+    return [_UiResourceProvider(), *RESOURCE_PROVIDERS.values()]
 
 
 # ---------------------------------------------------------------------------
@@ -116,6 +395,9 @@ def tool(
 class ToolContext:
     user: Any  # AUTH_USER_MODEL instance
     token: Any  # APIToken instance
+    # The HTTP request carrying the call, for tools that hand back absolute
+    # links (an MCP App's "Open in SmallStack"). None outside the HTTP view.
+    request: Any = None
 
 
 _context_var: ContextVar[ToolContext | None] = ContextVar("mcp_tool_context", default=None)
@@ -154,6 +436,8 @@ def clear_registry_for_tests() -> None:
     """
     TOOL_REGISTRY.clear()
     TOOL_HANDLERS.clear()
+    UI_RESOURCES.clear()
+    RESOURCE_PROVIDERS.clear()
 
 
 @contextmanager
@@ -168,6 +452,8 @@ def isolated_tool_registry() -> Iterator[None]:
     """
     tools = dict(TOOL_REGISTRY)
     handlers = dict(TOOL_HANDLERS)
+    resources = dict(UI_RESOURCES)
+    providers = dict(RESOURCE_PROVIDERS)
     try:
         yield
     finally:
@@ -175,3 +461,7 @@ def isolated_tool_registry() -> Iterator[None]:
         TOOL_REGISTRY.update(tools)
         TOOL_HANDLERS.clear()
         TOOL_HANDLERS.update(handlers)
+        UI_RESOURCES.clear()
+        UI_RESOURCES.update(resources)
+        RESOURCE_PROVIDERS.clear()
+        RESOURCE_PROVIDERS.update(providers)

@@ -220,7 +220,8 @@ def test_a_bare_value_that_wont_parse_is_a_400_on_rest(rows, rest, name, value, 
 @pytest.mark.parametrize("name, value, says", BAD)
 def test_a_bare_value_that_wont_parse_is_an_mcp_error(rows, mcp, name, value, says):
     is_error, out = mcp(f"query_dataset_{KEY}", scalar=True, **{name: value})
-    assert is_error is True and name in out["error"] and says in out["error"]
+    assert is_error is True and out["error"]["code"] == "invalid_argument"
+    assert name in out["error"]["message"] and says in out["error"]["message"]
 
 
 @pytest.mark.parametrize("name, value, says", BAD)
@@ -432,7 +433,7 @@ def test_reserved_params_lookups_and_widget_params_are_known(rows, rest):
 
 def test_mcp_refuses_a_value_a_choices_column_cant_hold(rows, mcp):
     is_error, out = mcp(f"query_dataset_{KEY}", scalar=True, status="opne")
-    assert is_error is True and "opne" in out["error"]
+    assert is_error is True and out["error"]["code"] == "invalid_argument" and "opne" in out["error"]["message"]
 
 
 # -- T1-3, T1-9 ----------------------------------------------------------------
@@ -676,7 +677,7 @@ def test_ne_on_a_duration_or_uuid_is_coerced(rows, rest, mcp, browser):
         resp = _scalar(rest, **{name: value})
         assert resp.status_code == 400 and resp.json()["error"].startswith(name)
         is_error, out = mcp(f"query_dataset_{KEY}", scalar=True, **{name: value})
-        assert is_error is True and name in out["error"]
+        assert is_error is True and name in out["error"]["message"]
         page = _browse(browser, f"{name}={value}")
         assert page.status_code == 200 and page.context["blocked"]
 

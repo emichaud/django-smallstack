@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any, NotRequired, TypedDict
 
 from django.conf import settings
 from django.db.models import Count, Max, Q
@@ -73,6 +73,98 @@ FILTER_NAMES = (
 
 class TelemetryQueryError(ValueError):
     """Invalid input. Adapters render this as a 400 / tool error / CLI error."""
+
+
+# --- result shapes -----------------------------------------------------------
+# The wire shapes every transport returns. The MCP tools derive their
+# outputSchema from these, so a key promised here must be in every result.
+
+
+class LogRecordPayload(TypedDict):
+    """One captured log record."""
+
+    id: int
+    ts: str
+    level: str
+    level_no: int
+    logger: str
+    message: str
+    message_truncated: bool
+    request_id: str
+    trace_id: str
+    exc_type: str
+    exc_text: str
+    exc_truncated: bool
+    extra: Annotated[Any, "Structured fields the log call attached; their shape is the caller's."]
+    url: Annotated[str, "The record's REST URL."]
+    module: NotRequired[Annotated[str, "Only on a full record (logs_get)."]]
+    func: NotRequired[Annotated[str, "Only on a full record (logs_get)."]]
+    line: NotRequired[Annotated[int, "Only on a full record (logs_get)."]]
+
+
+class SearchResult(TypedDict):
+    """A page of log records, with its cursors."""
+
+    records: list[LogRecordPayload]
+    count: int
+    has_more: bool
+    next_after_id: Annotated[int, "Pass as after_id to get records written since (tail)."]
+    next_before_id: Annotated[int | None, "Pass as before_id for the next older page; null when none."]
+    total_matching: int
+    applied_filters: Annotated[dict[str, Any], "The filters as resolved (level, limit, cursors, ...)."]
+
+
+class LoggerCount(TypedDict):
+    logger: str
+    count: int
+
+
+class LoggerCounts(TypedDict):
+    loggers: list[LoggerCount]
+
+
+class CaptureStatus(TypedDict):
+    """The capture window (if one is open) and this process's handler stats."""
+
+    open: bool
+    level: Annotated[str | None, "The open window's level; null when none is open."]
+    expires_at: str | None
+    started_at: str | None
+    started_by: str | None
+    note: str | None
+    baseline_level: Annotated[str, "Level stored when no window is open."]
+    max_minutes: int
+    poll_after_seconds: float
+    handler_stats_scope: str
+    handlers: Annotated[list[dict[str, Any]], "Per-handler queue stats (queued, written, dropped, ...)."]
+
+
+class OpenCaptureResult(CaptureStatus):
+    requested_minutes: int
+    clamped: Annotated[bool, "True when minutes exceeded the configured maximum and was cut to it."]
+
+
+class CloseCaptureResult(TypedDict):
+    open: bool
+    closed: Annotated[int, "How many windows were closed (0 when none was open)."]
+
+
+class ConfigSnapshot(TypedDict):
+    """The effective telemetry settings (read-only)."""
+
+    capture_enabled: Annotated[Any, "TELEMETRY_LOG_CAPTURE_ENABLED."]
+    baseline_level: Annotated[Any, "TELEMETRY_LOG_LEVEL."]
+    capture_loggers: list[str]
+    excluded_loggers: list[str]
+    max_capture_minutes: Annotated[Any, "TELEMETRY_MAX_CAPTURE_MINUTES."]
+    retention_days: Annotated[Any, "TELEMETRY_LOG_RETENTION_DAYS."]
+    max_rows: Annotated[Any, "TELEMETRY_LOG_MAX_ROWS."]
+    queue_size: Annotated[Any, "TELEMETRY_LOG_QUEUE_SIZE."]
+    handler_installed: bool
+    handler_stats_scope: str
+    handlers: list[dict[str, Any]]
+    stored_records: int
+    writable: bool
 
 
 # --- parsing ---------------------------------------------------------------
@@ -157,14 +249,14 @@ def _truncate(text: str, limit: int) -> tuple[str, bool]:
     return (text, False) if len(text) <= limit else (text[:limit], True)
 
 
-def serialize_record(record: LogRecord, *, full: bool) -> dict:
+def serialize_record(record: LogRecord, *, full: bool) -> LogRecordPayload:
     message, message_truncated = (
         (record.message, False) if full else _truncate(record.message, LIST_MESSAGE_CHARS)
     )
     exc_text, exc_truncated = (
         (record.exc_text, False) if full else _truncate(record.exc_text, LIST_EXC_CHARS)
     )
-    data = {
+    data: LogRecordPayload = {
         "id": record.pk,
         "ts": record.ts.isoformat(),
         "level": record.level,
@@ -181,7 +273,9 @@ def serialize_record(record: LogRecord, *, full: bool) -> dict:
         "url": f"/api/logger/records/{record.pk}/",
     }
     if full:
-        data.update({"module": record.module, "func": record.func, "line": record.line})
+        data["module"] = record.module
+        data["func"] = record.func
+        data["line"] = record.line
     return data
 
 
@@ -200,7 +294,7 @@ def search_records(
     after_id: Any = None,
     before_id: Any = None,
     limit: Any = None,
-) -> dict:
+) -> SearchResult:
     """Filtered log records, newest-first — or oldest-first when tailing.
 
     Two cursors, one per direction; page numbers are wrong for a live log,
@@ -312,14 +406,14 @@ def search_records(
     }
 
 
-def get_record(record_id: Any) -> dict | None:
+def get_record(record_id: Any) -> LogRecordPayload | None:
     """One record with the full untruncated traceback, or None."""
     pk = parse_int(record_id, "id", minimum=1)
     record = LogRecord.objects.filter(pk=pk).first()
     return serialize_record(record, full=True) if record else None
 
 
-def logger_counts(limit: Any = 100) -> dict:
+def logger_counts(limit: Any = 100) -> LoggerCounts:
     """Logger names that have produced records, most active first.
 
     Discovery: a caller filtering by logger has to know which names exist.
@@ -343,7 +437,7 @@ def logger_counts(limit: Any = 100) -> dict:
     return {"loggers": [{"logger": r["logger"], "count": r["count"]} for r in rows]}
 
 
-def capture_status() -> dict:
+def capture_status() -> CaptureStatus:
     """Current window plus this process's handler stats.
 
     ``dropped`` is the field that turns a baffling session into an obvious one:
@@ -372,7 +466,7 @@ def capture_status() -> dict:
     }
 
 
-def config_snapshot() -> dict:
+def config_snapshot() -> ConfigSnapshot:
     """Effective telemetry configuration — the provisioning check.
 
     Answers *is capture on, is my logger covered by TELEMETRY_CAPTURE_LOGGERS,
@@ -405,7 +499,9 @@ def config_snapshot() -> dict:
 # --- the one write ---------------------------------------------------------
 
 
-def open_capture(*, level: Any = "DEBUG", minutes: Any = 15, note: Any = "", actor=None, actor_name: str = "") -> dict:
+def open_capture(
+    *, level: Any = "DEBUG", minutes: Any = 15, note: Any = "", actor=None, actor_name: str = ""
+) -> OpenCaptureResult:
     """Open a capture window. ``note`` is required on every programmatic path.
 
     The CLI leaves ``--note`` optional because a human running it is present and
@@ -442,16 +538,13 @@ def open_capture(*, level: Any = "DEBUG", minutes: Any = 15, note: Any = "", act
 
         log_action(actor, window, ADDITION, f"Opened {window.level} log capture")
 
-    state = capture_status()
     # Report the clamp rather than silently running a different duration than
     # was asked for: a caller that requested 8 hours would otherwise stop
     # polling long after capture ended and conclude the feature is broken.
-    state["requested_minutes"] = resolved_minutes
-    state["clamped"] = resolved_minutes > ceiling
-    return state
+    return {**capture_status(), "requested_minutes": resolved_minutes, "clamped": resolved_minutes > ceiling}
 
 
-def close_capture(*, actor=None) -> dict:
+def close_capture(*, actor=None) -> CloseCaptureResult:
     """Close any open window. Idempotent — closing nothing is a success.
 
     A caller's cleanup step runs in a ``finally``; it must not fail because the

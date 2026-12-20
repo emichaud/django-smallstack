@@ -21,15 +21,78 @@ they are testable without an MCP dispatch context (runbook's pattern).
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Annotated, Any, NotRequired, Optional, TypedDict
 
 from django.conf import settings
 
 from . import permissions, service
 from .models import Blog, Post
 
+try:
+    from apps.mcp.server import ToolError, tool_error
+except ImportError:  # pragma: no cover - MCP app not installed downstream
+    # The delegates still run (and are tested) without the MCP app; these
+    # stand-ins keep their refusal shape identical to the real ones.
 
-def _post_payload(post: Post) -> dict[str, Any]:
+    class _ToolErrorDetail(TypedDict):
+        code: str
+        message: str
+        fields: NotRequired[Any]
+
+    class ToolError(TypedDict):  # type: ignore[no-redef]
+        error: _ToolErrorDetail
+
+    def tool_error(code: str, message: str, *, fields: Any = None) -> ToolError:  # type: ignore[misc]
+        detail: _ToolErrorDetail = {"code": code, "message": message}
+        if fields is not None:
+            detail["fields"] = fields
+        return {"error": detail}
+
+
+class PostPayload(TypedDict):
+    """One blog post, as every post-returning blog_* tool returns it."""
+
+    uid: Annotated[str, "The post's stable uid; pass it as `post` to the other blog_* tools."]
+    id: int
+    blog: Annotated[str, "Slug of the blog the post belongs to."]
+    title: str
+    slug: str
+    status: Annotated[str, "Lifecycle state: draft, scheduled or published."]
+    published_at: Annotated[str | None, "ISO 8601 publication time; null until published."]
+    url: Annotated[str | None, "Public URL; null when the public surface is off."]
+    tags: list[str]
+    source_document_uid: Annotated[str | None, "Runbook document uid, for a post published from one."]
+    source_version: Annotated[int | None, "Runbook document version at the last sync."]
+
+
+class PublishableDocument(TypedDict):
+    """A runbook document the caller may publish into a blog."""
+
+    uid: Annotated[str, "Pass as `document` to blog_publish_runbook_document."]
+    key: str | None
+    title: str
+    runbook: Annotated[str | None, "Runbook slug; null for a standalone document."]
+    version: int
+
+
+class PublishableDocumentList(TypedDict):
+    results: list[PublishableDocument]
+
+
+def _err(exc: service.BlogServiceError) -> ToolError:
+    """A service refusal as a ToolError; ``code`` is what an agent branches on."""
+    if isinstance(exc, (service.BlogNotFound, service.PostNotFound)):
+        code = "not_found"
+    elif isinstance(exc, service.NotAuthorized):
+        code = "not_permitted"
+    elif isinstance(exc, service.InvalidState):
+        code = "conflict"
+    else:
+        code = "invalid_argument"
+    return tool_error(code, str(exc))
+
+
+def _post_payload(post: Post) -> PostPayload:
     return {
         "uid": str(post.uid),
         "id": post.pk,
@@ -40,9 +103,7 @@ def _post_payload(post: Post) -> dict[str, Any]:
         "published_at": post.published_at.isoformat() if post.published_at else None,
         "url": post.public_url or None,
         "tags": list(post.tags.values_list("name", flat=True)),
-        "source_document_uid": str(post.source_document_uid)
-        if post.source_document_uid
-        else None,
+        "source_document_uid": str(post.source_document_uid) if post.source_document_uid else None,
         "source_version": post.source_version,
     }
 
@@ -79,8 +140,8 @@ def do_draft_post(
     title: str,
     body_markdown: str = "",
     excerpt: str = "",
-    tags: Optional[list] = None,
-) -> dict:
+    tags: Optional[list[Any]] = None,
+) -> PostPayload | ToolError:
     """Create a draft. Takes tag *names* and derives the slug and excerpt —
     the ergonomic difference between "draft a post about X" working and not."""
     try:
@@ -94,29 +155,29 @@ def do_draft_post(
             actor=actor,
         )
     except service.BlogServiceError as exc:
-        return {"error": str(exc)}
+        return _err(exc)
     return _post_payload(post)
 
 
-def do_publish_post(actor: Any, *, post: Any) -> dict:
+def do_publish_post(actor: Any, *, post: Any) -> PostPayload | ToolError:
     try:
         resolved = service.publish_post(_resolve_post(post, actor), actor=actor)
     except service.BlogServiceError as exc:
-        return {"error": str(exc)}
+        return _err(exc)
     return _post_payload(resolved)
 
 
-def do_unpublish_post(actor: Any, *, post: Any) -> dict:
+def do_unpublish_post(actor: Any, *, post: Any) -> PostPayload | ToolError:
     try:
         resolved = service.unpublish_post(_resolve_post(post, actor), actor=actor)
     except service.BlogServiceError as exc:
-        return {"error": str(exc)}
+        return _err(exc)
     return _post_payload(resolved)
 
 
 def do_list_publishable_documents(
     actor: Any, *, runbook: Optional[str] = None, query: Optional[str] = None, limit: int = 50
-) -> dict:
+) -> PublishableDocumentList:
     """The read half of the bridge, so an agent can discover what it may
     publish instead of guessing runbook keys."""
     qs = service.publishable_documents(actor)
@@ -146,7 +207,7 @@ def do_publish_runbook_document(
     slug: str = "",
     status: str = "draft",
     sync: str = "manual",
-) -> dict:
+) -> PostPayload | ToolError:
     """Publish a runbook document into a blog.
 
     Resolution goes through ``runbook.service`` + ``runbook.permissions``, so
@@ -154,19 +215,17 @@ def do_publish_runbook_document(
     """
     try:
         target = _resolve_blog(blog, actor)
-        post = service.publish_document(
-            document, target, slug=slug, status=status, sync=sync, actor=actor
-        )
+        post = service.publish_document(document, target, slug=slug, status=status, sync=sync, actor=actor)
     except service.BlogServiceError as exc:
-        return {"error": str(exc)}
+        return _err(exc)
     return _post_payload(post)
 
 
-def do_resync_post(actor: Any, *, post: Any, force: bool = True) -> dict:
+def do_resync_post(actor: Any, *, post: Any, force: bool = True) -> PostPayload | ToolError:
     try:
         resolved = service.resync_post(_resolve_post(post, actor), actor=actor, force=force)
     except service.BlogServiceError as exc:
-        return {"error": str(exc)}
+        return _err(exc)
     return _post_payload(resolved)
 
 
@@ -183,6 +242,46 @@ else:
 
     def _actor() -> Any:
         return current_context().user
+
+    # Named handlers, not lambdas: ``tool`` derives each outputSchema from the
+    # handler's return annotation (apps.mcp.typed_output).
+
+    def _draft_handler(args: dict[str, Any]) -> PostPayload | ToolError:
+        return do_draft_post(
+            _actor(),
+            blog=args.get("blog", ""),
+            title=args.get("title", ""),
+            body_markdown=args.get("body_markdown", ""),
+            excerpt=args.get("excerpt", ""),
+            tags=args.get("tags") or [],
+        )
+
+    def _publish_handler(args: dict[str, Any]) -> PostPayload | ToolError:
+        return do_publish_post(_actor(), post=args.get("post"))
+
+    def _unpublish_handler(args: dict[str, Any]) -> PostPayload | ToolError:
+        return do_unpublish_post(_actor(), post=args.get("post"))
+
+    def _list_publishable_handler(args: dict[str, Any]) -> PublishableDocumentList:
+        return do_list_publishable_documents(
+            _actor(),
+            runbook=args.get("runbook"),
+            query=args.get("query"),
+            limit=int(args.get("limit") or 50),
+        )
+
+    def _publish_document_handler(args: dict[str, Any]) -> PostPayload | ToolError:
+        return do_publish_runbook_document(
+            _actor(),
+            document=args.get("document", ""),
+            blog=args.get("blog", ""),
+            slug=args.get("slug", ""),
+            status=args.get("status") or "draft",
+            sync=args.get("sync") or "manual",
+        )
+
+    def _resync_handler(args: dict[str, Any]) -> PostPayload | ToolError:
+        return do_resync_post(_actor(), post=args.get("post"), force=bool(args.get("force", True)))
 
     _POST_REF = {
         "post": {
@@ -217,14 +316,7 @@ else:
             },
             write=True,
             requires_access="readwrite",
-        )(lambda args: do_draft_post(
-            _actor(),
-            blog=args.get("blog", ""),
-            title=args.get("title", ""),
-            body_markdown=args.get("body_markdown", ""),
-            excerpt=args.get("excerpt", ""),
-            tags=args.get("tags") or [],
-        ))
+        )(_draft_handler)
 
         tool(
             "blog_publish_post",
@@ -234,7 +326,7 @@ else:
             {"type": "object", "properties": dict(_POST_REF), "required": ["post"]},
             write=True,
             requires_access="readwrite",
-        )(lambda args: do_publish_post(_actor(), post=args.get("post")))
+        )(_publish_handler)
 
         tool(
             "blog_unpublish_post",
@@ -242,7 +334,7 @@ else:
             {"type": "object", "properties": dict(_POST_REF), "required": ["post"]},
             write=True,
             requires_access="readwrite",
-        )(lambda args: do_unpublish_post(_actor(), post=args.get("post")))
+        )(_unpublish_handler)
 
         tool(
             "blog_list_publishable_documents",
@@ -257,12 +349,7 @@ else:
                 },
             },
             requires_access="readonly",
-        )(lambda args: do_list_publishable_documents(
-            _actor(),
-            runbook=args.get("runbook"),
-            query=args.get("query"),
-            limit=int(args.get("limit") or 50),
-        ))
+        )(_list_publishable_handler)
 
         tool(
             "blog_publish_runbook_document",
@@ -291,19 +378,11 @@ else:
             },
             write=True,
             requires_access="readwrite",
-        )(lambda args: do_publish_runbook_document(
-            _actor(),
-            document=args.get("document", ""),
-            blog=args.get("blog", ""),
-            slug=args.get("slug", ""),
-            status=args.get("status") or "draft",
-            sync=args.get("sync") or "manual",
-        ))
+        )(_publish_document_handler)
 
         tool(
             "blog_resync_post",
-            "Pull the latest runbook content into a post that was published from a "
-            "runbook document.",
+            "Pull the latest runbook content into a post that was published from a runbook document.",
             {
                 "type": "object",
                 "properties": {
@@ -314,9 +393,7 @@ else:
             },
             write=True,
             requires_access="readwrite",
-        )(lambda args: do_resync_post(
-            _actor(), post=args.get("post"), force=bool(args.get("force", True))
-        ))
+        )(_resync_handler)
 
     # Register at import time so the tools are present at startup. The switch takes the
     # routes away; this module is imported whatever it says.

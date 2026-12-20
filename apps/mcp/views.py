@@ -34,6 +34,7 @@ from .server import (
     TOOL_REGISTRY,
     ToolContext,
     reset_context,
+    resource_providers,
     set_context,
 )
 
@@ -85,6 +86,31 @@ def _server_info() -> dict[str, Any]:
         "name": getattr(settings, "MCP_SERVER_NAME", "smallstack"),
         "version": getattr(settings, "MCP_SERVER_VERSION", "1.0.0"),
     }
+
+
+def _list_resources(request: HttpRequest) -> list[dict[str, Any]]:
+    """resources/list for whoever the bearer token says, or nobody.
+
+    It never fails: some clients probe resources/list before (or without)
+    authenticating and treat an error as "server broken" (the reason it was
+    auth-free from the start). So no or a bad token gets an empty list, never a
+    401, and a valid one gets what each provider lets that user see. A provider
+    that raises is skipped, not allowed to take the list down.
+    """
+    user, token, auth_err = authenticate(request)
+    if auth_err is not None or token is None:
+        return []
+    ctx_token = set_context(ToolContext(user=user, token=token, request=request))
+    try:
+        out: list[dict[str, Any]] = []
+        for provider in resource_providers():
+            try:
+                out.extend(r.as_rpc() for r in provider.list_resources(user))
+            except Exception:
+                logger.exception("MCP resource provider %r failed to list — skipping it", provider)
+        return out
+    finally:
+        reset_context(ctx_token)
 
 
 def _capabilities() -> dict[str, Any]:
@@ -190,8 +216,13 @@ class McpHttpView(View):
                 return response
 
             # Capability probes — return empty success rather than -32601.
+            # resources/list never fails (see _list_resources): an anonymous
+            # probe gets [], a valid token gets what that user may read.
             if method == "resources/list":
-                response = _rpc_result(rpc_id, {"resources": []})
+                response = _rpc_result(rpc_id, {"resources": _list_resources(request)})
+                return response
+            if method == "resources/templates/list":
+                response = _rpc_result(rpc_id, {"resourceTemplates": []})
                 return response
             if method == "prompts/list":
                 response = _rpc_result(rpc_id, {"prompts": []})
@@ -216,8 +247,23 @@ class McpHttpView(View):
         assert token is not None
 
         # Bind a per-request ToolContext for any tool callback.
-        ctx_token = set_context(ToolContext(user=user, token=token))
+        ctx_token = set_context(ToolContext(user=user, token=token, request=request))
         try:
+            if method == "resources/read":
+                uri = str(params.get("uri") or "")
+                for provider in resource_providers():
+                    try:
+                        found = provider.read_resource(uri, user)
+                    except Exception as exc:
+                        logger.exception("MCP resource provider %r failed to read %s", provider, uri)
+                        message = f"Reading {uri} failed: {exc.__class__.__name__}"
+                        return _rpc_error(rpc_id, _RPC_INTERNAL_ERROR, message)
+                    if found is not None:
+                        return _rpc_result(rpc_id, {"contents": [found.as_rpc()]})
+                # -32002 is MCP's "resource not found". Also the answer for a
+                # resource this user may not read: providers existence-hide.
+                return _rpc_error(rpc_id, -32002, f"Resource not found: {uri}")
+
             if method == "tools/list":
                 # Round-2 surfaces audit §3.3 follow-up + quality review:
                 # filter tools/list so the caller only sees tools their
@@ -249,11 +295,16 @@ class McpHttpView(View):
                                 td.name,
                             )
                             continue
-                    tools.append({
+                    entry: dict[str, Any] = {
                         "name": td.name,
                         "description": td.description,
                         "inputSchema": td.input_schema,
-                    })
+                    }
+                    if td.output_schema:
+                        entry["outputSchema"] = td.output_schema
+                    if td.meta:
+                        entry["_meta"] = td.meta
+                    tools.append(entry)
                 return _rpc_result(rpc_id, {"tools": tools})
 
             if method == "tools/call":
@@ -338,10 +389,16 @@ class McpHttpView(View):
                     "MCP TOOL tool=%s user_pk=%s duration_ms=%.2f result_len=%d is_error=%s",
                     name, getattr(user, "pk", None), duration, len(text), is_error,
                 )
-                return _rpc_result(
-                    rpc_id,
-                    {"content": [{"type": "text", "text": text}], "isError": is_error},
-                )
+                call_result: dict[str, Any] = {"content": [{"type": "text", "text": text}], "isError": is_error}
+                # The same value as structured JSON (MCP 2025-06-18), so a client
+                # or an MCP App view reads fields instead of re-parsing the text.
+                # The text block stays: it is what older clients and the model see.
+                # A refusal from a tool that declares an outputSchema goes as text
+                # only: the TypeScript SDK validates structuredContent against the
+                # (success) schema even when isError is set, and would throw.
+                if isinstance(result_value, dict) and not (is_error and tdef.output_schema):
+                    call_result["structuredContent"] = json.loads(text)
+                return _rpc_result(rpc_id, call_result)
 
             # Unknown method
             return _rpc_error(rpc_id, _RPC_METHOD_NOT_FOUND, f"Method not found: {method}")

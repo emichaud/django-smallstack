@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import getpass
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
@@ -75,6 +76,7 @@ class Command(BaseCommand):
         """
         import json
 
+        payload: Mapping[str, Any]
         try:
             if action == "start":
                 try:
@@ -93,8 +95,7 @@ class Command(BaseCommand):
             elif action == "stop":
                 payload = queries.close_capture()
             else:
-                payload = queries.capture_status()
-                payload["stored_records"] = LogRecord.objects.count()
+                payload = {**queries.capture_status(), "stored_records": LogRecord.objects.count()}
         except queries.TelemetryQueryError as exc:
             self.stdout.write(json.dumps({"error": str(exc)}))
             raise SystemExit(1) from None

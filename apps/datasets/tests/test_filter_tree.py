@@ -368,14 +368,14 @@ def test_mcp_query_tool_takes_filter_tree():
     out = _call("query_dataset_t_tree_log", {"scalar": True, "filter_tree": GET_OR_POST})
     assert out["value"] == 4
     err = _call("query_dataset_t_tree_log", {"scalar": True, "filter_tree": {"field": "x", "op": "=", "value": 1}})
-    assert "unknown field" in err["error"]
+    assert err["error"]["code"] == "invalid_argument" and "unknown field" in err["error"]["message"]
 
 
 def test_mcp_describe_dataset():
     user = User.objects.create_user("treeagent", password="x")
     schema = _call("describe_dataset", {"key": "t_tree_log"}, user=user)
     assert schema["key"] == "t_tree_log" and schema["filters"]
-    assert "error" in _call("describe_dataset", {"key": "no_such"}, user=user)
+    assert _call("describe_dataset", {"key": "no_such"}, user=user)["error"]["code"] == "not_found"
 
 
 def test_mcp_describe_dataset_respects_staff_tier():
@@ -389,7 +389,7 @@ def test_mcp_describe_dataset_respects_staff_tier():
     try:
         plain = User.objects.create_user("treeplain", password="x")
         staff = User.objects.create_user("treeboss", password="x", is_staff=True)
-        assert "error" in _call("describe_dataset", {"key": "t_tree_staff_only"}, user=plain)
+        assert _call("describe_dataset", {"key": "t_tree_staff_only"}, user=plain)["error"]["code"] == "not_found"
         assert _call("describe_dataset", {"key": "t_tree_staff_only"}, user=staff)["key"] == "t_tree_staff_only"
     finally:
         from apps.datasets.registry import unregister

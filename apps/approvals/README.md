@@ -24,7 +24,8 @@ the embed or the emailed console link.
 **Surfaces:** staff queue + decision console at `/smallstack/approvals/requests/`
 (CRUDView: list/detail, search, filters, stat cards), REST
 (`POST …/create/`, `POST …/{id}/decide/` + the CRUD poll surface), MCP
-(`request_approval`, `decide_approval` + factory list/get), outbound webhooks
+(`request_approval`, `decide_approval`, `review_approvals` — an in-chat decision
+card for MCP Apps hosts — + factory list/get), outbound webhooks
 (`smallstack_approvals.approvalrequest.created`/`.updated` — decisions carry
 `data.status`), in-app notifications + branded email fan-out, a `/smallstack/`
 dashboard widget, and the `Approvals: expire overdue requests` sweep (expiry

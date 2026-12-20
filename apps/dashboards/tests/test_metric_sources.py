@@ -489,7 +489,10 @@ class TestApi:
         from unittest import mock
 
         with mock.patch.object(mcp_tools, "_user", return_value=member):
-            assert "can't edit" in mcp_tools._record_value({"key": m.key, "date": "2026-01-05", "value": 1})["error"]
+            assert (
+                "can't edit"
+                in mcp_tools._record_value({"key": m.key, "date": "2026-01-05", "value": 1})["error"]["message"]
+            )
         with mock.patch.object(mcp_tools, "_user", return_value=staff):
             assert mcp_tools._record_value({"key": m.key, "date": "2026-01-05", "value": 3})["value"] == 3
             assert "error" in mcp_tools._record_value({"key": m.key, "date": "nope", "value": 3})
@@ -498,7 +501,7 @@ class TestApi:
             d.save()
             assert (
                 "isn't entered by hand"
-                in mcp_tools._record_value({"key": "d", "date": "2026-01-05", "value": 3})["error"]
+                in mcp_tools._record_value({"key": "d", "date": "2026-01-05", "value": 3})["error"]["message"]
             )
 
     def test_preview_covers_each_source(self, staff):

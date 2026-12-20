@@ -210,6 +210,18 @@ user is" — it is ranked from the account (`staff` when `is_staff`, else `auth`
 never as read-only. A token explicitly minted `readonly` still cannot write on
 any surface.
 
+**Deciding in the chat (MCP Apps).** `review_approvals` lists the pending
+requests the caller may decide (or one, by `id`). In a host that supports the
+MCP Apps extension (Claude, ChatGPT, VS Code…) its result shows as an
+interactive card (`ui://smallstack/approvals/review`, built from
+`apps/approvals/mcp_app/review.{css,js}`), and its Approve / Reject buttons call
+`decide_approval` through the host. Other hosts get the same list as text. The
+card is UX, not a gate: the decision goes through `services.decide` like every
+other surface. Because self-approval is refused, the card serves the **decider**,
+not the person whose agent filed the request. The plumbing is generic: any tool
+can link a view with `@tool(..., meta=ui_meta(uri))` plus
+`register_ui_resource(uri, …)` from `apps.mcp.server`.
+
 ## 4. What a decision fans out
 
 One decision triggers, in order:
@@ -408,7 +420,8 @@ apps/approvals/
   receivers.py      # signal → in-app notification + email task
   views.py          # ApprovalRequestCRUDView + decide/cancel POSTs
   api.py            # POST create/ + {id}/decide/ (+ OpenAPI)
-  mcp_tools.py      # request_approval + decide_approval
+  mcp_tools.py      # request_approval + decide_approval + review_approvals (MCP App)
+  mcp_app/          # the review card's CSS + JS (served inline via resources/read)
   resolvers.py      # target / assignees resolution shared by REST + MCP
   monitors.py       # status monitor: email backlog + unswept expiry backlog
   emails.py / tasks.py / dashboard_widgets.py

@@ -34,6 +34,7 @@ pass); the write needs an auth-level token *and*
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Union
 
 from django.db import transaction
@@ -45,7 +46,8 @@ from apps.smallstack.api import api_error, api_view, register_api_path
 from . import services
 from .registry import run_checks
 
-ApiResult = Union[JsonResponse, dict[str, Any], tuple[dict[str, Any], int]]
+# Mapping as well as dict: the wire payloads are TypedDicts (services.UserPayload, …).
+ApiResult = Union[JsonResponse, dict[str, Any], Mapping[str, Any], tuple[dict[str, Any], int]]
 
 _LIMIT_DEFAULT = 100
 _LIMIT_MAX = 1000

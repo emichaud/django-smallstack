@@ -41,10 +41,13 @@ So, matching REST exactly:
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
+from typing import Any, TypedDict
 
-from apps.mcp.server import current_context, tool
+from apps.mcp.server import ToolError, current_context, tool, tool_error
 
 from . import queries
+from .queries import CaptureStatus, CloseCaptureResult, ConfigSnapshot, LoggerCount, OpenCaptureResult, SearchResult
 
 logger = logging.getLogger(__name__)
 
@@ -57,11 +60,21 @@ _LEVEL_ENUM = list(queries.LEVELS)
 # will not re-register. Without a way to re-run it, whether these tools exist
 # depends on test ordering (the same trap apps/runbook/tests/conftest.py
 # already documents). ``tool()`` itself is idempotent by name.
-_SPECS: list[tuple] = []
+_SPECS: list[tuple[str, str, dict[str, Any], dict[str, Any], Callable[..., Any]]] = []
 
 
-def _register(name: str, description: str, schema: dict, **opts):
-    def decorator(fn):
+class LogsStatusResult(TypedDict):
+    """Capture state, effective configuration and the busiest loggers."""
+
+    capture: CaptureStatus
+    config: ConfigSnapshot
+    top_loggers: list[LoggerCount]
+
+
+def _register(
+    name: str, description: str, schema: dict[str, Any], **opts: Any
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
         _SPECS.append((name, description, schema, opts, fn))
         tool(name, description, schema, **opts)(fn)
         return fn
@@ -76,12 +89,12 @@ def register_telemetry_tools() -> int:
     return len(_SPECS)
 
 
-def _staff_only(user) -> bool:
+def _staff_only(user: Any) -> bool:
     """Visibility gate — non-staff callers don't see these tools listed."""
     return bool(getattr(user, "is_staff", False))
 
 
-def _require_staff_user() -> dict | None:
+def _require_staff_user() -> ToolError | None:
     """Enforce the same rule ``/api/logger/`` enforces: the USER must be staff.
 
     Not redundant with ``visible_to``: that only hides a tool from tools/list,
@@ -90,20 +103,21 @@ def _require_staff_user() -> dict | None:
     try:
         ctx = current_context()
     except LookupError:  # pragma: no cover - only outside a dispatch
-        return {"error": "No MCP context; this tool must be called through the MCP server."}
+        return tool_error("unsupported", "No MCP context; this tool must be called through the MCP server.")
     if not getattr(getattr(ctx, "user", None), "is_staff", False):
-        return {"error": "Staff access required to read logs."}
+        return tool_error("not_permitted", "Staff access required to read logs.")
     return None
 
 
-def _error(exc: queries.TelemetryQueryError) -> dict:
+def _error(exc: queries.TelemetryQueryError) -> ToolError:
     """Render a validation failure as data the model can act on.
 
-    Returned rather than raised: an agent recovers from `{"error": "level must
-    be one of …"}` by correcting the argument, whereas an exception surfaces as
-    a tool failure it is more likely to abandon or retry unchanged.
+    Returned rather than raised: an agent recovers from `{"error": {"code":
+    "invalid_argument", "message": "level must be one of …"}}` by correcting
+    the argument, whereas an exception surfaces as a tool failure it is more
+    likely to abandon or retry unchanged.
     """
-    return {"error": str(exc)}
+    return tool_error("invalid_argument", str(exc))
 
 
 # --- read ------------------------------------------------------------------
@@ -141,7 +155,7 @@ def _error(exc: queries.TelemetryQueryError) -> dict:
     },
     visible_to=_staff_only,
 )
-def logs_search(args: dict) -> dict:
+def logs_search(args: dict[str, Any]) -> SearchResult | ToolError:
     denied = _require_staff_user()
     if denied:
         return denied
@@ -166,7 +180,7 @@ def logs_search(args: dict) -> dict:
     },
     visible_to=_staff_only,
 )
-def logs_get(args: dict) -> dict:
+def logs_get(args: dict[str, Any]) -> queries.LogRecordPayload | ToolError:
     denied = _require_staff_user()
     if denied:
         return denied
@@ -175,7 +189,9 @@ def logs_get(args: dict) -> dict:
         record = queries.get_record(args.get("id"))
     except queries.TelemetryQueryError as exc:
         return _error(exc)
-    return record or {"error": f"No log record with id {args.get('id')!r}"}
+    if record is None:
+        return tool_error("not_found", f"No log record with id {args.get('id')!r}")
+    return record
 
 
 @_register(
@@ -192,7 +208,7 @@ def logs_get(args: dict) -> dict:
     {"type": "object", "properties": {}, "additionalProperties": False},
     visible_to=_staff_only,
 )
-def logs_status(args: dict) -> dict:
+def logs_status(args: dict[str, Any]) -> LogsStatusResult | ToolError:
     denied = _require_staff_user()
     if denied:
         return denied
@@ -201,7 +217,7 @@ def logs_status(args: dict) -> dict:
     except queries.TelemetryQueryError as exc:
         return _error(exc)
 
-    def _gather() -> dict:
+    def _gather() -> LogsStatusResult:
         return {
             "capture": queries.capture_status(),
             "config": queries.config_snapshot(),
@@ -238,7 +254,7 @@ def logs_status(args: dict) -> dict:
     write=True,
     visible_to=_staff_only,
 )
-def logs_capture_start(args: dict) -> dict:
+def logs_capture_start(args: dict[str, Any]) -> OpenCaptureResult | ToolError:
     denied = _require_staff_user()
     if denied:
         return denied
@@ -266,7 +282,7 @@ def logs_capture_start(args: dict) -> dict:
     write=True,
     visible_to=_staff_only,
 )
-def logs_capture_stop(args: dict) -> dict:
+def logs_capture_stop(args: dict[str, Any]) -> CloseCaptureResult | ToolError:
     denied = _require_staff_user()
     if denied:
         return denied

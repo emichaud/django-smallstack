@@ -93,3 +93,9 @@ TASKS = {
 # framework's own counts. A test that wants them calls
 # apps.dashboards.defaults.sync_defaults(["<app>"]) (docs/skills/app-defaults.md).
 SMALLSTACK_DASHBOARD_DEFAULTS_SYNC = False
+
+# Check every MCP tool result against the tool's declared outputSchema, and
+# turn a mismatch into an error, so the whole suite proves the schemas true.
+# Clients that validate (both official SDKs) reject a mismatching result.
+# Needs the dev-only jsonschema; off everywhere else.
+MCP_VALIDATE_OUTPUT_SCHEMAS = True

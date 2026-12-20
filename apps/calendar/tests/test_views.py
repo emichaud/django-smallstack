@@ -312,13 +312,13 @@ def test_mcp_tools_registered_and_scoped(staff, seeded):
         assert MW in {c["key"] for c in listed["results"]}
         body = TOOL_HANDLERS["calendar_events"]({"calendars": [MW, BK], "start": "2026-04-01", "end": "2026-05-01"})
         assert body["total"] == 3 and body["results"][1]["title"] == "DB upgrade"
-        assert "error" in TOOL_HANDLERS["calendar_events"]({"calendars": ["nope"]})
-        assert "error" in TOOL_HANDLERS["calendar_events"]({})
+        assert TOOL_HANDLERS["calendar_events"]({"calendars": ["nope"]})["error"]["code"] == "not_found"
+        assert TOOL_HANDLERS["calendar_events"]({})["error"]["code"] == "invalid_argument"
         plain = User.objects.create_user(username="mcp-plain", password="pw-123456")
         reset_context(token)
         token = set_context(ToolContext(user=plain, token=None))
         assert [c["key"] for c in TOOL_HANDLERS["list_calendars"]({})["results"]] == ["smallstack_events"]
-        assert "error" in TOOL_HANDLERS["calendar_events"]({"calendars": [MW]})
+        assert TOOL_HANDLERS["calendar_events"]({"calendars": [MW]})["error"]["code"] == "not_found"
     finally:
         reset_context(token)
 
@@ -363,9 +363,12 @@ def test_mcp_calendar_events_validates_window_and_limit(staff, seeded):
     token = set_context(ToolContext(user=staff, token=None))
     try:
         call = TOOL_HANDLERS["calendar_events"]
-        assert "error" in call({"calendars": [MW], "start": "not-a-date"})
-        assert "error" in call({"calendars": [MW], "start": "2026-04-02", "end": "2026-04-01"})
-        assert "error" in call({"calendars": [MW], "start": "2020-01-01", "end": "2026-01-01"})
+        assert call({"calendars": [MW], "start": "not-a-date"})["error"]["code"] == "invalid_argument"
+        assert call({"calendars": [MW], "start": "2026-04-02", "end": "2026-04-01"})["error"] == {
+            "code": "invalid_argument",
+            "message": "end must be after start",
+        }
+        assert "exceeds" in call({"calendars": [MW], "start": "2020-01-01", "end": "2026-01-01"})["error"]["message"]
         # A comma-separated string works like a list; limit trims results but reports the total.
         body = call({"calendars": f"{MW},{BK}", "start": "2026-04-01", "end": "2026-05-01", "limit": 1})
         assert body["total"] == 3 and body["count"] == 1 and len(body["results"]) == 1

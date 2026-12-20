@@ -109,7 +109,7 @@ def test_changing_a_hidden_card_is_refused_on_every_road(board, carol):
     is_error, out = call("update_dashboard", slug="w3-board", layout=layout)
     assert is_error is True and "can't open" in json.dumps(out)
     is_error, out = call("dashboard_update_card", dashboard="w3-board", cell_id="u1", filter_tree={})
-    assert is_error is True and "can't open" in out["error"]
+    assert is_error is True and out["error"]["code"] == "not_permitted" and "can't open" in out["error"]["message"]
     is_error, out = call("dashboard_update_card", dashboard="w3-board", cell_id="u1", x=6, y=2)
     assert is_error is False and "filter_tree" not in out["cell"], out
     assert _stored()["filter_tree"] == SECRET and _stored()["x"] == 6

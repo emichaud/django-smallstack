@@ -99,7 +99,7 @@ def test_a_broken_card_changed_to_another_bad_filter_is_still_refused(call, boar
     is_error, out = call(
         "dashboard_update_card", dashboard="upgraded", cell_id="rev", filter_tree={**BAD_TIME, "value": "26:00"}
     )
-    assert is_error is True and any("26:00" in p for p in out["problems"]), out
+    assert is_error is True and any("26:00" in p for p in out["error"]["fields"]), out
     assert _cells()["rev"]["filter_tree"] == REVERSED
 
 
@@ -117,7 +117,7 @@ def test_a_new_card_with_a_bad_filter_is_refused(call, board):
     is_error, out = call(
         "dashboard_add_card", dashboard="upgraded", type="metric", **EV, filter_tree=REVERSED, x=0, y=4
     )
-    assert is_error is True and out["problems"], out
+    assert is_error is True and out["error"]["code"] == "validation_error" and out["error"]["fields"], out
 
 
 def test_the_page_save_keeps_broken_cards_and_moves_the_rest(staff, board):

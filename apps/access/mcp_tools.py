@@ -21,14 +21,14 @@ be undone by :func:`register_access_tools` (approvals/telemetry precedent).
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Annotated, Any, Literal, TypedDict
 
 from django.conf import settings
 
-from apps.mcp.server import current_context, tool
+from apps.mcp.server import ToolError, current_context, tool, tool_error
 
 from . import services
-from .registry import run_checks
+from .registry import FindingPayload, run_checks
 
 Handler = Callable[..., Any]
 _SPECS: list[tuple[str, str, dict[str, Any], dict[str, Any], Handler]] = []
@@ -63,11 +63,29 @@ def register_access_tools() -> int:
     return count
 
 
-def _err(code: str, message: str) -> dict[str, Any]:
-    return {"error": {"code": code, "message": message}}
+class FindingsResult(TypedDict):
+    """The least-privilege findings, worst first."""
+
+    worst: Annotated[str, "The worst severity present: danger, warning, info or ok."]
+    findings: list[FindingPayload]
 
 
-def _read_refusal() -> dict[str, Any] | None:
+class MembershipRequestResult(TypedDict):
+    """The approval request filed for a membership change."""
+
+    approval_id: int
+    status: Annotated[str, "The request's status; 'pending' when just filed."]
+    terminal: Literal[False]
+    title: str
+    expires_at: str | None
+    next: Annotated[str, "What to do next."]
+
+
+def _err(code: str, message: str) -> ToolError:
+    return tool_error(code, message)
+
+
+def _read_refusal() -> ToolError | None:
     """The read tools need ``accounts.view_user`` (``services.can_read_access``)."""
     if services.can_read_access(getattr(current_context(), "user", None)):
         return None
@@ -93,7 +111,7 @@ def _read_refusal() -> dict[str, Any] | None:
     requires_access="readonly",
     visible_to=services.can_read_access,
 )
-def access_explain_user(args: dict[str, Any]) -> dict[str, Any]:
+def access_explain_user(args: dict[str, Any]) -> services.UserPayload | ToolError:
     refused = _read_refusal()
     if refused:
         return refused
@@ -125,7 +143,7 @@ def access_explain_user(args: dict[str, Any]) -> dict[str, Any]:
     requires_access="readonly",
     visible_to=services.can_read_access,
 )
-def access_check_permission(args: dict[str, Any]) -> dict[str, Any]:
+def access_check_permission(args: dict[str, Any]) -> services.ExplanationPayload | ToolError:
     refused = _read_refusal()
     if refused:
         return refused
@@ -152,7 +170,7 @@ def access_check_permission(args: dict[str, Any]) -> dict[str, Any]:
     requires_access="readonly",
     visible_to=services.can_read_access,
 )
-def access_findings(args: dict[str, Any]) -> dict[str, Any]:
+def access_findings(args: dict[str, Any]) -> FindingsResult | ToolError:
     refused = _read_refusal()
     if refused:
         return refused
@@ -191,7 +209,7 @@ def access_findings(args: dict[str, Any]) -> dict[str, Any]:
     write=True,
     requires_access="staff",
 )
-def access_request_membership(args: dict[str, Any]) -> dict[str, Any]:
+def access_request_membership(args: dict[str, Any]) -> MembershipRequestResult | ToolError:
     from apps.approvals import services as approvals
 
     from .approvals import request_membership_change

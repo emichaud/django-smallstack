@@ -13,14 +13,99 @@ is a silent no-op — the REST + in-process surfaces still work.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 from django.http import HttpRequest, QueryDict
+
+from apps.mcp.server import ToolError, tool_error
 
 from .filter_tree import FILTER_TREE_TOOL_DOC
 from .registry import DatasetDef, all_defs
 
 logger = logging.getLogger(__name__)
+
+
+# Result shapes. Each tool's outputSchema is derived from its success type
+# (``apps.mcp.typed_output``). The envelope is typed; rows, series points,
+# cells and the scalar value are whatever each registered dataset's columns
+# hold (downstream code), so those stay open. A refusal is a ``ToolError``,
+# sent as text only.
+
+
+class RowsResult(TypedDict):
+    """Rows mode (no group_by, no scalar)."""
+
+    key: str
+    mode: Literal["rows"]
+    count: int
+    results: Annotated[list[dict[str, Any]], "One object per row, keyed by column; 'url' when the row has a page."]
+
+
+class SeriesResult(TypedDict):
+    """Series mode (group_by): [{label, value}], plus key/lo/hi for buckets."""
+
+    key: str
+    mode: Literal["series"]
+    count: int
+    series: list[dict[str, Any]]
+
+
+class CellsResult(TypedDict):
+    """Cells mode (group_by + group_by2): the complete grid."""
+
+    key: str
+    mode: Literal["cells"]
+    count: int
+    cells: Annotated[list[dict[str, Any]], "[{x, x_label, y, y_label, value}], row-major by y then x."]
+
+
+class ScalarResult(TypedDict):
+    """Scalar mode: one aggregate."""
+
+    key: str
+    mode: Literal["scalar"]
+    agg: str
+    measure: str | None
+    value: Annotated[Any, "The aggregate; None when there is nothing to aggregate."]
+
+
+QueryResult = RowsResult | SeriesResult | CellsResult | ScalarResult
+
+
+class DatasetListItem(TypedDict):
+    key: str
+    label: str
+    description: str
+    query_tool: Annotated[str | None, "This dataset's query_dataset_<key> tool, or None when it has none."]
+
+
+class DatasetList(TypedDict):
+    results: list[DatasetListItem]
+
+
+class ColumnInfo(TypedDict):
+    name: str
+    label: str
+    type: str
+    role: Annotated[str, "dimension or measure."]
+    unit: str | None
+    computed: NotRequired[Annotated[bool, "A declared ratio measure, not a stored column."]]
+
+
+class DatasetDescription(TypedDict):
+    """``Dataset.schema()``: the columns, filter widgets and capabilities."""
+
+    key: str
+    label: str
+    description: str
+    columns: list[ColumnInfo]
+    filters: Annotated[list[dict[str, Any]], "One widget per filterable field: name, type, ops, lookups, …"]
+    aggs: list[str]
+    links: Annotated[bool, "Rows carry a 'url' key."]
+    value_grammar: str
+    time_zone: str
+    capabilities: list[str]
+
 
 _RESERVED = {
     "ordering",
@@ -244,7 +329,7 @@ def _input_schema(dfn: DatasetDef) -> dict[str, Any]:
 
 
 def _build_query_tool(tool: Any, dfn: DatasetDef) -> None:
-    def handler(args: dict[str, Any], *, _key: str = dfn.key) -> dict[str, Any]:
+    def handler(args: dict[str, Any], *, _key: str = dfn.key) -> QueryResult | ToolError:
         from apps.mcp.server import current_context
 
         from .core import get_dataset
@@ -254,7 +339,7 @@ def _build_query_tool(tool: Any, dfn: DatasetDef) -> None:
         dfn_now = get_def(_key)
         ctx = current_context()
         if ds is None or dfn_now is None or not user_may_view_model(dfn_now, getattr(ctx, "user", None)):
-            return {"error": f"dataset '{_key}' not found"}
+            return tool_error("not_found", f"dataset '{_key}' not found")
 
         request = _fake_context_request(getattr(ctx, "user", None))
 
@@ -265,7 +350,7 @@ def _build_query_tool(tool: Any, dfn: DatasetDef) -> None:
         # column can never hold is refused here (it would read as a clean 0).
         problems = ds.unknown_filter_problems(filters)
         if problems:
-            return {"error": "; ".join(problems)}
+            return tool_error("invalid_argument", "; ".join(problems))
 
         filter_tree = args.get("filter_tree") or None
         group_by = (args.get("group_by") or "").strip()
@@ -285,7 +370,7 @@ def _build_query_tool(tool: Any, dfn: DatasetDef) -> None:
                     filter_tree=filter_tree,
                 )
             except ValueError as exc:
-                return {"error": str(exc)}
+                return tool_error("invalid_argument", str(exc))
             return {"key": _key, "mode": "cells", "count": len(cells), "cells": cells}
         if group_by:
             raw_sort = (args.get("sort") or "").strip()
@@ -304,7 +389,7 @@ def _build_query_tool(tool: Any, dfn: DatasetDef) -> None:
                     filter_tree=filter_tree,
                 )
             except ValueError as exc:
-                return {"error": str(exc)}
+                return tool_error("invalid_argument", str(exc))
             return {"key": _key, "mode": "series", "count": len(series), "series": series}
 
         if args.get("scalar"):
@@ -317,7 +402,7 @@ def _build_query_tool(tool: Any, dfn: DatasetDef) -> None:
                     filter_tree=filter_tree,
                 )
             except ValueError as exc:
-                return {"error": str(exc)}
+                return tool_error("invalid_argument", str(exc))
             return {
                 "key": _key,
                 "mode": "scalar",
@@ -343,7 +428,7 @@ def _build_query_tool(tool: Any, dfn: DatasetDef) -> None:
                 filter_tree=filter_tree,
             )
         except ValueError as exc:
-            return {"error": str(exc)}
+            return tool_error("invalid_argument", str(exc))
         return {"key": _key, "mode": "rows", "count": len(rows), "results": rows}
 
     desc = (
@@ -473,7 +558,7 @@ def caller_may_use(dfn: DatasetDef) -> bool:
     return bool(getattr(user, "is_authenticated", False))
 
 
-def _describe_dataset_handler(args: dict) -> dict[str, Any]:
+def _describe_dataset_handler(args: dict[str, Any]) -> DatasetDescription | ToolError:
     from .core import get_dataset
     from .registry import get_def
 
@@ -481,14 +566,16 @@ def _describe_dataset_handler(args: dict) -> dict[str, Any]:
     dfn = get_def(key)
     ds = get_dataset(key) if dfn is not None and _caller_may_read(dfn) else None
     if ds is None:
-        return {"error": f"unknown dataset {key!r} — use list_datasets"}
+        return tool_error("not_found", f"unknown dataset {key!r} — use list_datasets")
     from apps.mcp.server import current_context
 
     # The caller's view of the rows bounds what a dropdown's choices list.
-    return ds.schema(_fake_context_request(getattr(current_context(), "user", None)))
+    # schema() stays a plain dict (its other callers pass it on as one); the
+    # cast is what this tool promises of it, and the test settings check it.
+    return cast(DatasetDescription, ds.schema(_fake_context_request(getattr(current_context(), "user", None))))
 
 
-def _list_datasets_handler(args: dict) -> dict[str, Any]:
+def _list_datasets_handler(args: dict[str, Any]) -> DatasetList:
     """Every dataset the caller may read — the rule ``metric_preview`` and
     ``create_metric`` apply. ``enable_mcp`` decides whether a dataset gets its own
     ``query_dataset_<key>`` tool, not whether an agent may know it exists: gating
@@ -497,7 +584,7 @@ def _list_datasets_handler(args: dict) -> dict[str, Any]:
     from .core import list_datasets
     from .registry import get_def
 
-    items = []
+    items: list[DatasetListItem] = []
     for d in list_datasets():
         dfn = get_def(d["key"])
         if dfn is None or not _caller_may_read(dfn):

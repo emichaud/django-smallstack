@@ -17,14 +17,41 @@ from __future__ import annotations
 
 import logging
 from datetime import date, timedelta
-from typing import Any
+from typing import Annotated, Any, TypedDict
 
 from django.http import HttpRequest, QueryDict
+
+from apps.mcp.server import ToolError, tool_error
+
+from .core import CalendarEventRow, CalendarInfo
 
 logger = logging.getLogger(__name__)
 
 
-def _skip_date_handler(args: dict[str, Any]) -> dict[str, Any]:
+# Result shapes. Each tool's outputSchema is derived from its success type
+# (``apps.mcp.typed_output``); a refusal is a ``ToolError``, sent as text only.
+
+
+class CalendarList(TypedDict):
+    results: list[CalendarInfo]
+
+
+class CalendarEventsResult(TypedDict):
+    start: Annotated[str, "ISO date, inclusive."]
+    end: Annotated[str, "ISO date, exclusive."]
+    calendars: list[str]
+    counts: Annotated[dict[str, int], "Events found per calendar key."]
+    total: Annotated[int, "Events in the window, before limit."]
+    count: Annotated[int, "Events returned (total capped at limit)."]
+    results: list[CalendarEventRow]
+
+
+class SkipDateResult(TypedDict):
+    id: int
+    skip_dates: Annotated[list[str], "The event's skipped dates, YYYY-MM-DD, sorted."]
+
+
+def _skip_date_handler(args: dict[str, Any]) -> SkipDateResult | ToolError:
     from datetime import date
 
     from apps.mcp.server import current_context
@@ -39,17 +66,17 @@ def _skip_date_handler(args: dict[str, Any]) -> dict[str, Any]:
     except (TypeError, ValueError):
         event = None
     if event is None:
-        return {"error": f"no event {args.get('id')!r}"}
+        return tool_error("not_found", f"no event {args.get('id')!r}")
     if not (getattr(user, "is_staff", False) or event.created_by_id == getattr(user, "pk", None)):
-        return {"error": "only its author or staff can change this event"}
+        return tool_error("not_permitted", "only its author or staff can change this event")
     try:
         day = date.fromisoformat(str(args.get("date") or ""))
     except ValueError:
-        return {"error": "date must be YYYY-MM-DD"}
+        return tool_error("invalid_argument", "date must be YYYY-MM-DD")
     restore = bool(args.get("restore"))
     problem = skip_problem(event, day, restore)
     if problem:
-        return {"error": problem}
+        return tool_error("invalid_argument", problem)
     event.set_skipped(day, not restore)
     return {"id": event.pk, "skip_dates": event.skip_dates}
 
@@ -63,7 +90,7 @@ def _fake_request(user: Any) -> HttpRequest:
     return req
 
 
-def _list_calendars_handler(args: dict[str, Any]) -> dict[str, Any]:
+def _list_calendars_handler(args: dict[str, Any]) -> CalendarList:
     from apps.mcp.server import current_context
 
     from .core import list_calendars
@@ -72,7 +99,7 @@ def _list_calendars_handler(args: dict[str, Any]) -> dict[str, Any]:
     return {"results": list_calendars(getattr(ctx, "user", None))}
 
 
-def _calendar_events_handler(args: dict[str, Any]) -> dict[str, Any]:
+def _calendar_events_handler(args: dict[str, Any]) -> CalendarEventsResult | ToolError:
     from django.utils import timezone
 
     from apps.mcp.server import current_context
@@ -86,10 +113,10 @@ def _calendar_events_handler(args: dict[str, Any]) -> dict[str, Any]:
     if isinstance(keys, str):
         keys = [k.strip() for k in keys.split(",") if k.strip()]
     if not keys:
-        return {"error": "calendars is required — use list_calendars to find keys"}
+        return tool_error("invalid_argument", "calendars is required — use list_calendars to find keys")
     cals, rejected = resolve_keys([str(k) for k in keys], user)
     if rejected:
-        return {"error": f"unknown calendar(s): {', '.join(rejected)}"}
+        return tool_error("not_found", f"unknown calendar(s): {', '.join(rejected)}")
 
     today = timezone.localdate()
     lower, upper = month_bounds(today)
@@ -100,11 +127,11 @@ def _calendar_events_handler(args: dict[str, Any]) -> dict[str, Any]:
         if args.get("end"):
             upper = date.fromisoformat(str(args["end"]))
     except ValueError as exc:
-        return {"error": f"bad date: {exc}"}
+        return tool_error("invalid_argument", f"bad date: {exc}")
     if upper <= lower:
-        return {"error": "end must be after start"}
+        return tool_error("invalid_argument", "end must be after start")
     if (upper - lower).days > max_window_days():
-        return {"error": f"window exceeds {max_window_days()} days"}
+        return tool_error("invalid_argument", f"window exceeds {max_window_days()} days")
 
     limit = args.get("limit") or 200
     events, counts, capped = collect_events(cals, lower, upper, _fake_request(user), limit=None)

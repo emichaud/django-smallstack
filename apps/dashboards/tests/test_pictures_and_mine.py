@@ -266,9 +266,10 @@ def test_the_mcp_tool_sets_and_removes_the_picture(member, staff):
     assert out["ok"] and out["cover_image"].startswith("/media/dashboards/covers/")
     assert "error" in _call("dashboard_set_picture", {"dashboard": "ops", "image_base64": encoded}, staff)
     garbled = _call("dashboard_set_picture", {"dashboard": "ops", "image_base64": "%%"}, member)
-    assert "not valid base64" in garbled["error"]
+    assert "not valid base64" in garbled["error"]["message"]
     notimage = base64.b64encode(b"hello").decode()
-    assert "problems" in _call("dashboard_set_picture", {"dashboard": "ops", "image_base64": notimage}, member)
+    notpicture = _call("dashboard_set_picture", {"dashboard": "ops", "image_base64": notimage}, member)
+    assert notpicture["error"]["code"] == "validation_error" and notpicture["error"]["fields"]
     assert _call("dashboard_set_picture", {"dashboard": "ops", "remove": True}, member)["cover_image"] is None
 
 

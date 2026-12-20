@@ -252,11 +252,31 @@ class TestSeries:
         with mock.patch("apps.mcp.server.current_context", return_value=SimpleNamespace(user=author)):
             assert _skip_date_handler({"id": e.pk, "date": "2026-01-12"})["skip_dates"] == ["2026-01-12"]
             assert _skip_date_handler({"id": e.pk, "date": "2026-01-12", "restore": True})["skip_dates"] == []
-            assert "isn't a date" in _skip_date_handler({"id": e.pk, "date": "2026-01-13"})["error"]
-            assert "no event" in _skip_date_handler({"id": "junk", "date": "2026-01-12"})["error"]
+            refused = _skip_date_handler({"id": e.pk, "date": "2026-01-13"})["error"]
+            assert refused["code"] == "invalid_argument" and "isn't a date" in refused["message"]
+            refused = _skip_date_handler({"id": "junk", "date": "2026-01-12"})["error"]
+            assert refused["code"] == "not_found" and "no event" in refused["message"]
         other = User.objects.create_user("rc-other", password="x")
         with mock.patch("apps.mcp.server.current_context", return_value=SimpleNamespace(user=other)):
-            assert "author or staff" in _skip_date_handler({"id": e.pk, "date": "2026-01-12"})["error"]
+            refused = _skip_date_handler({"id": e.pk, "date": "2026-01-12"})["error"]
+            assert refused["code"] == "not_permitted" and "author or staff" in refused["message"]
+
+    def test_the_registered_mcp_tool_matches_its_output_schema(self, author):
+        # Through TOOL_HANDLERS, where test settings check each success result
+        # against the tool's outputSchema; the calendar_events id form included.
+        from apps.calendar.mcp_tools import register_calendar_tools
+        from apps.mcp.server import TOOL_HANDLERS, TOOL_REGISTRY, ToolContext, reset_context, set_context
+
+        register_calendar_tools()
+        assert TOOL_REGISTRY["event_skip_date"].output_schema["required"] == ["id", "skip_dates"]
+        e = self.series(author)
+        token = set_context(ToolContext(user=author, token=None))
+        try:
+            skip = TOOL_HANDLERS["event_skip_date"]
+            assert skip({"id": f"{e.pk}-20260112", "date": "2026-01-12"}) == {"id": e.pk, "skip_dates": ["2026-01-12"]}
+            assert skip({"id": e.pk, "date": "2026-01-12", "restore": True})["skip_dates"] == []
+        finally:
+            reset_context(token)
 
 
 @pytest.mark.django_db

@@ -17,15 +17,20 @@ Tool implementations  apps/mcp/factory.py    (CRUDView introspection)
 POST /mcp
   ├─ McpHttpView.post()
   ├─ parse JSON body → method, id, params
-  ├─ if method in {initialize, ping, notifications/*, resources/list, prompts/list}:
+  ├─ if method in {initialize, ping, notifications/*, prompts/list, resources/templates/list}:
   │      handle locally without authenticating
+  ├─ if method == resources/list:
+  │      never fails: no/bad token → [], valid token → each provider's list for that user
   └─ else:
        ├─ authenticate(request)            → user, token (or 401 + WWW-Authenticate)
-       ├─ set_context(ToolContext(user, token))
+       ├─ set_context(ToolContext(user, token, request))
        ├─ dispatch on method:
-       │     tools/list  → walk TOOL_REGISTRY
-       │     tools/call  → check_tool_access, call handler (sync or async)
-       │     other       → -32601
+       │     tools/list      → walk TOOL_REGISTRY (+ outputSchema, _meta)
+       │     tools/call      → check_tool_access, call handler (sync or async);
+       │                       dict result → also structuredContent (not on a
+       │                       refusal from a tool with an outputSchema)
+       │     resources/read  → first provider that returns the URI, else -32002
+       │     other           → -32601
        └─ reset_context()
 ```
 

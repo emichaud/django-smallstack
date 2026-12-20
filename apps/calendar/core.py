@@ -19,7 +19,7 @@ from __future__ import annotations
 import calendar as pycal
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any, Iterator, Optional
+from typing import Annotated, Any, Iterator, Optional, TypedDict
 
 from django.db.models import QuerySet
 from django.http import HttpRequest
@@ -45,6 +45,36 @@ WINDOW_LIMIT = 2000
 SERIES_COUNT = _SERIES_COUNT
 
 _DATE_TYPES = ("date", "datetime")
+
+
+class CalendarInfo(TypedDict):
+    """One calendar, as ``CalendarDataset.describe()`` returns it."""
+
+    key: Annotated[str, "Pass to calendar_events."]
+    label: str
+    description: str
+    start: Annotated[str | None, "The dataset's start column (None for a computed calendar)."]
+    end: Annotated[str | None, "The dataset's end column, when events span a range."]
+    ranged: Annotated[bool, "True when events have an end as well as a start."]
+    provider: Annotated[bool, "True for a computed calendar (no dataset columns)."]
+    access: str
+
+
+class CalendarEventRow(TypedDict):
+    """One event, as ``CalendarEvent.as_dict()`` returns it."""
+
+    calendar: Annotated[str, "The calendar key."]
+    calendar_label: str
+    id: Annotated[Any, "Stable per underlying record; '<id>-<yyyymmdd>' for one date of a repeating event."]
+    title: str
+    subtitle: str
+    start: Annotated[str, "ISO date (all-day) or datetime."]
+    end: Annotated[str | None, "ISO date or datetime, or None for a single-date event."]
+    all_day: bool
+    status: Annotated[str | None, "success, warning, danger, or None."]
+    cancelled: bool
+    image: Annotated[str, "A picture URL, or empty."]
+    url: Annotated[str | None, "The record's page, when it has one."]
 
 
 class CalendarProtocolError(ValueError):
@@ -81,7 +111,7 @@ class CalendarEvent:
         ``date`` can't be formatted with ``H:i`` — templates ask this first."""
         return isinstance(self.end, datetime)
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> CalendarEventRow:
         return {
             "calendar": self.calendar,
             "calendar_label": self.calendar_label,
@@ -182,7 +212,7 @@ class CalendarDataset:
     def ranged(self) -> bool:
         return self.spec.ranged
 
-    def describe(self) -> dict[str, Any]:
+    def describe(self) -> CalendarInfo:
         """Picker/API metadata — DB-free."""
         return {
             "key": self.key,
@@ -492,7 +522,7 @@ def colourise(events: list[CalendarEvent], series: dict[str, int]) -> None:
         ev.series = series.get(ev.calendar, 1)
 
 
-def list_calendars(user: Any = None) -> list[dict[str, Any]]:
+def list_calendars(user: Any = None) -> list[CalendarInfo]:
     """Picker/API list — metadata only, no DB."""
     cals = visible_calendars(user) if user is not None else list(iter_calendars())
     return [c.describe() for c in cals]
@@ -925,4 +955,3 @@ class RangeWindow:
             "day_events": day_events,
             "close_url": self.url(**{self.day_param: None}),
         }
-

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Annotated, Any, TypedDict
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
@@ -988,9 +988,76 @@ def remove_direct_permission(user: Any, perm: str, *, actor: Any, source: str) -
 # --- Wire payloads ----------------------------------------------------------------
 # One shape for REST, MCP and ``manage.py access --json``: what the Access
 # pages show, as JSON.
+# The MCP tools derive their outputSchema from these TypedDicts.
 
 
-def _event_payload(event: AccessEvent) -> dict[str, Any]:
+class EventPayload(TypedDict):
+    """One recorded access change."""
+
+    at: str
+    kind: str
+    grant: Annotated[bool, "True when the change gave access, False when it took it away."]
+    actor: str | None
+    subject: str | None
+    group: str | None
+    permission: str | None
+    source: str
+    request_id: str
+    detail: Annotated[Any, "Kind-specific detail of the change."]
+
+
+class ExplanationPayload(TypedDict):
+    """Whether an account holds a permission, and why."""
+
+    username: str
+    permission: str
+    allowed: bool
+    exists: Annotated[bool, "False when no such permission is defined."]
+    reasons: list[str]
+
+
+class GroupMembershipPayload(TypedDict):
+    name: str
+    since: Annotated[str | None, "When the account was added, when recorded."]
+    added_by: str | None
+    source: str | None
+
+
+class DirectoryIdentityPayload(TypedDict):
+    provider: str
+    subject: str
+    email: str
+    last_seen: str
+    roles: Annotated[list[Any], "The roles the provider sent at the last sign-in."]
+
+
+class PermissionGrantPayload(TypedDict):
+    permission: Annotated[str, "app_label.codename"]
+    name: str
+    app: str
+    sources: Annotated[list[str], "superuser, group:<name> or direct."]
+
+
+class UserPayload(TypedDict):
+    """Everything the account's Access page shows."""
+
+    username: str
+    email: str
+    active: bool
+    staff: bool
+    superuser: bool
+    last_login: str | None
+    date_joined: str
+    directory: list[DirectoryIdentityPayload]
+    groups: list[GroupMembershipPayload]
+    direct_permissions: list[str]
+    permissions: list[PermissionGrantPayload]
+    permission_count: int
+    active_tokens: int
+    events: list[EventPayload]
+
+
+def _event_payload(event: AccessEvent) -> EventPayload:
     return {
         "at": event.at.isoformat(),
         "kind": event.kind,
@@ -1005,11 +1072,11 @@ def _event_payload(event: AccessEvent) -> dict[str, Any]:
     }
 
 
-def event_payloads(events: Iterable[AccessEvent]) -> list[dict[str, Any]]:
+def event_payloads(events: Iterable[AccessEvent]) -> list[EventPayload]:
     return [_event_payload(e) for e in events]
 
 
-def explanation_payload(user: Any, perm: str) -> dict[str, Any]:
+def explanation_payload(user: Any, perm: str) -> ExplanationPayload:
     answer = explain(user, perm)
     return {
         "username": user.get_username(),
@@ -1020,11 +1087,11 @@ def explanation_payload(user: Any, perm: str) -> dict[str, Any]:
     }
 
 
-def user_payload(user: Any, *, events: int = 10) -> dict[str, Any]:
+def user_payload(user: Any, *, events: int = 10) -> UserPayload:
     """Everything the user's Access page shows: flags, groups with when and by
     whom, direct permissions, every effective permission with its sources,
     live tokens and the last few changes."""
-    groups = []
+    groups: list[GroupMembershipPayload] = []
     for group in user.groups.order_by("name"):
         since = group_source_event(user, group)
         groups.append(

@@ -11,7 +11,7 @@ HTTP, the REST routes, the dashboards tools.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from datetime import timezone as dt_timezone
 from typing import Any
 
@@ -164,6 +164,15 @@ def test_a_midnight_keeps_its_time_in_the_reading(bearer):
 
     assert summary("2026-11-17T00:00").endswith("and 2026-11-17 00:00")
     assert summary("2026-11-17").endswith("and 2026-11-17")
+
+
+def test_the_query_tool_takes_a_relative_day_over_mcp(bearer):
+    # Over /mcp, where test settings also check the result against the
+    # query tool's outputSchema (a time-annotated column among the cells).
+    _row(timezone.now() - timedelta(days=40), path="/old")
+    _row(timezone.now(), path="/new")
+    out = _call(bearer, f"query_dataset_{KEY}", {"timestamp__gte": "today-30d"})
+    assert out["mode"] == "rows" and [r["path"] for r in out["results"]] == ["/new"]
 
 
 @pytest.mark.parametrize(

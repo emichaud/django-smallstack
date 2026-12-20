@@ -434,9 +434,10 @@ def test_rest_and_mcp(client, staff, metrics):
         staff,
     )
     assert added["ok"] and added["goal"]["id"] == "g5"
-    assert "problems" in _call(
+    refused = _call(
         "goal_list_add_goal", {"goal_list": "ops-review", "metric": "ghost", "target": {"op": ">=", "value": 1}}, staff
     )
+    assert refused["error"]["code"] == "validation_error" and "ghost" in refused["error"]["fields"][0]
 
 
 # -- what follows a delete -----------------------------------------------------------

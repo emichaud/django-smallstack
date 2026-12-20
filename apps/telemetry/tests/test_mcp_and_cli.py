@@ -137,14 +137,15 @@ def test_logs_search_rejects_an_unknown_argument():
     make_record()
     result = run_tool("logs_search", {"sevrity": "ERROR"})
 
-    assert "error" in result
-    assert "sevrity" in result["error"]
+    assert result["error"]["code"] == "invalid_argument"
+    assert "sevrity" in result["error"]["message"]
     assert "records" not in result, "a bad filter must not return an unfiltered table"
 
 
 def test_logs_search_rejects_a_bad_level_value():
     result = run_tool("logs_search", {"level": "LOUD"})
-    assert "error" in result and "level must be one of" in result["error"]
+    assert result["error"]["code"] == "invalid_argument"
+    assert "level must be one of" in result["error"]["message"]
 
 
 def test_logs_get_returns_the_full_traceback():
@@ -158,7 +159,7 @@ def test_logs_get_returns_the_full_traceback():
 
 def test_logs_get_on_a_missing_id_is_an_error_not_a_crash():
     result = run_tool("logs_get", {"id": 999999})
-    assert "error" in result
+    assert result["error"] == {"code": "not_found", "message": "No log record with id 999999"}
 
 
 def test_logs_status_answers_the_orientation_questions():
@@ -198,7 +199,8 @@ def test_capture_start_requires_a_note_at_runtime_too(django_user_model):
 
     result = run_tool("logs_capture_start", {}, user=user)
 
-    assert "error" in result and "note is required" in result["error"]
+    assert result["error"]["code"] == "invalid_argument"
+    assert "note is required" in result["error"]["message"]
     assert capture.active_window() is None, "a rejected call still opened a window"
 
 
@@ -361,7 +363,7 @@ def test_all_three_transports_reject_the_same_bad_level(client, django_user_mode
     client.force_login(staff)
 
     assert client.get("/api/logger/records/", {"level": "LOUD"}).status_code == 400
-    assert "error" in run_tool("logs_search", {"level": "LOUD"})
+    assert run_tool("logs_search", {"level": "LOUD"})["error"]["code"] == "invalid_argument"
     with pytest.raises(CommandError):
         cli("logs", "--level", "LOUD")
 
@@ -412,7 +414,7 @@ def test_every_tool_refuses_a_non_staff_user(name, args):
     result = run_tool(name, args, user=_NonStaff())
 
     assert "error" in result, f"{name} served a non-staff user"
-    assert "Staff" in result["error"]
+    assert result["error"] == {"code": "not_permitted", "message": "Staff access required to read logs."}
     assert capture.active_window() is None, f"{name} had a side effect for a non-staff user"
 
 

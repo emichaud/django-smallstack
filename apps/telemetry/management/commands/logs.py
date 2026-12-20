@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
@@ -139,7 +140,7 @@ class Command(BaseCommand):
                 self.style.WARNING(f"… {result['total_matching'] - len(records)} more match. Use --limit, or {more}.")
             )
 
-    def _line(self, record: dict) -> None:
+    def _line(self, record: Mapping[str, Any]) -> None:
         stamp = str(record["ts"])[:19].replace("T", " ")
         level = record["level"]
         style = {

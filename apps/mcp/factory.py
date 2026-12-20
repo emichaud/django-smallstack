@@ -273,6 +273,72 @@ def _build_form_input_schema(view_cls, *, include_pk: bool = False) -> dict[str,
 
 
 # ---------------------------------------------------------------------------
+# Output schemas (outputSchema in tools/list)
+# ---------------------------------------------------------------------------
+#
+# Clients validate a result's structuredContent against the tool's outputSchema
+# and reject the whole result on a mismatch, so these promise only what every
+# success satisfies. The envelopes (list's count/total/limit/results, delete's
+# deleted/id) are fixed by the handlers below and typed exactly. A row is NOT:
+# a view's api_row_for hook may reshape it, api_expand_fields turns an FK id
+# into an object, and serialize() emits Decimal/UUID/duration as strings. So a
+# row names its fields (with the model's label, which is what helps a model
+# pick one) and leaves their types open; anything extra is allowed.
+
+
+def _field_label(model: Any, name: str) -> str:
+    try:
+        field = model._meta.get_field(name)
+    except Exception:
+        return ""
+    label = str(getattr(field, "verbose_name", "") or "")
+    help_text = str(getattr(field, "help_text", "") or "")
+    return f"{label}: {help_text}" if label and help_text else label
+
+
+def _row_schema(view_cls: Any, *, detail: bool) -> dict[str, Any]:
+    """The schema for one serialized row of ``view_cls``."""
+    props: dict[str, Any] = {"id": {"description": "Row id; pass it as `id` to the other tools."}}
+    try:
+        fields = (view_cls._get_detail_fields() or view_cls.fields) if detail else view_cls._get_list_fields()
+        names = list(fields or []) + list(getattr(view_cls, "api_extra_fields", []) or [])
+    except Exception:
+        logger.exception("Could not read the fields of %s for its output schema", view_cls)
+        names = []
+    for name in names:
+        if name in props:
+            continue
+        label = _field_label(view_cls.model, name)
+        props[name] = {"description": label} if label else {}
+    return {"type": "object", "properties": props, "additionalProperties": True}
+
+
+def _list_output_schema(view_cls: Any) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            "count": {"type": "integer", "description": "Rows in this page."},
+            "total": {"type": "integer", "description": "Rows matching the filters, across all pages."},
+            "limit": {"type": "integer", "description": "The page size applied."},
+            "results": {"type": "array", "items": _row_schema(view_cls, detail=False)},
+        },
+        "required": ["count", "total", "limit", "results"],
+    }
+
+
+_DELETE_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "deleted": {"type": "boolean", "const": True},
+        "id": {"description": "The deleted row's id."},
+        "pk": {"description": "Same as id."},
+        "also_removed": {"description": "What else went with it, when the view reports cascaded changes."},
+    },
+    "required": ["deleted", "id"],
+}
+
+
+# ---------------------------------------------------------------------------
 # Tool builders (one per Action)
 # ---------------------------------------------------------------------------
 
@@ -348,7 +414,7 @@ def _build_list_tool(view_cls, *, base: str):
     desc = _action_description(view_cls, Action.LIST)
     schema = _build_list_input_schema(view_cls)
     requires = "staff" if _has_staff_mixin(view_cls) else None
-    return tool(name, desc, schema, requires_access=requires)(handler)
+    return tool(name, desc, schema, requires_access=requires, output_schema=_list_output_schema(view_cls))(handler)
 
 
 # --- the single-object identifier -------------------------------------------
@@ -482,7 +548,8 @@ def _build_get_tool(view_cls, *, singular: str):
     schema = _object_id_schema(view_cls)
     desc = _action_description(view_cls, Action.DETAIL)
     requires = "staff" if _has_staff_mixin(view_cls) else None
-    return tool(name, desc, schema, requires_access=requires)(handler)
+    out = _row_schema(view_cls, detail=True)
+    return tool(name, desc, schema, requires_access=requires, output_schema=out)(handler)
 
 
 def _build_create_tool(view_cls, *, singular: str):
@@ -522,7 +589,8 @@ def _build_create_tool(view_cls, *, singular: str):
     schema = _build_form_input_schema(view_cls)
     desc = _action_description(view_cls, Action.CREATE)
     requires = "staff" if _has_staff_mixin(view_cls) else None
-    return tool(name, desc, schema, write=True, requires_access=requires)(handler)
+    out = _row_schema(view_cls, detail=True)
+    return tool(name, desc, schema, write=True, requires_access=requires, output_schema=out)(handler)
 
 
 def _build_update_tool(view_cls, *, singular: str):
@@ -574,7 +642,8 @@ def _build_update_tool(view_cls, *, singular: str):
     schema = _build_form_input_schema(view_cls, include_pk=True)
     desc = _action_description(view_cls, Action.UPDATE)
     requires = "staff" if _has_staff_mixin(view_cls) else None
-    return tool(name, desc, schema, write=True, requires_access=requires)(handler)
+    out = _row_schema(view_cls, detail=True)
+    return tool(name, desc, schema, write=True, requires_access=requires, output_schema=out)(handler)
 
 
 def _build_delete_tool(view_cls, *, singular: str):
@@ -614,7 +683,9 @@ def _build_delete_tool(view_cls, *, singular: str):
     schema = _object_id_schema(view_cls)
     desc = _action_description(view_cls, Action.DELETE)
     requires = "staff" if _has_staff_mixin(view_cls) else None
-    return tool(name, desc, schema, write=True, requires_access=requires)(handler)
+    return tool(name, desc, schema, write=True, requires_access=requires, output_schema=_DELETE_OUTPUT_SCHEMA)(
+        handler
+    )
 
 
 # ---------------------------------------------------------------------------

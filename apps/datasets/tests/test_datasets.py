@@ -326,7 +326,7 @@ def test_query_dataset_tool_bad_group_by_returns_error():
     """Round-1 regression: bad group_by → clean {error}, not an uncaught FieldError."""
     _seed()
     out = _call_handler("query_dataset_t_requestlog", {"group_by": "nope"})
-    assert "error" in out
+    assert out["error"]["code"] == "invalid_argument" and out["error"]["message"]
 
 
 def test_query_dataset_tool_scalar_mode():

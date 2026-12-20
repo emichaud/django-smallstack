@@ -65,6 +65,83 @@ def manage_users(args):
 
 Order: `readonly` < `staff` < `auth`. A token below the required level gets 403.
 
+## Structured results + `outputSchema`
+
+Every dict a tool returns goes out twice: as the JSON text block (what the model
+and older clients read) and as `structuredContent` (what a client or an MCP App
+reads fields from). Declare the success shape and it is also sent as the tool's
+`outputSchema`. **Declare it as a `TypedDict` return annotation**: `@tool`
+derives the schema from it (`apps/mcp/typed_output.py`), and mypy checks the
+handler body against the same declaration, so the two cannot drift.
+
+```python
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
+
+from apps.mcp.server import ToolError, current_context, tool, tool_error
+
+
+class InvoiceTotal(TypedDict):
+    """One invoice's total."""
+
+    id: int
+    status: Literal["draft", "sent", "paid"]
+    total: Annotated[str, "Amount due, as a decimal string."]
+    paid_at: NotRequired[str | None]  # absent until it is paid
+    extra: Any  # varies per customer: leave it open
+
+
+@tool("invoice_total", "Total of one invoice.", {...input schema...})
+def invoice_total(args: dict[str, Any]) -> InvoiceTotal | ToolError:
+    invoice = Invoice.objects.filter(pk=args["id"]).first()
+    if invoice is None:
+        return tool_error("not_found", f"No invoice {args['id']}.")
+    return {"id": invoice.pk, "status": invoice.status, "total": str(invoice.total), "extra": invoice.extra}
+```
+
+**Refuse with `tool_error(code, message)`**: every tool, generated and
+hand-written, answers a refusal as `{"error": {"code", "message", "fields"?}}`,
+so an agent branches on `code` instead of parsing prose. The codes are a closed
+vocabulary; add one only deliberately: `invalid_argument` · `not_found` ·
+`not_permitted` · `validation_error` (with `fields`) · `conflict` · `unsupported`.
+Use the same message text a person would read; `fields` carries per-field detail.
+
+Clients **validate** `structuredContent` against `outputSchema` and throw on a
+mismatch, so a schema that is wrong in any success case breaks the tool. Type
+what your handler fixes; make a sometimes-absent key `NotRequired`; leave a value
+whose type a hook, a downstream app or user data decides as `Any`. Extra keys
+are allowed. `ToolError` members of the union are left out of the schema: a
+refusal is sent as text only, never checked against it.
+
+Pass `output_schema={...}` (root `"type": "object"`) instead when the shape is
+open by contract, so a TypedDict would only be casts: the search tools
+(`apps/search/mcp_tools.py`) share one, because a view's `transform_hit` can
+put anything in a hit. An explicit `output_schema` wins over the annotation.
+
+**Prove it.** Test settings set `MCP_VALIDATE_OUTPUT_SCHEMAS = True`: every call
+to a schema'd handler is checked and a mismatch raises `OutputSchemaMismatch`.
+That proves only the tools a test calls, so give each one a test that calls it
+with a success result, then run `pytest --mcp-schema-coverage` on the full suite:
+it lists every schema'd tool no test reached. References: `apps/approvals/mcp_tools.py`
+(TypedDicts) and `apps/mcp/factory.py` (the generated CRUD tools).
+
+## Resources
+
+To let a client list and read documents (a user can attach one to a
+conversation), register a provider: an object with
+`list_resources(user) -> Iterable[Resource]` and
+`read_resource(uri, user) -> ResourceContents | None`, both from
+`apps.mcp.server`, via `register_resource_provider("name", provider)` in your
+app's `mcp_tools.py`. The provider decides access: list only what `user` may
+read, and return `None` from `read_resource` for anything else (the client gets
+"not found", existence-hidden). Read only URIs your listing offers, never build
+a file path from one. `apps/help/mcp_tools.py` (the help pages as
+`smallstack://help/...`) is the reference. resources/list never fails: no token,
+an empty list.
+
+An interactive view a host renders for a tool's result (MCP Apps) is a resource
+too: `register_ui_resource(...)` plus `meta=ui_meta(uri)` on the tool; see
+`review_approvals` in `apps/approvals/mcp_tools.py`.
+
 ## Sync by default
 
 Write a plain `def` and call the ORM directly. Every bundled tool does. `/mcp` is served by a WSGI thread that waits for your handler to finish, so `async def` buys no concurrency: the request costs the same thread either way.
@@ -74,5 +151,5 @@ Write a plain `def` and call the ORM directly. Every bundled tool does. `/mcp` i
 ## Don't
 
 - Don't return querysets — `json.dumps` can't serialize them. Use `list(qs)` + serialize per-item.
-- Don't read `request` — use `current_context().user` / `current_context().token`.
+- Don't read `request` for identity — use `current_context().user` / `current_context().token`. `current_context().request` is there only to build absolute links back to the site (`apps.mcp.oauth.absolute_url`); it is `None` outside the HTTP view.
 - Don't bypass `get_list_queryset` if you can call it. Tenancy is one of the things that makes MCP safe.

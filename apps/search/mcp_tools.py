@@ -73,6 +73,41 @@ def _late_view_hook(view) -> None:
     register_search_tools(only_view=view)
 
 
+#: outputSchema shared by every search tool: each returns ``{"results": [...]}``
+#: plus a few optional keys. A hit is ``SearchHit.as_dict()``, whose base keys a
+#: view's ``transform_hit`` variant may override or extend with anything (the
+#: documented contract, see builder.py), so the hit's keys are named for the
+#: model but not typed: a variant returning its own ``id``/``title`` is valid.
+SEARCH_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "results": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "model_label": {"description": "The matched row's model, as 'app_label.Model'."},
+                    "model_verbose": {"description": "The model's display name."},
+                    "object_id": {"description": "The matched row's id (0 for a help article)."},
+                    "display": {"description": "The row's title."},
+                    "subtitle": {"description": "A secondary line."},
+                    "snippet": {"description": "Text around the matched terms."},
+                    "url": {"description": "Where the row lives, when it has a page."},
+                    "rank": {"description": "Relevance; higher is better, comparable within one backend."},
+                },
+                "additionalProperties": True,
+            },
+        },
+        "backend": {"type": "string", "description": "The search backend that answered."},
+        "variant": {"type": "string", "description": "The result variant used."},
+        "mode": {"type": "string", "description": "Retrieval mode (search_help_docs: 'lexical')."},
+        "denied": {"type": "boolean", "description": "True when the caller may not search this model."},
+        "reason": {"type": "string", "description": "Why the search was denied."},
+    },
+    "required": ["results"],
+}
+
+
 def register_search_tools(only_view=None) -> int:
     """Register search MCP tools. Called from ``SearchConfig.ready()``.
 
@@ -196,6 +231,7 @@ def register_search_tools(only_view=None) -> int:
                     },
                     requires_access="readonly",
                     visible_to=_is_visible,
+                    output_schema=SEARCH_OUTPUT_SCHEMA,
                 )(_handler)
                 count += 1
             except Exception:
@@ -238,6 +274,7 @@ def register_search_tools(only_view=None) -> int:
                 "required": ["query"],
             },
             requires_access="readonly",
+            output_schema=SEARCH_OUTPUT_SCHEMA,
         )(_search_help_handler)
         count += 1
     except Exception:
@@ -279,6 +316,7 @@ def register_search_tools(only_view=None) -> int:
                 "required": ["query"],
             },
             requires_access="readonly",
+            output_schema=SEARCH_OUTPUT_SCHEMA,
         )(_search_help_docs_handler)
         count += 1
     except Exception:
@@ -309,6 +347,7 @@ def register_search_tools(only_view=None) -> int:
                 "required": ["query"],
             },
             requires_access="readonly",
+            output_schema=SEARCH_OUTPUT_SCHEMA,
         )(_search_all_handler)
         count += 1
     except Exception:

@@ -435,7 +435,8 @@ class TestPagesAndApi:
             assert "error" in mcp_tools._goal_list_history({"goal_list": g.slug, "cadence": "x"})
         member = User.objects.create_user("sn-member", password="x")
         with mock.patch.object(mcp_tools, "_user", return_value=member):
-            assert "not edit" in mcp_tools._goal_list_tracking({"goal_list": g.slug, "cadences": []})["error"]
+            refused = mcp_tools._goal_list_tracking({"goal_list": g.slug, "cadences": []})
+            assert refused["error"]["code"] == "not_permitted" and "not edit" in refused["error"]["message"]
 
 
 @pytest.mark.django_db(transaction=True)

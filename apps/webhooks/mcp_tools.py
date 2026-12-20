@@ -10,16 +10,49 @@ webhooks, they never hold a callback.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any, NotRequired, TypedDict
 
-from apps.mcp.server import tool
+from apps.mcp.server import ToolError, tool, tool_error
 
 
-def summary_deliveries(args: dict[str, Any]) -> dict[str, Any]:
+class DeliverySummary(TypedDict):
+    """Outbound webhook health totals."""
+
+    endpoints_active: int
+    endpoints_total: int
+    deliveries: Annotated[dict[str, int], "Delivery count per status (pending, retrying, success, failed, dead)."]
+
+
+class TestDeliveryResult(TypedDict):
+    """The test delivery that was queued."""
+
+    queued: bool
+    delivery_id: int
+    endpoint: Annotated[str, "The endpoint's name."]
+    note: NotRequired[Annotated[str, "Present when the endpoint is disabled."]]
+
+
+class ReplayResult(TypedDict):
+    """The fresh delivery queued for a past one."""
+
+    queued: bool
+    delivery_id: Annotated[int, "The new delivery's id."]
+    replayed_from: int
+    note: NotRequired[Annotated[str, "Present when the endpoint is disabled."]]
+
+
+class ReplayDeadResult(TypedDict):
+    """The dead deliveries that were replayed."""
+
+    queued: Annotated[int, "How many dead deliveries were replayed."]
+    delivery_ids: Annotated[list[int], "The new deliveries' ids."]
+
+
+def summary_deliveries(args: dict[str, Any]) -> DeliverySummary:
     return _summary()
 
 
-def _summary() -> dict[str, Any]:
+def _summary() -> DeliverySummary:
     from django.db.models import Count
 
     from .models import WebhookDelivery, WebhookEndpoint
@@ -36,11 +69,11 @@ def _summary() -> dict[str, Any]:
     }
 
 
-def test_webhook(args: dict[str, Any]) -> dict[str, Any]:
+def test_webhook(args: dict[str, Any]) -> TestDeliveryResult | ToolError:
     return _test_webhook(args["endpoint_id"])
 
 
-def _test_webhook(endpoint_id: int) -> dict[str, Any]:
+def _test_webhook(endpoint_id: int) -> TestDeliveryResult | ToolError:
     from django.utils import timezone
 
     from . import services
@@ -48,7 +81,7 @@ def _test_webhook(endpoint_id: int) -> dict[str, Any]:
 
     endpoint = WebhookEndpoint.objects.filter(pk=endpoint_id).first()
     if endpoint is None:
-        return {"error": f"endpoint {endpoint_id} not found"}
+        return tool_error("not_found", f"endpoint {endpoint_id} not found")
     delivery = WebhookDelivery.objects.create(
         endpoint=endpoint,
         event_type="webhooks.test.ping",
@@ -61,7 +94,7 @@ def _test_webhook(endpoint_id: int) -> dict[str, Any]:
         max_attempts=1,  # tests don't retry: a failure goes straight to dead
     )
     services._enqueue_delivery(delivery.pk)
-    result = {"queued": True, "delivery_id": delivery.pk, "endpoint": endpoint.name}
+    result: TestDeliveryResult = {"queued": True, "delivery_id": delivery.pk, "endpoint": endpoint.name}
     if not endpoint.enabled:
         result["note"] = (
             f'endpoint "{endpoint.name}" is disabled — test/replay sends go out, '
@@ -71,19 +104,19 @@ def _test_webhook(endpoint_id: int) -> dict[str, Any]:
     return result
 
 
-def replay_delivery(args: dict[str, Any]) -> dict[str, Any]:
+def replay_delivery(args: dict[str, Any]) -> ReplayResult | ToolError:
     return _replay(args["delivery_id"])
 
 
-def _replay(delivery_id: int) -> dict[str, Any]:
+def _replay(delivery_id: int) -> ReplayResult | ToolError:
     from . import services
     from .models import WebhookDelivery
 
     original = WebhookDelivery.objects.filter(pk=delivery_id).select_related("endpoint").first()
     if original is None:
-        return {"error": f"delivery {delivery_id} not found"}
+        return tool_error("not_found", f"delivery {delivery_id} not found")
     replay = services.replay_delivery(original)
-    result: dict[str, Any] = {"queued": True, "delivery_id": replay.pk, "replayed_from": delivery_id}
+    result: ReplayResult = {"queued": True, "delivery_id": replay.pk, "replayed_from": delivery_id}
     if not original.endpoint.enabled:
         result["note"] = (
             f'endpoint "{original.endpoint.name}" is disabled — the replay goes out, '
@@ -93,11 +126,11 @@ def _replay(delivery_id: int) -> dict[str, Any]:
     return result
 
 
-def replay_dead_deliveries(args: dict[str, Any]) -> dict[str, Any]:
+def replay_dead_deliveries(args: dict[str, Any]) -> ReplayDeadResult:
     return _replay_dead(args.get("endpoint_id"), args.get("limit", 100))
 
 
-def _replay_dead(endpoint_id: int | None, limit: int) -> dict[str, Any]:
+def _replay_dead(endpoint_id: int | None, limit: int) -> ReplayDeadResult:
     """Bulk-replay dead deliveries, reusing each event_id."""
     from . import services
 

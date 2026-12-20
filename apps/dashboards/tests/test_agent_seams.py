@@ -71,7 +71,7 @@ def test_a_successful_call_is_not_flagged_as_an_error(call, metric):
 
 def test_a_real_refusal_is_still_flagged(call):
     is_error, out = call("metric_value", key="nope")
-    assert is_error is True and "no metric" in out["error"]
+    assert is_error is True and out["error"]["code"] == "not_found" and "no metric" in out["error"]["message"]
 
 
 def test_an_unknown_argument_is_refused_not_dropped(call, metric):

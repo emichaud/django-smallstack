@@ -83,7 +83,7 @@ def test_a_card_over_data_the_writer_cant_read_is_refused_on_every_road(carol):
     secret_metric.save()
     rest, call = _agent(carol)
     is_error, out = call("dashboard_add_card", dashboard="x18", type="metric", **HIDDEN_SOURCE)
-    assert is_error is True and "can't open" in out["error"]
+    assert is_error is True and out["error"]["code"] == "not_permitted" and "can't open" in out["error"]["message"]
     resp = rest.post(
         "/smallstack/dashboards/api/boards/x18/cells/",
         json.dumps({"type": "metric", "metric": "x18-odd"}),
@@ -96,7 +96,7 @@ def test_a_card_over_data_the_writer_cant_read_is_refused_on_every_road(carol):
     )
     assert is_error is False, out
     is_error, out = call("dashboard_update_card", dashboard="x18", cell_id="m1", metric="x18-odd")
-    assert is_error is True and "can't open" in out["error"]
+    assert is_error is True and out["error"]["code"] == "not_permitted" and "can't open" in out["error"]["message"]
     _e, read = call("get_dashboard", slug="x18")
     layout = [*read["layout"], {"id": "u9", "type": "metric", **HIDDEN_SOURCE, "x": 6, "y": 4, "w": 3, "h": 2}]
     is_error, out = call("update_dashboard", slug="x18", layout=layout)
@@ -211,7 +211,8 @@ def test_a_saved_card_over_data_the_writer_cant_read_is_refused_on_every_road(ca
     Dashboard(name="Y15", slug="y15", layout=[]).save()
     rest, call = _agent(carol)
     is_error, out = call("dashboard_add_card", dashboard="y15", component="y15-card")
-    assert is_error is True and "can't open" in out["error"], out
+    assert is_error is True and out["error"]["code"] == "not_permitted", out
+    assert "can't open" in out["error"]["message"], out
     resp = rest.post(
         "/smallstack/dashboards/api/boards/y15/cells/", json.dumps({"component": "y15-card"}), "application/json"
     )
