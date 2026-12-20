@@ -9,6 +9,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Fixed
+- **Dashboards and goal pages no longer rebuild a dataset's query to learn its columns.** Every schema question (the model, the columns, a column's label or type) called the dataset's function again: 35 times for one number card, 60 for a split, 169 for a 31-card dashboard page, 870 for a goal list of 15 goals. A function that builds a heavy query (many annotated columns) made cards take seconds and goal pages tens of seconds under load. What a dataset *is* is now read once and kept on its definition (`Dataset._shape`); its rows are still read fresh on every request, with the viewer's request and the function's own "now". The same goal list now calls it 30 times (a value and a trend per goal); with a 5 ms function the page went from 5.5 s to 0.25 s. A dataset's function must return the same kind of queryset (model, `.values()`, annotations) for every viewer, as all of them do: `datasets.md`. Reported from a downstream project.
+
 ## [0.38.0] - 2026-12-20
 
 ### Upgrading from 0.37.0

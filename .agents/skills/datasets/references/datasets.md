@@ -39,6 +39,14 @@ Key + flags reference:
 | `search_labels` | For a link column past the 100-row dropdown ceiling, the linked model's fields its label is made of (`{"depot": ["name"]}`), to narrow the type-to-find search in the database; a match is always checked against the label itself |
 | `per_user` | Whether the rows depend on who asks. Unset, it is assumed for any dataset whose function takes `request`; declare `per_user=False` when the rows are the same for everyone who may read them |
 
+> **The function's shape is read once.** What a dataset *is* (its model, the `.values()` keys it
+> selects, its annotations and their types) is learned by calling the function once with no request
+> and kept for the life of the process (`Dataset._shape`). Rows always come from a fresh call, with
+> the viewer's request. So the function may narrow rows by `request.user` and use its own "now",
+> but must return the same *kind* of queryset for everyone: the same model, `.values()` and
+> annotations. A heavy function (many annotated columns) is then built once per read, not dozens
+> of times per card.
+
 > **`filterable` (declaration) vs `filters` (runtime) — two different things.** `@dataset(filterable=["status"])` says *which* columns may be filtered. `ds.rows(filters={"status": "open"})` passes the *active* filter values. The runtime `filters=` on `rows()/series()/scalar()` keeps its name.
 
 ## Naming — `dataset` is reserved
