@@ -1504,11 +1504,15 @@ class CellRowsView(MetricRowsView):
         return self.rows(request, source)
 
 
-def _exports_data(cell: dict[str, Any], ct: Any) -> bool:
+def _exports_data(cell: dict[str, Any], ct: Any, user: Any) -> bool:
     """Whether a card draws data a file can hold: a number, groups, a goal
-    list, or whatever its type's ``values`` hook gives. Not a note."""
+    list, or whatever its type's ``values`` hook gives, unless the type says
+    otherwise (``downloadable``: an info card, only when its widget has rows).
+    Not a note."""
     if ct is None or cell.get("type") == "text":
         return False
+    if ct.downloadable is not None:
+        return bool(ct.downloadable(cell, user))
     return ct.values is not None or ct.single_value or cell.get("type") in ("metric", "metric_group", "goals")
 
 
@@ -1527,7 +1531,7 @@ def card_downloads(
     has none or the viewer can't read it. A table's data is its rows, so it
     gets the first only, pointing at them."""
     out = {"export_url": "", "rows_export_url": ""}
-    if not cell.get("id") or cell_unreadable(cell, user) or not _exports_data(cell, ct):
+    if not cell.get("id") or cell_unreadable(cell, user) or not _exports_data(cell, ct, user):
         return out
     has_rows = ct.drillable and bool(cell.get("metric") or cell.get("dataset")) and cell.get("metric") not in rates
     if ct.shows_rows:

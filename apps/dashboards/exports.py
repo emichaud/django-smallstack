@@ -4,7 +4,8 @@ Reads the card's :func:`boards.board_values` entry, the same values an agent
 checks with ``dashboard_snapshot``, so the file and the snapshot can't
 disagree: a one-number card's ``result``, a grouped card's ``groups``, a
 chart's ``series``, a goal list's ``goals``, a calendar's ``events`` (with
-its headings when the window is empty), a table's ``columns`` and ``rows``.
+its headings when the window is empty), a table's ``columns`` and ``rows``,
+an info card's widget's ``rows`` (``DashboardWidget.get_rows``).
 A card type of your own whose ``values``
 hook returns a list of objects gets one row per object, one column per key.
 A note (``markdown``) has no data, so :func:`card_table` returns None.
@@ -37,6 +38,9 @@ def card_table(entry: dict[str, Any]) -> Optional[Table]:
         return _table(entry)
     if entry.get("type") == "calendar" and isinstance(entry.get("events"), list):
         return _events(entry["events"])
+    if isinstance(entry.get("rows"), list) and all(isinstance(r, dict) for r in entry["rows"]):
+        # Rows as objects (an info card's widget, get_rows): their keys are the headings.
+        return _objects(entry["rows"])
     for key, value in entry.items():
         # A card type's own shape: its first list of objects ({"events": [...]}).
         if key != "options" and isinstance(value, list) and value and all(isinstance(v, dict) for v in value):

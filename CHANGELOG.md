@@ -9,6 +9,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Added
+- **An app's info card can download its rows.** A widget renders its own markup, so its card on a dashboard had no table behind it and no *Download data*. A widget can now supply its rows with `DashboardWidget.get_rows()` (one dict per row, its keys the headings, told the viewer like `get_data`); its card then offers *Download data (CSV)*, and `dashboard_snapshot` carries the widget's `headline`, `detail`, `status` and rows. Widgets without it are unchanged. Card types can say when their download applies with `ComponentType.downloadable(cell, user)`. Reported from a downstream project's leaderboard widgets.
+
 ### Fixed
 - **The Reports table reads periods as words.** Its Periods column showed the stored keys as JSON (`["mtd", "pmtd", "ytd"]`, or `[]` for a report with none); it now shows them as the report's column headings (*This month so far, Last month, This year so far*), and *All time* when there are none. A CRUD table cell whose `field_transforms` entry words its value as plain text now gives that text as its tooltip, rather than the stored form.
 
