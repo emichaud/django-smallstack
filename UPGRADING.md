@@ -8,6 +8,32 @@ listed, no downstream migration is required.
 
 ---
 
+## v0.38.2 — one shape for MCP refusals, typed tool output
+
+The CHANGELOG's *Upgrading from 0.38.1* says the same in brief. No migrations, settings or
+`INSTALLED_APPS` changes for a running site.
+
+**MCP refusals.**
+- *Who is affected:* an MCP client, agent prompt or test of yours that reads a shipped tool's
+  refusal: `out["error"]` as text, or a `problems` list (dashboards).
+- Every shipped tool now refuses with `{"error": {"code": ..., "message": ..., "fields": ...}}`
+  (`fields` only for validation failures). The message texts are unchanged.
+- *Migration:* read `out["error"]["message"]`, and `out["error"]["fields"]` where you read
+  `problems`. Branch on `out["error"]["code"]` (`invalid_argument`, `not_found`, `not_permitted`,
+  `validation_error`, `conflict`, `unsupported`). A test like `assert "no metric" in out["error"]`
+  now fails, because `in` on a dict checks its keys.
+- Your own tools that return `{"error": "<text>"}` keep working and are still flagged `isError`;
+  `tool_error()` from `apps.mcp.server` is the new form (`docs/skills/mcp/write-a-custom-tool.md`).
+
+**Output schemas in the test suite.**
+- *Who is affected:* projects that take upstream's `config/settings/test.py`.
+- `MCP_VALIDATE_OUTPUT_SCHEMAS = True` checks every result of a tool with an `outputSchema`
+  against it and fails the test on a mismatch. It needs `jsonschema`, which the dev group already
+  pulls in. Tools of yours without a schema (no `output_schema=`, no `-> Result | ToolError`
+  annotation) aren't checked.
+
+---
+
 ## v0.38.0 — help on dashboards and cards, widget rows for Download data
 
 The CHANGELOG's *Upgrading from 0.37.0* says the same in brief. No settings or `INSTALLED_APPS`

@@ -9,6 +9,13 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.38.2] - 2026-12-20
+
+### Upgrading from 0.38.1
+- No migrations, settings or `INSTALLED_APPS` changes for a running site.
+- **MCP refusals have one shape**: `{"error": {"code", "message", "fields"?}}`. The shipped tools used to refuse with `{"error": "<text>"}` or `{"problems": [...]}`; the message texts are the same, now under `error.message`, and a validation failure's list is under `error.fields`. An agent prompt, client or test of yours that reads `out["error"]` as text, or looks for `problems`, reads `out["error"]["message"]` / `["fields"]` and can branch on `out["error"]["code"]`. A tool of your own that still returns `{"error": "<text>"}` keeps working (it is still flagged `isError`); `tool_error()` is the new way (`write-a-custom-tool.md`). REST and the `sc`/CLI output are unchanged.
+- **Test settings turn on `MCP_VALIDATE_OUTPUT_SCHEMAS`**, which checks every MCP tool result against its declared `outputSchema` and fails the test on a mismatch. It needs `jsonschema` (already in the dev group through `openapi-spec-validator`). A tool of yours with no `output_schema` and no `-> Result | ToolError` annotation is not checked.
+
 ### Added
 - **Preview the page before publishing.** The writing studio's Publishing panel links a draft, scheduled or not-yet-live post to its own page (*Preview the page ↗*, a new tab), which its author and staff already see under a *Draft preview* banner: the whole page, cover and the blog's look included, as last saved. Readers still get a 404.
 - **Linked cards are wired by picking a card, not typing a name.** *Narrowed by clicks on* (the Edit card dialog, the component builder and Add card) lists the cards that send clicks, by name and the column they filter. It also lists the cards on the dashboard that could send but don't yet; picking one switches its sending on when you save. A typed channel name is still there under *Other channel name…*.
@@ -16,9 +23,16 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **The column match appears only when it's needed.** *Match a different column…* stays folded until the sender filters a column this card's data doesn't have; then it opens on that column and asks for this card's.
 - **Arranging shows every link.** Each card carries a badge for the channel it listens to (`← method`) and sends on (`status →`), and a *Linked cards* panel in the edit band lists each channel's senders and listeners. Hovering a badge outlines every card on that channel.
 - **Agents read back how cards are linked.** `dashboard_snapshot` and `GET dashboards/api/boards/<slug>/values/` carry `links`: per channel, its senders (cell id, name, the column a click filters) and listeners (cell id, name, column match). Only cards the caller may read are listed.
+- **MCP tools say what they return.** Every tool result that is an object is also sent as `structuredContent`, and tools declare an `outputSchema` (MCP 2025-06-18): the generated CRUD tools, the search tools, and 58 hand-written ones (approvals, dashboards, runbook, blog, telemetry, access, webhooks, calendar, datasets). For a tool of your own, annotate its handler `-> MyResult | ToolError` (`MyResult` a `TypedDict`) and the schema is derived from it (`apps/mcp/typed_output.py`), or pass `@tool(output_schema=...)`. The test suite checks every call against its schema (`MCP_VALIDATE_OUTPUT_SCHEMAS`); `pytest --mcp-schema-coverage` lists schema'd tools no test calls.
+- **Real MCP resources.** `resources/list` and `resources/read` serve documents from providers (`register_resource_provider`), which decide who may see what; the help pages are the first (`smallstack://help/<section>/<slug>`, Markdown). `resources/list` never fails (no token: an empty list) and `resources/templates/list` answers instead of `-32601`.
+- **An approval card inside the chat.** `review_approvals` shows what's waiting on the caller as an interactive card (an MCP App, rendered by hosts that support them); *Approve* / *Reject* call `decide_approval`, so who may decide (no self-approval) is checked as before. `register_ui_resource` and `ui_meta` link a tool of your own to a `ui://` view.
 
 ### Changed
+- **MCP refusals have one shape**: `{"error": {"code", "message", "fields"?}}`, the code one of `invalid_argument`, `not_found`, `not_permitted`, `validation_error`, `conflict`, `unsupported` (`tool_error()`). Runbook, blog, dashboards, calendar, datasets, telemetry and webhooks moved off text errors and `problems` lists; the messages are unchanged. `metric_value` and `metric_trend` refuse (`unsupported`) when a value can't be worked out, rather than returning a result with an `error` key inside it.
 - **The blog editor's preview is a Write | Preview switch.** It was a small *Preview* button that read as a label. Now a two-part switch with icons sits above the text; *Preview* shows the rendered post beside it (below on a narrow screen), and the choice is remembered on this device. In the studio and the staff post and newsletter forms alike (`blog.js`).
+
+### Fixed
+- **`goal_list_capture` with `fill: ""`** crashed; it now refuses with `invalid_argument`.
 
 ## [0.38.1] - 2026-12-20
 
@@ -4102,7 +4116,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.38.1...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.38.2...HEAD
+[0.38.2]: https://github.com/emichaud/django-smallstack/compare/v0.38.1...v0.38.2
 [0.38.1]: https://github.com/emichaud/django-smallstack/compare/v0.38.0...v0.38.1
 [0.38.0]: https://github.com/emichaud/django-smallstack/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/emichaud/django-smallstack/compare/v0.36.2...v0.37.0
