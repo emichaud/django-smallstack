@@ -1,0 +1,2 @@
+{% comment %}A card's own link to a page (options.more), at its foot: any card type, drawn by boards.render_cell after the card. A new tab, or another site, opens with rel="noopener".{% endcomment %}
+<a class="dash-more" href="{{ more.url }}"{% if more.new_tab %} target="_blank"{% endif %}{% if more.new_tab or more.external %} rel="noopener"{% endif %}>{{ more.label }}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>{% if more.new_tab %}<span class="sr-only"> (opens in a new tab)</span>{% endif %}</a>

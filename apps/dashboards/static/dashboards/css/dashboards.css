@@ -3350,3 +3350,26 @@ a.cc-name::after { content: ""; position: absolute; inset: 0; }
 /* {% card %}: one saved card on its own, outside a dashboard's grid. */
 .dash-embed-card { display: flex; flex-direction: column; }
 .dash-embed-card > .dash-cell-body { flex: 1; }
+
+/* A card's own link to a page (options.more), at its foot, right-aligned:
+   boards.render_cell draws it after the card, in any design. */
+.dash-cell-body > .dash-more,
+.dash-cell-body > .dash-more:link,
+.dash-cell-body > .dash-more:visited {
+    flex: none;
+    align-self: flex-end;
+    margin-top: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.3rem 0.9rem 0.6rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--link-color);
+    text-decoration: none;
+}
+.dash-cell-body > .dash-more:hover { color: var(--link-hover); text-decoration: underline; }
+.dash-cell-body > .dash-more svg { width: 0.9rem; height: 0.9rem; fill: currentColor; transition: transform 0.15s ease; }
+.dash-cell-body > .dash-more:hover svg { transform: translateX(2px); }
+@media (prefers-reduced-motion: reduce) { .dash-cell-body > .dash-more svg { transition: none; } }
+

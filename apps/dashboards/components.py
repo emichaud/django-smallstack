@@ -691,6 +691,13 @@ def normalize_layout(raw: Any, *, owner_id: Any = None) -> tuple[list[dict[str, 
         if ct.validate is not None:
             problems.extend(f"{where}.options: {p}" for p in ct.validate(c))
         problems.extend(f"{where}.options.{p}" for p in link_problems(ct, options, source))
+        if "more" in options:
+            more, more_problems = clean_more_link(options["more"])
+            problems.extend(f"{where}.options.more{p}" for p in more_problems)
+            if more is None:
+                options.pop("more")
+            else:
+                options["more"] = more
         if ct.drillable:
             if "drilldown" in options:
                 from .metrics import validate_drilldown
@@ -1210,7 +1217,7 @@ def _unknown_option_problems(ct: ComponentType, options: dict[str, Any]) -> list
     """An option the card doesn't read would be saved and do nothing."""
     known = {spec["name"] for spec in ct.options_schema}
     # Whether these fit this card has its own, clearer refusals.
-    unknown = sorted(set(options) - known - {"style", "thresholds", "drilldown", "publish", "listen"})
+    unknown = sorted(set(options) - known - {"style", "thresholds", "drilldown", "publish", "listen", "more"})
     if not unknown:
         return []
     takes = ", ".join(sorted(known)) or "none"
@@ -1640,6 +1647,60 @@ def build_text(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
     looks = {name: opts.get(name) or _TEXT_DEFAULTS[name] for name in TEXT_LOOKS}
     classes = " ".join(f"tx-{name}-{value}" for name, value in looks.items() if value)
     return {"html": mark_safe(render_markdown(md, toc=False)["html"]), "label": cell_title(cell), "classes": classes}
+
+
+#: A card's own link to a page (``options.more``), any type: ``{url, label?,
+#: new_tab?}``, drawn at the card's foot as "More →" (or its label).
+MORE_LINK_LABEL = "More"
+MORE_LINK_MAX_LABEL = 40
+
+
+def clean_more_link(value: Any) -> tuple[Optional[dict[str, Any]], list[str]]:
+    """``options.more`` checked and tidied: ``(link, problems)``. A blank url
+    means no link (``None``, no problem), so clearing the field removes it. The
+    url is a page of this site or an http(s) address (:func:`menu_url_problem`);
+    the label defaults to "More" and is left out when it is the default."""
+    if value in (None, "", {}):
+        return None, []
+    if not isinstance(value, dict):
+        return None, [": {url, label?, new_tab?}"]
+    problems = []
+    unknown = sorted(set(value) - {"url", "label", "new_tab"})
+    if unknown:
+        problems.append(f": unknown key(s) {unknown}")
+    url = value.get("url")
+    if url in (None, "") or (isinstance(url, str) and not url.strip()):
+        return None, problems
+    url_problem = menu_url_problem(url)
+    if url_problem or str(url).strip().lower().startswith("mailto:"):
+        problems.append(".url: a page of this site (/…) or an http(s) address")
+    label = value.get("label", "")
+    if label not in (None, "") and (not isinstance(label, str) or len(label.strip()) > MORE_LINK_MAX_LABEL):
+        problems.append(f".label: text, at most {MORE_LINK_MAX_LABEL} characters")
+    if "new_tab" in value and not isinstance(value["new_tab"], bool):
+        problems.append(".new_tab: true or false")
+    if problems:
+        return value, problems
+    link: dict[str, Any] = {"url": str(url).strip()}
+    if isinstance(label, str) and label.strip() and label.strip() != MORE_LINK_LABEL:
+        link["label"] = label.strip()
+    if value.get("new_tab"):
+        link["new_tab"] = True
+    return link, []
+
+
+def more_link(cell: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """What a card's foot link draws (``{url, label, new_tab, external}``), or
+    None when it has none or what's stored no longer passes."""
+    link, problems = clean_more_link((cell.get("options") or {}).get("more"))
+    if link is None or problems:
+        return None
+    return {
+        "url": link["url"],
+        "label": link.get("label") or MORE_LINK_LABEL,
+        "new_tab": bool(link.get("new_tab")),
+        "external": link["url"].lower().startswith(("http://", "https://")),
+    }
 
 
 #: The most links a menu card holds.

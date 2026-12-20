@@ -70,6 +70,8 @@ def _components(args: dict[str, Any]) -> dict[str, Any]:
         "style": '{"format": "number|compact|decimal|percent|currency|duration", "unit": "ms"} for a card '
         "with its own source.",
         "thresholds": "Colour rules for a card with its own source, as a metric's thresholds.",
+        "more": '{"url": "/reports/weekly/" or "https://…", "label"?: "More", "new_tab"?: true}: a link to a '
+        "page at the foot of the card, any type. A blank url removes it.",
     }
     return payload
 
@@ -825,7 +827,9 @@ def register_dashboard_tools() -> int:
             'widget: {"widget": "<key>"}); a card with its own source formats itself through options.style '
             "({format, unit}) and options.thresholds. Link cards so a click on one narrows others: "
             'options.publish: "<channel>" on the clicked card, options.listen: {"channel": "<channel>"} on the '
-            "others (list_dashboard_components: shared_options). An option the type doesn't take is refused; a "
+            "others (list_dashboard_components: shared_options). Any card may link to a page at its foot: "
+            'options.more: {"url": "/…" or "https://…", "label"?: "More", "new_tab"?: true}. '
+            "An option the type doesn't take is refused; a "
             "channel with only one end comes back in warnings.",
             {
                 "type": obj,

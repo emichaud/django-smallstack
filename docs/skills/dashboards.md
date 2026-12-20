@@ -325,6 +325,20 @@ colour rules compare the widget's numeric `value` when its `get_data()` returns 
 replaces the app's status colour (success → operational, warning → degraded,
 danger → down).
 
+### A link to a page at a card's foot (`options.more`, any type)
+
+Any card, of any design (a note and a menu included), may carry one link to a page,
+drawn at its foot, right-aligned, after the card: `options.more = {"url": "/reports/weekly/",
+"label"?: "Next", "new_tab"?: true}`. The url is a page of this site (`/…`, not `//`) or an
+`http(s)://` address (`components.clean_more_link`: no `javascript:`, no `mailto:`); the label
+defaults to "More" (not stored when it is the default) and is at most 40 characters; a new tab
+or another site opens with `rel="noopener"`. A blank url removes it. `boards.render_cell` draws
+it (`dashboards/cells/more_link.html`, `.dash-more`), so a dashboard, an embed, a playlist and
+the builder's preview all show it, and a card type of your own gets it without doing anything.
+The builder edits it under **What it shows → Link to a page** (folded until used); agents see
+it in `list_dashboard_components` → `shared_options.more`. A stored link that no longer
+passes isn't drawn (`components.more_link`).
+
 ### Linked cards — a click on one narrows another
 
 Two cards on a dashboard (or an embed, or a playlist slide) connect through a

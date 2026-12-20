@@ -68,7 +68,6 @@
         var clearedNote = document.getElementById("cb-cleared");
         var switchedNote = document.getElementById("cb-source-switched");
         var optionsBox = document.getElementById("cb-options");
-        var noOptions = document.getElementById("cb-no-options");
         var optionsInput = form.querySelector('[name="options"]');
         var preview = document.getElementById("cb-preview");
         var frame = document.getElementById("cb-frame");
@@ -527,14 +526,14 @@
             // (T4-2). A card stored with one on such a design loses it the same way.
             if (t.publishes) names.push("publish");
             if (t.needs_metric) names.push("listen");
+            names.push("more");                                  // a link to a page: any design
             Object.keys(options).forEach(function (k) { if (names.indexOf(k) < 0) { stash[k] = options[k]; delete options[k]; } });
             (t.options || []).forEach(function (spec) {
                 if (options[spec.name] == null && stashed(spec) != null) options[spec.name] = stashed(spec);
             });
-            ["style", "thresholds", "drilldown", "publish", "listen"].forEach(function (k) {
+            ["style", "thresholds", "drilldown", "publish", "listen", "more"].forEach(function (k) {
                 if (names.indexOf(k) >= 0 && options[k] == null && stash[k] != null) options[k] = stash[k];
             });
-            noOptions.hidden = !!(t.options || []).length;
             (t.options || []).forEach(function (spec) {
                 var id = "cb-opt-" + spec.name;
                 var wrap = el("div", { class: "mb-field" });
@@ -651,7 +650,61 @@
                 }
             });
             renderLinks(t);
+            renderMore();
             writeOptions();
+        }
+
+        // -- A link to a page at the card's foot: options.more = {url, label?, new_tab?} --
+        // Any design. Folded away until it's used; a blank address removes it.
+        // Checked on save (components.clean_more_link): a page of this site
+        // (/…) or an http(s) address.
+        var moreOpen = null;
+        function renderMore() {
+            var more = options.more || {};
+            var box = el("details", { class: "cb-opt--wide cb-links-block cb-more-block" });
+            var state = el("span", { class: "cb-links-state" }, more.url ? "on" : "off");
+            var summary = el("summary", { class: "cb-opt-label" }, "Link to a page ");
+            summary.appendChild(state);
+            box.appendChild(summary);
+            box.open = moreOpen == null ? !!more.url : moreOpen;
+            box.addEventListener("toggle", function () { moreOpen = box.open; });
+            var row = el("div", { class: "cb-links-grid" });
+            var field = function (labelText, input, help) {
+                var f = el("div", { class: "mb-field" });
+                f.appendChild(el("label", { for: input.id }, labelText));
+                f.appendChild(input);
+                if (help) f.appendChild(el("p", { class: "mb-help" }, help));
+                row.appendChild(f);
+            };
+            var url = el("input", { id: "cb-more-url", type: "text", inputmode: "url", class: "vTextField", placeholder: "/smallstack/reports/weekly/ or https://…", maxlength: "500", autocomplete: "off" });
+            url.value = more.url || "";
+            var label = el("input", { id: "cb-more-label", type: "text", class: "vTextField", placeholder: "More", maxlength: "40" });
+            label.value = more.label || "";
+            var tab = el("input", { id: "cb-more-tab", type: "checkbox" });
+            tab.checked = !!more.new_tab;
+            field("Address", url, "A page of this site (/…) or an http(s) address. Shown at the foot of the card; blank, there's no link.");
+            field("Link text", label, "Optional: \"More\" when blank. \"Next\" or \"Full report\" work too.");
+            var win = el("label", { class: "plf-check cb-links-win" });
+            win.appendChild(tab);
+            win.appendChild(el("span", {}, " Open in a new tab"));
+            row.appendChild(win);
+            var sync = function () {
+                var u = url.value.trim();
+                if (!u) delete options.more;
+                else {
+                    var next = { url: u };
+                    if (label.value.trim()) next.label = label.value.trim();
+                    if (tab.checked) next.new_tab = true;
+                    options.more = next;
+                }
+                state.textContent = u ? "on" : "off";
+                writeOptions();
+                schedulePreview();
+            };
+            [url, label].forEach(function (i) { i.addEventListener("change", sync); });
+            tab.addEventListener("change", sync);
+            box.appendChild(row);
+            optionsBox.appendChild(box);
         }
 
         // -- Linked cards: a click here narrows another card, or this one listens --

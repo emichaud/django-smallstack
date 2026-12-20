@@ -67,6 +67,11 @@ is always current.
 - **Linked cards.** Some dashboards connect their cards: clicking a slice, bar or calendar day
   in one card narrows another to it instead of opening rows. The narrowed card says so,
   e.g. *Showing POST ✕*; the ✕ puts it back.
+- **A link at a card's foot** (*More →*, or words of its own such as *Next* or *Full
+  standings*) goes to a page its author picked: a report, a list, another site. It's set in
+  the card's editor under **What it shows → Link to a page**: an address (a page of this site,
+  `/…`, or an `https://` address), the link's words, and whether it opens in a new tab. A
+  card without one shows nothing there.
 - On **Today** or **This week / month / quarter / year**, each card shows its change from the
   period before, e.g. *▼ 35% vs all of last month*. "All of" means this period is still running
   and is being compared with a finished one. The change is grey on purpose: whether up is good
