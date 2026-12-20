@@ -150,7 +150,8 @@ def test_the_slug_keyed_types_duplicate_the_same_way(client, staff, model, url_b
     page = client.get(reverse(page_name, args=["original"])).content.decode()
     kind = {"Dashboard": "dashboard", "Report": "report", "Playlist": "playlist", "GoalList": "goals"}[model]
     confirm = reverse("dashboards_duplicate", args=[kind, original.pk])
-    assert f'hx-get="{confirm}"' in page and ">Duplicate<" in page
+    # A dashboard keeps it in its header's ⋯ menu, as "Duplicate…" (a dialog follows).
+    assert f'hx-get="{confirm}"' in page and (">Duplicate<" in page or ">Duplicate…<" in page)
     assert f'href="{create}?from=original"' in client.get(confirm, HTTP_HX_REQUEST="true").content.decode()
     initial = client.get(create, {"from": "original"}).context["form"].initial
     assert initial["name"] == "Original (copy)" and initial["slug"] == "original-copy" and initial["tags"] == "ops"

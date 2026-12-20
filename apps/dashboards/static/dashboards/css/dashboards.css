@@ -3373,3 +3373,62 @@ a.cc-name::after { content: ""; position: absolute; inset: 0; }
 .dash-cell-body > .dash-more:hover svg { transform: translateX(2px); }
 @media (prefers-reduced-motion: reduce) { .dash-cell-body > .dash-more svg { transition: none; } }
 
+/* ── the dashboard page's header controls (includes/dashboard_controls.html) ──
+   One row: how fresh the cards are, then Edit layout and a ⋯ menu holding
+   what comes up less often. The menu is a <details>; it drops below its
+   button, right-aligned with it, and borrows the card menu's look (.dash-menu). */
+.dash-actions { gap: 0.4rem; }
+.dash-fresh-auto { margin-left: -0.3rem; }
+.dash-icon-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 1.75rem; height: 1.75rem; padding: 0; border: 0; border-radius: 6px;
+    background: none; color: var(--body-quiet-color); cursor: pointer;
+}
+.dash-icon-btn svg { width: 1.05rem; height: 1.05rem; fill: currentColor; }
+.dash-icon-btn:hover { color: var(--primary); background: color-mix(in srgb, var(--body-fg) 8%, transparent); }
+.dash-icon-btn:focus-visible { outline: 2px solid var(--input-focus-border); outline-offset: 1px; }
+.dash-more-menu { position: relative; }
+.dash-more-menu > summary { list-style: none; cursor: pointer; }
+.dash-more-menu > summary::-webkit-details-marker { display: none; }
+.dash-more-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 2.25rem; }
+.dash-more-toggle svg { width: 1.1rem; height: 1.1rem; fill: currentColor; }
+.dash-more-menu[open] > .dash-more-toggle { color: var(--primary); border-color: var(--primary); }
+.dash-header-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 12rem;
+    display: flex;
+    flex-direction: column;
+}
+.dash-header-menu > a,
+.dash-header-menu > a:link,
+.dash-header-menu > a:visited,
+.dash-header-menu > button,
+.dash-header-menu > .dash-archive-form > button {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.45rem 0.65rem;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--body-fg);
+    font: inherit;
+    font-size: 0.86rem;
+    text-align: left;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.dash-header-menu > a:hover,
+.dash-header-menu > a:focus-visible,
+.dash-header-menu > button:hover,
+.dash-header-menu > button:focus-visible,
+.dash-header-menu > .dash-archive-form > button:hover,
+.dash-header-menu > .dash-archive-form > button:focus-visible { background: color-mix(in srgb, var(--body-fg) 8%, var(--card-bg)); outline: none; }
+.dash-header-menu > hr { margin: 0.3rem 0.2rem; border: 0; border-top: 1px solid var(--card-border); }
+.dash-header-menu > hr:first-child, .dash-header-menu > hr + hr { display: none; }
+.dash-header-menu > .dash-archive-form { display: block; }
+@media (max-width: 640px) { .dash-header-menu { right: auto; left: 0; } }
+

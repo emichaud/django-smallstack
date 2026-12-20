@@ -936,6 +936,33 @@
         });
     }
 
+    // The header's ⋯ menu (dashboard_controls.html): a <details>, so it opens
+    // without script; here it also closes on Escape (focus back on its button),
+    // on a click outside, and once an entry is chosen (a dialog may open).
+    function headerMenu() {
+        var menu = document.querySelector("[data-dash-more]");
+        if (!menu) return;
+        var toggle = menu.querySelector("summary");
+        document.addEventListener("click", function (ev) {
+            if (menu.open && !menu.contains(ev.target)) menu.open = false;
+        });
+        menu.addEventListener("keydown", function (ev) {
+            if (ev.key === "Escape" && menu.open) {
+                ev.preventDefault();
+                menu.open = false;
+                toggle.focus();
+            }
+        });
+        menu.querySelector(".dash-header-menu").addEventListener("click", function (ev) {
+            if (ev.target.closest("a, button")) menu.open = false;
+        });
+        menu.addEventListener("toggle", function () {
+            if (!menu.open) return;
+            var first = menu.querySelector(".dash-header-menu a, .dash-header-menu button");
+            if (first) first.focus();
+        });
+    }
+
     // "Updated 10:42" follows the cells' own loads (initial, auto-refresh,
     // or the Refresh button, which re-fires every cell's hx-trigger).
     function freshness() {
@@ -1044,6 +1071,7 @@
     onReady(function () {
         listFilters();
         freshness();
+        headerMenu();
         periodInPlace();
         var grid = initGrid();
         initEditor(grid);

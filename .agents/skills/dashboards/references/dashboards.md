@@ -175,7 +175,7 @@ omitting `visibility` on an edit keeps the current setting.
 `Dashboard.shared_with` (people by name) let others *open* a personal dashboard
 while its owner keeps editing it (`can_edit` unchanged; `can_view` and
 `visible_to` widen; `shared_with_me(user)` lists them for "Shared with you").
-The header's **Share** opens `d/<slug>/share/` (the dialog, in the stat modal:
+The header's **⋯ → Share** opens `d/<slug>/share/` (the dialog, in the stat modal:
 everyone on/off, find and add people, remove); `boards.set_sharing(dashboard,
 actor=, everyone=, add=, remove=)` is the service (a `notify()` bell with the link
 for each person added), `dashboard.sharing` is what REST reads, and the
@@ -563,7 +563,7 @@ checks as a dashboard. The components page opens on the gallery (`ComponentCards
 hover (`component-list.js`). Both page like every other list here (15 a page, "Rows per page"),
 search by name/key/description/source, and narrow by tag and by three filters of the view's own
 (`ComponentCRUDView.filter_fields` + `apply_filter`, on the page and the REST list alike):
-`?dashboard=<slug>` (the cards a dashboard's layout names — its **Cards** button opens this),
+`?dashboard=<slug>` (the cards a dashboard's layout names — its header's **⋯ → Saved cards** opens this),
 `?dataset=<key>` (cards over it, their own filter or their metric's) and `?type=<design>`.
 Previews are `inert`.
 
@@ -1034,9 +1034,16 @@ anywhere without the rest:
 - **The cards** are the grid in `#dash-page`. `{% dashboard %}` draws the same cards
   from its own template (`includes/embed.html`, plain CSS grid): no controls, no
   menus, nothing to edit. Changing the page never changes an embed.
-- **The controls** are `includes/dashboard_controls.html` (Updated / Refresh,
-  Duplicate, and for editors Share, Archive, Cards, Settings and Edit layout),
-  included in the **page header**.
+- **The controls** are `includes/dashboard_controls.html`, included in the **page
+  header**, in one row: how fresh the cards are (Refresh is the ↻ icon beside the
+  time, `#dash-refresh`), then **Edit layout** (`#dash-edit`, the one primary
+  button) and a **⋯ menu** (`<details data-dash-more>`, `.dash-header-menu`) with
+  what comes up less often: Settings, Saved cards, Share…, Duplicate…, then Reset
+  to default… and Archive…/Restore. It is a disclosure, so it opens without
+  JavaScript; `dashboard.js` (`headerMenu`) closes it on Escape, a click outside
+  or a chosen entry. A viewer, who can only copy, gets a **Duplicate** button
+  instead of a menu of one. `admin_home.html` passes `system_links=True` to add
+  All dashboards and Docs to the menu.
   `dashboard.js` finds each by id, so a page of your own can include them wherever
   its header is. Only the period bar stays above the cards, because it changes what
   they show. All of them carry `.dash-view-only` and step aside while arranging

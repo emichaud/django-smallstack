@@ -19,9 +19,7 @@ the old page's header. Everything below the header is dashboard.html.
         </nav>
     </div>
     <div class="dash-header-actions">
-        {% include "dashboards/includes/dashboard_controls.html" %}
-        <a href="{% url 'dashboards_index' %}" class="btn-outline btn-sm dash-view-only">All dashboards</a>
-        <a href="{% url 'help:section_index' 'smallstack' %}" class="btn-tint btn-sm dash-view-only">Docs</a>
+        {% include "dashboards/includes/dashboard_controls.html" with system_links=True %}
     </div>
 </div>
 {% endblock %}
