@@ -235,3 +235,51 @@ def test_gauge_takes_a_ceiling_of_zero(client, staff, metric):
     _cell_board({"type": "gauge", "metric": "wc_req", "options": {"min": -10, "max": 0}})
     html = _cell(client)
     assert ">-10<" in html and ">0<" in html and ">100<" not in html
+
+
+# -- the card menu's Download data, for this project's designs ----------------------
+
+
+def _download(client, path: str) -> list[list[str]]:
+    import csv
+    import io
+
+    resp = client.get(path, follow=True)
+    assert resp.status_code == 200 and resp["Content-Type"].startswith("text/csv"), resp.content
+    return list(csv.reader(io.StringIO(resp.content.decode())))
+
+
+def test_a_bar_chart_downloads_its_bars(client, staff, metric):
+    RequestLog.objects.create(path="/y", method="POST", status_code=201, response_time_ms=5)
+    _cell_board({"type": "bars", **own("wc_req"), "title": "By verb", "options": {"dimension": "method"}})
+    page = client.get("/smallstack/dashboards/d/wc-cards/").content.decode()
+    assert 'data-export-url="/smallstack/dashboards/d/wc-cards/cards/c/export/?period=last_7"' in page
+    rows = _download(client, "/smallstack/dashboards/d/wc-cards/cards/c/export/?period=last_7")
+    assert rows[0][:3] == ["method", "Value", "Shown as"] and ["POST", "1", "1"] == rows[2][:3]
+
+
+def test_a_trend_downloads_its_buckets(client, staff, metric):
+    _board({"kind": "bars"})
+    rows = _download(client, "/smallstack/dashboards/d/wc-trends/cards/t/export/?period=last_7")
+    assert rows[0] == ["Period", "First day", "Last day", "Value", "Shown as", "Partial"]
+    assert len(rows) == 1 + 7 and all(r[1] == r[2] for r in rows[1:])  # one day per bucket
+    assert rows[-1][5] == "yes"  # today, still filling
+
+
+def test_a_table_downloads_every_row_not_its_page(client, staff, metric):
+    for n in range(4):
+        RequestLog.objects.create(path=f"/p{n}", method="POST", status_code=201 + n, response_time_ms=5)
+    columns = [{"field": "method", "label": "Verb"}, {"field": "status_code"}]
+    posts = {"field": "method", "op": "eq", "value": "POST"}
+    _cell_board(
+        {
+            "type": "table",
+            **{**own("wc_req"), "filter_tree": posts},
+            "options": {"rows": 3, "drilldown": {"columns": columns, "sort": "-status_code"}},
+        }
+    )
+    page = client.get("/smallstack/dashboards/d/wc-cards/").content.decode()
+    assert 'data-export-url="/smallstack/dashboards/d/wc-cards/cards/c/rows/?format=csv' in page
+    assert "data-rows-export-url" not in page  # a table's data is its rows: one download
+    rows = _download(client, "/smallstack/dashboards/d/wc-cards/cards/c/export/?period=last_7")
+    assert rows[0][0] == "Verb" and len(rows) == 1 + 4 and rows[1][1] == "204"

@@ -990,6 +990,7 @@ surface importing another, or a private name imported from another app fails the
 | `…/mine/` | **My dashboards**: the personal ones you own plus the shared ones you made (`Dashboard.objects.mine(user)`, which reads `created_by`; `owner` is blank once a row is shared). Newest change first, each with its "needs attention" line. In the sidebar beside Dashboards |
 | `…/d/<slug>/` | a dashboard — controls in the page header, the period bar above the cards, each card's ⋯ menu, **Edit layout** (drag/resize, Add card, Remove, Save) |
 | `…/d/<slug>/cards/<id>/edit/` | **Edit card**: the component builder for one card, as a fragment for the dashboard's dialog (`DashboardCardEditView`) |
+| `…/d/<slug>/cards/<id>/export/` (`?period=`) | **Download data**: one card's values as CSV (`DashboardCardExportView` → `boards.board_values` → `exports.card_table`), the same values `dashboard_snapshot` gives; a table's goes to its rows CSV. **Download rows** is `…/cards/<id>/rows/?format=csv` |
 | `…/d/<slug>/cards/<id>/copy/` (POST, `metric=1`) | **Make a unique copy** / **Give it its own metric**: one card becomes the dashboard's own (`DashboardCardCopyView` → `boards.make_card_unique`) |
 | `…/d/<slug>/cards/` (`?order=`), `…/cards/<id>/value/` | the settings page's cards table and one row's lazy value (`boards.board_cards`, `boards.cell_value`). It swaps only itself, so a form with unsaved edits is safe; sorting never moves a card |
 | `…/m/<key>/` | a metric — value, filter reading + JSON, the rows, where it's used |
@@ -1031,7 +1032,10 @@ anywhere without the rest:
   that opened it (a cell clips what's inside it). The view gives each cell
   `label`, `edit_url` and `metric_url`; the button carries the URLs and the menu
   shows the entries that have one. Edit, Move or resize and Remove are only
-  rendered for someone who can edit the dashboard.
+  rendered for someone who can edit the dashboard. The downloads
+  (`views.card_downloads`: `export_url`, `rows_export_url`) are for anyone who
+  can read the card; a note has neither, a table only the first (its rows), a
+  rate no rows.
 
 **Edit card** (`DashboardCardEditView`, `d/<slug>/cards/<id>/edit/`) is the
 component builder in a `<dialog>`. The builder's form is one partial,

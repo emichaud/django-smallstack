@@ -9,6 +9,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Added
+- **A dashboard card's menu downloads its data.** *Download data (CSV)* saves what the card shows at the dashboard's period: a number (value, as shown, unit, state, period), a split's or a chart's groups with their total, a trend's buckets (first and last day), a goal list's goals, a calendar's events. It reads the same values `dashboard_snapshot` gives, so the file and the snapshot agree. A table's download is every row in its columns, not the page on screen. *Download rows (CSV)* saves the rows behind a card's numbers in its drill-down columns (the rows window's export). Both are offered to anyone who can read the card; a note has neither, and a rate has no rows. New route `d/<slug>/cards/<id>/export/` (`DashboardCardExportView`). A card type of your own is downloadable through its `values` hook: a list of objects becomes one row each (`card-types.md`).
+
 ### Fixed
 - **The dataset browser's headers no longer run into each other.** Its headers stay on one line (`browse.css`) and nothing clipped them, so a column narrower than its label (after a resize, or at the table's default widths) let the label paint over its neighbour: *REQUEST COUNT ▲* over *CREATED AT*. The label is now its own element (`.th-label`) that shortens with an ellipsis as its column narrows, the sort arrow keeps its place, and hovering a shortened label shows it in full. CRUD tables keep wrapping their headers as before. Every resizable header now clips what it holds (a word longer than its column is cut, not spilled), and the resize handle moved inside the header's edge so the clip leaves it whole.
 

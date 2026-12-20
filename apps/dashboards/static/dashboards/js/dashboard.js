@@ -795,6 +795,8 @@
             show("edit", !!attr("data-edit-url"));
             link("metric", attr("data-metric-url"));
             link("metric-edit", attr("data-metric-edit-url"));
+            link("export", attr("data-export-url"));
+            link("export-rows", attr("data-rows-export-url"));
             // A saved card other dashboards show can be made this one's own; a card
             // that is already this dashboard's can be given a metric of its own.
             show("unique", copy && linked);
@@ -879,8 +881,8 @@
                 var body = page.querySelector('.dash-cell[data-cell-id="' + CSS.escape(id) + '"] .dash-cell-body');
                 close(true);
                 if (body && window.htmx) window.htmx.trigger(body, "dash-refresh");
-            } else if (action === "metric" || action === "metric-edit") {
-                close(false);  // the link goes on to the metric
+            } else if (action === "metric" || action === "metric-edit" || action === "export" || action === "export-rows") {
+                close(false);  // the link goes on: to the metric, or the download
             } else if (action === "remove") {
                 ask({
                     text: "Remove this card? Its metric stays.",

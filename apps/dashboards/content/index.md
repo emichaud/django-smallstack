@@ -110,10 +110,17 @@ What it offers depends on the card and on you:
 - **Open the metric** goes to the page of the number the card draws. **Edit the metric** goes
   straight to its filter, when it's yours to change.
 - **Refresh this card** reloads just that one.
+- **Download data (CSV)** saves what the card shows, at the dashboard's period: a number with
+  its period, a split's groups and total, a chart's bars or days, a goal list's goals, a
+  calendar's events. A table's download is every row, not just the page on screen.
+- **Download rows (CSV)** saves the rows behind the card's numbers, in the card's drill-down
+  columns: the same file the rows window's export gives. A rate has no rows of its own, so it
+  doesn't offer it.
 - **Remove from dashboard** asks first, then takes the card off. Its metric stays, and so does
   a saved card under Components.
 
-Someone who can open a dashboard but not edit it sees only Open the metric and Refresh.
+Someone who can open a dashboard but not edit it sees only Open the metric, Refresh and the
+downloads.
 
 **A card other dashboards show too is marked**, for anyone who can edit the dashboard: a small
 tab on its bottom edge with a link and the number of dashboards showing it. Editing that card

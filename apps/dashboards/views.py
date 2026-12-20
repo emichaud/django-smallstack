@@ -54,7 +54,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Q, QuerySet
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.template.defaultfilters import pluralize
+from django.template.defaultfilters import pluralize, slugify
 from django.urls import reverse
 from django.utils import timezone
 from django.views import View
@@ -72,8 +72,10 @@ from .boards import (
     METRIC_COPIED,
     board_attention,
     board_cards,
+    board_values,
     card_version,
     cell_ends,
+    cell_period,
     cell_unreadable,
     cell_value,
     definition_unreadable,
@@ -102,6 +104,7 @@ from .components import (
     channel_directory,
     component_types,
     describe_types,
+    drill_params,
     drop_inert_publish,
     get_component_type,
     is_inline,
@@ -122,6 +125,7 @@ from .displays import (
     archived_links,
 )
 from .entries import delete_entry, parse_entry, record_entry
+from .exports import card_table
 from .forms import (
     AddGoalForm,
     ComponentForm,
@@ -149,6 +153,7 @@ from .models import (
     ADMIN_HOME_KEY,
     SNAPSHOT_CADENCES,
     SOURCE_DATASET,
+    SOURCE_RATE,
     Component,
     Dashboard,
     GoalList,
@@ -673,6 +678,10 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
         saved_cards = {c.key: c for c in Component.objects.filter(key__in=placed)} if can_edit and placed else {}
         shown_on = placement_counts(set(saved_cards))
         metrics = {m.key: m for m in Metric.objects.filter(key__in=dashboard.metric_keys())} if can_edit else {}
+        # A rate has no rows of its own to download (its parts do).
+        rates = set(
+            Metric.objects.filter(key__in=dashboard.metric_keys(), source=SOURCE_RATE).values_list("key", flat=True)
+        )
         cells = []
         for cell in dashboard.layout:
             if dashboard.system_key and widget_refused(cell, user):
@@ -719,6 +728,8 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
                     "copy_url": reverse("dashboards_card_copy", kwargs=where)
                     if can_edit and cell.get("id") and (linked or (not saved and own_metric))
                     else "",
+                    # Download data / Download rows, for anyone who can read the card.
+                    **card_downloads(dashboard.slug, cell, ct, user, period, rates),
                 }
             )
         # In reading order, top row first and left to right: gridstack places each
@@ -1488,6 +1499,75 @@ class CellRowsView(MetricRowsView):
         if source is None:
             raise Http404
         return self.rows(request, source)
+
+
+def _exports_data(cell: dict[str, Any], ct: Any) -> bool:
+    """Whether a card draws data a file can hold: a number, groups, a goal
+    list, or whatever its type's ``values`` hook gives. Not a note."""
+    if ct is None or cell.get("type") == "text":
+        return False
+    return ct.values is not None or ct.single_value or cell.get("type") in ("metric", "metric_group", "goals")
+
+
+def _rows_csv_url(slug: str, cell: dict[str, Any], period: Optional[str]) -> str:
+    """The card's rows as CSV: its rows route with its drill-down design and period."""
+    query = {"format": "csv", "period": cell_period(cell, period) or "all", **drill_params(cell)}
+    url = reverse("dashboards_cell_rows", kwargs={"slug": slug, "cell_id": cell.get("id", "")})
+    return f"{url}?{urlencode(query)}"
+
+
+def card_downloads(
+    slug: str, cell: dict[str, Any], ct: Any, user: Any, period: Optional[str], rates: set[str]
+) -> dict[str, str]:
+    """A card's menu downloads: ``export_url`` (the data it draws, as CSV) and
+    ``rows_export_url`` (the rows behind its numbers), each "" when the card
+    has none or the viewer can't read it. A table's data is its rows, so it
+    gets the first only, pointing at them."""
+    out = {"export_url": "", "rows_export_url": ""}
+    if not cell.get("id") or cell_unreadable(cell, user) or not _exports_data(cell, ct):
+        return out
+    has_rows = ct.drillable and bool(cell.get("metric") or cell.get("dataset")) and cell.get("metric") not in rates
+    if ct.shows_rows:
+        out["export_url"] = _rows_csv_url(slug, cell, period) if has_rows else ""
+        return out
+    where = {"slug": slug, "cell_id": cell["id"]}
+    out["export_url"] = f"{reverse('dashboards_card_export', kwargs=where)}?{urlencode({'period': period or 'all'})}"
+    if has_rows:
+        out["rows_export_url"] = _rows_csv_url(slug, cell, period)
+    return out
+
+
+class DashboardCardExportView(LoginRequiredMixin, View):
+    """One card's data as CSV (``d/<slug>/cards/<cell_id>/export/``): what it
+    draws at the dashboard's period (``?period=``), from the same values
+    ``dashboard_snapshot`` reads (:func:`exports.card_table`). A table card's
+    data is its rows, so it goes to its rows CSV (every page)."""
+
+    def get(self, request: HttpRequest, slug: str, cell_id: str) -> HttpResponse:
+        dashboard = visible_or_404(Dashboard.objects.all(), request, slug=slug)
+        cell = dashboard.cell(cell_id)
+        if cell is None:
+            raise Http404
+        period = requested_period(request, dashboard.default_period)
+        ct = get_component_type(str(cell.get("type", "")))
+        if ct is not None and ct.shows_rows:
+            return redirect(_rows_csv_url(slug, cell, period))
+        entry = board_values(dashboard, request, period, only=cell_id)[0]
+        if entry.get("restricted"):
+            raise PermissionDenied
+        if entry.get("error"):
+            return HttpResponse(str(entry["error"]), status=400, content_type="text/plain")
+        table = card_table(entry)
+        if table is None:
+            raise Http404("This card has no data to download.")
+        headers, rows = table
+        name = slugify(str(cell.get("title") or cell.get("name") or "")) or slugify(cell_id) or "card"
+        response = HttpResponse(content_type="text/csv")
+        response["Content-Disposition"] = f'attachment; filename="{name}.csv"'
+        writer = SafeCsvWriter(response)
+        writer.writerow(headers)
+        writer.writerows(rows)
+        return response
 
 
 def _narrows_time(narrow: Any, metric: Metric) -> bool:
