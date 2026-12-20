@@ -224,6 +224,15 @@ so `evaluate`, `metric_trend`, `group_values` and the drill-down take both.
 **A cell's `title`** (optional, text up to 120 characters) is the heading that card shows on this
 dashboard; left out, the card is headed by its metric's or saved card's name (`cell_title`).
 
+**A cell's `about`** (optional, text up to 1000 characters) is what the card means, shown behind an
+ⓘ beside its ⋯ (an embedded card's corner), as text, on hover or focus (`about-info.js`). Left out,
+the ⓘ shows its saved card's `description`, else its metric's; a card with none of the three has no
+ⓘ, and a card its viewer can't read has none either (`boards.card_abouts`). It is a placement key
+like `title`: a placed saved card may set its own, `update_card` / `dashboard_update_card` change it
+(`null` removes it), the Edit card dialog's *About this card* field, and `dashboard_snapshot` returns
+it. **The dashboard's own help** is `Dashboard.about` (Settings → *Help*, REST/MCP `about`): an ⓘ
+beside the title, only when filled in; the `description` stays the visible subtitle.
+
 12-column grid (gridstack.js, vendored); `w` 1–12, `h` 1–12 rows of 70px;
 `x + w ≤ 12`. `id`, `w`, `h`, `x`, `y` may be omitted (the size from the type's
 default; a cell with neither `x` nor `y` goes after the cards so far). Cells may not overlap. `use_period: false` pins a cell to all-time regardless of the

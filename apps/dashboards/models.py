@@ -698,6 +698,16 @@ class Dashboard(OwnedModel):
     name = models.CharField(max_length=120)
     slug = models.SlugField(max_length=80, unique=True)
     description = models.TextField(blank=True, default="")
+    about = models.TextField(
+        "help",
+        blank=True,
+        default="",
+        max_length=1000,
+        help_text=(
+            "How to read this dashboard: what its cards count, where the numbers come from, who to ask. "
+            "Shown behind an ⓘ beside the title, only when filled in."
+        ),
+    )
     cover_image = models.ImageField(
         "picture",
         upload_to=cover_upload_to,
@@ -1004,7 +1014,7 @@ class Dashboard(OwnedModel):
             if cell_id in kept:
                 # As stored, where the write put it.
                 placed = {k: cell[k] for k in _FORGIVEN if k in cell}
-                kept_cell = {k: v for k, v in before_cells[cell_id].items() if k != "title"}
+                kept_cell = {k: v for k, v in before_cells[cell_id].items() if k not in ("title", "about")}
                 out.append({**kept_cell, **placed})
                 if pending and pending[0].get("id") == cell_id:
                     pending.pop(0)  # its partly-normalised copy
@@ -1027,8 +1037,8 @@ _PLACEMENT = ("x", "y", "w", "h")
 #: What a metric's filter reads as for someone who can't open its data.
 HIDDEN_READING = "Its filter isn't shown: you can't open this data"
 #: What a card stored with a problem may still change without the problem
-#: blocking the write: where it sits, and its title (X2-9).
-_FORGIVEN = (*_PLACEMENT, "title")
+#: blocking the write: where it sits, its title (X2-9) and its help text.
+_FORGIVEN = (*_PLACEMENT, "title", "about")
 
 STALE_SETTINGS_MESSAGE = (
     "Someone changed this dashboard's {fields} since you opened this page, so nothing was saved."

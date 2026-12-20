@@ -494,7 +494,17 @@ class DashboardForm(_OwnedForm):
     # so it isn't offered to REST or MCP callers (Q2-1): see _merge_opened.
 
     #: What the settings page edits (and ``opened`` records).
-    SETTINGS = ("name", "description", "cover_alt", "default_period", "refresh_seconds", "visibility", "tags", "slug")
+    SETTINGS = (
+        "name",
+        "description",
+        "about",
+        "cover_alt",
+        "default_period",
+        "refresh_seconds",
+        "visibility",
+        "tags",
+        "slug",
+    )
 
     class Meta:
         model = Dashboard
@@ -502,6 +512,7 @@ class DashboardForm(_OwnedForm):
             "name",
             "slug",
             "description",
+            "about",
             "cover_image",
             "cover_alt",
             "default_period",
@@ -513,6 +524,7 @@ class DashboardForm(_OwnedForm):
             "name": forms.TextInput(attrs={"class": "vTextField"}),
             "slug": forms.TextInput(attrs={"class": "vTextField", "spellcheck": "false"}),
             "description": forms.Textarea(attrs={"rows": 2, "class": "vTextField"}),
+            "about": forms.Textarea(attrs={"rows": 4, "class": "vTextField", "maxlength": "1000"}),
             "cover_image": CoverInput(attrs={"accept": "image/png,image/jpeg,image/gif,image/webp"}),
             "cover_alt": forms.TextInput(attrs={"class": "vTextField", "placeholder": "Describe the picture"}),
             "layout": forms.Textarea(attrs=_JSON_ATTRS),

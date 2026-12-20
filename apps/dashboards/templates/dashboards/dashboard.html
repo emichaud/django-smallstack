@@ -20,6 +20,8 @@
         <div class="dash-title">
             <span class="dash-title-picture">{% include "dashboards/includes/board_picture.html" with d=dashboard %}</span>
             <h1>{{ dashboard.name }}</h1>
+            {% comment %}The dashboard's own help (Settings → Help), only when it has some: about-info.js shows it on hover or focus. The ? after it is SmallStack's page on dashboards in general.{% endcomment %}
+            {% if dashboard.about %}<button type="button" class="dash-about" data-about="{{ dashboard.about }}" aria-label="About this dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 7h2v2h-2V7zm0 4h2v6h-2v-6zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg></button>{% endif %}
             {% help_bubble "dashboards" "dashboard" %}
         </div>
         {% if dashboard.description %}<p class="page-subtitle">{{ dashboard.description }}</p>{% endif %}
@@ -93,8 +95,10 @@
         {% for cell in cells %}
         <div class="grid-stack-item" gs-id="{{ cell.id }}" gs-x="{{ cell.x }}" gs-y="{{ cell.y }}" gs-w="{{ cell.w }}" gs-h="{{ cell.h }}" style="--dash-x: {{ cell.x|add:1 }}; --dash-y: {{ cell.y|add:1 }}; --dash-w: {{ cell.w }}; --dash-h: {{ cell.h }};">
             <div class="grid-stack-item-content">
-                <div class="dash-cell dash-cell--{{ cell.type }}{% if cell.linked %} dash-cell--linked{% endif %}" data-cell-id="{{ cell.id }}"{% include "dashboards/partials/cell_links.html" with url="" %}>
+                <div class="dash-cell dash-cell--{{ cell.type }}{% if cell.linked %} dash-cell--linked{% endif %}{% if cell.about_text %} has-about{% endif %}" data-cell-id="{{ cell.id }}"{% include "dashboards/partials/cell_links.html" with url="" %}>
                     {% comment %}The card's menu: one #dash-card-menu for the page, opened at this button (dashboard.js). What it offers depends on the links this button carries.{% endcomment %}
+                    {% comment %}What the card means (its own help, else its saved card's or metric's description): an ⓘ beside the menu, always shown, the text on hover or focus (about-info.js).{% endcomment %}
+                    {% if cell.about_text %}<button type="button" class="dash-cell-about" data-about="{{ cell.about_text }}" aria-label="About {{ cell.label }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 7h2v2h-2V7zm0 4h2v6h-2v-6zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg></button>{% endif %}
                     <button type="button" class="dash-cell-more" data-cell-menu="{{ cell.id }}" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for {{ cell.label }}"{% if cell.edit_url %} data-edit-url="{{ cell.edit_url }}"{% endif %}{% if cell.metric_url %} data-metric-url="{{ cell.metric_url }}"{% endif %}{% if cell.metric_edit_url %} data-metric-edit-url="{{ cell.metric_edit_url }}"{% endif %}{% if cell.copy_url %} data-copy-url="{{ cell.copy_url }}"{% if cell.metric_copyable %} data-metric-name="{{ cell.metric_name }}"{% endif %}{% endif %}{% if cell.linked %} data-saved-name="{{ cell.saved_name }}" data-saved-count="{{ cell.saved_count }}"{% endif %}{% if cell.export_url %} data-export-url="{{ cell.export_url }}"{% endif %}{% if cell.rows_export_url %} data-rows-export-url="{{ cell.rows_export_url }}"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></button>
                     {% comment %}A saved card other dashboards show too, marked for whoever can change it here: an edit reaches all of them. Its menu can make this one a unique copy.{% endcomment %}
                     {% if cell.linked %}<span class="dash-cell-linked" title="A saved card, “{{ cell.saved_name }}”, shown on {{ cell.saved_count }} dashboards. Editing it changes all of them. Its ⋯ menu can make this one a unique copy."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.9 12a3.1 3.1 0 0 1 3.1-3.1h4V7H7a5 5 0 0 0 0 10h4v-1.9H7A3.1 3.1 0 0 1 3.9 12zM8 13h8v-2H8v2zm9-6h-4v1.9h4a3.1 3.1 0 0 1 0 6.2h-4V17h4a5 5 0 0 0 0-10z"/></svg>{{ cell.saved_count }}<span class="sr-only"> dashboards show this saved card</span></span>{% endif %}
@@ -195,5 +199,6 @@
 {% block extra_js %}
 <script src="{% static 'dashboards/vendor/gridstack/gridstack-all.min.js' %}" defer></script>
 <script src="{% static 'dashboards/js/dashboard.js' %}" defer></script>
+<script src="{% static 'dashboards/js/about-info.js' %}" defer></script>
 {% if can_edit %}<script src="{% static 'datasets/js/filter-tree.js' %}" defer></script><script src="{% static 'dashboards/js/component-builder.js' %}" defer></script>{% endif %}
 {% endblock %}

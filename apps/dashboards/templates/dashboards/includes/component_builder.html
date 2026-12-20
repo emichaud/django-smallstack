@@ -218,6 +218,11 @@ modal underneath.
                         {{ form.name }}
                         <p class="mb-help">Shown on the card. Leave it blank to use the metric's name, or the dataset's.</p>
                     </div>
+                    <div class="mb-field">
+                        <label for="{{ form.description.id_for_label }}">About this card <span class="dash-muted">(optional)</span></label>
+                        {{ form.description }}
+                        <p class="mb-help">What it counts and how to read it, shown behind an <strong>ⓘ</strong> on the card. Left blank, the ⓘ shows its metric's description, if it has one.</p>
+                    </div>
                     <input type="hidden" name="visibility" value="{{ cb_visibility }}">
                     {% else %}
                     {% comment %}Two columns: what it's called (name, tags, description) beside who can see it, as the same choice tiles the dashboard and report forms use; one column on a narrow screen.{% endcomment %}

@@ -60,6 +60,9 @@ is always current.
   date column ignores it, and so does a card pinned to all time.
 - **Click a number** to open the rows behind it. On a grouped card, each group
   opens its own rows.
+- **An ⓘ** beside the title, or on a card by its menu, explains it: hover or tab to it. The
+  dashboard's is written in **Settings → Help**; a card's in its **Edit card → About this card**,
+  or else it's the description of its saved card or metric. No text, no ⓘ.
 - A card that says **restricted** draws on data your account can't read. The
   dashboard is shared with you; that card's data isn't.
 - A dashboard with **Refreshes every N s** re-fetches its cards on its own; the **↻** beside

@@ -78,14 +78,17 @@ _CELL_KEYS = {
     "h",
     "metric",
     "title",
+    "about",
     "options",
     "use_period",
     "component",
     "name",
     *SOURCE_KEYS,
 }
+#: The most a card's or a dashboard's help text (``about``) holds.
+MAX_ABOUT = 1000
 #: What a placement of a saved component may set itself; the rest comes from the component.
-_PLACEMENT_KEYS = {"id", "x", "y", "w", "h", "title", "use_period"}
+_PLACEMENT_KEYS = {"id", "x", "y", "w", "h", "title", "about", "use_period"}
 
 
 #: The shared card styling (``options.style``) a ``stylable`` card type
@@ -626,6 +629,14 @@ def normalize_layout(raw: Any, *, owner_id: Any = None) -> tuple[list[dict[str, 
                 problems.append(f"{where}.title: text, at most 120 characters")
             else:
                 c["title"] = title
+        about = cell.get("about")
+        if about not in (None, ""):
+            # What the card means, behind an ⓘ by its menu (the card's own; else its
+            # saved card's or metric's description). Text, shown as text.
+            if not isinstance(about, str) or len(about) > MAX_ABOUT:
+                problems.append(f"{where}.about: text, at most {MAX_ABOUT} characters")
+            elif about.strip():
+                c["about"] = about.strip()
         if "use_period" in cell:
             if not isinstance(cell["use_period"], bool):
                 problems.append(f"{where}.use_period: true or false")
