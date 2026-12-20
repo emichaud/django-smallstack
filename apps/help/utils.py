@@ -244,10 +244,31 @@ def _doc_link_url(source: Path, path: str) -> str:
     return ""
 
 
+_SITE_LINK = re.compile(r"""<a\s[^>]*?href="(?P<path>/(?!/)[^"]*)"[^>]*>(?P<text>.*?)</a>""", re.DOTALL)
+
+
+def _site_path_resolves(path: str) -> bool:
+    """Whether a same-site link's path is a route here. Static and media files
+    aren't routes, so they count as resolving (their own test checks them)."""
+    from django.urls import Resolver404, resolve
+
+    path = path.split("#", 1)[0].split("?", 1)[0]
+    for prefix in (getattr(settings, "STATIC_URL", None), getattr(settings, "MEDIA_URL", None)):
+        if prefix and prefix.startswith("/") and prefix != "/" and path.startswith(prefix):
+            return True
+    try:
+        resolve(path)
+    except Resolver404:
+        return False
+    return True
+
+
 def rewrite_doc_links(rendered_html: str, source: Path) -> str:
     """Point the repo-relative ``.md`` links of a page rendered from ``source``
     at their help page, the source repository, or nowhere (see
-    :func:`_doc_link_url`)."""
+    :func:`_doc_link_url`). A same-site link (``/about/``) to a route this
+    project doesn't have, such as a page of the deletable ``apps.showcase``,
+    is rendered as its text."""
 
     def replace(match: re.Match) -> str:
         url = _doc_link_url(source, html.unescape(match["path"]))
@@ -256,7 +277,10 @@ def rewrite_doc_links(rendered_html: str, source: Path) -> str:
         href = html.escape(url + html.unescape(match["fragment"] or ""), quote=True)
         return f'<a{match["before"] or ""} href="{href}"{match["after"]}>{match["text"]}</a>'
 
-    return _RELATIVE_MD_LINK.sub(replace, rendered_html)
+    def drop_dead(match: re.Match) -> str:
+        return match[0] if _site_path_resolves(html.unescape(match["path"])) else match["text"]
+
+    return _SITE_LINK.sub(drop_dead, _RELATIVE_MD_LINK.sub(replace, rendered_html))
 
 
 def get_help_page(slug: str, section: str = "") -> dict | None:
