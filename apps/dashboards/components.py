@@ -344,6 +344,12 @@ class ComponentType:
     #: Called only for a card its viewer may read. ``None``: the entry has no
     #: values beyond the cell's definition (a one-number design has ``result``).
     values: Optional[Callable[[dict[str, Any], CellContext], dict[str, Any]]] = None
+    #: Whether a card's menu offers **Download data** (CSV of ``values``) to
+    #: this viewer: ``(cell, user) -> bool``, asked as the dashboard page is
+    #: built, so keep it cheap (no query). ``None``: any type with a ``values``
+    #: hook or one number offers it. The info card answers whether its widget
+    #: has rows and the viewer may see the widget.
+    downloadable: Optional[Callable[[dict[str, Any], Any], bool]] = None
 
 
 _TYPES: dict[str, ComponentType] = {}
@@ -1530,15 +1536,68 @@ def widget_refused(cell: dict[str, Any], user: Any) -> bool:
     return False
 
 
+def _cell_widget(cell: dict[str, Any]) -> tuple[Any, Any] | None:
+    """``(widget, model_info|None)`` an info card places, or None when it's gone."""
+    key = (cell.get("options") or {}).get("widget")
+    for wkey, widget, info in available_widgets():
+        if wkey == key:
+            return widget, info
+    return None
+
+
+def _widget_downloadable(cell: dict[str, Any], user: Any) -> bool:
+    """An info card downloads only when its widget supplies rows (``get_rows``)
+    and *user* may see the widget (its ``visible_to``, as the card applies it)."""
+    from apps.smallstack.displays import widget_has_rows
+
+    found = _cell_widget(cell)
+    if found is None or not widget_has_rows(found[0]):
+        return False
+    try:
+        return bool(found[0].visible_to(user))
+    except Exception:  # noqa: BLE001 — a gate that fails closes
+        return False
+
+
+def widget_values(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
+    """An info card as data: its widget's ``headline``, ``detail`` and
+    ``status``, and ``rows`` when the widget supplies them (its card's Download
+    data). Behind the widget's own gate, as the card is."""
+    from apps.smallstack.displays import widget_data, widget_rows
+
+    found = _cell_widget(cell)
+    if found is None:
+        return {"error": "This widget is no longer registered."}
+    widget, info = found
+    user = ctx.request.user
+    try:
+        visible = widget.visible_to(user)
+    except Exception:  # noqa: BLE001 — a gate that fails closes
+        visible = False
+    if not visible:
+        return {"restricted": True}
+    model_class = info.model_class if info is not None else None
+    try:
+        data = widget_data(widget, user, model_class)
+        rows = widget_rows(widget, user, model_class)
+    except Exception:  # noqa: BLE001 — one widget's bug must not take the snapshot down
+        logger.warning("dashboard widget %s values failed", (cell.get("options") or {}).get("widget"), exc_info=True)
+        return {"error": "This widget failed to load."}
+    out: dict[str, Any] = {k: data.get(k) for k in ("headline", "detail", "status") if data.get(k) not in (None, "")}
+    if rows is not None:
+        out["rows"] = rows
+    return out
+
+
 def build_widget(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
     from django.utils.safestring import mark_safe
 
     from apps.smallstack.dashboard import widget_url
 
-    key = (cell.get("options") or {}).get("widget")
-    for wkey, widget, info in available_widgets():
-        if wkey != key:
-            continue
+    found = _cell_widget(cell)
+    if found is not None:
+        widget, info = found
+        wkey = (cell.get("options") or {}).get("widget")
         # The widget's own gate (``visible_to``), as the /smallstack/ cards
         # apply it: a board shared wider than the widget's numbers.
         try:
@@ -1889,6 +1948,8 @@ def register_builtins() -> None:
             ),
             template="dashboards/cells/widget.html",
             build=build_widget,
+            values=widget_values,
+            downloadable=_widget_downloadable,
             default_size=(3, 2),
             validate=_validate_widget,
             visible_to=_staff_only,

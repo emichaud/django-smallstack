@@ -1026,6 +1026,20 @@ class DashboardWidget:
         """
         raise NotImplementedError
 
+    def get_rows(self, model_class: type | None = None) -> list[dict] | None:
+        """The rows behind the card, as a table, for a dashboard card's
+        **Download data** (CSV) and an agent's ``dashboard_snapshot``: one dict
+        per row, its keys the column headings in order::
+
+            return [{"Rank": 1, "Player": "Jared Goff", "Team": "DET", "TDs": 31}, ...]
+
+        Optional. A widget that doesn't override it has no download (its
+        headline isn't a table). Accepts ``user=`` like :meth:`get_data`, to
+        return only what the viewer may see; values should be text, numbers,
+        dates or ``None``.
+        """
+        return None
+
     def get_api_extras(self, model_class: type | None = None) -> dict | None:
         """Return additional API-only data, merged into the serialized
         widget's "data" field. Called only when serializing for the API,
@@ -1052,6 +1066,37 @@ def widget_data(widget: "DashboardWidget", user: Any = None, model_class: type |
     except (TypeError, ValueError):
         pass
     return widget.get_data(**kwargs)
+
+
+def widget_has_rows(widget: "DashboardWidget") -> bool:
+    """Whether *widget* supplies rows (overrides :meth:`DashboardWidget.get_rows`),
+    told without running its query, so a card's menu stays cheap to build."""
+    method = getattr(type(widget), "get_rows", None)
+    return method is not None and method is not DashboardWidget.get_rows
+
+
+def widget_rows(widget: "DashboardWidget", user: Any = None, model_class: type | None = None) -> list[dict] | None:
+    """``widget.get_rows()``, passing ``user=`` and ``model_class=`` as
+    :func:`widget_data` does. None for a widget without rows; a value that
+    isn't a list of dicts is refused (``TypeError``) rather than half-written."""
+    if not widget_has_rows(widget):
+        return None
+    import inspect
+
+    kwargs: dict[str, Any] = {}
+    if model_class is not None:
+        kwargs["model_class"] = model_class
+    try:
+        if "user" in inspect.signature(widget.get_rows).parameters:
+            kwargs["user"] = user
+    except (TypeError, ValueError):
+        pass
+    rows = widget.get_rows(**kwargs)
+    if rows is None:
+        return None
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise TypeError(f"{type(widget).__name__}.get_rows() must return a list of dicts")
+    return rows
 
 
 def widget_size(widget: "DashboardWidget") -> tuple[int, int]:

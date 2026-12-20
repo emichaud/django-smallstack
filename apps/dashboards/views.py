@@ -1504,11 +1504,15 @@ class CellRowsView(MetricRowsView):
         return self.rows(request, source)
 
 
-def _exports_data(cell: dict[str, Any], ct: Any) -> bool:
+def _exports_data(cell: dict[str, Any], ct: Any, user: Any) -> bool:
     """Whether a card draws data a file can hold: a number, groups, a goal
-    list, or whatever its type's ``values`` hook gives. Not a note."""
+    list, or whatever its type's ``values`` hook gives, unless the type says
+    otherwise (``downloadable``: an info card, only when its widget has rows).
+    Not a note."""
     if ct is None or cell.get("type") == "text":
         return False
+    if ct.downloadable is not None:
+        return bool(ct.downloadable(cell, user))
     return ct.values is not None or ct.single_value or cell.get("type") in ("metric", "metric_group", "goals")
 
 
@@ -1527,7 +1531,7 @@ def card_downloads(
     has none or the viewer can't read it. A table's data is its rows, so it
     gets the first only, pointing at them."""
     out = {"export_url": "", "rows_export_url": ""}
-    if not cell.get("id") or cell_unreadable(cell, user) or not _exports_data(cell, ct):
+    if not cell.get("id") or cell_unreadable(cell, user) or not _exports_data(cell, ct, user):
         return out
     has_rows = ct.drillable and bool(cell.get("metric") or cell.get("dataset")) and cell.get("metric") not in rates
     if ct.shows_rows:
@@ -1873,6 +1877,15 @@ class _OwnedCRUD(CRUDView):
 
 def _owner_cell(value: Any, obj: OwnedModel) -> str:
     return "Shared" if obj.owner_id is None else str(obj.owner)
+
+
+def _periods_cell(value: Any, obj: Any) -> str:
+    """A report's periods as its column headings read ("This month so far, Last
+    month"), not the stored keys; none is the one All-time column it shows.
+    Read from the row: the table hands a JSON field over already as text."""
+    keys = getattr(obj, "periods", None)
+    keys = keys if isinstance(keys, list) else []
+    return ", ".join(period_heading(str(k)) for k in keys if k) or "All time"
 
 
 def browse_prefill(params: Any, user: Any) -> dict[str, Any]:
@@ -2448,7 +2461,8 @@ class ReportCRUDView(_OwnedCRUD):
     column_labels = {"updated_at": "Updated"}
     column_widths = {"owner": "140px"}
     link_field = "name"
-    field_transforms = {"owner": _owner_cell, "updated_at": "localtime"}
+    # Periods read as the report's column headings (the table view; REST and MCP keep the keys).
+    field_transforms = {"owner": _owner_cell, "periods": _periods_cell, "updated_at": "localtime"}
     url_base = "dashboards/reports"
     view_mixins = {Action.CREATE: [ReportDuplicateMixin], Action.DELETE: [ReportDeleteMixin]}
     displays = [ReportLibraryDisplay, TableDisplay]

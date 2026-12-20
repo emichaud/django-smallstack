@@ -93,6 +93,8 @@ class ActivityDashboardWidget(DashboardWidget):
 
 - **`get_data(model_class=None) -> dict`** — Return widget data. For `widget_type="card"`, the template reads `headline`, `detail`, and optionally `status`: `ok` / `warning` / `error` (or the same three as `operational` / `degraded` / `down`), which colour the headline and the card's edge. Any additional keys (e.g. `extra`) pass through to the API but are ignored by the standard card; a widget with its own `template_name` reads whatever it returns. For Explorer widgets, `model_class` is the registered Django model. For standalone widgets, it is `None`.
 
+- **`get_rows(model_class=None) -> list[dict] | None`** — Optional: the rows behind the card, as a table. Its card on a grid dashboard then offers **Download data (CSV)** in its ⋯ menu, and `dashboard_snapshot` carries the rows. See *Rows for Download data* below. Default returns `None` (no download).
+
 - **`get_api_extras(model_class=None) -> dict | None`** — Return additional API-only data merged into the serialized widget's `data` field. Override only when extras are expensive to compute and you don't want them slowing HTML renders. Default returns `None`.
 
 ### URL Resolution
@@ -150,6 +152,45 @@ class RushingLeadersWidget(DashboardWidget):
 - **Where it renders:** grid dashboards (the `/smallstack/` board, any saved dashboard,
   `card_preview`) and the fallback `smallstack/dashboard.html`, through the
   `{% widget_body ctx as body %}` tag in `smallstack/widgets/card.html`.
+
+## Rows for Download data
+
+A widget renders its own markup, so on a grid dashboard its card (the *Info card*,
+card type `widget`) has no table behind it: no **Download data** in the card's ⋯ menu.
+A widget whose card shows a list (a leaderboard, the top five of something) can supply
+the list as rows:
+
+```python
+class PassingLeaders(DashboardWidget):
+    title = "Top passing TDs"
+    template_name = "sportsdata/widgets/leaders.html"
+
+    def leaders(self):
+        return Player.objects.order_by("-passing_tds")[:5]
+
+    def get_data(self, model_class=None):
+        top = self.leaders()
+        return {"headline": f"{top[0].name} {top[0].passing_tds}", "leaders": top}
+
+    def get_rows(self, model_class=None, user=None):
+        return [
+            {"Rank": n, "Player": p.name, "Team": p.team, "TDs": p.passing_tds}
+            for n, p in enumerate(self.leaders(), start=1)
+        ]
+```
+
+- **One dict per row**, its keys the column headings, in order. Values: text, numbers,
+  dates or `None`. Anything else than a list of dicts is refused (the card's download
+  says the widget failed), never half-written.
+- **`user=`** is passed when the method accepts it, as for `get_data`: return only what
+  the viewer may see. The widget's `visible_to` still gates the card and its download.
+- **Only a widget that overrides `get_rows` offers the download** (`widget_has_rows`,
+  told without running the query, so the dashboard page stays cheap). A status or count
+  widget leaves it out: its headline isn't a table.
+- **What else it feeds:** the card's entry in `dashboard_snapshot` /
+  `boards/<slug>/values/` carries the widget's `headline`, `detail`, `status` and these
+  `rows` (the info card's `values` hook, `components.widget_values`). There is no
+  **Download rows**: a widget isn't over a dataset, so it has no drill-down.
 
 **A widget or a card type?** A card type (`register_component_type`, `card-types.md`)
 is a design over *any* dataset or metric: people pick the data and options in the

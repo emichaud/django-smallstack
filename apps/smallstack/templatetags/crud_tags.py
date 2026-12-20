@@ -7,7 +7,7 @@ from typing import Any
 from django import template
 from django.db import models
 from django.urls import reverse
-from django.utils.safestring import mark_safe
+from django.utils.safestring import SafeData, mark_safe
 
 from apps.smallstack.crud import _resolve_transform_spec
 from apps.smallstack.transforms import TRUNCATE_THRESHOLD
@@ -277,6 +277,11 @@ def crud_table(context):
                 context,
                 is_link_field=is_link,
             )
+            # A transform that words the value as plain text (not HTML) is what
+            # the cell shows, so the tooltip says the same, not the stored form
+            # (a report's periods read "Last month", not ["pmtd"]).
+            if title and field_name in field_transforms and isinstance(value, str) and not isinstance(value, SafeData):
+                title = value
             cells.append(
                 {
                     "value": value,
