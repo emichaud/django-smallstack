@@ -3432,3 +3432,61 @@ a.cc-name::after { content: ""; position: absolute; inset: 0; }
 .dash-header-menu > .dash-archive-form { display: block; }
 @media (max-width: 640px) { .dash-header-menu { right: auto; left: 0; } }
 
+/* ── the wall screen (body.dash-wall: ?kiosk=1, or Full screen) ──────────
+   The dashboard alone: no site menus, header, period bar or card menus; a
+   slim strip on top; the cards fill the screen (dashboard.js sizes the
+   grid's rows to it). */
+.dash-wall-bar { display: none; }
+body.dash-wall .topbar,
+body.dash-wall .sidebar,
+body.dash-wall .site-footer,
+body.dash-wall .page-header-bleed,
+body.dash-wall .dash-toolbar,
+body.dash-wall .dash-cell-more,
+body.dash-wall .dash-cell-linked,
+body.dash-wall .cookie-banner,
+body.dash-wall .skip-link { display: none !important; }
+body.dash-wall .main-container { padding-top: 0; }   /* the room kept for the top bar */
+body.dash-wall .main-content { margin-left: 0; padding-top: 0; }
+body.dash-wall .content-wrapper { max-width: none; padding: 0.6rem 0.9rem 0.75rem; }
+body.dash-wall { background: var(--body-bg); }
+body.dash-wall .dash-wall-bar {
+    display: flex;
+    align-items: baseline;
+    gap: 0.9rem;
+    padding: 0.15rem 0.35rem 0.6rem;
+}
+.dash-wall-bar .dash-spacer { flex: 1; }
+.dash-wall-name { font-size: 1.15rem; font-weight: 650; color: var(--body-fg); }
+.dash-wall-period { font-size: 0.9rem; color: var(--body-quiet-color); }
+.dash-wall-updated { font-size: 0.82rem; color: var(--text-muted); }
+.dash-wall-clock {
+    font-size: 1.15rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--body-fg);
+}
+/* Exit: quiet until someone reaches for it (the strip is read from across a room) */
+.dash-wall-exit,
+a.dash-wall-exit:link,
+a.dash-wall-exit:visited {
+    padding: 0.2rem 0.6rem;
+    border: 1px solid var(--card-border);
+    border-radius: 6px;
+    background: none;
+    color: var(--body-quiet-color);
+    font: inherit;
+    font-size: 0.78rem;
+    text-decoration: none;
+    cursor: pointer;
+    opacity: 0.55;
+    transition: opacity 0.15s ease;
+}
+.dash-wall-exit:hover,
+.dash-wall-exit:focus-visible { opacity: 1; color: var(--body-fg); border-color: var(--body-quiet-color); }
+/* the pointer hides after a few still seconds, and comes back when it moves */
+body.dash-wall.is-idle,
+body.dash-wall.is-idle * { cursor: none !important; }
+body.dash-wall.is-idle .dash-wall-exit { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .dash-wall-exit { transition: none; } }
+

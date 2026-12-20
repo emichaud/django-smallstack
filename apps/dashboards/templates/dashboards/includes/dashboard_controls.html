@@ -1,7 +1,8 @@
 {% comment %}
 A dashboard page's controls, in the page header (dashboard.html, admin_home.html),
 apart from the cards, so the cards can be drawn anywhere ({% dashboard %}) without
-them. One row: how fresh the cards are (Refresh is the ↻ beside the time), then
+them. One row: how fresh the cards are (Refresh is the ↻ beside the time, Full
+screen the ⛶ after it), then
 Edit layout, the action people come back for, and a ⋯ menu beside it holding the
 rest, which come up less often: Settings, Saved cards, Share, Duplicate, Archive
 (admin_home.html adds its links with `system_links`); a viewer, who can only
@@ -15,6 +16,7 @@ stat modal; it swaps the audience badge out of band.
 <span class="dash-fresh dash-view-only">
     <span id="dash-updated" aria-live="polite">Updated just now</span>{% if dashboard.refresh_seconds %}<span class="dash-fresh-auto">, every {{ dashboard.refresh_seconds }}s</span>{% endif %}
     <button type="button" class="dash-icon-btn" id="dash-refresh" title="Refresh the cards now" aria-label="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg></button>
+    <button type="button" class="dash-icon-btn" id="dash-wall" title="Full screen, for a wall display (F)" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
 </span>
 {% if can_edit %}{% include "dashboards/partials/default_badge.html" with kind="dashboard" obj=dashboard badge_only=True %}{% if dashboard.is_archived %}<span class="dash-archived dash-view-only" title="Out of lists and pickers; still drawn wherever it's used">Archived</span>{% endif %}{% endif %}
 <span class="dash-view-only dash-actions">
@@ -30,6 +32,7 @@ stat modal; it swaps the audience badge out of band.
             <a href="{% url 'dashboards/components-list' %}?dashboard={{ dashboard.slug }}" title="This dashboard's saved cards in the component library, each editable">Saved cards</a>
             {% if dashboard.owner_id %}<button type="button" id="dash-share" hx-get="{% url 'dashboards_share' dashboard.slug %}" hx-target="#stat-modal-body" hx-swap="innerHTML" data-stat-modal="Share {{ dashboard.name }}" aria-haspopup="dialog" title="Let everyone, or people by name, open this dashboard">Share…</button>{% endif %}
             {% endif %}
+            <a href="{% querystring kiosk=1 %}" title="This dashboard without the site's menus, filling the screen and refreshing itself: the link to put on a TV">Wall screen</a>
             {% if dashboard.pk %}<a href="{% url 'dashboards_duplicate' 'dashboard' dashboard.pk %}" hx-get="{% url 'dashboards_duplicate' 'dashboard' dashboard.pk %}" hx-target="#stat-modal-body" hx-swap="innerHTML" data-stat-modal="Duplicate {{ dashboard.name }}?" aria-haspopup="dialog" title="Make a copy of this dashboard: see what the copy will be, then open its form">Duplicate…</a>{% endif %}
             {% if system_links %}
             <hr>

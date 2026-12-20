@@ -963,6 +963,109 @@
         });
     }
 
+    // -- the wall screen ------------------------------------------------------
+    // body.dash-wall: the dashboard without the site's menus, its grid stretched
+    // to the screen's height, refreshing on its own, with a strip saying what's
+    // on and the time. ?kiosk=1 opens the page so (a TV: no click needed); the
+    // ⛶ beside Refresh, or F, enters it on this device in the browser's full
+    // screen, and leaving full screen (Esc) leaves it. While it's on the pointer
+    // hides when idle, and the screen is asked to stay awake where it can be.
+    var WALL_REFRESH = 60;   // seconds, unless the dashboard refreshes on its own
+    var MIN_ROW = 40;        // px: below it the screen scrolls rather than squash a card
+    function wallScreen(grid) {
+        var body = document.body;
+        var page = document.getElementById("dash-page");
+        var btn = document.getElementById("dash-wall");
+        if (!page) return;
+        var kiosk = body.classList.contains("dash-wall--kiosk");
+        var timers = [], lock = null, idle = null;
+
+        function fit() {
+            if (!grid || !body.classList.contains("dash-wall")) return;
+            var rows = 0;
+            grid.engine.nodes.forEach(function (n) { rows = Math.max(rows, n.y + n.h); });
+            if (!rows || grid.getColumn() === 1) { grid.cellHeight(70); return; }
+            var top = page.getBoundingClientRect().top + window.scrollY;
+            var room = window.innerHeight - top - 12;
+            grid.cellHeight(Math.max(MIN_ROW, Math.floor(room / rows)));
+        }
+        function clock() {
+            var t = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+            document.querySelectorAll("[data-dash-clock]").forEach(function (n) { n.textContent = t; });
+        }
+        function awake() {
+            if (!navigator.wakeLock || lock) return;
+            navigator.wakeLock.request("screen").then(function (l) {
+                lock = l;
+                lock.addEventListener("release", function () { lock = null; });
+            }).catch(function () {});
+        }
+        function stir() {
+            body.classList.remove("is-idle");
+            clearTimeout(idle);
+            idle = setTimeout(function () { body.classList.add("is-idle"); }, 3000);
+        }
+        function on() {
+            body.classList.add("dash-wall");
+            clock();
+            timers.push(setInterval(clock, 15000));
+            // A dashboard with its own refresh already re-fetches (hx-trigger "every Ns").
+            if (!page.hasAttribute("data-refresh-seconds")) {
+                timers.push(setInterval(function () {
+                    document.querySelectorAll(".dash-cell-body").forEach(function (el) {
+                        if (window.htmx) window.htmx.trigger(el, "dash-refresh");
+                    });
+                }, WALL_REFRESH * 1000));
+            }
+            awake();
+            document.addEventListener("mousemove", stir);
+            stir();
+            fit();
+        }
+        function off() {
+            if (kiosk) return;   // the page is the wall screen; its Exit link leaves
+            body.classList.remove("dash-wall", "is-idle");
+            timers.forEach(clearInterval);
+            timers = [];
+            clearTimeout(idle);
+            document.removeEventListener("mousemove", stir);
+            if (lock) lock.release().catch(function () {});
+            if (grid) grid.cellHeight(70);
+            if (btn) btn.focus();
+        }
+        function enter() {
+            if (body.classList.contains("dash-editing-page")) return;
+            on();
+            var root = document.documentElement;
+            if (root.requestFullscreen) root.requestFullscreen().catch(function () {});
+        }
+        function leave() {
+            if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+            else off();
+        }
+
+        if (btn) btn.addEventListener("click", enter);
+        var exit = document.querySelector("[data-dash-wall-exit]");
+        if (exit) exit.addEventListener("click", leave);
+        document.addEventListener("fullscreenchange", function () {
+            if (!document.fullscreenElement && body.classList.contains("dash-wall")) off();
+            else fit();
+        });
+        document.addEventListener("visibilitychange", function () {
+            if (document.visibilityState === "visible" && body.classList.contains("dash-wall")) awake();
+        });
+        window.addEventListener("resize", fit);
+        document.addEventListener("keydown", function (ev) {
+            if (ev.key !== "f" && ev.key !== "F") return;
+            if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.defaultPrevented) return;
+            var t = ev.target;
+            if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+            if (document.querySelector("dialog[open]")) return;
+            if (body.classList.contains("dash-wall")) leave(); else enter();
+        });
+        if (kiosk) on();
+    }
+
     // "Updated 10:42" follows the cells' own loads (initial, auto-refresh,
     // or the Refresh button, which re-fires every cell's hx-trigger).
     function freshness() {
@@ -975,6 +1078,8 @@
         document.body.addEventListener("htmx:afterSwap", function (ev) {
             if (ev.target.classList && ev.target.classList.contains("dash-cell-body")) {
                 stamp.textContent = "Updated " + fmt();
+                // The wall screen's strip says it too.
+                document.querySelectorAll("[data-dash-updated]").forEach(function (n) { n.textContent = stamp.textContent; });
             }
         });
         if (btn) btn.addEventListener("click", function () {
@@ -1074,6 +1179,7 @@
         headerMenu();
         periodInPlace();
         var grid = initGrid();
+        wallScreen(grid);
         initEditor(grid);
         cardMenu(cardEditor());
     });

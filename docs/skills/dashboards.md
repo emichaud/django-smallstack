@@ -1048,6 +1048,18 @@ anywhere without the rest:
   its header is. Only the period bar stays above the cards, because it changes what
   they show. All of them carry `.dash-view-only` and step aside while arranging
   (`body.dash-editing-page`).
+- **The wall screen** is `body.dash-wall`: no site menus, header, period bar, card
+  menus or cookie notice; a strip (`.dash-wall-bar`: name, period, *Updated*, a
+  clock, Exit) on top; the grid's row height stretched to the screen
+  (`dashboard.js` `wallScreen`: `grid.cellHeight` = room ÷ rows, at least 40px, one
+  column left as it is). `?kiosk=1` renders it (`wall` in the context, the sidebar
+  disabled, `dash-wall--kiosk`; Exit is a link without `kiosk`), the playlist
+  player's word for the same thing. Full screen (`#dash-wall`, the ⛶ beside
+  Refresh, or **F**) adds the class and asks for the browser's full screen;
+  `fullscreenchange` out of it removes it. While on: the cards refresh every 60s
+  unless the dashboard has its own `refresh_seconds` (then `hx-trigger` already
+  does), the pointer hides after 3s still (`is-idle`), and a Screen Wake Lock is
+  held (re-taken when the tab is visible again).
 - **Each card's menu** is the ⋯ button in the cell (`.dash-cell-more`,
   `data-cell-menu`) and one `#dash-card-menu` for the page, positioned at the card
   that opened it (a cell clips what's inside it). The view gives each cell

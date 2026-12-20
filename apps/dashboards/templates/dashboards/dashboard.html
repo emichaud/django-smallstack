@@ -4,6 +4,9 @@
 
 {% block title %}{{ dashboard.name }}{% endblock %}
 {% block breadcrumbs %}{% endblock %}
+{% comment %}?kiosk=1 opens the wall screen (for a TV): the page without the site's menus, the cards filling the screen. Full screen (the ⛶ beside Refresh, or F) is the same view on this device, in the browser's full screen; dashboard.js (wallScreen) adds body.dash-wall then.{% endcomment %}
+{% block body_class %}{% if wall %}dash-wall dash-wall--kiosk{% endif %}{% endblock %}
+{% block sidebar_state %}{% if wall %}disabled{% else %}{{ block.super }}{% endif %}{% endblock %}
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'dashboards/vendor/gridstack/gridstack.min.css' %}">
 <link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
@@ -36,7 +39,16 @@
 {% endblock %}
 
 {% block content %}
-<div id="dash-page" data-layout-url="{% url 'dashboards_layout' dashboard.slug %}" data-remove-url="{% url 'dashboards_cell_remove' dashboard.slug 'CELL' %}" data-add-url="{% url 'dashboards_api_board_cells' dashboard.slug %}" data-schema-url="{% url 'dashboards_api_dataset_schema' 'DATASET' %}">
+{% comment %}The wall screen's strip: what's on, the period, the time and how fresh the cards are. Hidden until body.dash-wall.{% endcomment %}
+<div class="dash-wall-bar" aria-label="Wall screen">
+    <span class="dash-wall-name">{{ dashboard.name }}</span>
+    {% if has_period_cells %}<span class="dash-wall-period">{{ period_label }}</span>{% endif %}
+    <span class="dash-spacer"></span>
+    <span class="dash-wall-updated" data-dash-updated>Updated just now</span>
+    <time class="dash-wall-clock" data-dash-clock></time>
+    {% if wall %}<a class="dash-wall-exit" href="{{ request.path }}{% querystring kiosk=None %}">Exit wall screen</a>{% else %}<button type="button" class="dash-wall-exit" data-dash-wall-exit>Exit full screen</button>{% endif %}
+</div>
+<div id="dash-page"{% if dashboard.refresh_seconds %} data-refresh-seconds="{{ dashboard.refresh_seconds }}"{% endif %} data-layout-url="{% url 'dashboards_layout' dashboard.slug %}" data-remove-url="{% url 'dashboards_cell_remove' dashboard.slug 'CELL' %}" data-add-url="{% url 'dashboards_api_board_cells' dashboard.slug %}" data-schema-url="{% url 'dashboards_api_dataset_schema' 'DATASET' %}">
     {% csrf_token %}
     {% comment %}Above the cards: only the period they're read over. The dashboard's other controls are in the page header (includes/dashboard_controls.html).{% endcomment %}
     {% if has_period_cells %}{# no card reads a period (widgets, notes): no period bar #}

@@ -62,9 +62,10 @@ and **Remove** takes it off.
 
 - **Open it in a meeting**, on *Last week* rather than *This week*: a week
   still running looks low for any number that only goes up.
-- **Put it on a wall.** Add it to a **playlist** and it rotates with other
-  dashboards and goal lists.
-- **Start from one you have.** **Duplicate** opens a copy to change. On the
+- **Put it on a wall.** The **⛶** beside *Updated* (or **F**) shows the dashboard
+  alone, full screen, refreshing itself; **Esc** leaves. For a TV, use the link
+  under **⋯ → Wall screen**. A **playlist** rotates several.
+- **Start from one you have.** **Duplicate** (in the **⋯** menu) opens a copy to change. On the
   copy, a card's **Make a unique copy** gives it its own metric, so its
   filter can change without touching the original.
 - **Show it on another page of your project** with `{% dashboard "slug" %}`

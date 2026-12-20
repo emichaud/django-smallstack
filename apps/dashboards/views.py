@@ -749,6 +749,9 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
                 "period": period or "all",
                 "period_choices": period_choices(period),
                 **period_nav(period),
+                "period_label": period_heading(period) if period else "All time",
+                # ?kiosk=1: the wall screen, for a TV (the playlist player's word).
+                "wall": request.GET.get("kiosk") == "1",
                 "can_edit": can_edit,
                 "has_period_cells": any(c.get("metric") or c.get("dataset") for c in dashboard.layout),
             }
