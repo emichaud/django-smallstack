@@ -88,7 +88,7 @@ def _derive_buckets(scope_qs: QuerySet[Any], dimension: dict[str, Any]) -> list[
     field = dimension["field"]
     label_field = opts.get("label_field")
 
-    rows_qs = scope_qs.values(field).annotate(_n=Count("id"))
+    rows_qs = scope_qs.values(field).annotate(_n=Count("pk"))  # any model's key, whatever its name
     if label_field:
         rows_qs = rows_qs.annotate(_label=Max(label_field))
     rows = list(rows_qs.order_by("-_n", field)[: limit + 1])

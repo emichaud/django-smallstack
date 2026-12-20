@@ -111,7 +111,8 @@ def _agg_func(agg: str, measure: Optional[str]) -> Any:
     if agg == "distinct" and measure:
         return Count(measure, distinct=True)
     if agg in ("count", "distinct") or not measure:
-        return Count("id")
+        # "pk", not "id": a model may name its key anything (game_id, a session key).
+        return Count("pk")
     return {"sum": Sum, "avg": Avg, "min": Min, "max": Max, "median": Median}[agg](measure)
 
 

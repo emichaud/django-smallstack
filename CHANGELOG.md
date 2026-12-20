@@ -21,6 +21,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 ### Fixed
 - **The dataset browser's headers no longer run into each other.** Its headers stay on one line (`browse.css`) and nothing clipped them, so a column narrower than its label (after a resize, or at the table's default widths) let the label paint over its neighbour: *REQUEST COUNT ▲* over *CREATED AT*. The label is now its own element (`.th-label`) that shortens with an ellipsis as its column narrows, the sort arrow keeps its place, and hovering a shortened label shows it in full. CRUD tables keep wrapping their headers as before. Every resizable header now clips what it holds (a word longer than its column is cut, not spilled), and the resize handle moved inside the header's edge so the clip leaves it whole.
 - **A playlist's wall screen (`?kiosk=1`) starts at the top of the screen.** It kept the 56 px the top bar takes on other pages, above its own bar, and the cookie notice covered its foot.
+- **Counting rows works on a model whose key isn't `id`.** Count metrics, a dataset's auto buckets and the REST API's `?count_by=` counted `Count("id")`, so over a model keyed on anything else (`game_id`, Django's `Session`) every one raised `FieldError: Cannot resolve keyword 'id'`. They count the primary key (`pk`) now. A project that worked around it by summing a column of 1s can go back to a plain count. Reported from a downstream project.
 
 ## [0.36.2] - 2026-12-20
 
