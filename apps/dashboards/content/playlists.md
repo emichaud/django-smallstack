@@ -45,6 +45,13 @@ out, and you can click any step to jump to it.
 | Home / End | First / last dashboard |
 | F | Full screen |
 
+The **clock** beside full screen sets how long each dashboard stays up while you
+watch. It shows the playlist's own time (*30s*, or a range like *8s–30s* when its
+dashboards differ), in grey; pick 10 seconds to 10 minutes instead and it turns
+the accent colour, so it's plain the pace isn't the usual one. A change is for
+this viewing only: it starts on the dashboard showing and lasts until you close
+the tab. The playlist's saved times, and anyone else watching it, are unchanged.
+
 The player pauses by itself when you switch to another tab, and carries on when
 you come back. Clicking into a card, to read its rows, pauses it too.
 
@@ -57,7 +64,7 @@ dashboard. You can also add these to a playlist's address:
 |---|---|
 | `?play=1` | Start playing. `?play=0` opens paused. |
 | `?slide=3` | Open on the third dashboard. |
-| `?seconds=20` | Show each dashboard for 20 seconds, this time only. |
+| `?seconds=20` | Show each dashboard for 20 seconds, this time only (the clock in the bar sets it too). |
 | `?loop=0` | Stop at the last dashboard instead of starting over. |
 | `?kiosk=1` | Hide the site's menus, for a wall screen. |
 

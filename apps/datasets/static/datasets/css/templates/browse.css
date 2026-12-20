@@ -26,6 +26,16 @@
 
 .ds-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
 .ds-table th { padding: 8px 12px; white-space: nowrap; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--body-quiet-color); }
+/* Headers stay on one line here, so a label narrower than its column shortens
+   with an ellipsis ("REQUEST CO… ▲") and the arrow keeps its place, instead of
+   running into the next header; hovering a shortened one shows it in full
+   (table-resize.js). The header clips (components.css: th[data-field]). */
+.ds-table .th-link,
+.ds-table a.th-link:link,
+.ds-table a.th-link:visited { display: inline-flex; align-items: center; gap: 0.3rem; max-width: 100%; min-width: 0; color: inherit; text-decoration: none; }
+.ds-table .th-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-table .th-link > [aria-hidden] { flex: none; }
+.ds-table .th-link:focus-visible { outline-offset: -2px; }
 .ds-table td { padding: 6px 12px; vertical-align: top; max-width: 20rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ds-table td.num, .ds-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .ds-table td.dt { white-space: nowrap; color: var(--body-quiet-color); }

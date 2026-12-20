@@ -41,6 +41,7 @@ from .components import (
     is_inline,
     link_warnings,
     listened_narrow,
+    more_link,
     sent_channel,
     source_rows_url,
     without_defaults,
@@ -115,7 +116,11 @@ def render_cell(
         return render_to_string(
             "dashboards/cells/error.html", {**base, "message": "This card failed to render."}, request=request
         )
-    return render_to_string(ct.template, {**base, **context, "period": period}, request=request)
+    html = render_to_string(ct.template, {**base, **context, "period": period}, request=request)
+    more = more_link(cell)
+    if more is not None:
+        html += render_to_string("dashboards/cells/more_link.html", {"more": more})
+    return html
 
 
 def _groups(metric: Metric, cell: dict[str, Any], request: HttpRequest, period: Optional[str], *, other: bool) -> list:

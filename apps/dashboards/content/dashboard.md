@@ -50,8 +50,9 @@ opens on and whether it refreshes by itself. Then, on the dashboard, choose
 3. **Remove** takes a card off. Its metric stays.
 4. **Save layout**, or **Cancel** to throw the changes away.
 
-**Settings** changes the name, picture, tags, default period and refresh, and
-lists every card with its design, metric and current value.
+The **⋯** beside **Edit layout** holds the rest: **Settings** (name, picture,
+tags, default period, refresh, and every card's value), **Share**, **Duplicate**
+and **Archive**. The **↻** beside *Updated* reloads the cards.
 
 You don't have to rearrange to change one card. Point at it and open the **⋯**
 at its corner: **Edit card** opens its builder right there, over the dashboard,
@@ -61,9 +62,10 @@ and **Remove** takes it off.
 
 - **Open it in a meeting**, on *Last week* rather than *This week*: a week
   still running looks low for any number that only goes up.
-- **Put it on a wall.** Add it to a **playlist** and it rotates with other
-  dashboards and goal lists.
-- **Start from one you have.** **Duplicate** opens a copy to change. On the
+- **Put it on a wall.** The **⛶** beside *Updated* (or **F**) shows the dashboard
+  alone, full screen, refreshing itself; **Esc** leaves. For a TV, use the link
+  under **⋯ → Wall screen**. A **playlist** rotates several.
+- **Start from one you have.** **Duplicate** (in the **⋯** menu) opens a copy to change. On the
   copy, a card's **Make a unique copy** gives it its own metric, so its
   filter can change without touching the original.
 - **Show it on another page of your project** with `{% dashboard "slug" %}`
@@ -75,7 +77,7 @@ and **Remove** takes it off.
 
 - **Personal or shared.** A personal dashboard is yours. A shared one opens
   for everyone signed in, and staff edit it. Only staff can make those.
-- **Share your own.** **Share** on a personal dashboard lets everyone who can
+- **Share your own.** **Share**, in the **⋯** menu of a personal dashboard, lets everyone who can
   sign in open it, or people you name (each gets a notification). You still
   edit it; they read its cards as you do, and find it under **Shared with
   you** on My dashboards.

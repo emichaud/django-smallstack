@@ -175,7 +175,7 @@ omitting `visibility` on an edit keeps the current setting.
 `Dashboard.shared_with` (people by name) let others *open* a personal dashboard
 while its owner keeps editing it (`can_edit` unchanged; `can_view` and
 `visible_to` widen; `shared_with_me(user)` lists them for "Shared with you").
-The header's **Share** opens `d/<slug>/share/` (the dialog, in the stat modal:
+The header's **⋯ → Share** opens `d/<slug>/share/` (the dialog, in the stat modal:
 everyone on/off, find and add people, remove); `boards.set_sharing(dashboard,
 actor=, everyone=, add=, remove=)` is the service (a `notify()` bell with the link
 for each person added), `dashboard.sharing` is what REST reads, and the
@@ -324,6 +324,20 @@ colour rules compare the widget's numeric `value` when its `get_data()` returns 
 (return it, for exact rules), else the first number in the headline. A matching rule
 replaces the app's status colour (success → operational, warning → degraded,
 danger → down).
+
+### A link to a page at a card's foot (`options.more`, any type)
+
+Any card, of any design (a note and a menu included), may carry one link to a page,
+drawn at its foot, right-aligned, after the card: `options.more = {"url": "/reports/weekly/",
+"label"?: "Next", "new_tab"?: true}`. The url is a page of this site (`/…`, not `//`) or an
+`http(s)://` address (`components.clean_more_link`: no `javascript:`, no `mailto:`); the label
+defaults to "More" (not stored when it is the default) and is at most 40 characters; a new tab
+or another site opens with `rel="noopener"`. A blank url removes it. `boards.render_cell` draws
+it (`dashboards/cells/more_link.html`, `.dash-more`), so a dashboard, an embed, a playlist and
+the builder's preview all show it, and a card type of your own gets it without doing anything.
+The builder edits it under **What it shows → Link to a page** (folded until used); agents see
+it in `list_dashboard_components` → `shared_options.more`. A stored link that no longer
+passes isn't drawn (`components.more_link`).
 
 ### Linked cards — a click on one narrows another
 
@@ -549,7 +563,7 @@ checks as a dashboard. The components page opens on the gallery (`ComponentCards
 hover (`component-list.js`). Both page like every other list here (15 a page, "Rows per page"),
 search by name/key/description/source, and narrow by tag and by three filters of the view's own
 (`ComponentCRUDView.filter_fields` + `apply_filter`, on the page and the REST list alike):
-`?dashboard=<slug>` (the cards a dashboard's layout names — its **Cards** button opens this),
+`?dashboard=<slug>` (the cards a dashboard's layout names — its header's **⋯ → Saved cards** opens this),
 `?dataset=<key>` (cards over it, their own filter or their metric's) and `?type=<design>`.
 Previews are `inert`.
 
@@ -603,7 +617,16 @@ hand like slides, or rotated on a timer for a wall screen.
 **Link options** (the player page `…/p/<slug>/`):
 - `?slide=N` — start position, 1-based and clamped.
 - `?play=1|0` — overrides `auto_start`.
-- `?seconds=N` — this viewing only, clamped to 5–3600.
+- `?seconds=N` — this viewing only, clamped to 5–3600. The bar's pace picker
+  (`[data-pl-seconds]`) sets the same override from the player. Its first choice
+  is the playlist's own times, labelled as they are (`playlists.pace_saved`:
+  "30s", or "8s–30s" when slides differ) and drawn quiet; the rest
+  (`pace_choices`: 10s … 10 min, without the saved time, plus a link's own value)
+  mark the picker `.is-changed` (accent). It restarts the current step's timer,
+  writes `?seconds=` into the address (the player page) and keeps the choice in
+  `sessionStorage` per playlist, so a reload in the same tab keeps it; a link's
+  own `?seconds=` wins over the stored one. Nothing is sent to the server: the
+  playlist's `seconds` and its items' never change.
 - `?loop=1|0` — overrides `loop`.
 - `?kiosk=1` — no topbar, sidebar or header, for a wall screen.
 
@@ -990,6 +1013,7 @@ surface importing another, or a private name imported from another app fails the
 | `…/mine/` | **My dashboards**: the personal ones you own plus the shared ones you made (`Dashboard.objects.mine(user)`, which reads `created_by`; `owner` is blank once a row is shared). Newest change first, each with its "needs attention" line. In the sidebar beside Dashboards |
 | `…/d/<slug>/` | a dashboard — controls in the page header, the period bar above the cards, each card's ⋯ menu, **Edit layout** (drag/resize, Add card, Remove, Save) |
 | `…/d/<slug>/cards/<id>/edit/` | **Edit card**: the component builder for one card, as a fragment for the dashboard's dialog (`DashboardCardEditView`) |
+| `…/d/<slug>/cards/<id>/export/` (`?period=`) | **Download data**: one card's values as CSV (`DashboardCardExportView` → `boards.board_values` → `exports.card_table`), the same values `dashboard_snapshot` gives; a table's goes to its rows CSV. **Download rows** is `…/cards/<id>/rows/?format=csv` |
 | `…/d/<slug>/cards/<id>/copy/` (POST, `metric=1`) | **Make a unique copy** / **Give it its own metric**: one card becomes the dashboard's own (`DashboardCardCopyView` → `boards.make_card_unique`) |
 | `…/d/<slug>/cards/` (`?order=`), `…/cards/<id>/value/` | the settings page's cards table and one row's lazy value (`boards.board_cards`, `boards.cell_value`). It swaps only itself, so a form with unsaved edits is safe; sorting never moves a card |
 | `…/m/<key>/` | a metric — value, filter reading + JSON, the rows, where it's used |
@@ -1019,19 +1043,41 @@ anywhere without the rest:
 - **The cards** are the grid in `#dash-page`. `{% dashboard %}` draws the same cards
   from its own template (`includes/embed.html`, plain CSS grid): no controls, no
   menus, nothing to edit. Changing the page never changes an embed.
-- **The controls** are `includes/dashboard_controls.html` (Updated / Refresh,
-  Duplicate, and for editors Share, Archive, Cards, Settings and Edit layout),
-  included in the **page header**.
+- **The controls** are `includes/dashboard_controls.html`, included in the **page
+  header**, in one row: how fresh the cards are (Refresh is the ↻ icon beside the
+  time, `#dash-refresh`), then **Edit layout** (`#dash-edit`, the one primary
+  button) and a **⋯ menu** (`<details data-dash-more>`, `.dash-header-menu`) with
+  what comes up less often: Settings, Saved cards, Share…, Duplicate…, then Reset
+  to default… and Archive…/Restore. It is a disclosure, so it opens without
+  JavaScript; `dashboard.js` (`headerMenu`) closes it on Escape, a click outside
+  or a chosen entry. A viewer, who can only copy, gets a **Duplicate** button
+  instead of a menu of one. `admin_home.html` passes `system_links=True` to add
+  All dashboards and Docs to the menu.
   `dashboard.js` finds each by id, so a page of your own can include them wherever
   its header is. Only the period bar stays above the cards, because it changes what
   they show. All of them carry `.dash-view-only` and step aside while arranging
   (`body.dash-editing-page`).
+- **The wall screen** is `body.dash-wall`: no site menus, header, period bar, card
+  menus or cookie notice; a strip (`.dash-wall-bar`: name, period, *Updated*, a
+  clock, Exit) on top; the grid's row height stretched to the screen
+  (`dashboard.js` `wallScreen`: `grid.cellHeight` = room ÷ rows, at least 40px, one
+  column left as it is). `?kiosk=1` renders it (`wall` in the context, the sidebar
+  disabled, `dash-wall--kiosk`; Exit is a link without `kiosk`), the playlist
+  player's word for the same thing. Full screen (`#dash-wall`, the ⛶ beside
+  Refresh, or **F**) adds the class and asks for the browser's full screen;
+  `fullscreenchange` out of it removes it. While on: the cards refresh every 60s
+  unless the dashboard has its own `refresh_seconds` (then `hx-trigger` already
+  does), the pointer hides after 3s still (`is-idle`), and a Screen Wake Lock is
+  held (re-taken when the tab is visible again).
 - **Each card's menu** is the ⋯ button in the cell (`.dash-cell-more`,
   `data-cell-menu`) and one `#dash-card-menu` for the page, positioned at the card
   that opened it (a cell clips what's inside it). The view gives each cell
   `label`, `edit_url` and `metric_url`; the button carries the URLs and the menu
   shows the entries that have one. Edit, Move or resize and Remove are only
-  rendered for someone who can edit the dashboard.
+  rendered for someone who can edit the dashboard. The downloads
+  (`views.card_downloads`: `export_url`, `rows_export_url`) are for anyone who
+  can read the card; a note has neither, a table only the first (its rows), a
+  rate no rows.
 
 **Edit card** (`DashboardCardEditView`, `d/<slug>/cards/<id>/edit/`) is the
 component builder in a `<dialog>`. The builder's form is one partial,

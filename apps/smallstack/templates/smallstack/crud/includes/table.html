@@ -32,7 +32,7 @@ text and gets no title.
             hx-push-url="true"
             hx-swap="innerHTML swap:150ms"
             aria-label="{{ header.label }}, {% if header.direction == 'desc' %}sorted descending{% elif header.direction == 'asc' %}sorted ascending{% else %}not sorted{% endif %} — sort by {{ header.label }}">
-            <span>{{ header.label }}</span>
+            <span class="th-label">{{ header.label }}</span>
             <span aria-hidden="true" style="font-size: 0.65rem; display: inline-block; width: 0.65em;{% if not header.direction %} visibility: hidden;{% endif %}">{% if header.direction == "desc" %}&#9660;{% else %}&#9650;{% endif %}</span>
         </button>
         {% include "smallstack/crud/includes/col_resizer.html" with label=header.label %}

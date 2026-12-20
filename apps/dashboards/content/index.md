@@ -62,11 +62,16 @@ is always current.
   opens its own rows.
 - A card that says **restricted** draws on data your account can't read. The
   dashboard is shared with you; that card's data isn't.
-- A dashboard with **Refreshes every N s** re-fetches its cards on its own; **Refresh**, in the
-  page's header, reloads them now.
+- A dashboard with **Refreshes every N s** re-fetches its cards on its own; the **↻** beside
+  *Updated*, in the page's header, reloads them now.
 - **Linked cards.** Some dashboards connect their cards: clicking a slice, bar or calendar day
   in one card narrows another to it instead of opening rows. The narrowed card says so,
   e.g. *Showing POST ✕*; the ✕ puts it back.
+- **A link at a card's foot** (*More →*, or words of its own such as *Next* or *Full
+  standings*) goes to a page its author picked: a report, a list, another site. It's set in
+  the card's editor under **What it shows → Link to a page**: an address (a page of this site,
+  `/…`, or an `https://` address), the link's words, and whether it opens in a new tab. A
+  card without one shows nothing there.
 - On **Today** or **This week / month / quarter / year**, each card shows its change from the
   period before, e.g. *▼ 35% vs all of last month*. "All of" means this period is still running
   and is being compared with a finished one. The change is grey on purpose: whether up is good
@@ -110,16 +115,23 @@ What it offers depends on the card and on you:
 - **Open the metric** goes to the page of the number the card draws. **Edit the metric** goes
   straight to its filter, when it's yours to change.
 - **Refresh this card** reloads just that one.
+- **Download data (CSV)** saves what the card shows, at the dashboard's period: a number with
+  its period, a split's groups and total, a chart's bars or days, a goal list's goals, a
+  calendar's events. A table's download is every row, not just the page on screen.
+- **Download rows (CSV)** saves the rows behind the card's numbers, in the card's drill-down
+  columns: the same file the rows window's export gives. A rate has no rows of its own, so it
+  doesn't offer it.
 - **Remove from dashboard** asks first, then takes the card off. Its metric stays, and so does
   a saved card under Components.
 
-Someone who can open a dashboard but not edit it sees only Open the metric and Refresh.
+Someone who can open a dashboard but not edit it sees only Open the metric, Refresh and the
+downloads.
 
 **A card other dashboards show too is marked**, for anyone who can edit the dashboard: a small
 tab on its bottom edge with a link and the number of dashboards showing it. Editing that card
 changes all of them.
 
-**A new dashboard from an old one.** Open the old one and choose **Duplicate**, then on the copy:
+**A new dashboard from an old one.** Open the old one and choose **⋯ → Duplicate**, then on the copy:
 remove the cards you don't want, choose **Make a unique copy** (or **Give it its own metric**)
 on each one that should show different numbers, and use **Edit the metric** to change each
 filter. The original dashboard and its numbers don't change. A number entered by hand isn't
@@ -143,7 +155,7 @@ On a dashboard you can edit, click **Edit layout**:
 3. **Remove** takes a card off (the metric itself stays).
 4. **Save layout**. **Cancel** throws the changes away.
 
-**Settings** edits the name, picture, tags, the default period and auto-refresh. It also lists every card with its design, metric, size and current value. Sorting that table only changes the table; a card's place on the dashboard doesn't move.
+**Settings** (in the **⋯** beside **Edit layout**, with **Saved cards**, **Share**, **Duplicate** and **Archive**) edits the name, picture, tags, the default period and auto-refresh. It also lists every card with its design, metric, size and current value. Sorting that table only changes the table; a card's place on the dashboard doesn't move.
 
 ## Reports
 
@@ -255,7 +267,7 @@ A shared dashboard can hold only shared metrics, and a personal one can hold
 shared metrics and your own. It can't use someone else's personal metric.
 
 **Sharing a personal dashboard.** Its owner can let others open it without giving it away:
-**Share** in its header turns on *everyone* or adds people by name (each gets a notification).
+**⋯ → Share** in its header turns on *everyone* or adds people by name (each gets a notification).
 They can view it; only the owner edits it. The badge says who it's shared with.
 
 **Sharing a dashboard doesn't share its data.** Every dataset has its own access level, and all the

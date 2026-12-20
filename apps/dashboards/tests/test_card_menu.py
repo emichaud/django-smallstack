@@ -57,7 +57,7 @@ def _edit_url(cell: str = "c1") -> str:
 def test_the_controls_are_in_the_header_and_only_the_period_stays_with_the_cards(client, staff, board):
     html = client.get("/smallstack/dashboards/d/cm-ops/").content.decode()
     header, cards = html.split('<div id="dash-page"', 1)
-    for control in ('id="dash-refresh"', 'id="dash-updated"', 'id="dash-edit"', ">Settings<", ">Duplicate<"):
+    for control in ('id="dash-refresh"', 'id="dash-updated"', 'id="dash-edit"', ">Settings<", ">Duplicate…<"):
         assert control in header and control not in cards, control
     assert 'class="dash-header-actions"' in header
     assert 'aria-label="Period"' in cards and 'aria-label="Period"' not in header
@@ -281,3 +281,66 @@ def test_only_someone_who_can_edit_the_dashboard_makes_a_copy(client, staff, boa
     client.force_login(User.objects.create_user("cm-reader2", password="x"))
     assert client.post(_copy_url(), {"metric": "1"}).status_code == 403
     assert Metric.objects.count() == 1 and Dashboard.objects.get(slug="cm-ops").layout[1]["component"] == "by_method"
+
+
+# -- the header: Edit layout, and a ⋯ menu for what comes up less often ----------------
+
+
+def test_the_header_keeps_edit_layout_out_and_the_rest_in_its_menu(client, staff, board):
+    from apps.smallstack.tests.html_support import element
+
+    html = client.get("/smallstack/dashboards/d/cm-ops/").content.decode()
+    header = html.split('<div id="dash-page"', 1)[0]
+    menu = element(header, "div", "dash-header-menu")
+    for entry in (">Settings<", ">Saved cards<", ">Duplicate…<", ">Archive…<"):
+        assert entry in menu, entry
+    assert 'id="dash-edit"' not in menu and 'class="btn-primary btn-sm" id="dash-edit">Edit layout<' in header
+    assert '<details class="dash-more-menu" data-dash-more>' in header  # opens without JavaScript
+    assert 'aria-label="More actions for this dashboard"' in header
+    # Refresh is the icon beside the time; the old row of buttons is gone.
+    assert 'id="dash-refresh" title="Refresh the cards now" aria-label="Refresh"' in header
+    assert 'class="btn-outline btn-sm">Settings<' not in header and ">Cards<" not in header
+
+
+def test_a_viewer_gets_duplicate_not_a_menu_of_one(client, board):
+    viewer = User.objects.create_user("cm-viewer", password="x")
+    client.force_login(viewer)
+    html = client.get("/smallstack/dashboards/d/cm-ops/").content.decode()
+    header = html.split('<div id="dash-page"', 1)[0]
+    assert "data-dash-more" not in header and 'id="dash-edit"' not in header
+    assert 'class="btn-outline btn-sm" hx-get="/smallstack/dashboards/duplicate/dashboard/' in header
+    assert ">Duplicate<" in header
+
+
+# -- the wall screen: Full screen on this device, ?kiosk=1 for a TV ----------------------
+
+
+def test_full_screen_is_beside_refresh_and_the_wall_screen_link_in_the_menu(client, staff, board):
+    from apps.smallstack.tests.html_support import element
+
+    html = client.get("/smallstack/dashboards/d/cm-ops/?period=last_7").content.decode()
+    header = html.split('<div id="dash-page"', 1)[0]
+    assert 'id="dash-wall" title="Full screen, for a wall display (F)" aria-label="Full screen"' in header
+    menu = element(header, "div", "dash-header-menu")
+    assert 'href="?period=last_7&amp;kiosk=1"' in menu and ">Wall screen<" in menu  # keeps the period
+    # The strip is on the page, hidden until the wall screen is on; leaving full screen is a button.
+    assert 'class="dash-wall-bar"' in html and "data-dash-wall-exit" in html and "dash-wall--kiosk" not in html
+
+
+def test_kiosk_opens_the_wall_screen_without_the_sites_menus(client, staff, board):
+    html = client.get("/smallstack/dashboards/d/cm-ops/?kiosk=1&period=last_7").content.decode()
+    assert '<body class="dash-wall dash-wall--kiosk"' in html
+    assert 'data-sidebar-state="disabled"' in html
+    bar = html.split('class="dash-wall-bar"', 1)[1].split("</div>", 1)[0]
+    assert '<span class="dash-wall-name">Ops</span>' in bar and "Last 7 days" in bar
+    assert 'href="/smallstack/dashboards/d/cm-ops/?period=last_7">Exit wall screen</a>' in bar
+
+
+def test_a_viewer_can_go_full_screen_too(client, board):
+    client.force_login(User.objects.create_user("cm-wall-viewer", password="x"))
+    html = client.get("/smallstack/dashboards/d/cm-ops/").content.decode()
+    assert 'id="dash-wall"' in html
+    assert (
+        '<body class="dash-wall dash-wall--kiosk"'
+        in client.get("/smallstack/dashboards/d/cm-ops/?kiosk=1").content.decode()
+    )

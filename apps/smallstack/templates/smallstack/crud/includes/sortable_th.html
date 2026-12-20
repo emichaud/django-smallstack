@@ -6,7 +6,7 @@
         hx-push-url="true"
         hx-swap="innerHTML"
         aria-label="{{ label }}, {% if direction == 'desc' %}sorted descending{% elif direction == 'asc' %}sorted ascending{% else %}not sorted{% endif %} — sort by {{ label }}">
-        <span>{{ label }}</span>
+        <span class="th-label">{{ label }}</span>
         <span aria-hidden="true" style="font-size: 0.65rem; display: inline-block; width: 0.65em;{% if not direction %} visibility: hidden;{% endif %}">{% if direction == "desc" %}&#9660;{% else %}&#9650;{% endif %}</span>
     </button>
     {% comment %}Inert unless the <table> carries data-table-key (table-resize.js).{% endcomment %}

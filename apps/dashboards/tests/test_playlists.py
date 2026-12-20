@@ -349,3 +349,46 @@ def test_the_form_lays_slides_out_as_a_sortable_resizable_table(client, staff):
     assert '<tbody id="plf-items"></tbody>' in html
     # Sorting rewrites the play order, so the way back is on the page.
     assert 'id="plf-undo"' in html
+
+
+# -- the pace picker: seconds per dashboard, for this viewing only ---------------------
+
+
+def test_pace_choices_and_labels():
+    from apps.dashboards.playlists import PACE_CHOICES, pace_choices, pace_label, pace_saved
+
+    assert [pace_label(s) for s in (10, 60, 90, 300)] == ["10s", "1 min", "1 min 30s", "5 min"]
+    assert [v for v, _ in pace_choices(None)] == list(PACE_CHOICES)
+    assert (45, "45s") in pace_choices(45) and [v for v, _ in pace_choices(45)] == sorted({*PACE_CHOICES, 45})
+    # The playlist's own time is the first choice, so it isn't offered twice.
+    assert 30 not in [v for v, _ in pace_choices(None, 30)]
+    assert 30 in [v for v, _ in pace_choices(30, 30)]  # a link that asks for it keeps it
+    assert pace_saved([{"seconds": 30}, {"seconds": 30}]) == ("30s", 30)
+    assert pace_saved([{"seconds": 12}, {"seconds": 60}]) == ("12s–1 min", None)
+
+
+def test_the_picker_shows_the_playlists_own_time_and_marks_another(client, staff):
+    _board("ops")
+    _board("sales")
+    _playlist(["ops", "sales"], seconds=30)
+    client.force_login(staff)
+    html = client.get("/smallstack/dashboards/p/wall/").content.decode()
+    picker = html.split("<select data-pl-seconds>", 1)[1].split("</select>", 1)[0]
+    assert picker.strip().startswith('<option value="">30s</option>') and "Default" not in picker
+    assert '<option value="30">' not in picker and '<option value="60">1 min</option>' in picker
+    assert "selected" not in picker
+    assert '<label class="pl-pace" data-pl-pace title="The playlist\'s own time for each dashboard.' in html
+    html = client.get("/smallstack/dashboards/p/wall/?seconds=45&kiosk=1").content.decode()
+    assert '<option value="45" selected>45s</option>' in html  # a link's own pace is among the choices
+    assert 'class="pl-pace is-changed" data-pl-pace title="Showing each dashboard for 45s in this tab only.' in html
+
+
+def test_a_pace_for_one_viewing_never_changes_the_playlist(client, staff):
+    _board("ops")
+    _board("sales")
+    p = _playlist(["ops", "sales"], seconds=30)
+    client.force_login(staff)
+    client.get("/smallstack/dashboards/p/wall/?seconds=10&play=1")
+    client.get("/smallstack/dashboards/p/wall/slides/2/?seconds=10")
+    p.refresh_from_db()
+    assert p.seconds == 30 and all("seconds" not in i or i.get("seconds") != 10 for i in p.items if isinstance(i, dict))

@@ -4,6 +4,9 @@
 
 {% block title %}{{ dashboard.name }}{% endblock %}
 {% block breadcrumbs %}{% endblock %}
+{% comment %}?kiosk=1 opens the wall screen (for a TV): the page without the site's menus, the cards filling the screen. Full screen (the ⛶ beside Refresh, or F) is the same view on this device, in the browser's full screen; dashboard.js (wallScreen) adds body.dash-wall then.{% endcomment %}
+{% block body_class %}{% if wall %}dash-wall dash-wall--kiosk{% endif %}{% endblock %}
+{% block sidebar_state %}{% if wall %}disabled{% else %}{{ block.super }}{% endif %}{% endblock %}
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'dashboards/vendor/gridstack/gridstack.min.css' %}">
 <link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
@@ -36,7 +39,16 @@
 {% endblock %}
 
 {% block content %}
-<div id="dash-page" data-layout-url="{% url 'dashboards_layout' dashboard.slug %}" data-remove-url="{% url 'dashboards_cell_remove' dashboard.slug 'CELL' %}" data-add-url="{% url 'dashboards_api_board_cells' dashboard.slug %}" data-schema-url="{% url 'dashboards_api_dataset_schema' 'DATASET' %}">
+{% comment %}The wall screen's strip: what's on, the period, the time and how fresh the cards are. Hidden until body.dash-wall.{% endcomment %}
+<div class="dash-wall-bar" aria-label="Wall screen">
+    <span class="dash-wall-name">{{ dashboard.name }}</span>
+    {% if has_period_cells %}<span class="dash-wall-period">{{ period_label }}</span>{% endif %}
+    <span class="dash-spacer"></span>
+    <span class="dash-wall-updated" data-dash-updated>Updated just now</span>
+    <time class="dash-wall-clock" data-dash-clock></time>
+    {% if wall %}<a class="dash-wall-exit" href="{{ request.path }}{% querystring kiosk=None %}">Exit wall screen</a>{% else %}<button type="button" class="dash-wall-exit" data-dash-wall-exit>Exit full screen</button>{% endif %}
+</div>
+<div id="dash-page"{% if dashboard.refresh_seconds %} data-refresh-seconds="{{ dashboard.refresh_seconds }}"{% endif %} data-layout-url="{% url 'dashboards_layout' dashboard.slug %}" data-remove-url="{% url 'dashboards_cell_remove' dashboard.slug 'CELL' %}" data-add-url="{% url 'dashboards_api_board_cells' dashboard.slug %}" data-schema-url="{% url 'dashboards_api_dataset_schema' 'DATASET' %}">
     {% csrf_token %}
     {% comment %}Above the cards: only the period they're read over. The dashboard's other controls are in the page header (includes/dashboard_controls.html).{% endcomment %}
     {% if has_period_cells %}{# no card reads a period (widgets, notes): no period bar #}
@@ -83,7 +95,7 @@
             <div class="grid-stack-item-content">
                 <div class="dash-cell dash-cell--{{ cell.type }}{% if cell.linked %} dash-cell--linked{% endif %}" data-cell-id="{{ cell.id }}"{% include "dashboards/partials/cell_links.html" with url="" %}>
                     {% comment %}The card's menu: one #dash-card-menu for the page, opened at this button (dashboard.js). What it offers depends on the links this button carries.{% endcomment %}
-                    <button type="button" class="dash-cell-more" data-cell-menu="{{ cell.id }}" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for {{ cell.label }}"{% if cell.edit_url %} data-edit-url="{{ cell.edit_url }}"{% endif %}{% if cell.metric_url %} data-metric-url="{{ cell.metric_url }}"{% endif %}{% if cell.metric_edit_url %} data-metric-edit-url="{{ cell.metric_edit_url }}"{% endif %}{% if cell.copy_url %} data-copy-url="{{ cell.copy_url }}"{% if cell.metric_copyable %} data-metric-name="{{ cell.metric_name }}"{% endif %}{% endif %}{% if cell.linked %} data-saved-name="{{ cell.saved_name }}" data-saved-count="{{ cell.saved_count }}"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></button>
+                    <button type="button" class="dash-cell-more" data-cell-menu="{{ cell.id }}" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for {{ cell.label }}"{% if cell.edit_url %} data-edit-url="{{ cell.edit_url }}"{% endif %}{% if cell.metric_url %} data-metric-url="{{ cell.metric_url }}"{% endif %}{% if cell.metric_edit_url %} data-metric-edit-url="{{ cell.metric_edit_url }}"{% endif %}{% if cell.copy_url %} data-copy-url="{{ cell.copy_url }}"{% if cell.metric_copyable %} data-metric-name="{{ cell.metric_name }}"{% endif %}{% endif %}{% if cell.linked %} data-saved-name="{{ cell.saved_name }}" data-saved-count="{{ cell.saved_count }}"{% endif %}{% if cell.export_url %} data-export-url="{{ cell.export_url }}"{% endif %}{% if cell.rows_export_url %} data-rows-export-url="{{ cell.rows_export_url }}"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></button>
                     {% comment %}A saved card other dashboards show too, marked for whoever can change it here: an edit reaches all of them. Its menu can make this one a unique copy.{% endcomment %}
                     {% if cell.linked %}<span class="dash-cell-linked" title="A saved card, “{{ cell.saved_name }}”, shown on {{ cell.saved_count }} dashboards. Editing it changes all of them. Its ⋯ menu can make this one a unique copy."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.9 12a3.1 3.1 0 0 1 3.1-3.1h4V7H7a5 5 0 0 0 0 10h4v-1.9H7A3.1 3.1 0 0 1 3.9 12zM8 13h8v-2H8v2zm9-6h-4v1.9h4a3.1 3.1 0 0 1 0 6.2h-4V17h4a5 5 0 0 0 0-10z"/></svg>{{ cell.saved_count }}<span class="sr-only"> dashboards show this saved card</span></span>{% endif %}
                     {% if can_edit %}<div class="dash-cell-tools"><button type="button" data-remove="{{ cell.id }}" aria-label="Remove this {{ cell.type_label }} card">Remove</button></div>{% endif %}
@@ -117,6 +129,8 @@
     <a role="menuitem" data-card-action="metric" href="#">Open the metric</a>
     {% if can_edit %}<a role="menuitem" data-card-action="metric-edit" href="#">Edit the metric</a>{% endif %}
     <button type="button" role="menuitem" data-card-action="refresh">Refresh this card</button>
+    <a role="menuitem" data-card-action="export" href="#" download>Download data (CSV)</a>
+    <a role="menuitem" data-card-action="export-rows" href="#" download>Download rows (CSV)</a>
     {% if can_edit %}
     <button type="button" role="menuitem" class="dash-menu-danger" data-card-action="remove">Remove from dashboard</button>
     {% comment %}One question at a time, in place of the entries: what the action does, an option where it has one, and the way back.{% endcomment %}

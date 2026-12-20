@@ -129,7 +129,7 @@
     function fitWidth(table, th) {
         var index = Array.prototype.indexOf.call(th.parentNode.children, th);
         var widest = 0;
-        var label = th.querySelector('.th-sort span') || th;
+        var label = th.querySelector('.th-label') || th.querySelector('.th-sort span') || th;
         widest = Math.max(widest, measureText(label) + 40); // header padding + sort glyph
         var rows = table.tBodies.length ? table.tBodies[0].rows : [];
         Array.prototype.forEach.call(rows, function (row) {
@@ -355,8 +355,23 @@
         }
     }
 
+    // A header label cut short by a narrow column (.th-label, ellipsis) shows
+    // its full text on hover; one that fits carries no title.
+    function armLabel(label) {
+        if (label.scrollWidth > label.clientWidth) {
+            label.setAttribute('title', label.textContent.trim());
+        } else {
+            label.removeAttribute('title');
+        }
+    }
+
     function bindTitles(table) {
         table.addEventListener('mouseover', function (event) {
+            var label = event.target.closest && event.target.closest('.th-label');
+            if (label && table.contains(label)) {
+                armLabel(label);
+                return;
+            }
             var td = event.target.closest('td');
             if (td && td.parentNode && table.contains(td) && !td.classList.contains('cell-wrap')
                 && (td.hasAttribute('title') || td.hasAttribute('data-title'))) {

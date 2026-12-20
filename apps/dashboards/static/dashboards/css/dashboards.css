@@ -2047,6 +2047,8 @@ a.pl-step:visited {
 .pl-player.is-fullscreen { padding: 1rem 1.25rem; overflow: auto; background: var(--body-bg); }
 .pl-player.is-fullscreen .pl-bar,
 body.pl-kiosk .pl-bar { top: 0; }
+body.pl-kiosk .main-container { padding-top: 0; }   /* the room kept for the top bar it doesn't have */
+body.pl-kiosk .cookie-banner { display: none; }
 body.pl-kiosk .main-content { margin-left: 0; padding-top: 0; }
 body.pl-kiosk .content-wrapper { max-width: none; padding: 1rem 1.25rem; }
 .pl-kiosk-exit { margin: 0; text-align: right; font-size: 0.76rem; }
@@ -3350,3 +3352,189 @@ a.cc-name::after { content: ""; position: absolute; inset: 0; }
 /* {% card %}: one saved card on its own, outside a dashboard's grid. */
 .dash-embed-card { display: flex; flex-direction: column; }
 .dash-embed-card > .dash-cell-body { flex: 1; }
+
+/* A card's own link to a page (options.more), at its foot, right-aligned:
+   boards.render_cell draws it after the card, in any design. */
+.dash-cell-body > .dash-more,
+.dash-cell-body > .dash-more:link,
+.dash-cell-body > .dash-more:visited {
+    flex: none;
+    align-self: flex-end;
+    margin-top: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.3rem 0.9rem 0.6rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--link-color);
+    text-decoration: none;
+}
+.dash-cell-body > .dash-more:hover { color: var(--link-hover); text-decoration: underline; }
+.dash-cell-body > .dash-more svg { width: 0.9rem; height: 0.9rem; fill: currentColor; transition: transform 0.15s ease; }
+.dash-cell-body > .dash-more:hover svg { transform: translateX(2px); }
+@media (prefers-reduced-motion: reduce) { .dash-cell-body > .dash-more svg { transition: none; } }
+
+/* ── the dashboard page's header controls (includes/dashboard_controls.html) ──
+   One row: how fresh the cards are, then Edit layout and a ⋯ menu holding
+   what comes up less often. The menu is a <details>; it drops below its
+   button, right-aligned with it, and borrows the card menu's look (.dash-menu). */
+.dash-actions { gap: 0.4rem; }
+.dash-fresh-auto { margin-left: -0.3rem; }
+.dash-icon-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 1.75rem; height: 1.75rem; padding: 0; border: 0; border-radius: 6px;
+    background: none; color: var(--body-quiet-color); cursor: pointer;
+}
+.dash-icon-btn svg { width: 1.05rem; height: 1.05rem; fill: currentColor; }
+.dash-icon-btn:hover { color: var(--primary); background: color-mix(in srgb, var(--body-fg) 8%, transparent); }
+.dash-icon-btn:focus-visible { outline: 2px solid var(--input-focus-border); outline-offset: 1px; }
+.dash-more-menu { position: relative; }
+.dash-more-menu > summary { list-style: none; cursor: pointer; }
+.dash-more-menu > summary::-webkit-details-marker { display: none; }
+.dash-more-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 2.25rem; }
+.dash-more-toggle svg { width: 1.1rem; height: 1.1rem; fill: currentColor; }
+.dash-more-menu[open] > .dash-more-toggle { color: var(--primary); border-color: var(--primary); }
+.dash-header-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 12rem;
+    display: flex;
+    flex-direction: column;
+}
+.dash-header-menu > a,
+.dash-header-menu > a:link,
+.dash-header-menu > a:visited,
+.dash-header-menu > button,
+.dash-header-menu > .dash-archive-form > button {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.45rem 0.65rem;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--body-fg);
+    font: inherit;
+    font-size: 0.86rem;
+    text-align: left;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.dash-header-menu > a:hover,
+.dash-header-menu > a:focus-visible,
+.dash-header-menu > button:hover,
+.dash-header-menu > button:focus-visible,
+.dash-header-menu > .dash-archive-form > button:hover,
+.dash-header-menu > .dash-archive-form > button:focus-visible { background: color-mix(in srgb, var(--body-fg) 8%, var(--card-bg)); outline: none; }
+.dash-header-menu > hr { margin: 0.3rem 0.2rem; border: 0; border-top: 1px solid var(--card-border); }
+.dash-header-menu > hr:first-child, .dash-header-menu > hr + hr { display: none; }
+.dash-header-menu > .dash-archive-form { display: block; }
+@media (max-width: 640px) { .dash-header-menu { right: auto; left: 0; } }
+
+/* ── the wall screen (body.dash-wall: ?kiosk=1, or Full screen) ──────────
+   The dashboard alone: no site menus, header, period bar or card menus; a
+   slim strip on top; the cards fill the screen (dashboard.js sizes the
+   grid's rows to it). */
+.dash-wall-bar { display: none; }
+body.dash-wall .topbar,
+body.dash-wall .sidebar,
+body.dash-wall .site-footer,
+body.dash-wall .page-header-bleed,
+body.dash-wall .dash-toolbar,
+body.dash-wall .dash-cell-more,
+body.dash-wall .dash-cell-linked,
+body.dash-wall .cookie-banner,
+body.dash-wall .skip-link { display: none !important; }
+body.dash-wall .main-container { padding-top: 0; }   /* the room kept for the top bar */
+body.dash-wall .main-content { margin-left: 0; padding-top: 0; }
+body.dash-wall .content-wrapper { max-width: none; padding: 0.6rem 0.9rem 0.75rem; }
+body.dash-wall { background: var(--body-bg); }
+body.dash-wall .dash-wall-bar {
+    display: flex;
+    align-items: baseline;
+    gap: 0.9rem;
+    padding: 0.15rem 0.35rem 0.6rem;
+}
+.dash-wall-bar .dash-spacer { flex: 1; }
+.dash-wall-name { font-size: 1.15rem; font-weight: 650; color: var(--body-fg); }
+.dash-wall-period { font-size: 0.9rem; color: var(--body-quiet-color); }
+.dash-wall-updated { font-size: 0.82rem; color: var(--text-muted); }
+.dash-wall-clock {
+    font-size: 1.15rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--body-fg);
+}
+/* Exit: quiet until someone reaches for it (the strip is read from across a room) */
+.dash-wall-exit,
+a.dash-wall-exit:link,
+a.dash-wall-exit:visited {
+    padding: 0.2rem 0.6rem;
+    border: 1px solid var(--card-border);
+    border-radius: 6px;
+    background: none;
+    color: var(--body-quiet-color);
+    font: inherit;
+    font-size: 0.78rem;
+    text-decoration: none;
+    cursor: pointer;
+    opacity: 0.55;
+    transition: opacity 0.15s ease;
+}
+.dash-wall-exit:hover,
+.dash-wall-exit:focus-visible { opacity: 1; color: var(--body-fg); border-color: var(--body-quiet-color); }
+/* the pointer hides after a few still seconds, and comes back when it moves */
+body.dash-wall.is-idle,
+body.dash-wall.is-idle * { cursor: none !important; }
+body.dash-wall.is-idle .dash-wall-exit { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .dash-wall-exit { transition: none; } }
+
+/* the player's pace: seconds per dashboard for this session (playlist_player.html),
+   a pill the height of the bar's round buttons, beside Full screen */
+.pl-pace {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: 2.1rem;
+    margin-left: auto;
+    border: 1px solid var(--card-border);
+    border-radius: 999px;
+    color: var(--body-quiet-color);
+}
+.pl-pace:hover, .pl-pace:focus-within { border-color: var(--primary); color: var(--primary); }
+/* the playlist's own times: quiet; a pace of this tab's own: the accent, so it's plain it isn't the usual */
+.pl-pace:not(.is-changed) select { color: var(--body-quiet-color); }
+.pl-pace.is-changed { border-color: var(--primary); color: var(--primary); background: var(--accent-band-bg); }
+.pl-pace.is-changed select { color: var(--primary); font-weight: 650; }
+.pl-pace svg { position: absolute; left: 0.6rem; width: 1rem; height: 1rem; fill: currentColor; pointer-events: none; }
+.pl-pace select {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 100%;
+    min-height: 0;
+    padding: 0 1.6rem 0 2rem;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--body-fg);
+    font: inherit;
+    font-size: 0.82rem;
+    font-feature-settings: "tnum";
+    cursor: pointer;
+}
+.pl-pace::after {
+    content: "";
+    position: absolute;
+    right: 0.7rem;
+    width: 0.35rem;
+    height: 0.35rem;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-25%) rotate(45deg);
+    pointer-events: none;
+}
+.pl-pace select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.pl-pace select option { color: var(--body-fg); background: var(--card-bg); }
