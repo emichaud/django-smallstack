@@ -72,6 +72,11 @@ class DatasetDef:
     # builder offers unit-appropriate formats. Undeclared columns fall back to
     # a name heuristic (``*_seconds`` → seconds, ``*_minutes`` → minutes).
     units: Optional[dict] = None
+    # Number columns that are categories, not quantities (a pod, store or
+    # floor number, a fiscal year): their schema ``role`` is ``"dimension"``,
+    # so builders offer them to group by, while their type stays a number and
+    # number filters (``pod__gte``) still apply.
+    dimensions: Optional[list] = None
     # A gate beyond ``access`` on every dataset surface (browse, REST, MCP,
     # metrics, dashboards, reports, calendars): a permission, a list of them
     # (all needed) or ``callable(request) -> bool``. A dataset doesn't go
@@ -144,6 +149,7 @@ def dataset(
     link: Any = None,
     access: str = "staff",
     units: Optional[dict] = None,
+    dimensions: Optional[list] = None,
     required_permission: PermissionGate | None = None,
     wider_than_view: bool = False,
     per_user: Optional[bool] = None,
@@ -191,6 +197,12 @@ def dataset(
     ``units=`` names a column's semantic unit (``"seconds"``, ``"minutes"``,
     ``"currency"``, ``"percent"``, …), shown as the schema column's ``unit``.
 
+    ``dimensions=`` lists number columns that are categories rather than
+    quantities (``dimensions=["pod", "fiscal_year"]``): builders group by them
+    and don't offer them as a measure, and their type stays a number, so
+    number filters apply. Don't declare such a column ``"string"`` to get the
+    same (``datasets.W003``).
+
     ``required_permission=`` gates every dataset surface on a permission, a
     list of them, or ``callable(request) -> bool`` (the request may carry only
     ``.user``). Declare it when the model's CRUDView declares one: a dataset
@@ -229,6 +241,7 @@ def dataset(
                 link=link,
                 access=access,
                 units=units,
+                dimensions=list(dimensions) if dimensions else None,
                 required_permission=required_permission,
                 wider_than_view=wider_than_view,
                 per_user=per_user,

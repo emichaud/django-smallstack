@@ -456,6 +456,13 @@ class Dataset:
             return resolved
         return [(f.name, _model_field_type(model, f.name)) for f in model._meta.fields if not f.primary_key]
 
+    def role(self, name: str, typ: str) -> str:
+        """``"measure"`` for a number column, unless ``dimensions=`` names it;
+        else ``"dimension"``."""
+        if typ in _MEASURE_TYPES and name not in (self.dfn.dimensions or ()):
+            return "measure"
+        return "dimension"
+
     def free_text_columns(self) -> set[str]:
         """Filterable text columns holding free text: the declared
         ``free_text=`` ones, and every model ``TextField``. Each is a text box
@@ -807,7 +814,7 @@ class Dataset:
                 "name": name,
                 "label": _label_for(model, name),
                 "type": typ,
-                "role": "measure" if typ in _MEASURE_TYPES else "dimension",
+                "role": self.role(name, typ),
                 # Declared wins; else a guess from the name; else None.
                 "unit": units.get(name) or _infer_unit(name),
             }
@@ -2021,7 +2028,7 @@ class _ConfigAdapter:
         self._ds = ds
         self.model = ds.model
         self.ordering_fields = ds.column_names()
-        self.api_aggregate_fields = [name for name, typ in ds.columns() if typ in _MEASURE_TYPES]
+        self.api_aggregate_fields = [name for name, typ in ds.columns() if ds.role(name, typ) == "measure"]
 
     def _resolve_filter_fields(self) -> list[str]:
         return self._ds.filter_field_names()
