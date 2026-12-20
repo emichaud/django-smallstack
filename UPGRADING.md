@@ -8,6 +8,37 @@ listed, no downstream migration is required.
 
 ---
 
+## v0.38.0 — help on dashboards and cards, widget rows for Download data
+
+The CHANGELOG's *Upgrading from 0.37.0* says the same in brief. No settings or `INSTALLED_APPS`
+changes.
+
+**A migration.**
+- *Migration:* `make migrate` runs `smallstack_dashboards 0016`, which adds `Dashboard.about` (the
+  dashboard's *Help*, blank by default). Nothing else changes until someone fills it in.
+
+**`DashboardWidget.get_rows`.**
+- *Who is affected:* a widget of your own (`DashboardWidget` subclass) that already defines a method
+  named `get_rows` for its own purposes.
+- A widget that overrides `get_rows` now offers *Download data* on its dashboard card and its rows
+  in `dashboard_snapshot`; SmallStack calls it like `get_data` and expects a list of dicts, one per
+  row, its keys the column headings. Anything else is reported as the widget failing.
+- *Migration:* rename your method, or have it return rows in that shape.
+
+**A card's `about`.**
+- *Who is affected:* a dashboard layout (or saved card placement) that stored an `about` key for
+  something else.
+- `about` is now the card's help text, shown behind an ⓘ: text up to 1000 characters, checked on
+  save. A layout with another value there is refused until it's text or removed.
+
+**CRUD table tooltips.**
+- *Who is affected:* tests or tooling that read a CRUD table cell's `title`.
+- When a column's `field_transforms` entry returns plain text, the cell's `title` is that text
+  instead of the stored value (a report's periods read "Last month", not `["pmtd"]`). A transform
+  that returns HTML keeps the stored value as before.
+
+---
+
 ## v0.37.0 — card downloads and links, a quieter dashboard header, the wallboard
 
 The CHANGELOG's *Upgrading from 0.36.2* says the same in brief. No settings, migrations or

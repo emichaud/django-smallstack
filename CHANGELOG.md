@@ -9,6 +9,14 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-20
+
+### Upgrading from 0.37.0
+- **`make migrate`**: `smallstack_dashboards 0016` adds the dashboard's *Help* field (`Dashboard.about`, blank by default).
+- **A widget of your own that already has a method named `get_rows`** is now called for its card's *Download data* and the dashboard snapshot, which expect a list of dicts (one per row). Rename it, or make it return that.
+- **`about` on a card is now its help text**, checked on save (text, up to 1000 characters). A layout that stored an `about` key for another purpose is refused until it's text.
+- **A CRUD table cell whose `field_transforms` entry returns plain text** now uses that text as its hover tooltip, not the stored value. A transform returning HTML keeps the old tooltip.
+
 ### Added
 - **Help on a dashboard and its cards, shown only when there is some.** A dashboard's new *Help* (Settings, `Dashboard.about`; REST/MCP `about`) sits behind an ⓘ beside its title. A card's ⓘ, beside its menu, shows its own *About this card* (the Edit card dialog; the cell's `about`, a placement key like `title`), else its saved card's description, else its metric's. The text shows on hover or keyboard focus; no text, no ⓘ; a card its viewer can't read shows none. Embedded dashboards show the card ⓘ too. `make migrate` adds the field (`smallstack_dashboards 0016`).
 - **An app's info card can download its rows.** A widget renders its own markup, so its card on a dashboard had no table behind it and no *Download data*. A widget can now supply its rows with `DashboardWidget.get_rows()` (one dict per row, its keys the headings, told the viewer like `get_data`); its card then offers *Download data (CSV)*, and `dashboard_snapshot` carries the widget's `headline`, `detail`, `status` and rows. Widgets without it are unchanged. Card types can say when their download applies with `ComponentType.downloadable(cell, user)`. Reported from a downstream project's leaderboard widgets.
@@ -4075,7 +4083,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/emichaud/django-smallstack/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/emichaud/django-smallstack/compare/v0.36.2...v0.37.0
 [0.36.2]: https://github.com/emichaud/django-smallstack/compare/v0.36.1...v0.36.2
 [0.36.1]: https://github.com/emichaud/django-smallstack/compare/v0.36.0...v0.36.1
