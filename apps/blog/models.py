@@ -499,6 +499,8 @@ class Subscriber(models.Model):
     is_suppressed = models.BooleanField(default=False, db_index=True)
     suppressed_at = models.DateTimeField(null=True, blank=True)
     suppression_reason = models.CharField(max_length=200, blank=True)
+    # Kept by the sender as issues go out, not an edit (row_versions.py).
+    row_version_ignore = ("bounce_count", "consecutive_failures", "last_failure_at")
     bounce_count = models.PositiveIntegerField(default=0)
     # Counted across issues and reset on any success, so one transient SMTP
     # hiccup can't permanently suppress a good address.

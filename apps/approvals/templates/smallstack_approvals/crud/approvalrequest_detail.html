@@ -52,6 +52,12 @@ Theme-variable-only — palette-correct across all 10 combos.
         </div>
     </header>
 
+    {% if object.target_change_message %}
+    <div class="apr-band apr-band--changed" role="status">
+        <strong>Changed since it was filed.</strong> {{ object.target_change_message }} Approving now marks it stale; rejecting still works.
+    </div>
+    {% endif %}
+
     {# ── Decision panel (pending + eligible) or outcome band ── #}
     {% if object.is_pending and may_decide %}
     <div class="card apr-decide-card">

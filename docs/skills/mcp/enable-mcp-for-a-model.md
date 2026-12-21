@@ -109,6 +109,16 @@ mcp_plural   = "tickets"
 
 Without overrides, existing CRUDViews keep their pre-P23 names — the change is purely opt-in.
 
+## Edits that don't overwrite each other
+
+`get_<singular>`, `create_<singular>` and `update_<singular>` return the row's
+`row_version` (a hash of the row as stored). Pass it back as `if_version` to
+`update_<singular>` or `delete_<singular>` and the change is made only if nobody
+saved the row since; otherwise nothing is saved and the tool refuses with
+`conflict` (the message names the current version: read it again and re-apply).
+Without `if_version` a write works as before. Same check as REST's
+`ETag`/`If-Match`; see `apps/smallstack/row_versions.py`.
+
 ## Tenancy
 
 The factory calls `view_cls.get_list_queryset(qs, request)` with `request.user` set to the token's user. If your CRUDView already scopes by `request.user`, MCP inherits it. The same applies to `can_update(obj, request)` and `can_delete(obj, request)` for row-level perms.

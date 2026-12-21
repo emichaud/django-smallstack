@@ -17,7 +17,7 @@ you.
 > canonical AI pattern is built in: an agent calls the `request_approval` MCP
 > tool, then polls `get_approval` until a human decides.
 
-State machine: `pending → approved | rejected | canceled | expired`. Every
+State machine: `pending → approved | rejected | canceled | expired | stale`. Every
 transition is race-safe (conditional UPDATE, single winner), audited, and fires
 the same fan-out.
 
@@ -43,7 +43,7 @@ def on_publish_decision(req):
     # rejected / expired / canceled: stays inactive — app-owned semantics
 ```
 
-> **The callback fires for `expired` and `canceled` too**, not just
+> **The callback fires for `expired`, `canceled` and `stale` too**, not just
 > approve/reject. If your kind arms something at request time, disarm it on
 > every non-approved status. `on_decision` also accepts a dotted path string
 > (`"apps.calendar.approvals.on_publish_decision"`) when import order is tricky.
@@ -359,6 +359,33 @@ ApprovalRequest.objects.actionable()  # pending minus overdue — what a human c
 queue's "Pending" stat card and `services.pending_for()` all use it, which is why
 the widget and the queue no longer disagree before a sweep runs.
 
+## 6½. A changed target makes an approval stale
+
+An approval is a decision about one state of its target. Filing records a
+fingerprint of the target (`target_fingerprint`, a SHA-256 of the stored row);
+when someone **approves**, the target is compared first. If it changed or was
+deleted since filing, the request becomes **`stale`** instead of approved:
+nothing is applied, the callback runs with `req.status == "stale"`, the reason
+is the request's `decision_note` ("… changed after this request was filed …
+File a new request"), and the approver gets `TargetChanged` (a `NotPending`:
+409 on REST, `conflict` over MCP, a message on the page). Stale is recorded with
+no actor, like expiry. **Rejecting** a changed target still rejects (it changes
+nothing). The request page and `{% approval_card %}` warn *before* anyone
+decides ("Changed since it was filed").
+
+What counts as a change, per kind (`fingerprint=` on `@approval_kind` /
+`ApprovalKind`):
+
+| `fingerprint=` | Compared |
+|---|---|
+| `None` (default) | every stored field except `auto_now`/`auto_now_add` timestamps, and on an account `last_login`/`password` (a sign-in rewrites both) |
+| `fn(target) -> data` | the JSON-able data it returns (`lambda doc: {"body": doc.body, "status": doc.status}`) — what your decision depends on |
+| `False` | nothing (the shipped `access.*` kinds: their `check_approve` reads the account live) |
+
+A fingerprint function that raises at decision time counts as a change (fails
+closed). Narrow it when the target carries bookkeeping that moves on its own (a
+counter, a last-seen time), or every request on it would go stale.
+
 ## Settings (`config/settings/smallstack.py`)
 
 | Setting | Default | Meaning |
@@ -404,6 +431,7 @@ apps/approvals/
   models.py         # ApprovalRequest (status machine, target pointer)
   permissions.py    # can_view / viewable_requests / can_decide / can_cancel
   services.py       # request_approval, decide/approve/reject/cancel, mark_expired
+  fingerprint.py    # the target fingerprint, and when an approval goes stale
   signals.py        # approval_requested / approval_decided (on-commit)
   receivers.py      # signal → in-app notification + email task
   views.py          # ApprovalRequestCRUDView + decide/cancel POSTs

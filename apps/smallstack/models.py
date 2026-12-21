@@ -92,6 +92,10 @@ class APIToken(models.Model):
     token_type = models.CharField(max_length=10, choices=TOKEN_TYPE_CHOICES, default="manual")
     access_level = models.CharField(max_length=10, choices=ACCESS_LEVEL_CHOICES, default="staff", blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Rewritten by every request the token makes: not a change to the token
+    # (row_versions.py), or it could never be edited while in use.
+    row_version_ignore = ("last_used_at", "request_count")
+
     last_used_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)

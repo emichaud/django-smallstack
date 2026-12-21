@@ -28,6 +28,7 @@
     <div class="card-body">
         <form method="POST" action="{{ request.path }}" id="ep-form" class="ep-form" data-mode="{{ form.mode.value|default:'smallstack' }}">
             {% csrf_token %}
+            {% if row_version %}<input type="hidden" name="{{ row_version_input }}" value="{{ row_version }}">{% endif %}
             {% if form.non_field_errors %}<div class="ff-err" style="margin-bottom:16px;">{{ form.non_field_errors }}</div>{% endif %}
 
             {% if not object %}

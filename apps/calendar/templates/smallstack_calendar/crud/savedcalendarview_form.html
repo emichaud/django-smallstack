@@ -33,6 +33,7 @@
 <div class="cal-formpage cal-formpage--wide">
     <form method="post" class="cal-form">
         {% csrf_token %}
+        {% if row_version %}<input type="hidden" name="{{ row_version_input }}" value="{{ row_version }}">{% endif %}
         {% for error in form.non_field_errors %}<p class="cal-error" role="alert">{{ error }}</p>{% endfor %}
 
         <section class="cal-group">

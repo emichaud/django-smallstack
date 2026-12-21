@@ -211,6 +211,9 @@ MEMBERSHIP_KIND = ApprovalKind(
     # always see their own.
     view_permission=READ_ACCESS,
     check_approve=_check_approve,
+    # check_approve reads the account and group live, so edits to the account
+    # since filing (a new email, a rename) needn't make the request stale.
+    fingerprint=False,
     default_expires_in=timedelta(days=3),
     # Only access_request_membership files this kind: the generic REST/MCP
     # filing routes would let a caller pick a target and a card text that
@@ -286,6 +289,7 @@ REVIEW_REMOVE_KIND = ApprovalKind(
     # Reading it is reading access; deciding it needs change_user.
     view_permission=("accounts.view_user", CHANGE_MEMBERSHIP),
     check_approve=_check_review_remove,
+    fingerprint=False,  # _check_review_remove reads the account live
     default_expires_in=timedelta(days=14),
     remote_filing=False,
 )

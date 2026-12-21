@@ -178,11 +178,41 @@ kamal accessory exec db "pg_dump -U postgres smallstack" > backup.sql
 Managed services handle this automatically (point-in-time recovery, scheduled
 snapshots) — prefer them over rolling your own.
 
+### Check the migrations before they run: `migration_doctor`
+
+A migration that is instant on SQLite can lock a busy Postgres table for
+minutes, and a deploy that migrates while the previous release still serves
+(Kamal boots the new container beside the old one) breaks that release if the
+schema moves under it. Run this before deploying, from any database (CI, a
+SQLite laptop):
+
+```bash
+uv run python manage.py migration_doctor --postgres            # what the next migrate runs
+uv run python manage.py migration_doctor --postgres --strict   # CI: exit 1 on warnings too
+```
+
+| Finding | Why | The safe way |
+|---|---|---|
+| `AddIndex`, an indexed or `unique` `AddField`, a ForeignKey column | builds an index while writes wait | `AddIndexConcurrently` (`django.contrib.postgres.operations`) in a migration with `atomic = False` |
+| `AddConstraint` (check) | scans every row while writes wait | `AddConstraintNotValid`, then `ValidateConstraint` in a later migration |
+| `AddConstraint` (unique) | builds its index, and fails on duplicates | `CREATE UNIQUE INDEX CONCURRENTLY`, then attach it |
+| `AlterField` to NOT NULL, a type change, a shrinking `max_length` | scans or rewrites the table | backfill first; add a new column and switch over |
+| `RemoveField`, `DeleteModel`, a rename | the release still serving uses the old name | two releases: stop using it (`SeparateDatabaseAndState`), then drop it |
+| NOT NULL `AddField` with only a one-off default | the release still serving inserts rows without it | `db_default=`, or nullable now and required later |
+| unique `AddField` with a callable default (`uuid4`) | every existing row gets the same value: **error** | nullable, fill per row in `RunPython`, then unique |
+
+Locks are warnings on Postgres (`--postgres`, or a Postgres `DATABASES`) and
+info elsewhere; release-still-serving findings are warnings everywhere; nothing
+is reported for a table the same deploy creates. After reviewing a migration,
+put `# migration_doctor: reviewed` in it and its findings drop to info (a small
+table, a maintenance window). `--all <app>` reviews an app's whole history.
+
 ## Checklist
 
 - [ ] `uv sync --extra postgres` in the image build
 - [ ] `DATABASE_URL` set; `CONN_MAX_AGE`/`CONN_HEALTH_CHECKS` configured
 - [ ] deploy runs `migrate`; first switch also runs `rebuild_search_index --all`
+- [ ] CI (or you, before deploying) runs `migration_doctor --postgres --strict`
 - [ ] `search_doctor` shows `postgresql-fts`
 - [ ] backups via `pg_dump`/managed service (NOT `make backup`)
 - [ ] persistent volume for self-hosted `db` accessory

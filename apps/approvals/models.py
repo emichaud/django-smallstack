@@ -1,6 +1,6 @@
 """The ApprovalRequest model — one row per human decision needed.
 
-State machine: pending → approved | rejected | canceled | expired. All
+State machine: pending → approved | rejected | canceled | expired | stale. All
 transitions go through ``services`` (race-safe conditional UPDATEs); nothing
 else writes ``status`` / ``decided_*`` — the CRUD form and REST field lists
 exclude them by design.
@@ -91,6 +91,9 @@ class ApprovalRequest(models.Model):
         REJECTED = "rejected", "Rejected"
         CANCELED = "canceled", "Canceled"
         EXPIRED = "expired", "Expired"
+        # Approved after its target changed (or was deleted): nothing was
+        # applied, because the state that was reviewed is gone (fingerprint.py).
+        STALE = "stale", "Stale"
 
     # Registry key, e.g. "calendar.publish". Unregistered kinds are tolerated
     # (default card, no callback) so rows outlive code churn.
@@ -105,6 +108,9 @@ class ApprovalRequest(models.Model):
     )
     target_object_id = models.CharField(max_length=64, blank=True, default="")
     target_repr = models.CharField(max_length=200, blank=True, default="")
+    # SHA-256 of the target as filed (fingerprint.py); "" when there was no
+    # target or its kind opted out. An approval checks it first.
+    target_fingerprint = models.CharField(max_length=64, blank=True, default="")
 
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -222,6 +228,25 @@ class ApprovalRequest(models.Model):
         if ct is None or not self.target_object_id:
             return None
         return f"{ct.app_label}.{ct.model}:{self.target_object_id}"
+
+    @property
+    def target_change(self) -> str:
+        """Empty while the target is as it was filed; "changed" or "deleted"
+        once it isn't, and approving would make this request stale."""
+        if not self.is_pending:
+            return ""
+        from .fingerprint import target_change
+
+        return target_change(self)
+
+    @property
+    def target_change_message(self) -> str:
+        change = self.target_change
+        if not change:
+            return ""
+        from .fingerprint import change_message
+
+        return change_message(self, change)
 
     @property
     def assignee_usernames(self) -> list[str]:

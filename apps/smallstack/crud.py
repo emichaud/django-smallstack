@@ -1153,6 +1153,10 @@ class _CRUDCreateBase(_CRUDFormDisplayMixin, _CRUDContextMixin, CreateView):
         return self.crud_config._reverse(f"{self.crud_config._get_url_base()}-list")
 
 
+#: The edit form's hidden input carrying the row version it was opened at.
+ROW_VERSION_INPUT = "_row_version"
+
+
 class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDContextMixin, UpdateView):
     _form_action = "edit"
     _model_permission = "change"
@@ -1174,9 +1178,46 @@ class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDCo
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        # The version this page was opened at, posted back as _row_version so a
+        # save doesn't overwrite a change made meanwhile (row_versions.py). A
+        # re-shown form keeps the version first read, not the one now stored.
+        from . import row_versions
+
+        posted = self.request.POST.get(ROW_VERSION_INPUT, "") if self.request.method == "POST" else ""
+        context["row_version"] = posted or row_versions.version_of(self.object)
+        context["row_version_input"] = ROW_VERSION_INPUT
         return self._inject_display_context(context, obj=self.object)
 
     def form_valid(self, form):
+        from django.db import transaction
+        from django.utils.html import format_html
+
+        from . import row_versions
+
+        expected = self.request.POST.get(ROW_VERSION_INPUT) or None
+        if expected is None:  # a template of its own without the hidden input
+            return self._save(form)
+        with transaction.atomic():
+            try:
+                row_versions.check(self.object, expected)
+            except row_versions.VersionMismatch as exc:
+                if exc.current:
+                    message = "Someone saved this since you opened it, so your changes weren't saved."
+                else:
+                    message = "This was deleted since you opened it, so your changes weren't saved."
+                form.add_error(
+                    None,
+                    format_html(
+                        '{} <a href="{}">Reload this page</a> to see it as it is now '
+                        "(copy anything you typed first).",
+                        message,
+                        self.request.path,
+                    ),
+                )
+                return self.form_invalid(form)
+            return self._save(form)
+
+    def _save(self, form):
         from django.core.exceptions import ValidationError
         from django.utils.html import format_html
 

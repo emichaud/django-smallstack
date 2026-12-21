@@ -43,6 +43,7 @@ Two tables: a **task → tool map** (the most common lookups) and a **tool → d
 | see **what MCP tools Claude sees** | `uv run python manage.py mcp_doctor --explain` |
 | smoke-test MCP against a running server | `make mcp-test` (= `manage.py mcp_smoke`) |
 | check that **webhooks are healthy** | `uv run python manage.py webhook_doctor` (or `sc doctor webhook`) |
+| check **migrations are safe to deploy** (table locks on Postgres, breaks to the release still serving) | `uv run python manage.py migration_doctor [--postgres] [--strict]` (or `sc doctor migrations`); `--all <app>` reviews history — see [`postgres/production.md`](postgres/production.md) |
 | **report on webhook deliveries / get status** | `sc webhook status` · `sc webhook list` · `sc webhook deliveries [--status dead]` |
 | **who can do what, and why** (an account, a permission, the findings) | `sc access explain <user>` · `sc access check <user> <app.codename>` · `sc access findings` (or `manage.py access_report`, exit 1/2 on warning/danger) |
 | **open or read an access review** (attestation) | `sc access review open --from … --to … [--scope all]` · `sc access review list` · `sc access review show <id> --json\|--csv` (deciding and signing are on the page only) |

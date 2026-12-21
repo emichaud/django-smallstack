@@ -1,0 +1,155 @@
+"""``migration_doctor``: what in a deploy's migrations locks a Postgres table or
+breaks the release still serving (apps/smallstack/migration_checks.py)."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from io import StringIO
+
+import pytest
+from django.core.management import CommandError, call_command
+from django.db import migrations, models
+from django.db.migrations.state import ProjectState
+
+from apps.smallstack.migration_checks import ERROR, INFO, WARNING, _Inspector, check_migrations
+
+pytestmark = pytest.mark.django_db
+
+
+def _state() -> ProjectState:
+    """A state with one existing table, shop.Order."""
+    state = ProjectState()
+    migrations.CreateModel(
+        "Order",
+        [
+            ("id", models.AutoField(primary_key=True)),
+            ("note", models.CharField(max_length=200, null=True)),
+            ("code", models.CharField(max_length=40)),
+        ],
+    ).state_forwards("shop", state)
+    return state
+
+
+def _findings(*operations, postgres=True, fresh=None):
+    state = _state()
+    inspector = _Inspector("shop", migrations.Migration("0002_change", "shop"), postgres=postgres, fresh=fresh or set())
+    for op in operations:
+        inspector.inspect(op, state)
+        op.state_forwards("shop", state)
+    return [(f.severity, f.message) for f in inspector.findings]
+
+
+def _severities(*operations, **kwargs):
+    return [s for s, _ in _findings(*operations, **kwargs)]
+
+
+def test_a_plain_nullable_column_is_fine():
+    assert _findings(migrations.AddField("order", "extra", models.TextField(null=True))) == []
+
+
+def test_a_column_with_a_lasting_default_is_fine():
+    assert _findings(migrations.AddField("order", "count", models.IntegerField(default=0))) == []
+    assert _findings(migrations.AddField("order", "flag", models.BooleanField(db_default=False))) == []
+
+
+def test_not_null_with_a_one_off_default_breaks_the_release_still_serving():
+    op = migrations.AddField("order", "label", models.CharField(max_length=9, default="x"), preserve_default=False)
+    [(severity, message)] = _findings(op)
+    assert severity == WARNING and "NOT NULL with no lasting default" in message
+
+
+def test_a_unique_column_with_a_callable_default_fails_outright():
+    op = migrations.AddField("order", "token", models.UUIDField(default=uuid.uuid4, unique=True))
+    assert ERROR in _severities(op)
+
+
+def test_an_index_locks_writes_on_postgres_and_is_only_info_elsewhere():
+    op = migrations.AddIndex("order", models.Index(fields=["code"], name="order_code"))
+    assert _severities(op) == [WARNING]
+    assert _severities(op, postgres=False) == [INFO]
+
+
+def test_building_it_concurrently_is_fine():
+    # django.contrib.postgres.operations' own needs psycopg; it's an AddIndex by another name.
+    class AddIndexConcurrently(migrations.AddIndex):
+        pass
+
+    assert _findings(AddIndexConcurrently("order", models.Index(fields=["code"], name="order_code"))) == []
+
+
+def test_a_foreign_key_builds_an_index_and_checks_every_row():
+    op = migrations.AddField("order", "owner", models.ForeignKey("auth.User", models.CASCADE, null=True))
+    [(severity, message)] = _findings(op)
+    assert severity == WARNING and "foreign key check" in message
+
+
+def test_set_not_null_and_type_changes_are_reported():
+    assert WARNING in _severities(migrations.AlterField("order", "note", models.CharField(max_length=200)))
+    rewrite = _findings(migrations.AlterField("order", "code", models.CharField(max_length=20)))
+    assert any("max_length shrinks" in m for _, m in rewrite)
+    assert _findings(migrations.AlterField("order", "code", models.CharField(max_length=80))) == []  # growing is cheap
+
+
+def test_dropping_or_renaming_breaks_the_release_still_serving():
+    assert _severities(migrations.RemoveField("order", "code")) == [WARNING]
+    assert _severities(migrations.RenameField("order", "code", "sku")) == [WARNING]
+    assert _severities(migrations.RenameModel("Order", "Purchase")) == [WARNING]
+    assert _severities(migrations.DeleteModel("Order")) == [WARNING]
+
+
+def test_constraints():
+    unique = migrations.AddConstraint("order", models.UniqueConstraint(fields=["code"], name="order_code_uniq"))
+    check = migrations.AddConstraint("order", models.CheckConstraint(condition=models.Q(code__gt=""), name="code_set"))
+    assert "duplicate" in _findings(unique)[0][1] and "AddConstraintNotValid" in _findings_hint(check)
+
+
+def _findings_hint(op):
+    state = _state()
+    inspector = _Inspector("shop", migrations.Migration("0002_change", "shop"), postgres=True, fresh=set())
+    inspector.inspect(op, state)
+    return inspector.findings[0].hint
+
+
+def test_a_table_this_deploy_creates_is_left_alone():
+    fresh = {("shop", "order")}
+    op = migrations.AddIndex("order", models.Index(fields=["code"], name="order_code"))
+    assert _findings(op, migrations.RemoveField("order", "code"), fresh=fresh) == []
+
+
+def test_a_table_created_earlier_in_the_same_migration_is_new():
+    create = migrations.CreateModel(
+        "Line", [("id", models.AutoField(primary_key=True)), ("sku", models.CharField(max_length=9))]
+    )
+    index = migrations.AddIndex("line", models.Index(fields=["sku"], name="line_sku"))
+    assert _findings(create, index) == []
+
+
+def test_run_python_without_reverse_is_info():
+    assert _severities(migrations.RunPython(lambda apps, schema: None)) == [INFO]
+    assert _findings(migrations.RunPython(lambda a, s: None, migrations.RunPython.noop)) == []
+
+
+# -- over the real migrations --------------------------------------------------------
+
+
+def test_no_shipped_migration_fails_outright():
+    assert [f for f in check_migrations(include_applied=True, postgres=True) if f.severity == ERROR] == []
+
+
+def test_a_migrated_database_has_nothing_unapplied_to_report():
+    assert check_migrations() == []
+
+
+def test_the_command_reports_and_exits_by_severity():
+    out = StringIO()
+    call_command("migration_doctor", "--all", "--postgres", "--json", "smallstack_notifications", stdout=out)
+    data = json.loads(out.getvalue())
+    assert data["counts"].get("warning", 0) >= 1 and all(f["applied"] for f in data["findings"])
+    with pytest.raises(CommandError):
+        call_command(
+            "migration_doctor", "--all", "--postgres", "--strict", "smallstack_notifications", stdout=StringIO()
+        )
+    out = StringIO()
+    call_command("migration_doctor", stdout=out)
+    assert "No findings in the unapplied migrations." in out.getvalue()

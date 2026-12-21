@@ -9,6 +9,19 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Upgrading
+- **`make migrate`**: `smallstack_approvals 0004` adds `ApprovalRequest.target_fingerprint` (blank on existing requests, which are never made stale) and the `stale` status.
+- **A request can now end `stale`.** Code that lists every approval status (a `match`, a badge map, a dataset of your own) gains one: approved after its target changed, nothing applied. A kind's callback runs for it like `expired`; callbacks that act only on `approved` need nothing.
+- **A kind whose target changes on its own** (a counter, a last-seen time on the row) makes its requests go stale: give it `fingerprint=` (the data the decision depends on) or `fingerprint=False`.
+- **REST single-row answers carry an `ETag`, and MCP `get_`/`create_`/`update_` results a `row_version` key.** A test that compares a whole MCP result to a dict gains the key; `sc get` prints a `row_version` line.
+- **An edit-form template of your own** (`<app>/crud/<model>_form.html`) is unchanged and unchecked until it carries the version: add `{% if row_version %}<input type="hidden" name="{{ row_version_input }}" value="{{ row_version }}">{% endif %}` after `{% csrf_token %}`.
+- **A model with columns rewritten as it's used** (a hit counter, `last_used_at`) should list them in `row_version_ignore`, or saving its edit form while it's in use reports a conflict.
+
+### Added
+- **An approval applies only to what was reviewed.** Filing records a fingerprint of the request's target; approving after the target changed (or was deleted) makes the request **`stale`** instead: nothing is applied, the reason is its note, and the approver is told to have it filed again (409 on REST, `conflict` over MCP). Rejecting still works. The request page and `{% approval_card %}` warn before anyone decides. What counts as a change is per kind (`fingerprint=`: every stored field but timestamps by default, a function of the target, or `False`); the shipped access kinds, which re-check the account live, turn it off.
+- **Edits that don't overwrite each other, on every model.** A row's version (a hash of the row as stored, no field to add) is the REST detail's `ETag` and `row_version` in MCP and `sc get`. Send it back (`If-Match`, `if_version`, `sc set/rm --if-version`) and the write is made only if nobody saved the row since; otherwise nothing is saved (`412` / `conflict` / an error) and you re-read. The browser's edit form carries it too, so a person saving a page they opened before an agent's edit is told, not silently undone. Checked with the row locked in the write's transaction. Without a version, writes work as before. Bookkeeping columns are left out (`row_version_ignore` on API tokens, schedules, webhook endpoints, subscribers; an account's `last_login`). `apps/smallstack/row_versions.py`.
+- **`manage.py migration_doctor`: are this deploy's migrations safe to run?** It reads the migrations `migrate` would apply and reports what locks a busy Postgres table (index builds, constraint checks, `SET NOT NULL`, type rewrites) and what breaks the release still serving during a rolling deploy (dropped or renamed columns and tables, a NOT NULL column with no lasting default), with the safe way to write each, and an error for a unique column with a callable default. `--postgres` rates locks as Postgres will from any database, `--strict` fails CI on warnings, `--all <app>` reviews history, `# migration_doctor: reviewed` in a migration quiets it. Also `sc doctor migrations`.
+
 ## [0.38.2] - 2026-12-20
 
 ### Upgrading from 0.38.1

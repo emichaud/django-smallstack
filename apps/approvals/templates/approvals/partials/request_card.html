@@ -15,6 +15,7 @@ place. Plain POST forms (house decision-button style), theme tokens only.
     </div>
     {% if req.description %}<p class="approval-embed-desc">{{ req.description }}</p>{% endif %}
     {% approval_context req %}
+    {% if req.is_pending and req.target_change_message %}<p class="approval-embed-refusal" role="status">{{ req.target_change_message }} Approving now marks it stale.</p>{% endif %}
     {% if req.is_pending and can_decide %}
     <div class="approval-embed-actions">
         <form method="post" action="{% url 'approvals_decide' req.pk %}" style="margin: 0; display: flex; gap: 8px; flex-wrap: wrap; width: 100%;">

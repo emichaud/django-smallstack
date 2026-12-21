@@ -67,7 +67,7 @@ def register_approvals_tools() -> int:
     return len(_SPECS)
 
 
-Status = Literal["pending", "approved", "rejected", "canceled", "expired"]
+Status = Literal["pending", "approved", "rejected", "canceled", "expired", "stale"]
 
 
 class ApprovalPayload(TypedDict):
@@ -157,7 +157,7 @@ def _serialize(req: Any) -> ApprovalPayload:
         "decides it in the SmallStack console (or an app's own review page). "
         "Then poll get_approval, passing that value as 'id' — roughly every 30 "
         "seconds — until its 'status' is no longer 'pending'; the statuses are "
-        "pending / approved / rejected / canceled / expired, and only "
+        "pending / approved / rejected / canceled / expired / stale, and only "
         "'approved' means go ahead. The reply's "
         "'expires_at' is the loop's deadline; when it is null the request never "
         "expires on its own, so cap your own polling and stop. After approval, "

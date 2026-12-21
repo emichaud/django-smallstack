@@ -30,7 +30,7 @@ from typing import Any, Callable, Iterator
 logger = logging.getLogger(__name__)
 
 # on_decision receives the ApprovalRequest AFTER a terminal transition
-# (approved / rejected / canceled / expired) — it reads req.status.
+# (approved / rejected / canceled / expired / stale) — it reads req.status.
 DecisionCallback = Callable[[Any], None]
 # can_decide(user, req) -> bool. NARROWS the default policy only (ANDed) —
 # a hook can never widen past the self-approval / assignee / staff gates.
@@ -91,6 +91,11 @@ class ApprovalKind:
     # the callback would refuse anyway (the approver can't make this change), so
     # nobody reads "approved" for a change that never happened.
     check_approve: Callable[[Any, Any], str | None] | None = None
+    # What an approval of this kind depends on in its target: ``fn(target)``
+    # returning JSON-able data, or False for no check. None (the default)
+    # fingerprints every stored field but auto_now timestamps. If it differs
+    # when someone approves, the request goes ``stale`` instead (fingerprint.py).
+    fingerprint: Callable[[Any], Any] | bool | None = None
 
     def __post_init__(self) -> None:
         if not self.label:
@@ -134,6 +139,7 @@ def approval_kind(
     assignable: list[str] | Callable[[Any], bool] | None = None,
     remote_filing: bool = True,
     check_approve: Callable[[Any, Any], str | None] | None = None,
+    fingerprint: Callable[[Any], Any] | bool | None = None,
 ) -> Callable[[DecisionCallback], DecisionCallback]:
     """Decorator: the decorated function becomes the kind's on_decision
     callback. Returns the function unchanged (@scheduled idiom)."""
@@ -156,6 +162,7 @@ def approval_kind(
                 assignable=assignable,
                 remote_filing=remote_filing,
                 check_approve=check_approve,
+                fingerprint=fingerprint,
             )
         )
         return fn

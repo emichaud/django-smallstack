@@ -689,6 +689,33 @@ Success: 200 with serialized object
 
 PATCH merges incoming data with the existing object's values. PUT requires all fields.
 
+### Edits that don't overwrite each other (`ETag` / `If-Match`)
+
+Every single-row answer (detail `GET`, a create's `201`, an update's `200`)
+carries the row's version as its `ETag`: a hash of the row as stored, on every
+model, no field to add. Send it back in `If-Match` on `PUT` / `PATCH` / `DELETE`
+and the write is made only while the row is still at that version; if someone
+(a person in the browser, an agent, a script) saved it since, nothing is saved
+and you get **`412`** with `"code": "conflict"` and the row's current `ETag`.
+Read it again, re-apply your change, send the new ETag. Without `If-Match` a
+write works as before (last write wins); `If-Match: *` only requires that the
+row still exists.
+
+```
+GET api/manage/widgets/1/          → ETag: "5e00bc88…"
+PATCH api/manage/widgets/1/
+If-Match: "5e00bc88…"
+{"category": "Updated"}            → 200, ETag: "<new version>"   (or 412: changed since you read it)
+```
+
+The comparison runs in the write's transaction with the row locked, so two
+writers holding the same version can't both pass. Columns the system rewrites as
+a row is *used* aren't part of the version (a model lists them in
+`row_version_ignore`; an account's `last_login` is always left out), so a token
+in use or a ticking schedule can still be edited. The same check is
+`if_version` / `row_version` over MCP, `--if-version` in `sc`, and a hidden
+`_row_version` on the browser's edit form (`apps/smallstack/row_versions.py`).
+
 ### Delete
 
 ```
@@ -732,6 +759,7 @@ All errors use a consistent format: `{"errors": {"__all__": ["message"]}}` for g
 | 403 | `{"errors": {"__all__": ["Staff access required"]}}` | Non-staff user |
 | 404 | `{"errors": {"__all__": ["Not found"]}}` | Object doesn't exist |
 | 405 | `{"errors": {"__all__": ["Method not allowed"]}}` | Action not in `actions` |
+| 412 | `{"errors": {"__all__": ["This row changed since you read it…"]}, "code": "conflict"}` | `If-Match` no longer matches the row (its current `ETag` is in the response) |
 
 ## Serialization
 

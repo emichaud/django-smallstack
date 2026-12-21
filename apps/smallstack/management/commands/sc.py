@@ -33,6 +33,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db.models import Model
 from django.http import HttpRequest, QueryDict
 
+from apps.smallstack import row_versions
 from apps.smallstack.api import apply_filters, apply_ordering, apply_search, serialize
 from apps.smallstack.audit import ADDITION, CHANGE, DELETION, log_write
 from apps.smallstack.cli_format import json_dump, table
@@ -397,6 +398,8 @@ class Command(BaseCommand):
             raise CommandError(f"{self._canonical_token(view.model)} {opts.pk!r} not found")
 
         result = self._shown(view, actor, req, serialize(obj, self._display_fields(view, view._get_detail_fields())))
+        # For `sc set/rm --if-version` (row_versions.py): change only this version.
+        result[row_versions.RESULT_KEY] = row_versions.version_of(obj)
         if opts.json:
             self.stdout.write(json_dump(result))
             return
@@ -622,6 +625,7 @@ class Command(BaseCommand):
         parser.add_argument("--stdin-field", help="read this field's value from stdin (or -f FILE)")
         parser.add_argument("-f", "--file", help="read the --stdin-field value from FILE")
         parser.add_argument("--user", help="act as this username (audit actor + staff gate)")
+        parser.add_argument("--if-version", help="update only if the row is still at this row_version (sc get)")
         parser.add_argument("--json", action="store_true")
         opts, extras = parser.parse_known_args(argv)
 
@@ -643,6 +647,22 @@ class Command(BaseCommand):
         form_class = self._form_class_for(view)
         self._validate_write_fields(form_class, fields)
 
+        from django.db import transaction
+
+        with transaction.atomic():
+            self._check_version(obj, opts.if_version)
+            obj = self._update(view, obj, form_class, fields, actor, request)
+        self._emit_write(view, obj, as_json=opts.json, verb="updated")
+
+    def _check_version(self, obj: Model, expected: str | None) -> None:
+        """Refuse when ``--if-version`` was given and the row moved on (inside
+        the write's transaction, with the row locked)."""
+        try:
+            row_versions.check(obj, expected or None)
+        except row_versions.VersionMismatch as exc:
+            raise CommandError(str(exc)) from exc
+
+    def _update(self, view, obj, form_class, fields, actor, request):
         # PATCH-merge: existing values overlaid with incoming (mirrors the REST/MCP
         # path). Native values — a populated JSONField round-trips unchanged.
         merged = merge_form_payload(
@@ -661,7 +681,7 @@ class Command(BaseCommand):
             raise CommandError("validation failed:\n  " + "\n  ".join(exc.messages))
         view.on_form_valid(request, form, obj, is_create=False)
         log_write(actor, obj, CHANGE, "CLI")
-        self._emit_write(view, obj, as_json=opts.json, verb="updated")
+        return obj
 
     def _cmd_rm(self, argv: list[str]) -> None:
         parser = self._parser("rm")
@@ -669,6 +689,7 @@ class Command(BaseCommand):
         parser.add_argument("pk", help="primary key")
         parser.add_argument("--force", action="store_true", help="required — there is no undo")
         parser.add_argument("--user", help="act as this username (audit actor + staff gate)")
+        parser.add_argument("--if-version", help="delete only if the row is still at this row_version (sc get)")
         parser.add_argument("--json", action="store_true")
         opts = parser.parse_args(argv)
 
@@ -690,8 +711,12 @@ class Command(BaseCommand):
                 f"refusing to delete {self._canonical_token(view.model)} #{obj.pk} without --force"
             )
         label = str(obj)
-        log_write(actor, obj, DELETION, "CLI")  # before delete — obj.pk still set
-        obj.delete()
+        from django.db import transaction
+
+        with transaction.atomic():
+            self._check_version(obj, opts.if_version)
+            log_write(actor, obj, DELETION, "CLI")  # before delete — obj.pk still set
+            obj.delete()
         if opts.json:
             self.stdout.write(json_dump({"deleted": True, "pk": opts.pk}))
             return
@@ -714,7 +739,7 @@ class Command(BaseCommand):
         call_command(command, *args, stdout=self.stdout, stderr=self.stderr)
 
     def _cmd_doctor(self, argv: list[str]) -> None:
-        """sc doctor [api|mcp|search|all] [--json …] — health-check the framework surfaces."""
+        """sc doctor [api|mcp|search|webhook|migrations|all] [--json …] — health-check the framework surfaces."""
         rest = list(argv)
         which = "all"
         if rest and not rest[0].startswith("-"):
@@ -724,13 +749,15 @@ class Command(BaseCommand):
             "mcp": "mcp_doctor",
             "search": "search_doctor",
             "webhook": "webhook_doctor",
+            # Not in "all": it reads the migration plan, not a surface's health.
+            "migrations": "migration_doctor",
         }
         if which == "all":
             targets = ["api_doctor", "mcp_doctor", "search_doctor", "webhook_doctor"]
         elif which in mapping:
             targets = [mapping[which]]
         else:
-            raise CommandError(f"unknown doctor {which!r}; use api | mcp | search | webhook | all")
+            raise CommandError(f"unknown doctor {which!r}; use api | mcp | search | webhook | migrations | all")
         for cmd in targets:
             if len(targets) > 1:
                 self.stdout.write(self.style.MIGRATE_HEADING(f"\n=== {cmd} ==="))

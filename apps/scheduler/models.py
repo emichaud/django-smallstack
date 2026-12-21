@@ -126,6 +126,9 @@ class ScheduledJob(models.Model):
     )
 
     # Bookkeeping maintained by the tick.
+    # Moved by the tick on every run, not by an edit (row_versions.py).
+    row_version_ignore = ("next_run_at", "last_enqueued_at", "last_status", "total_runs")
+
     next_run_at = models.DateTimeField(null=True, blank=True, db_index=True)
     last_enqueued_at = models.DateTimeField(null=True, blank=True)
     last_status = models.CharField(max_length=20, blank=True)
