@@ -574,6 +574,9 @@ the pages that make them show the members and grants, and REST and the CLI ask t
 | `DELETE groups/{group}/` | `accounts.view_user` and `auth.delete_group`; not a declared group, nor a directory-managed one with members (make it local first) |
 | `PUT` / `DELETE groups/{group}/permissions/{perm}/` | grant / take away `app_label.codename`; `accounts.view_user`, `auth.change_group` and holding the permission; idempotent |
 | `GET groups/`, `GET groups/{group}/` | permissions, members, drift against the declaration |
+
+The membership and permission `PUT` / `DELETE` take no body: the path names everything, and a
+body with any key (`{"expires": …}`) is a 400 naming it, with nothing changed. `{}` or no body is fine.
 | `GET findings/` | the review, with `worst` |
 | `GET events/?who=&kind=&limit=` | the change log |
 

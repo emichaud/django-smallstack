@@ -153,6 +153,9 @@ def api_user_group(request: HttpRequest, user: str, group: str) -> ApiResult:
         return refused
     if not request.user.has_perm(services.CHANGE_MEMBERSHIP):
         return api_error(f"{services.CHANGE_MEMBERSHIP} is required to change membership.", 403)
+    unread = _body_refused(request)
+    if unread:
+        return unread
     try:
         target = services.resolve_user(user)
         grp = services.resolve_group(group, list_known=True)
@@ -173,6 +176,9 @@ def api_user_permission(request: HttpRequest, user: str, perm: str) -> ApiResult
     refused = _read_refusal(request)  # before any lookup: a 404 mustn't say what exists (G9-6)
     if refused:
         return refused
+    unread = _body_refused(request)
+    if unread:
+        return unread
     try:
         target = services.resolve_user(user)
     except LookupError as exc:
@@ -203,6 +209,19 @@ def _unknown_keys(request: HttpRequest, accepted: tuple[str, ...]) -> JsonRespon
         else ""
     )
     return api_error(f"Unknown key(s) {unknown}; this write takes {list(accepted)}. Nothing was changed.{hint}", 400)
+
+
+def _body_refused(request: HttpRequest) -> JsonResponse | None:
+    """400 for a body on a write that takes none (membership and permission
+    PUT/DELETE: the path says it all), so a key such as ``{"expires": ...}``
+    isn't dropped silently and read as applied (G1-6, as T1-4 for group
+    writes). An empty object, or no body, is fine."""
+    body = getattr(request, "json", None)
+    if not body:
+        return None
+    keys = sorted(body) if isinstance(body, dict) else []
+    what = f"key(s) {keys}" if keys else "a body"
+    return api_error(f"This write takes no body (got {what}); the path names everything. Nothing was changed.", 400)
 
 
 def _posted_name(request: HttpRequest) -> str:
@@ -343,6 +362,9 @@ def api_group_permission(request: HttpRequest, group: str, perm: str) -> ApiResu
     refused = _read_refusal(request)  # before any lookup: a 404 mustn't say what exists (G9-6)
     if refused:
         return refused
+    unread = _body_refused(request)
+    if unread:
+        return unread
     try:
         grp = services.resolve_group(group, list_known=True)
     except LookupError as exc:
