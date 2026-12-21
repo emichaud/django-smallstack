@@ -8,9 +8,10 @@ listed, no downstream migration is required.
 
 ---
 
-## Unreleased — dataset filter keys are checked, markdown lists render as written
+## Unreleased — dataset filter keys are checked, markdown lists render as written, MCP refusals and argument types, gunicorn workers
 
-The CHANGELOG's *[Unreleased] → Upgrading* says the same in brief. No migrations, settings or
+The CHANGELOG's *[Unreleased] → Upgrading* says the same in brief, one entry here for each of its
+lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations, settings or
 `INSTALLED_APPS` changes.
 
 **A dataset's Python API refuses a filter key it doesn't take.**
@@ -44,6 +45,37 @@ The CHANGELOG's *[Unreleased] → Upgrading* says the same in brief. No migratio
   now shows a list: escape the marker (`\- `) or join it to the line above. Blog posts keep the HTML
   stored when they were saved; to re-render them all, run
   `uv run python manage.py blog_rerender --all` (`--dry-run` first says how many).
+
+**MCP: the access read tools refuse with `not_permitted`.**
+- *Who is affected:* an MCP client, agent prompt or test that reads the refusal of
+  `access_explain_user`, `access_check_permission` or `access_findings` for a caller without
+  `accounts.view_user`, and matches its code.
+- Those three refused with `forbidden`, a code no other tool sends; they now send `not_permitted`,
+  the code every tool uses for "you may not". The message and the `isError` flag are unchanged.
+- *Migration:* match `not_permitted` where you matched `forbidden` (`out["error"]["code"]`). The
+  vocabulary is `apps.mcp.server.REFUSAL_CODES`, listed in `docs/skills/mcp/write-a-custom-tool.md`.
+
+**MCP refuses a wrong-typed argument before the tool runs.**
+- *Who is affected:* MCP clients and agents that send a value of another type than the tool's
+  `inputSchema` declares, and tools of your own whose schema leaves out a type they take.
+- A value whose type the property doesn't declare (a number for a `string`, `"x"` or `"true"` for an
+  `integer` or `boolean`), or `arguments` that isn't an object, is refused `invalid_argument`, naming
+  the argument. These used to reach the tool, and either worked by luck or answered JSON-RPC `-32603`.
+  A numeric string for an `integer` / `number` and `null` for any argument still pass.
+- *Migration:* send the declared type. In a tool of your own, declare every type the handler takes
+  (`"type": ["integer", "string"]` for an id that may be a slug). `apps/mcp/tests/test_argument_types.py`
+  runs over every registered tool, yours included.
+
+**`WEB_CONCURRENCY` over 4 per CPU core runs 4 per core.**
+- *Who is affected:* deploys that set more Gunicorn workers than 4 per core, and images that replace
+  the shipped entrypoint (`docker-entrypoint.sh`).
+- `gunicorn.conf` cuts the value to 4 per core (and one under 1 to 1), with a warning in the log. The
+  entrypoint now unsets a value that isn't a whole number, or is empty, before it starts gunicorn
+  (`scripts/gunicorn-env.sh`), because gunicorn reads the variable with `int()` before
+  `gunicorn.conf` and stopped on it.
+- *Migration:* to run more workers than that on purpose, set `GUNICORN_CMD_ARGS="--workers N"` (it
+  overrides the file). An entrypoint of your own sources `scripts/gunicorn-env.sh` before `exec`ing
+  gunicorn, or keeps a whole number in the variable.
 
 ---
 
