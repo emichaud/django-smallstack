@@ -462,7 +462,9 @@ class PostCRUDView(_OwnedCRUDView):
     mcp_description = (
         "a blog post. status: draft/scheduled/published/archived. body_markdown is the "
         "source of truth; body_html is rendered from it. Create a draft here, then call "
-        "blog_publish_post to publish — a CRUD update cannot change status."
+        "blog_publish_post to publish — a CRUD update cannot change status. tag_names is "
+        "read and written the same way, comma-separated tag names; sent, it replaces the "
+        "tags (to add one, send what you read plus the new name), left out, they're kept."
     )
 
     enable_webhooks = True
@@ -496,6 +498,16 @@ class PostCRUDView(_OwnedCRUDView):
     @staticmethod
     def scope(qs: Any, user: Any) -> Any:
         return permissions.viewable_posts(user, qs).select_related("blog", "author")
+
+    @classmethod
+    def api_row_for(cls, request: HttpRequest, data: dict[str, Any]) -> dict[str, Any]:
+        """The post's tags, in the shape ``tag_names`` takes (``"alpha, beta"``),
+        on every read (REST, MCP, ``sc``): an agent adding a tag sends what it
+        read plus the new one, rather than replacing the others unseen (G6-2)."""
+        if "id" not in data:
+            return data
+        names = Tag.objects.filter(posts__pk=data["id"]).order_by("name").values_list("name", flat=True)
+        return {**data, "tag_names": ", ".join(names)}
 
     @classmethod
     def apply_filter(cls, qs: Any, field_name: str, value: Any, request: HttpRequest) -> Any:

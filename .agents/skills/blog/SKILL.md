@@ -259,6 +259,11 @@ for `blog_post`, `list_/get_/create_/update_newsletter_issue`, plus
 `blog_publish_post`, `blog_unpublish_post`, `blog_list_publishable_documents`,
 `blog_publish_runbook_document`, `blog_resync_post`.
 
+A post's read (`get_blog_post`, `list_blog_posts`, REST `GET /smallstack/api/blog/posts/[<id>/]`)
+carries `tag_names`, the tags as the write takes them: comma-separated names, sorted
+(`"alpha, beta"`). A write that sends `tag_names` replaces the tags; to add one, send what you
+read plus the new name. Left out of an update, the tags are kept.
+
 **There is no send tool, and the subscriber models are not exposed to MCP at
 all.** Queueing a blast to thousands of real people is not a tool call, and a
 tool that pages email addresses into an LLM client is a data-exfiltration
