@@ -432,10 +432,11 @@ uv run python manage.py brand_logos --check    # exit 1 if any is out of date
 
 #### `screenshot_auth`
 
-Generate a Playwright auth-state JSON for `shot-scraper`. Logs in as the first staff user, writes the session cookie to stdout. Pipe to a file, pass to `shot-scraper --auth`.
+Generate a Playwright auth-state JSON for `shot-scraper`. Signs in as the dev superuser (`DEV_SUPERUSER_USERNAME`, default `admin`, created if missing), or with `--user` as another existing account, and writes the session cookie to stdout. Pipe to a file, pass to `shot-scraper --auth`.
 
 ```bash
 uv run python manage.py screenshot_auth > /tmp/auth.json
+uv run python manage.py screenshot_auth --user shots > /tmp/shots-auth.json
 uv run python manage.py screenshot_auth --domain prod.example.com > /tmp/prod-auth.json
 
 shot-scraper http://localhost:8005/smallstack/ \
@@ -445,6 +446,7 @@ shot-scraper http://localhost:8005/smallstack/ \
 | Flag | What it does |
 |---|---|
 | `--domain DOMAIN` | Cookie domain (default: `localhost`) — set when capturing prod |
+| `--user USERNAME` | Sign in as this existing account instead of the dev superuser (never created): a role's view, or an account whose theme or palette is set for the shot |
 
 See [`screenshot-workflow.md`](screenshot-workflow.md) for visual-verification recipes.
 
