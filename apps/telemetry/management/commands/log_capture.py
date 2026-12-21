@@ -37,6 +37,11 @@ from apps.telemetry.handlers import get_handlers
 from apps.telemetry.models import LogRecord
 
 
+def _default_note(actor: str) -> str:
+    """The note a CLI window gets when ``--note`` is left out: who opened it."""
+    return f"opened via CLI by {actor or 'unknown'}"
+
+
 class Command(BaseCommand):
     help = "Control the database log capture window (start / stop / status)."
 
@@ -89,7 +94,7 @@ class Command(BaseCommand):
                 payload = queries.open_capture(
                     level=options["level"],
                     minutes=options["minutes"],
-                    note=options["note"] or f"opened via CLI by {actor or 'unknown'}",
+                    note=options["note"] or _default_note(actor),
                     actor_name=actor,
                 )
             elif action == "stop":
@@ -108,18 +113,20 @@ class Command(BaseCommand):
         except Exception:
             actor = ""
 
+        requested = options["minutes"]
+        # Through the same call as --json, REST and MCP (V3-5): the window gets a
+        # note (the CLI's default names who ran it) and an audit entry.
         try:
-            queries.parse_capture_level(options["level"])
+            queries.open_capture(
+                level=options["level"],
+                minutes=max(1, requested),
+                note=options["note"] or _default_note(actor),
+                actor_name=actor,
+            )
         except queries.TelemetryQueryError as exc:
             raise CommandError(str(exc)) from None
-
-        requested = options["minutes"]
-        window = capture.start(
-            level=options["level"],
-            minutes=requested,
-            actor=actor,
-            note=options["note"],
-        )
+        window = capture.active_window()
+        assert window is not None
         self.stdout.write(
             self.style.SUCCESS(
                 f"Capturing {window.level} until {window.expires_at:%Y-%m-%d %H:%M:%S %Z} "
@@ -136,7 +143,7 @@ class Command(BaseCommand):
         self.stdout.write("  Running processes pick this up within one poll interval.")
 
     def _stop(self) -> None:
-        closed = capture.stop()
+        closed = queries.close_capture()["closed"]  # audited, as --json and the API are
         if closed:
             self.stdout.write(self.style.SUCCESS(f"Closed {closed} capture window(s)."))
         else:

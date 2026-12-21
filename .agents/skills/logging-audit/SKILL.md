@@ -192,7 +192,7 @@ logged — see `background-tasks.md` → Reliability.
 
 Log lines are also written to the database (`apps.telemetry`), so they're readable from inside the app. This is the answer when the log *stream* isn't reachable — a locked-down container, a managed platform with no shell.
 
-The viewer is **`/smallstack/logs/`** (staff only). Level / logger / time-range filters, search across messages *and* tracebacks, expandable rows for the traceback and `extra` fields, a live-poll mode, and the capture control in the header. Filter to one request with its ID (the *request ID* box in the filter bar, `?request_id=<id>`, or the links on `/smallstack/activity/requests/`) or to one background job/pipeline with its trace ID (the *trace ID* box, `?trace_id=<id>` — see "Tracing work that isn't a request" above; `apps.tasks` binds one automatically around every background task's execution, so this works for task log lines with zero setup).
+The viewer is **`/smallstack/logs/`** (staff only). Level / logger / time-range filters, search across messages *and* tracebacks, expandable rows for the traceback and `extra` fields, a live-poll mode, and the capture control in the header. Filter to one request with its ID (the *request ID* box in the filter bar, `?request_id=<id>`, or the links on `/smallstack/activity/requests/`) or to one background job/pipeline with its trace ID (the *trace ID* box, `?trace_id=<id>` — see "Trace IDs for multi-step work" above; `apps.tasks` binds one automatically around every background task's execution, so this works for task log lines with zero setup).
 
 The baseline is WARNING, which keeps the table small. When you need more, open a **capture window**: it turns the level up for a fixed period and closes itself.
 
@@ -201,6 +201,8 @@ uv run python manage.py log_capture status
 uv run python manage.py log_capture start --level DEBUG --minutes 15
 uv run python manage.py log_capture stop
 ```
+
+Every open and early close is in the audit log (`LogEntry`, as the system user from the CLI, naming who ran it; as the account over REST and MCP), and every window has a note: `--note "why"`, or from the CLI by default `opened via CLI by <user>` (REST and MCP require one).
 
 The window can also be opened from the log viewer itself — the header shows what's being captured and has the control next to it, so you never need shell access. It lives in the database, so every worker and every container picks it up within one poll interval (5s) — including a process that starts *after* the window opened and hasn't logged anything at all. `TelemetryConfig.ready()` starts each handler's poller thread eagerly, before the process has done any work of its own, rather than waiting for a log call to trigger it — so this holds even for a freshly-started worker whose first lines are all below the baseline level (INFO/DEBUG while the baseline is WARNING). One caveat: if a deployment sets gunicorn's `preload_app = True` (the shipped `smallstack/gunicorn.conf` leaves it at the default `False`), the app loads once in the master before workers fork, and a thread started in the master doesn't survive `fork()` — under that specific config, each forked worker instead starts its poller lazily on its own first log line (of any level, not gated behind the level check), which still works but adds a small delay until that worker's first log line.
 

@@ -120,6 +120,20 @@ def test_log_capture_start_records_the_reason():
     assert capture.active_window().note == "chasing the checkout 500"
 
 
+def test_log_capture_start_and_stop_are_audited_and_noted():
+    """V3-5: the plain CLI wrote no audit entry and stored an empty note."""
+    from django.contrib.admin.models import ADDITION, CHANGE, LogEntry
+
+    run("log_capture", "start", "--level", "INFO", "--minutes", "1")
+    window = capture.active_window()
+    assert window.note.startswith("opened via CLI by ")
+    entries = LogEntry.objects.filter(object_id=str(window.pk), content_type__model="logcapturewindow")
+    added = entries.get(action_flag=ADDITION)
+    assert "the CLI" in added.change_message and "opened INFO log capture" in added.change_message
+    run("log_capture", "stop")
+    assert entries.get(action_flag=CHANGE).change_message.endswith("closed log capture early")
+
+
 def test_log_capture_start_does_not_claim_clamping_when_there_was_none():
     """Regression: the clamp message used to fire unconditionally because it
     compared two independently-generated timezone.now() values (expires_at
