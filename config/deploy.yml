@@ -63,6 +63,9 @@ env:
     # (No DJANGO_DEBUG here — production.py hardcodes DEBUG=False. A no-op env
     # var would falsely imply you can flip debug on in prod by changing it.)
     BACKUP_CRON_ENABLED: "true"
+    # Gunicorn worker processes (default 1). Raise it only with the cores and
+    # the memory for it: docs/skills/kamal-deployment.md -> Workers.
+    # WEB_CONCURRENCY: "2"
   secret:
     - ALLOWED_HOSTS
     - CSRF_TRUSTED_ORIGINS

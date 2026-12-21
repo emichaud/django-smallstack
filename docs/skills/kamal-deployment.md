@@ -316,6 +316,46 @@ Before running `kamal deploy`, verify:
 ssh root@<VPS_IP> "chown -R 1000:1000 /root/myapp_data/db /root/myapp_data/media"
 ```
 
+### Workers: when to run more than one
+
+`gunicorn.conf` runs **one worker process with 4 threads** unless `WEB_CONCURRENCY`
+says otherwise. Set it in `config/deploy.yml` under `env.clear`
+(`WEB_CONCURRENCY: "2"`) and redeploy; no file to edit. (`GUNICORN_CMD_ARGS`
+overrides anything else in the file, e.g. `"--threads 8"`.)
+
+**Why one is the default.** Each worker is a whole copy of the app in memory:
+about 75 MB at start, more once it has served dashboards and exports. Its
+threads share that copy. And a deploy runs the old and the new container side by
+side, so whatever the workers use is briefly doubled. On a 1 GB VPS with a
+background worker beside it, one web worker is the safe number.
+
+**What a second worker buys.** Threads handle requests that mostly *wait* (on
+the database, a file, another service): 4 threads serve 4 of those at once. But
+one Python process runs Python on one core at a time, so requests that
+*compute* (a dashboard drawing many cards, a CSV export, rendering a long
+markdown page) queue behind each other inside a worker. A second worker is a
+second core's worth of Python.
+
+**Raise it when all of these hold:**
+- the server has at least 2 CPU cores (workers beyond the core count don't help);
+- under load, pages slow down while the container sits near 100% CPU (one core
+  busy), e.g. several people opening busy dashboards at once
+  (`ssh root@<VPS_IP> docker stats --no-stream`);
+- memory has room: (workers × what one uses in `docker stats`) × 2 for the
+  deploy overlap, plus the background worker and the OS, fits in RAM.
+
+Rough guide: 1 GB / 1 core: 1 · 2 GB / 2 cores: 2 · 4 GB / 4 cores: 3–4.
+**Lower it** (or don't raise it) if containers restart, the kernel kills
+processes for memory, or the VPS swaps.
+
+**What more workers don't change.** SQLite takes one write at a time whatever
+the worker count (WAL lets reads go on meanwhile), so they don't speed up
+writes and can make writers wait longer. Per-process memory isn't shared: each
+worker warms its own caches (a dataset's shape, the API rate limits' copy),
+while counts that must be shared, like the rate limits', are kept in the
+database. On Postgres, each worker × thread can hold a connection; mind
+`max_connections` (see `postgres/production.md`).
+
 ### Key deploy.yml Settings for Small VPS
 
 ```yaml

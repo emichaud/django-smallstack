@@ -757,7 +757,7 @@ By default, the web container runs everything — Gunicorn, cron, and the backgr
 ```
 ┌─────────────────────────────────────┐
 │  web container (single container)   │
-│  ├── gunicorn (2 workers, 4 threads)│
+│  ├── gunicorn (1+ workers, 4 thr.) │
 │  ├── db_worker (background tasks)   │
 │  ├── supercronic (cron daemon)      │
 │  │   ├── heartbeat via curl (every 1m)│
