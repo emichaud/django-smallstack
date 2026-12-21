@@ -161,6 +161,7 @@ from .models import (
     Dashboard,
     GoalList,
     Metric,
+    MetricEntry,
     OwnedModel,
     Playlist,
     Report,
@@ -1299,7 +1300,24 @@ class MetricEntrySaveView(LoginRequiredMixin, View):
             for message in errors.values():
                 messages.error(request, message)
         elif day is not None and value is not None:
-            record_entry(metric, day, value, request.POST.get("note", "").strip(), by=request.user)
+            from django.db import transaction
+
+            from apps.smallstack import row_versions
+
+            with transaction.atomic():
+                # A correction (?edit=<date>) carries the entry's version: if an
+                # agent recorded a value for that date since, it isn't put back (G3-4).
+                opened = row_versions.posted(request)
+                if opened is not None:
+                    entry = MetricEntry.objects.filter(metric=metric, date=day).first()
+                    try:
+                        if entry is None:
+                            raise row_versions.VersionMismatch("")
+                        row_versions.check(entry, opened)
+                    except row_versions.VersionMismatch as exc:
+                        messages.error(request, row_versions.stale_message(request, exc))
+                        return redirect(f"{metric.get_absolute_url()}?edit={day.isoformat()}#me-value")
+                record_entry(metric, day, value, request.POST.get("note", "").strip(), by=request.user)
             messages.success(request, f"Saved the value for {day:%b} {day.day}, {day.year}.")
         return redirect(metric.get_absolute_url())
 
