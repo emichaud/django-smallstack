@@ -1080,11 +1080,11 @@ anywhere without the rest:
   header**, in one row: how fresh the cards are (Refresh is the ↻ icon beside the
   time, `#dash-refresh`), then **Edit layout** (`#dash-edit`, the one primary
   button) and a **⋯ menu** (`<details data-dash-more>`, `.dash-header-menu`) with
-  what comes up less often: Settings, Saved cards, Share…, Duplicate…, then Reset
-  to default… and Archive…/Restore. It is a disclosure, so it opens without
-  JavaScript; `dashboard.js` (`headerMenu`) closes it on Escape, a click outside
-  or a chosen entry. A viewer, who can only copy, gets a **Duplicate** button
-  instead of a menu of one. `admin_home.html` passes `system_links=True` to add
+  what comes up less often: Settings, Saved cards, Share…, Wall screen (`?kiosk=1`),
+  Duplicate…, then Reset to default… and Archive…/Restore. It is a disclosure, so it
+  opens without JavaScript; `dashboard.js` (`headerMenu`) closes it on Escape, a click
+  outside or a chosen entry. A viewer's menu holds Wall screen and Duplicate… only.
+  `admin_home.html` passes `system_links=True` to add
   All dashboards and Docs to the menu.
   `dashboard.js` finds each by id, so a page of your own can include them wherever
   its header is. Only the period bar stays above the cards, because it changes what

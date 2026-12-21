@@ -29,6 +29,9 @@ where.
   no date ignores it.
 - **Tap a number** to open the rows behind it, and download them as CSV. On a
   split or a chart, each group or bar opens its own rows.
+- **Download a card** from the **⋯** at its corner: **Download data (CSV)** saves
+  what it shows, at the dashboard's period; **Download rows (CSV)** saves the rows
+  behind its numbers. A card offers the ones it has.
 - **The small grey change** under a number compares it with the period
   before. It's grey on purpose: whether up is good depends on the metric.
 - **Restricted** on a card means the dashboard is shared with you but that
@@ -64,7 +67,7 @@ and **Remove** takes it off.
   still running looks low for any number that only goes up.
 - **Put it on a wall.** The **⛶** beside *Updated* (or **F**) shows the dashboard
   alone, full screen, refreshing itself; **Esc** leaves. For a TV, use the link
-  under **⋯ → Wall screen**. A **playlist** rotates several.
+  under **⋯ → Wall screen** (anyone who can open the dashboard has it). A **playlist** rotates several.
 - **Start from one you have.** **Duplicate** (in the **⋯** menu) opens a copy to change. On the
   copy, a card's **Make a unique copy** gives it its own metric, so its
   filter can change without touching the original.
