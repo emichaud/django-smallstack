@@ -1,8 +1,10 @@
 {% comment %}
-Section tabs for the API admin pages. Uses the canonical .tab-btn
-component. Owning view sets `page` to "health" / "endpoints" / "activity" / "limits".
+Section tabs for the API admin pages. Uses the canonical .tab-bar /
+.tab-btn component, which scrolls sideways on a phone instead of widening
+the page (four tabs and their counts were 413px wide at 360). Owning view
+sets `page` to "health" / "endpoints" / "activity" / "limits".
 {% endcomment %}
-<div style="display: flex; gap: 4px; margin-bottom: 20px; border-bottom: 2px solid var(--hairline-color, color-mix(in srgb, var(--body-fg) 10%, var(--body-bg)));">
+<nav class="tab-bar" aria-label="API sections" style="margin-bottom: 20px;">
   <a href="{% url 'api_admin:health' %}" class="tab-btn{% if page == 'health' %} active{% endif %}" style="text-decoration: none;">
     Health
     {% if page == 'health' and warn_count|add:fail_count %}
@@ -18,4 +20,4 @@ component. Owning view sets `page` to "health" / "endpoints" / "activity" / "lim
     {% if threat_count %}<span class="tab-count" style="background: color-mix(in srgb, var(--delete-button-bg, red) 18%, var(--card-bg)); color: var(--error-fg);">{{ threat_count }}</span>{% endif %}
   </a>
   <a href="{% url 'api_admin:limits' %}" class="tab-btn{% if page == 'limits' %} active{% endif %}" style="text-decoration: none;">Limits</a>
-</div>
+</nav>
