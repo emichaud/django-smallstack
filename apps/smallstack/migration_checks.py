@@ -92,7 +92,11 @@ def is_reviewed_source(source: str) -> bool:
 
     try:
         for token in tokenize.generate_tokens(io.StringIO(source).readline):
-            if token.type == tokenize.COMMENT and _REVIEWED_COMMENT.fullmatch(token.string):
+            if (
+                token.type == tokenize.COMMENT
+                and _REVIEWED_COMMENT.fullmatch(token.string)
+                and token.line.strip() == token.string.strip()  # a line of its own, not after code (G3-11)
+            ):
                 return True
     except (tokenize.TokenError, SyntaxError):
         return False

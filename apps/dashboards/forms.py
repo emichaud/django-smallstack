@@ -235,7 +235,8 @@ class _OwnedForm(forms.ModelForm):
             # On the dashboard settings page under its hidden version (shown with the
             # reload link); elsewhere form-wide, the template adding the link.
             self.add_error(
-                "version" if "version" in self.fields else None, STALE_SETTINGS_MESSAGE.format(fields=", ".join(moved))
+                "version" if "version" in self.fields else None,
+                STALE_SETTINGS_MESSAGE.format(kind=self.instance._meta.verbose_name, fields=", ".join(moved)),
             )
 
     @property
@@ -270,7 +271,7 @@ class _OwnedForm(forms.ModelForm):
             if current.get(column) != loaded.get(column) and current.get(column) != _column_value(obj, column)
         ]
         if moved:
-            raise Conflict(STALE_SETTINGS_MESSAGE.format(fields=", ".join(moved)))
+            raise Conflict(STALE_SETTINGS_MESSAGE.format(kind=obj._meta.verbose_name, fields=", ".join(moved)))
 
     def _also_written(self, changed: list[str]) -> list[str]:
         """Columns a subclass's save also writes when *changed* are written."""

@@ -740,6 +740,9 @@ Read it again, re-apply your change, send the new ETag. Without `If-Match` a
 write works as before (last write wins); `If-Match: *` only requires that the
 row still exists; an `If-Match` that is blank or names no version (`""`), a quoted
 `"*"` and `W/*` never match (`412`): only a bare `*` is the wildcard.
+**Django admin (`/admin/`) is outside this guarantee:** its change forms carry no version, so a
+save there can undo an agent's edit made while it was open. Explorer's pages for the same models
+check it; point people there (or keep the admin to superusers who know it).
 
 ```
 GET api/manage/widgets/1/          → ETag: "5e00bc88…"

@@ -1240,7 +1240,10 @@ class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDCo
             # Changed since the page was opened (Y1-2): the form again, saying so,
             # with a way to the current version — never a 500.
             reload_link = format_html(
-                '{} <a href="{}">Reload this page</a> to see it as it is now.', str(exc), self.request.path
+                '<span class="stale-version">{} <a class="stale-version-reload" href="{}">Reload this page</a> '
+                "to see it as it is now (copy anything you typed first).</span>",
+                str(exc),
+                self.request.path,
             )
             form.add_error(None, reload_link)
             return self.form_invalid(form)
