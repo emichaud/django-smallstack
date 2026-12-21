@@ -739,7 +739,7 @@ class Command(BaseCommand):
         call_command(command, *args, stdout=self.stdout, stderr=self.stderr)
 
     def _cmd_doctor(self, argv: list[str]) -> None:
-        """sc doctor [api|mcp|search|all] [--json …] — health-check the framework surfaces."""
+        """sc doctor [api|mcp|search|webhook|migrations|all] [--json …] — health-check the framework surfaces."""
         rest = list(argv)
         which = "all"
         if rest and not rest[0].startswith("-"):
@@ -749,13 +749,15 @@ class Command(BaseCommand):
             "mcp": "mcp_doctor",
             "search": "search_doctor",
             "webhook": "webhook_doctor",
+            # Not in "all": it reads the migration plan, not a surface's health.
+            "migrations": "migration_doctor",
         }
         if which == "all":
             targets = ["api_doctor", "mcp_doctor", "search_doctor", "webhook_doctor"]
         elif which in mapping:
             targets = [mapping[which]]
         else:
-            raise CommandError(f"unknown doctor {which!r}; use api | mcp | search | webhook | all")
+            raise CommandError(f"unknown doctor {which!r}; use api | mcp | search | webhook | migrations | all")
         for cmd in targets:
             if len(targets) > 1:
                 self.stdout.write(self.style.MIGRATE_HEADING(f"\n=== {cmd} ==="))

@@ -46,7 +46,7 @@ prints the canonical token for each. A miss raises a "did you mean …" error.
 | `sc new <model> --f=v …` | Create through `form_class` validation + audit. Large fields via `--stdin-field` (stdin or `-f FILE`). | `--stdin-field`, `-f/--file`, `--user`, `--json` |
 | `sc set <model> <pk> --f=v` | PATCH-merge update through the form; respects `can_update`. `--if-version` (from `sc get`) refuses if the row changed since. | `--stdin-field`, `-f/--file`, `--user`, `--if-version`, `--json` |
 | `sc rm <model> <pk> --force` | Delete; respects `can_delete`; `--force` required (no undo). `--if-version` as for `set`. | `--force`, `--user`, `--if-version`, `--json` |
-| `sc doctor [api\|mcp\|search\|webhook\|all]` | Health-check the surfaces (`all` aggregates them). | passthrough (`--json`, `--check-only`) |
+| `sc doctor [api\|mcp\|search\|webhook\|migrations\|all]` | Health-check the surfaces (`all` aggregates api, mcp, search and webhook); `migrations` checks the unapplied migrations for Postgres locks and rolling-deploy breaks (`migration_doctor`). | passthrough (`--json`, `--check-only`) |
 | `sc backup` | SQLite backup (`backup_db`). | passthrough |
 | `sc token create\|list\|revoke` | API-token ops (`create` fronts `create_api_token`; `list`/`revoke` are queries). | `list`: `--user`, `--all`, `--json` |
 | `sc status [check\|maintenance …]` | Run monitors (`heartbeat`) or manage maintenance windows. | passthrough |
