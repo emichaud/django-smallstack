@@ -29,6 +29,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ### Fixed
 - **One card's values no longer check the whole dashboard.** The per-card REST values (`dashboards/api/boards/<slug>/cells/<id>/`) and a card's *Download data* validated every card on the board to answer for one, and each chart card's check built its dataset's whole `schema()`, counting the values of every filter: about 93 queries a dataset, ~3 s of server time a card on a 31-card board. One card is checked now, and whether a card fits its dataset is read from the dataset's columns alone (`Dataset.capabilities()`, no queries), on save too. Reported from a downstream project.
+- **`test_browse.py`'s index test no longer assumes its dataset is on page 1**, which a project with datasets of its own sorting first broke. Reported from a downstream project.
 - **The API threat signals and the API Activity tab now see the whole API.** They filtered on paths starting `/api`, which is only the docs, auth and custom endpoints: every CRUDView's REST endpoints (under `/smallstack/api/`), apps' own JSON APIs and MCP (`/mcp`) were invisible, so a token hammering a CRUD endpoint never showed as a burst or an auth-failure run. The API admin pages, also under `/smallstack/api/`, are left out (`apps/api/threats.py: rest_paths`, `api_paths`).
 
 ## [0.38.2] - 2026-12-20

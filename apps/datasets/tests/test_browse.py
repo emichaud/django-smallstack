@@ -63,9 +63,18 @@ def test_index_lists_framework_and_project_datasets(client, staff):
         assert resp.status_code == 200
         html = resp.content.decode()
         assert "Framework datasets" in html and "Project datasets" in html
-        assert "smallstack_api_tokens" in html and "Project thing" in html  # page 1 of each section
-        assert _browse("smallstack_api_tokens") in html and _browse(key) in html
-        assert {d["key"] for d in resp.context["framework_datasets"]} >= {"smallstack_requests"}
+        project = [d["key"] for d in resp.context["project_datasets"]]
+        framework = [d["key"] for d in resp.context["framework_datasets"]]
+        assert key in project and {"smallstack_api_tokens", "smallstack_requests"} <= set(framework)
+        # Each is linked on the page it sorts onto: a project with datasets of
+        # its own sorting before "Project thing" pushes it past page 1.
+        per_page = resp.context["per_page"]
+        on_page = {
+            "ppage": project.index(key) // per_page + 1,
+            "fpage": framework.index("smallstack_api_tokens") // per_page + 1,
+        }
+        paged = client.get(INDEX, on_page).content.decode()
+        assert "Project thing" in paged and _browse(key) in paged and _browse("smallstack_api_tokens") in paged
     finally:
         unregister(key)
 
