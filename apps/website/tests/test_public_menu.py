@@ -11,9 +11,8 @@ import re
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import AnonymousUser
 
-from apps.smallstack.tests.html_support import element, has_element, start_tag
+from apps.smallstack.tests.html_support import element, has_element, render_page, start_tag
 
 pytestmark = pytest.mark.django_db
 
@@ -23,19 +22,11 @@ def _hrefs(html: str, cls: str) -> list[str]:
 
 
 def _render_public(role: str, path: str = "/") -> str:
-    from django.contrib.sessions.middleware import SessionMiddleware
-    from django.template import engines
-    from django.test import RequestFactory
-
-    request = RequestFactory().get(path, SERVER_NAME="localhost")
-    SessionMiddleware(lambda r: None).process_request(request)
-    if role == "anon":
-        request.user = AnonymousUser()
-    else:
+    user = None
+    if role != "anon":
         flags = {"is_staff": True, "is_superuser": True} if role == "super" else {}
-        request.user = get_user_model().objects.create_user(f"c3_pub_{role}", f"{role}@x.test", "x", **flags)
-    template = engines["django"].from_string('{% extends "website/base.html" %}{% block content %}x{% endblock %}')
-    return template.render({}, request)
+        user = get_user_model().objects.create_user(f"c3_pub_{role}", f"{role}@x.test", "x", **flags)
+    return render_page("website/base.html", user, path)
 
 
 @pytest.mark.parametrize("role", ["anon", "user", "super"])

@@ -37,7 +37,8 @@ def test_health_middleware_is_scoped_to_health_path():
     normal stack (so removing ALLOWED_HOSTS=* still protects the rest of the
     site, which validates Host whenever get_host() is reached)."""
     client = Client()
-    resp = client.get("/", HTTP_HOST="testserver")  # allowed host, normal request
+    resp = client.get(reverse("login"), HTTP_HOST="testserver")  # allowed host, normal request
+    assert resp.status_code == 200
     # The middleware did not hijack a non-health path with the health payload.
     assert b'"database"' not in resp.content
 

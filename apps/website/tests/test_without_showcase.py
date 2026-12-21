@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from django.apps import apps
 from django.test import override_settings
 from django.urls import URLResolver, reverse
 
@@ -29,8 +30,10 @@ handler404 = getattr(config.urls, "handler404", None)
 handler500 = getattr(config.urls, "handler500", None)
 
 WITHOUT_SHOWCASE = __name__
+SHOWCASE_INSTALLED = apps.is_installed("apps.showcase")
 
 
+@pytest.mark.skipif(not SHOWCASE_INSTALLED, reason="apps.showcase is already deleted from this project")
 def test_this_urlconf_really_drops_showcase():
     assert len(urlpatterns) == len(config.urls.urlpatterns) - 1
 
@@ -40,7 +43,9 @@ def test_this_urlconf_really_drops_showcase():
 def test_the_home_page_renders_without_showcase(client, django_user_model, signed_in):
     if signed_in:
         client.force_login(django_user_model.objects.create_user("noshow", password="x", is_staff=True))
-    resp = client.get("/")
+    # Followed: a project's "/" may redirect (to its dashboard, or sign-in),
+    # and the page it lands on must render without showcase too (T1-2).
+    resp = client.get("/", follow=True)
     assert resp.status_code == 200
     html = resp.content.decode()
     for gone in ('href="/search/"', 'href="/prompts/"', 'href="/getting-started/"'):

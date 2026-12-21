@@ -14,6 +14,7 @@ from django.utils import timezone
 from ..context_processors import _resolve_nav_items
 from ..middleware import TimezoneMiddleware
 from ..models import BackupRecord
+from .html_support import element, has_element, render_page
 
 User = get_user_model()
 
@@ -745,28 +746,28 @@ class TestLegalPages:
         with pytest.raises(Exception):
             legal_page_view(request, page="nonexistent-page")
 
-    @pytest.mark.starter_content
-    def test_footer_contains_legal_links(self, client, db):
+    # The footer and the cookie banner are the framework's base template, read
+    # from a page rendered on it rather than off "/", which a project may
+    # redirect (main-review T1-2).
+
+    @override_settings(BRAND_PRIVACY_URL="/privacy/", BRAND_TERMS_URL="/terms/")
+    def test_footer_contains_legal_links(self, db):
         """Footer should contain privacy and terms links."""
-        response = client.get("/")
-        content = response.content.decode()
+        content = element(render_page(), "footer", "site-footer")
         assert 'href="/privacy/"' in content
         assert 'href="/terms/"' in content
 
     @override_settings(BRAND_PRIVACY_URL="", BRAND_TERMS_URL="")
-    def test_footer_hides_links_when_disabled(self, client, db):
+    def test_footer_hides_links_when_disabled(self, db):
         """Footer should not show links when URLs are empty."""
-        response = client.get("/")
-        content = response.content.decode()
+        content = element(render_page(), "footer", "site-footer")
         assert "Privacy</a>" not in content
         assert "Terms</a>" not in content
 
-    @pytest.mark.starter_content
-    def test_cookie_banner_present(self, client, db):
+    @override_settings(BRAND_COOKIE_BANNER=True)
+    def test_cookie_banner_present(self, db):
         """Cookie banner should be in the page HTML."""
-        response = client.get("/")
-        content = response.content.decode()
-        assert "cookie-banner" in content
+        assert has_element(render_page(), "form", "cookie-banner")
 
     def test_cookie_banner_is_shown_from_the_server(self, client, db):
         """Visible in the HTML, not revealed by script after the page has painted:
@@ -781,11 +782,10 @@ class TestLegalPages:
         assert "cookie-banner" not in content
 
     @override_settings(BRAND_COOKIE_BANNER=False)
-    def test_cookie_banner_hidden_when_disabled(self, client, db):
+    def test_cookie_banner_hidden_when_disabled(self, db):
         """Cookie banner should not render when disabled."""
-        response = client.get("/")
-        content = response.content.decode()
-        assert "cookie-banner" not in content
+        content = render_page()
+        assert "site-footer" in content and "cookie-banner" not in content
 
     @pytest.mark.starter_content
     def test_signup_terms_notice(self, client, db):
@@ -818,11 +818,12 @@ class TestTopbarNav:
             request.user = type("AnonymousUser", (), {"is_authenticated": False, "is_staff": False})()
         return request
 
-    def test_topbar_nav_renders(self, client, db):
+    # The framework's top bar (smallstack/base.html), rendered rather than read
+    # off "/": a project's home page may be its own, or a redirect (T1-2).
+
+    def test_topbar_nav_renders(self, db):
         """Topbar nav should render with registered nav items."""
-        response = client.get("/")
-        content = response.content.decode()
-        assert "topbar-nav" in content
+        assert has_element(render_page(), "nav", "topbar-nav-auto")
 
     @override_settings(
         SMALLSTACK_TOPBAR_NAV_ENABLED=True,
@@ -830,12 +831,10 @@ class TestTopbarNav:
             {"label": "Home", "url": "website:home"},
         ],
     )
-    def test_enabled_with_items(self, client, db):
+    def test_enabled_with_items(self, db):
         """Topbar nav should render when enabled with items."""
-        response = client.get("/")
-        content = response.content.decode()
-        assert "topbar-nav" in content
-        assert "Home" in content
+        nav = element(render_page(), "nav", "topbar-nav")
+        assert '<a href="/"' in nav and "Home" in nav
 
     def test_resolve_url_name(self, db):
         """URL names should be resolved via reverse()."""
