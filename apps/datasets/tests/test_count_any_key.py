@@ -64,3 +64,19 @@ def test_count_by_over_the_api():
 
     extra, error = _compute_aggregations(RequestFactory().get("/?count_by=session_data"), Session.objects.all(), Config)
     assert error is None and extra["counts"] == {"x": 1}
+
+
+def test_a_bucketed_series(sessions):
+    """The per-bucket counts of an auto dimension count ``pk`` too (main-review C1-1, T2-4)."""
+    series = sessions.series(dimension={"field": "session_data", "auto": 3})
+    assert [(s["key"], s["value"]) for s in series] == [("v:x", 3)]
+
+
+def test_bucket_keys_are_not_sql_aliases(sessions):
+    """A bucket key holds the stored value, so it can't be the column alias: a datetime
+    or a value with a space or a quote is refused as an alias (main-review C1-2, T2-5)."""
+    Session.objects.create(session_key="q".ljust(32, "x"), session_data="it's a -- value", expire_date=timezone.now())
+    series = sessions.series(dimension={"field": "session_data", "auto": 3})
+    assert sorted((s["label"], s["value"]) for s in series) == [("it's a -- value", 1), ("x", 3)]
+    by_date = sessions.series(dimension={"field": "expire_date", "auto": 5})
+    assert sum(s["value"] for s in by_date) == 4

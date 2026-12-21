@@ -18,6 +18,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **`series(sort={"by": "label"})`** is accepted as `"category"` (each group carries its category as `label`), and the error for an unknown sort says so. Reported from a downstream project.
 - **Markdown lists** (`apps.smallstack.transforms.ListsExtension`: `sane_lists` plus a preprocessor), as above. SmallStack's own docs had ~70 pages of "Label:\n- item" lists rendering as one paragraph full of dashes. Reported from a downstream project.
 - **The light-mode screenshot recipe** (`screenshot-workflow.md`, `cli-reference.md`) waits out the theme's 0.15s fade (`; new Promise(r => setTimeout(r, 400))`), which made light screenshots half-dark and look like palette bugs; the skill also gives the reliable route, the profile's `theme_preference`. Reported from a downstream project.
+- **A bucketed series (`series(dimension={...})`, `?dimension=…&auto=true`, MCP `auto`) works over any model and any values.** Its per-bucket counts were `Count("id")` under the bucket key as the SQL alias, so a model keyed on anything but `id` raised `FieldError`, and an auto dimension over a datetime, or a value holding a space or a quote, was refused as an alias. They count `pk` under generated aliases now.
 - **`datasets.md`** documents looking a row up by its primary key and warns against naming an annotation after a foreign key (`hospital=F("hospital__name")` breaks later lookups through `hospital`).
 
 ## [0.39.0] - 2026-12-20

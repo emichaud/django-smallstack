@@ -2016,17 +2016,19 @@ class Dataset:
         dvals = _dimension_values(buckets)
 
         qs = self._filtered_qs(request, filters, filter_tree)
-        anns = {b["key"]: Count("id", filter=_bucket_cond(field, b, dvals)) for b in buckets}
+        # Count the pk (a model may not call it id), under generated aliases: a bucket
+        # key carries the stored value, which may hold a space, a quote or a datetime.
+        anns = {f"_b{i}": Count("pk", filter=_bucket_cond(field, b, dvals)) for i, b in enumerate(buckets)}
         row = qs.aggregate(**anns)
         return [
             {
                 "key": b["key"],
                 "label": b["label"],
-                "value": row[b["key"]] or 0,
+                "value": row[f"_b{i}"] or 0,
                 "lo": b.get("lo"),
                 "hi": b.get("hi"),
             }
-            for b in buckets
+            for i, b in enumerate(buckets)
         ]
 
     # -- scalar (ungrouped aggregate → a single number for a KPI tile) --------
