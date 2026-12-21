@@ -73,6 +73,15 @@ token-bearing URL parameter `token`** and it is covered. Migration `activity.000
 before this. The same redaction applies to log messages (`/smallstack/logs/`, JSON lines), where
 credential query parameters (`?token=`, `code=`, `secret=` …) are redacted too.
 
+**Paths that name what only some may read are redacted too.** The access API's paths say who was
+added to which group (`PUT /smallstack/api/access/users/<user>/groups/<group>/`), which only holders
+of `accounts.view_user` may read, so the access app registers those parameters and the row reads
+`/smallstack/api/access/users/***/groups/***/` (the access events keep who and what). An app does the
+same for its own routes in its `ready()`:
+`apps.smallstack.redaction.redact_route_params("/api/myapp/", ("customer",))` redacts the segments
+those URL parameters capture on every route containing the fragment. Migration `activity.0007`
+redacts rows recorded before.
+
 ## Configuration
 
 All settings are in `config/settings/smallstack.py` and can be overridden via environment variables:

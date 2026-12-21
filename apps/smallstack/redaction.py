@@ -28,12 +28,34 @@ literal placeholder for the reset step after the redirect, not a secret.
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 REDACTED = "***"
 
 #: URL parameters whose captured value is a credential. Every route in the
 #: codebase that carries a one-time token names it ``token``.
 SENSITIVE_URL_KWARGS = frozenset({"token"})
+
+#: URL parameters that are no credential but name what only some may read,
+#: on the routes containing a fragment: ``{"/api/access/": {"user", "group"}}``,
+#: since a membership path says who was added to which group (G1-4). Filled by
+#: :func:`redact_route_params` from an app's ``ready()``.
+_ROUTE_PARAMS: dict[str, frozenset[str]] = {}
+
+
+def redact_route_params(fragment: str, params: "Iterable[str]") -> None:
+    """Redact the segments the URL parameters ``params`` capture on every route
+    containing ``fragment`` (the matched pattern, so a mount prefix doesn't
+    matter) when a request path is recorded. Idempotent by fragment."""
+    _ROUTE_PARAMS[fragment] = frozenset(params)
+
+
+def _sensitive_params(route: str) -> frozenset[str]:
+    extra = [params for fragment, params in _ROUTE_PARAMS.items() if fragment in route]
+    return SENSITIVE_URL_KWARGS.union(*extra) if extra else SENSITIVE_URL_KWARGS
 
 #: Query-string parameters whose value is a credential (API tokens on feed
 #: URLs, OAuth codes and secrets).
@@ -87,13 +109,13 @@ def _sub_token(match: re.Match[str]) -> str:
 
 
 def _by_route(path: str, route: str) -> str:
-    """Replace the segments a sensitive ``<…token>`` route parameter captured."""
+    """Replace the segments a sensitive route parameter captured: a ``<…token>``,
+    or one :func:`redact_route_params` names for this route."""
     if not route or "<" not in route:
         return path
+    sensitive = _sensitive_params(route)
     route_parts = route.strip("/").split("/")
-    if not any(
-        (m := _ROUTE_PARAM.match(part)) and m.group(1) in SENSITIVE_URL_KWARGS for part in route_parts
-    ):
+    if not any((m := _ROUTE_PARAM.match(part)) and m.group(1) in sensitive for part in route_parts):
         return path
     leading = path.startswith("/")
     trailing = path.endswith("/")
@@ -103,7 +125,7 @@ def _by_route(path: str, route: str) -> str:
     out = []
     for seg, part in zip(path_parts, route_parts, strict=True):
         m = _ROUTE_PARAM.match(part)
-        if m and m.group(1) in SENSITIVE_URL_KWARGS and seg not in _PLACEHOLDERS:
+        if m and m.group(1) in sensitive and seg not in _PLACEHOLDERS:
             out.append(REDACTED)
         else:
             out.append(seg)

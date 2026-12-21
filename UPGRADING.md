@@ -11,7 +11,8 @@ listed, no downstream migration is required.
 ## Unreleased — dataset filter keys are checked, markdown lists render as written, MCP refusals and argument types, gunicorn workers
 
 The CHANGELOG's *[Unreleased] → Upgrading* says the same in brief, one entry here for each of its
-lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations, settings or
+lines (`test_upgrading_covers_the_changelog.py` holds them to it). One data migration,
+`activity 0007` (it redacts the access API's paths in the request log); no settings or
 `INSTALLED_APPS` changes.
 
 **A dataset's Python API refuses a filter key it doesn't take.**
@@ -176,6 +177,17 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations
   nothing. `LogRecordAdmin` declares one: the access events need `accounts.view_user` there too.
 - *Migration:* none, unless the admin's `get_queryset` narrows rows on purpose for the changelist
   alone; then give Explorer a ModelAdmin of its own (`explorer.register(Model, OtherAdmin)`).
+
+**The request log records the access API's paths without the user, group or permission.**
+- *Who is affected:* anyone who reads, searches or groups the request log (the Activity pages, the
+  `smallstack_requests` dataset, the API doctor, Explorer) for access API calls by user or group.
+- The middleware now stores `/smallstack/api/access/users/***/groups/***/` for a membership change
+  (and `***` for the user, group and permission on every `/api/access/` route), since every staff
+  account reads the request log. `migrate` runs `activity 0007`, which rewrites the rows already
+  stored; it can't be undone.
+- *Migration:* none. Find who changed what in the access events (`/smallstack/access/events/`, or
+  `GET /smallstack/api/access/events/`), which a holder of `accounts.view_user` reads; the request
+  id joins a row to its events and log lines.
 
 ---
 

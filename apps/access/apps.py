@@ -33,6 +33,13 @@ class AccessConfig(AppConfig):
             from apps.telemetry.queries import restrict_logger
 
             restrict_logger("apps.access", _can_read_access)
+        # The request log records paths for every staff account to read; the
+        # access API's name the user, the group and the permission, so those
+        # segments are redacted as it records them (G1-4): the access events
+        # above keep who and what.
+        from apps.smallstack.redaction import redact_route_params
+
+        redact_route_params("/api/access/", ("user", "group", "perm"))
 
         nav.register(
             section="admin",
