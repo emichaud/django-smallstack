@@ -32,6 +32,7 @@ _STATUS_COLORS = {
     "rejected": "var(--error-fg)",
     "canceled": "var(--body-quiet-color)",
     "expired": "var(--error-fg)",
+    "stale": "var(--error-fg)",
 }
 
 
@@ -169,7 +170,8 @@ class ApprovalRequestCRUDView(CRUDView):
     enable_mcp = True
     mcp_description = (
         "a human-approval request — the side-car gate apps file before doing "
-        "something sensitive. status: pending/approved/rejected/canceled/expired. "
+        "something sensitive. status: pending/approved/rejected/canceled/expired/stale "
+        "(approved after its target changed: nothing applied). "
         "File one with the request_approval tool; decide with decide_approval."
     )
     mcp_singular = "approval"

@@ -6,7 +6,7 @@ write never fires consumers.
 - ``approval_requested`` — kwargs: ``request`` (the ApprovalRequest),
   ``actor``.
 - ``approval_decided`` — fires for EVERY terminal transition (approved,
-  rejected, canceled, expired; read ``request.status``). kwargs: ``request``,
+  rejected, canceled, expired, stale; read ``request.status``). kwargs: ``request``,
   ``actor`` (None for expiry), ``source``.
 """
 

@@ -9,6 +9,14 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Upgrading
+- **`make migrate`**: `smallstack_approvals 0004` adds `ApprovalRequest.target_fingerprint` (blank on existing requests, which are never made stale) and the `stale` status.
+- **A request can now end `stale`.** Code that lists every approval status (a `match`, a badge map, a dataset of your own) gains one: approved after its target changed, nothing applied. A kind's callback runs for it like `expired`; callbacks that act only on `approved` need nothing.
+- **A kind whose target changes on its own** (a counter, a last-seen time on the row) makes its requests go stale: give it `fingerprint=` (the data the decision depends on) or `fingerprint=False`.
+
+### Added
+- **An approval applies only to what was reviewed.** Filing records a fingerprint of the request's target; approving after the target changed (or was deleted) makes the request **`stale`** instead: nothing is applied, the reason is its note, and the approver is told to have it filed again (409 on REST, `conflict` over MCP). Rejecting still works. The request page and `{% approval_card %}` warn before anyone decides. What counts as a change is per kind (`fingerprint=`: every stored field but timestamps by default, a function of the target, or `False`); the shipped access kinds, which re-check the account live, turn it off.
+
 ## [0.38.2] - 2026-12-20
 
 ### Upgrading from 0.38.1

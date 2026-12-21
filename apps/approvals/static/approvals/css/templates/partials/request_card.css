@@ -6,12 +6,12 @@
     padding: 0.9rem 1.1rem; display: flex; flex-direction: column; gap: 0.6rem;
 }
 .approval-embed-card--approved { border-left-color: var(--success-fg); }
-.approval-embed-card--rejected, .approval-embed-card--expired { border-left-color: var(--error-fg); }
+.approval-embed-card--rejected, .approval-embed-card--expired, .approval-embed-card--stale { border-left-color: var(--error-fg); }
 .approval-embed-card--canceled { border-left-color: var(--body-quiet-color); }
 .approval-embed-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
 .approval-embed-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warning-fg); flex-shrink: 0; }
 .approval-embed-card--approved .approval-embed-dot { background: var(--success-fg); }
-.approval-embed-card--rejected .approval-embed-dot, .approval-embed-card--expired .approval-embed-dot { background: var(--error-fg); }
+.approval-embed-card--rejected .approval-embed-dot, .approval-embed-card--expired .approval-embed-dot, .approval-embed-card--stale .approval-embed-dot { background: var(--error-fg); }
 .approval-embed-card--canceled .approval-embed-dot { background: var(--body-quiet-color); }
 .approval-embed-title { font-weight: 700; color: var(--body-fg); }
 .approval-embed-status {

@@ -46,6 +46,12 @@ class NotPending(ApprovalError):
     """The request is already decided/canceled/expired (→ 409 on REST)."""
 
 
+class TargetChanged(NotPending):
+    """Someone approved after the target changed or was deleted: the request
+    is now ``stale`` and nothing was applied (→ 409 on REST, ``conflict`` on
+    MCP). File a new request for the target as it is now."""
+
+
 class UnknownKind(ApprovalError):
     """Filing with a kind no app registered (→ 400 on HTTP surfaces)."""
 
@@ -170,6 +176,12 @@ def request_approval(
         expires_at=expires_at,
     )
     req.set_target(target)
+    if target is not None and getattr(target, "pk", None) is not None:
+        # The stored row, not the caller's instance: unsaved edits on it aren't
+        # what an approver will see, or what the callback will act on.
+        from .fingerprint import fingerprint
+
+        req.target_fingerprint = fingerprint(kind, req.target)
     req.save()
     if assignees:
         req.assignees.set([u for u in assignees if getattr(u, "pk", None) is not None])
@@ -271,6 +283,7 @@ def decide(
     if refusal:
         raise NotEligible(refusal)
     if approved:
+        _refuse_if_stale(req)
         refusal = _approve_refusal(actor, req)
         if refusal:
             raise ApprovalRefused(refusal)
@@ -285,6 +298,23 @@ def decide(
         decision_note=note,
     )
     return _finish(req, actor=actor, source=source)
+
+
+def _refuse_if_stale(req: ApprovalRequest) -> None:
+    """Make ``req`` stale and raise :class:`TargetChanged` when its target
+    changed (or vanished) since it was filed; return quietly otherwise.
+
+    Stale is terminal, like expiry: the approver didn't decide anything, so it
+    is recorded with no actor, and the reason is the request's note."""
+    from .fingerprint import change_message, target_change
+
+    change = target_change(req)
+    if not change:
+        return
+    message = change_message(req, change)
+    _claim(req, status=ApprovalRequest.Status.STALE, decided_at=timezone.now(), decision_note=message)
+    _finish(req, actor=None, source="stale")
+    raise TargetChanged(message)
 
 
 def _approve_refusal(actor: Actor, req: ApprovalRequest) -> str:

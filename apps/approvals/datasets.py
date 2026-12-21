@@ -62,6 +62,7 @@ register_calendar(
         ApprovalRequest.Status.APPROVED: "success",
         ApprovalRequest.Status.REJECTED: "danger",
         ApprovalRequest.Status.EXPIRED: "danger",
+        ApprovalRequest.Status.STALE: "danger",
     }.get(r.status),
     label="Approval deadlines",
     description="Approval requests on the day they expire — amber while pending, green/red once decided.",
