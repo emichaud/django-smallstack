@@ -162,11 +162,29 @@ def _is_safe_url(url: str) -> bool:
     return True if not match else match.group(1).lower() in _ALLOWED_URL_SCHEMES
 
 
+# Python-Markdown's inline placeholder (STX "klzzwxh:" n ETX), whole or cut.
+_INLINE_PLACEHOLDER = re.compile("\x02klzzwxh:[0-9]+\x03?|[\x02\x03]")
+
+
 class _SafeUrlTreeprocessor(Treeprocessor):
-    """Blank ``href``/``src`` values that use a disallowed URL scheme."""
+    """Blank ``href``/``src`` values that use a disallowed URL scheme.
+
+    Also blanks one that swallowed an inline placeholder: an image or link
+    whose destination runs on over the next lines (``![i](x" …`` with an
+    unclosed quote) takes in the placeholders of the links after it, which
+    Python-Markdown never restores inside an attribute, so ``klzzwxh:000``
+    showed in the page (main-review T3-9). Such a URL is text, not a
+    destination; any other attribute just loses the placeholder.
+    """
 
     def run(self, root):
         for el in root.iter():
+            for name, value in list(el.attrib.items()):
+                if "\x02" in value or "\x03" in value:
+                    blank = {"href": "#", "src": ""}.get(name)
+                    el.set(name, _INLINE_PLACEHOLDER.sub("", value) if blank is None else blank)
+                    if el.tail and el.tail.startswith("\x03"):
+                        el.tail = el.tail[1:]  # the cut placeholder's end
             if el.tag == "a" and "href" in el.attrib and not _is_safe_url(el.attrib["href"]):
                 el.set("href", "#")
             elif el.tag == "img" and "src" in el.attrib and not _is_safe_url(el.attrib["src"]):
