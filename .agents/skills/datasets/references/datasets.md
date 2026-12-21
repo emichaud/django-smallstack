@@ -159,9 +159,13 @@ exactly, a text box's substring. The value `__empty__` (a dropdown's **(empty)**
 "has no value" on any column: NULL, or `""` on text. It is a flat value only: in a filter tree
 "has no value" is `{"op": "isnull"}`, and a leaf comparing with `__empty__` is refused.
 
-**Unknown keys.** In-process, a key that isn't a filter is ignored. An API caller (a Bearer token,
-or `Accept: application/json`) gets a 400 naming it instead, and a value a choices column can never
-hold (`status=opne`), as does the MCP tool. The browse page, reached by links, shows no rows and a
+**Unknown keys.** In-process (`rows`/`series`/`scalar`/`count`/`queryset`), a non-blank key that
+isn't a filter, or a lookup its column doesn't take (`notes__isnull`), raises `ValueError` naming it
+and listing the filters: ignoring it would return every row, which reads as a real answer (through
+v0.39.0 it was ignored). A blank value (`""`, `None`) is absent, as a form's empty box is. An API
+caller (a Bearer token, or `Accept: application/json`) gets a 400 naming it, and a value a choices
+column can never hold (`status=opne`), as does the MCP tool. A browser following a REST link has a
+key that names no column (`utm_source`) dropped, and a bad lookup on a real column refused. The browse page, reached by links, shows no rows and a
 notice for what would show a wrong number (a lookup a real column doesn't take, a value its choices
 can't hold, a value that won't parse) and ignores a key that names no column (`utm_source`), with
 an "Ignored: …" line over the rows. Known keys are each filterable column's bare key and `<col>__<lookup>` for a
@@ -359,12 +363,13 @@ groups by the calendar bucket, so a bar or line reads as a time series. It retur
 absent; `apps.dashboards.trends.metric_trend` fills them in. A grain on a non-date column is
 ignored. It's the call_stats grammar, lifted verbatim, so extend it here rather than forking it.
 
-**Order.** `sort={"by": "category"|"value", "dir": "asc"|"desc"}` orders a grouped series. The
+**Order.** `sort={"by": "category"|"value", "dir": "asc"|"desc"}` orders a grouped series
+(`"label"` is accepted for `"category"`: each group carries its category as `label`). The
 default, category ascending, is the dimension's order (chronological for a grain). `by: "value"`
 ranks by the aggregate, and the database applies it before `limit`, so value-descending with
 `limit=N` is a top N, not the first N alphabetically. Ties read in the dimension's order; a group
 with no value sorts last. A grain keeps its window either way: the most recent `limit` periods,
-then sorted for display. REST: `?sort=value`, `-value`, `category` or `-category`.
+then sorted for display. REST: `?sort=value`, `-value`, `category` or `-category` (or `label`, `-label`).
 
 **Two dimensions — `cells()`.** `ds.cells(x, y, measure=…, agg=…)` groups by both at once for a
 heatmap or punch card. The grid is **complete**: every x × every y that occurs, row-major by y
@@ -635,7 +640,7 @@ qs = ds.queryset(request, filters={"status": "unanswered"})   # → a plain Quer
 # you own everything from here: qs.aggregate(...), your own paging, etc.
 ```
 
-`queryset(request=None, filters=None, *, filter_tree=None)` returns the dataset's queryset with the standard filter pipeline applied and **nothing else** — no serialization, limit, ordering, or expand. Same filter contract as `rows()` (unknown keys ignored); per-user scoping via the dataset function's `request` arg happens inside. Guaranteed: `ds.queryset(r, f).count() == len(ds.rows(request=r, filters=f))` for the same filters (unlimited). This is the supported seam for a reporter/BI layer that treats datasets as its source of blessed, filterable scopes.
+`queryset(request=None, filters=None, *, filter_tree=None)` returns the dataset's queryset with the standard filter pipeline applied and **nothing else** — no serialization, limit, ordering, or expand. Same filter contract as `rows()` (an unknown key raises); per-user scoping via the dataset function's `request` arg happens inside. Guaranteed: `ds.queryset(r, f).count() == len(ds.rows(request=r, filters=f))` for the same filters (unlimited). This is the supported seam for a reporter/BI layer that treats datasets as its source of blessed, filterable scopes.
 
 ## Bundled framework datasets
 
@@ -707,8 +712,10 @@ They compose: a dataset can return a queryset over the same model a CRUDView man
 - Master switch: `SMALLSTACK_DATASETS_ENABLED` (default on). Off → REST 404s and no MCP tools register; per-dataset `enable_*` become no-ops.
 - REST authenticates via **Bearer token OR session** — the same `_authenticate_api_request` path `/api/` uses — so a cross-origin SPA (sending `Authorization: Bearer …`) reaches it directly. Failures return a JSON **401/403**, never a 302 to an HTML login page.
 - REST is **staff-only** by default (secure default for an admin data surface): an authenticated non-staff caller gets a JSON 403. For a non-staff end-user builder, build your own view over `get_dataset(key)` with the right auth + tenancy scoping — see [`building-a-user-facing-site.md`](building-a-user-facing-site.md). Scope per-user data inside the dataset function via its `request` arg.
-- `series()`/`scalar()` validate `dimension`/`measure` against the dataset's columns: an unknown name raises `ValueError` in-process and returns a JSON **400** over REST (not a 500). `rows()` still silently ignores unknown ordering/filter/expand keys.
+- `series()`/`scalar()` validate `dimension`/`measure` against the dataset's columns: an unknown name raises `ValueError` in-process and returns a JSON **400** over REST (not a 500). `rows()` ignores unknown `ordering`/`expand` names; an unknown **filter** key raises on every read path (see "Unknown keys").
 - **CSV export**: the rows route honours `?format=csv` — same rows + filters, streamed as a `text/csv` attachment (`<key>.csv`) with the schema columns as the header (expanded FK cells render as the name). That's the "export screen" path; no extra config.
+- **Looking a row up by its primary key.** The pk is never a column (`columns()` leaves it out), so by default it isn't a filter either, and `filters={"id": 5}` raises, saying so. Name it in `filterable=` and it is a hidden filter (it filters without being shown): `@dataset("visits", columns=[...], filterable=["status", "visit_date", "id"])`, then `ds.rows(filters={"id": 5})`. No `visit_id=F("id")` annotation needed. Listing `filterable=` replaces the all-columns default, so list the columns you still want filterable too.
+- **Don't give an annotation a foreign key's name.** `.annotate(hospital=F("hospital__name"))` shadows the `hospital` FK on that queryset, so a later lookup through it (`hospital__region`, a filter, an `expand`) fails with a confusing `FieldError`. That's Django's rule, not the dataset's. Name the annotation for what it holds: `hospital_name=F("hospital__name")`.
 - `filterable` defaults to **all columns**. Numeric columns filter by exact match; text columns with many distinct values fall back to substring (`icontains`); low-cardinality columns become dropdowns.
 - `access=` (`"staff"` default, or `"auth"`) says who may read the dataset through **in-app** surfaces that evaluate it for a user — metrics, dashboards, reports (`apps.datasets.registry.user_may_read`). It is independent of `enable_api` (REST, staff-only) and `mcp_access` (the MCP tool tier). `per_user=` says whether the rows depend on who asks (the function scopes by `request.user`): left unset it is guessed true for any dataset whose function takes `request`, staff or not (a staff dataset can narrow rows between staff members too). A number captured as one person over such a dataset (a shared goal list's history, captured as its maker) is never shown to anyone else; declare `per_user=False` when the rows are the same for everyone who may read them (`metric_entries` does). `schema()` also reports `aggs` (now including `distinct`) and `capabilities` (`measure`, `dimension`, `dimension2`, `date` — `apps/datasets/capabilities.py`), so a builder can grey out what a dataset can't do.
 - **`required_permission=`** gates every dataset surface (browse, index, REST, MCP, metrics, dashboards, reports, calendars) on a permission, a list of them (all needed) or `callable(request) -> bool` (the request carries only `.user`; one that raises refuses). A dataset **doesn't go through its model's CRUDView**, so a view's `required_permission` or narrowing mixin doesn't reach it: declare the same gate on the dataset. When it's meant to be wider, a staff-wide total over rows the view restricts, say so with `wider_than_view=True`. `manage.py check` warns (`datasets.W001`) about a dataset over a gated model that does neither. Both at once is a `ValueError`. Like the model-permission rule, it's checked in `user_may_view_model`.

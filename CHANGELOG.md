@@ -9,6 +9,17 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Upgrading
+- **A dataset's Python API refuses a filter key it doesn't take.** `rows()` / `series()` / `scalar()` / `count()` / `queryset()` raise `ValueError` naming a non-blank flat key that isn't a filter, or a lookup its column doesn't take, instead of ignoring it and returning every row. Code that passed a whole `request.GET`, or a dict with extra keys, removes them first (`ds.filter_column_types()` names the filters); a blank value is still absent. A primary-key lookup (`{"id": 5}`) is refused too unless the dataset's `filterable=` names `"id"` (a hidden filter: no column, no `F("id")` alias needed). REST answers a browser as before for a key naming no column (dropped) but refuses a bad lookup on a real one (400); API and MCP callers were already refused.
+- **Markdown lists render as written**, in `render_markdown` (runbook, blog, previews, markdown cards) and the help pages: a list straight after a paragraph is a list, a bulleted list followed by a numbered one is two lists, a nested list indented 2 or 3 spaces nests, and a numbered list keeps its starting number. Content that relied on the old rendering (a "- " line meant to stay inside a paragraph) now shows a list.
+
+### Fixed
+- **An unknown flat filter key no longer returns every row** from a dataset's Python API (`get_dataset("patients").rows(filters={"id": 5668})` returned all 9,649 rows). It raises as the filter tree and the MCP tool already did; the message for the primary key says to name it in `filterable=`. Reported from a downstream project.
+- **`series(sort={"by": "label"})`** is accepted as `"category"` (each group carries its category as `label`), and the error for an unknown sort says so. Reported from a downstream project.
+- **Markdown lists** (`apps.smallstack.transforms.ListsExtension`: `sane_lists` plus a preprocessor), as above. SmallStack's own docs had ~70 pages of "Label:\n- item" lists rendering as one paragraph full of dashes. Reported from a downstream project.
+- **The light-mode screenshot recipe** (`screenshot-workflow.md`, `cli-reference.md`) waits out the theme's 0.15s fade (`; new Promise(r => setTimeout(r, 400))`), which made light screenshots half-dark and look like palette bugs; the skill also gives the reliable route, the profile's `theme_preference`. Reported from a downstream project.
+- **`datasets.md`** documents looking a row up by its primary key and warns against naming an annotation after a foreign key (`hospital=F("hospital__name")` breaks later lookups through `hospital`).
+
 ## [0.39.0] - 2026-12-20
 
 ### Upgrading from 0.38.2

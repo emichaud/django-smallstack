@@ -67,13 +67,20 @@ def _wants_json(request: HttpRequest) -> bool:
 def _filters(request: HttpRequest, ds: Dataset) -> dict[str, Any]:
     """The query params that are filters (everything not reserved). For an
     API caller (:func:`_wants_json`), a key the dataset doesn't take, or a
-    value its choices column can't hold, is a ValueError (→ 400) naming it."""
+    value its choices column can't hold, is a ValueError (→ 400) naming it;
+    for a browser, a key naming no filter column is dropped."""
     filters = {k: v for k, v in request.GET.items() if k not in _RESERVED}
     if _wants_json(request):
         problems = ds.unknown_filter_problems(filters, options=sorted(_RESERVED))
         if problems:
             raise ValueError("; ".join(problems))
-    return filters
+        return filters
+    # A browser following a link: a key that names no filter column (utm_source,
+    # fbclid, a stale param) can't change the rows, so it is dropped here rather
+    # than refused by the dataset. A key on a real column stays, and the dataset
+    # refuses a lookup that column doesn't take (it would show every row).
+    types = ds.filter_column_types()
+    return {k: v for k, v in filters.items() if k.partition("__")[0] in types}
 
 
 def _parse_filter_tree(request: HttpRequest) -> Any:
@@ -116,8 +123,10 @@ def _parse_sort(request: HttpRequest) -> dict | None:
     if not raw:
         return None
     by = raw.lstrip("-")
+    if by == "label":  # the key each group carries: the same order as category
+        by = "category"
     if by not in ("category", "value"):
-        raise ValueError(f"unknown sort {raw!r}; use category, -category, value or -value")
+        raise ValueError(f"unknown sort {raw!r}; use category (or label), -category, value or -value")
     return {"by": by, "dir": "desc" if raw.startswith("-") else "asc"}
 
 
