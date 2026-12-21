@@ -69,7 +69,9 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations
 **`WEB_CONCURRENCY` over 4 per CPU core runs 4 per core.**
 - *Who is affected:* deploys that set more Gunicorn workers than 4 per core, and images that replace
   the shipped entrypoint (`docker-entrypoint.sh`).
-- `gunicorn.conf` cuts the value to 4 per core (and one under 1 to 1), with a warning in the log. The
+- `gunicorn.conf` cuts the value to 4 per core (and one under 1 to 1), with a warning in the log.
+  The cores are the ones the container may use: its CPU quota (`--cpus`, a Kubernetes CPU limit),
+  rounded up, or the CPUs it may run on (`--cpuset-cpus`), not the host's. The
   entrypoint now unsets a value that isn't a whole number, or is empty, before it starts gunicorn
   (`scripts/gunicorn-env.sh`), because gunicorn reads the variable with `int()` before
   `gunicorn.conf` and stopped on it.
