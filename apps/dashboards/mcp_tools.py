@@ -1311,9 +1311,11 @@ def register_dashboard_tools() -> int:
                     "measure": {"type": ["string", "null"]},
                     "period_field": {"type": ["string", "null"]},
                     "options": {
-                        "type": ["object", "null"],
+                        # The handler also reads a JSON object sent as a string
+                        # (boards.update_card, dashboards.md), so the schema says so.
+                        "type": ["object", "string", "null"],
                         "description": 'Merged into the card\'s options: {"limit": 8} changes one; {"listen": null} '
-                        "removes one; options: null clears them all.",
+                        "removes one; options: null clears them all. The same object as a JSON string is read too.",
                     },
                 },
                 "required": ["dashboard", "cell_id"],

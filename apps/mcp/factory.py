@@ -213,6 +213,14 @@ def _to_json_schema_prop(schema: dict[str, Any]) -> dict[str, Any]:
     return prop
 
 
+def _takes_a_string(field: forms.Field) -> bool:
+    """Whether a list-valued form field also reads a single string as its list."""
+    try:
+        return isinstance(field.to_python("x"), list)
+    except forms.ValidationError:
+        return False
+
+
 def _build_form_input_schema(view_cls, *, include_pk: bool = False) -> dict[str, Any]:
     """JSON Schema for create/update inputs, derived from form_class or fields."""
     form_class = view_cls.form_class or (
@@ -247,6 +255,11 @@ def _build_form_input_schema(view_cls, *, include_pk: bool = False) -> dict[str,
                     continue
                 schema = field_to_schema(fname, ffield, view_cls.model)
                 props[fname] = _to_json_schema_prop(schema)
+                if props[fname]["type"] == "array" and _takes_a_string(ffield):
+                    # A list field that also reads one string (CalendarKeysField:
+                    # "a,b"): the dispatcher's type check holds callers to the
+                    # schema, so the schema says what the form takes (G3-6).
+                    props[fname]["type"] = ["array", "string"]
                 # A model default fills an absent field on create (merge_form_payload),
                 # so the form's "required" doesn't bind the caller.
                 if schema.get("required") and not include_pk and not _has_model_default(view_cls.model, fname):
