@@ -94,11 +94,28 @@ their own and mint its session with `screenshot_auth --user` (section 4):
 ```bash
 uv run python manage.py shell -c "
 from django.contrib.auth import get_user_model
-u = get_user_model().objects.filter(username='shots').first() or get_user_model().objects.create_superuser('shots', password='shots')
+User = get_user_model()
+u = User.objects.filter(username='shots').first() or User.objects.create_user('shots', is_staff=True)
 u.profile.theme_preference = 'light'; u.profile.save()"
 uv run python manage.py screenshot_auth --user shots > /tmp/shots-auth.json
-shot-scraper http://localhost:8005/smallstack/ --auth /tmp/shots-auth.json -o light.png --width 1280 --height 900
+shot-scraper http://localhost:8005/smallstack/ --auth /tmp/shots-auth.json -o light.png --width 1280 --height 900 \
+  --javascript "new Promise(r => { const t = setInterval(() => { if (!document.querySelector('.dash-cell-loading')) { clearInterval(t); r(); } }, 100); setTimeout(r, 15000); })"
 ```
+
+The account has **no password** (`create_user` without one sets an unusable password): nobody can
+sign in as it, and `screenshot_auth` mints its session without one. Give it the **lowest role the
+page needs**: staff (`is_staff=True`, no permissions) opens `/smallstack/` and the staff pages; a plain
+user (`create_user('shots')`) is enough for public pages, the profile and help; only a superuser
+page (Backups) needs `is_superuser=True`. Delete it when you're done
+(`User.objects.filter(username='shots').delete()`).
+
+**Dashboards load their cards after the page.** Each card fetches itself, so a shot taken at page
+load shows every card at *Loading…*. The `--javascript` Promise above waits until no
+`.dash-cell-loading` is left (at most 15 s), on the `/smallstack/` dashboard, any
+`/smallstack/dashboards/d/<slug>/` and an embedded dashboard. Use it rather than `--wait-for`:
+shot-scraper evaluates a `--wait-for` expression as a string, which the site's CSP (no
+`'unsafe-eval'`) refuses, so the shot fails. To shoot light *and* switch the theme by script,
+chain both: `--javascript "document.documentElement.setAttribute('data-theme', 'light'); new Promise(…)"`.
 
 Setting `admin`'s own preference works the same; set it back afterwards (`'dark'`, the default).
 

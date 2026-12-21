@@ -90,3 +90,62 @@ def test_a_web_concurrency_that_isnt_a_number_falls_back_to_one_with_a_warning()
         assert result.stdout.strip().splitlines()[-1] == "1"
         if raw.strip():
             assert "isn't a whole number; running 1 worker" in result.stderr
+
+
+# --- WEB_CONCURRENCY through the container's real start command (G1-2) --------
+#
+# Gunicorn reads WEB_CONCURRENCY itself, with int(), before gunicorn.conf is
+# loaded, so the conf's fallback above never ran for "abc", "2.5" or "": the
+# container stopped. These run the Dockerfile's CMD after the entrypoint's
+# scripts/gunicorn-env.sh, as the image does, and read the worker count back
+# from gunicorn's own resolved settings.
+
+ROOT = template_hygiene.REPO_ROOT
+
+
+def _dockerfile_cmd() -> list[str]:
+    line = next(ln for ln in (ROOT / "Dockerfile").read_text().splitlines() if ln.startswith("CMD ["))
+    return [arg.replace("/app/", f"{ROOT}/") for arg in json.loads(line[len("CMD ") :])]
+
+
+def _booted_workers(raw: str | None) -> tuple[int, str]:
+    import os
+    import shlex
+
+    env = {k: v for k, v in os.environ.items() if k != "WEB_CONCURRENCY"}
+    if raw is not None:
+        env["WEB_CONCURRENCY"] = raw
+    command = " ".join(shlex.quote(arg) for arg in [*_dockerfile_cmd(), "--print-config"])
+    script = f". {shlex.quote(str(ROOT / 'scripts' / 'gunicorn-env.sh'))} && exec {command}"
+    bindir = os.path.dirname(sys.executable)  # the venv's gunicorn
+    env["PATH"] = f"{bindir}{os.pathsep}{env.get('PATH', '')}"
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=120, env=env, cwd=ROOT)
+    assert result.returncode == 0, result.stderr[-2000:]
+    workers = next(ln for ln in result.stdout.splitlines() if ln.split("=")[0].strip() == "workers")
+    return int(workers.split("=")[1]), result.stderr
+
+
+def test_the_entrypoint_checks_web_concurrency_before_it_starts_the_command() -> None:
+    entrypoint = (ROOT / "docker-entrypoint.sh").read_text()
+    source = entrypoint.index(". /app/scripts/gunicorn-env.sh")
+    assert source < entrypoint.rindex('exec "$@"')
+    assert _dockerfile_cmd()[0] == "gunicorn"
+
+
+def test_a_bad_or_empty_web_concurrency_boots_one_worker() -> None:
+    for raw in ("abc", "2.5", "-3", "two"):
+        workers, stderr = _booted_workers(raw)
+        assert workers == 1, raw
+        assert "isn't a whole number; running 1 worker" in stderr, raw
+    for raw in ("", "  ", None):
+        assert _booted_workers(raw)[0] == 1, repr(raw)
+
+
+def test_web_concurrency_is_taken_and_capped() -> None:
+    import os
+
+    assert _booted_workers(" 2 ")[0] == 2
+    most = 4 * (os.cpu_count() or 1)
+    workers, stderr = _booted_workers("100000")
+    assert workers == most
+    assert f"outside 1-{most}" in stderr

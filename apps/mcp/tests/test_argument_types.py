@@ -1,0 +1,108 @@
+"""Every tool refuses a wrong-typed argument in the refusal vocabulary.
+
+A tool handed a number where it reads a string (``search_users {query: 987654}``
+→ ``query.strip()``), a word where it looks up an id (``decide_approval {id:
+"x"}``) or a non-object ``arguments`` raised, and the caller got a JSON-RPC
+-32603 naming the exception (main-review G1-3: 22 of 660 calls). The dispatcher
+now checks each argument against the tool's ``inputSchema`` type and refuses
+with ``invalid_argument`` before the tool runs; a junk value of the right type
+that a tool can't use (a post id that isn't a UUID) is a refusal too.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from django.contrib.auth import get_user_model
+from django.test import Client
+
+from apps.mcp.server import REFUSAL_CODES, TOOL_REGISTRY
+from apps.mcp.views import argument_type_problems
+
+pytestmark = pytest.mark.django_db
+
+_TOOLS = sorted(TOOL_REGISTRY)
+
+#: Values of each JSON type, tried in order for one the declared type doesn't take.
+_CANDIDATES = (("string", "c3-x"), ("integer", 987654), ("array", ["c3"]), ("object", {"c3": 1}))
+
+
+@pytest.fixture
+def superuser_bearer(db):
+    from apps.smallstack.models import APIToken
+
+    admin = get_user_model().objects.create_superuser("c3_mcp_admin", "c3@x.test", "x")
+    _, raw = APIToken.create_token(user=admin, name="c3", access_level="staff")
+    return f"Bearer {raw}"
+
+
+def _call(bearer: str, name: str, arguments) -> dict:
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+    resp = Client().post(
+        "/mcp", data=json.dumps(body), content_type="application/json", HTTP_HOST="localhost", HTTP_AUTHORIZATION=bearer
+    )
+    return resp.json()
+
+
+def _refusal_code(answer: dict) -> str | None:
+    assert "error" not in answer, answer["error"]  # never a JSON-RPC error (-32603 naming the exception)
+    result = answer["result"]
+    if not result.get("isError"):
+        return None
+    return json.loads(result["content"][0]["text"])["error"]["code"]
+
+
+def _wrong_value(prop: dict):
+    """A value of a type *prop* doesn't declare ("c3-x" is no number, so it is
+    wrong for an integer too), or None when it takes them all."""
+    declared = prop["type"]
+    kinds = set(declared if isinstance(declared, list) else [declared])
+    takes = {"string": {"string"}, "integer": {"integer", "number"}, "array": {"array"}, "object": {"object"}}
+    for kind, value in _CANDIDATES:
+        if not kinds & takes[kind]:
+            return value
+    return None
+
+
+def test_the_check_covers_the_shipped_tools() -> None:
+    assert len(_TOOLS) > 100
+
+
+@pytest.mark.parametrize("name", _TOOLS)
+def test_a_wrong_typed_argument_is_refused_before_the_tool_runs(superuser_bearer, name) -> None:
+    properties = (TOOL_REGISTRY[name].input_schema or {}).get("properties") or {}
+    for arg, prop in properties.items():
+        wrong = _wrong_value(prop) if isinstance(prop, dict) and prop.get("type") else None
+        if wrong is None:
+            continue
+        answer = _call(superuser_bearer, name, {arg: wrong})
+        assert _refusal_code(answer) == "invalid_argument", (arg, wrong, answer)
+        assert arg in json.loads(answer["result"]["content"][0]["text"])["error"]["message"]
+    for arguments in ("x", 5, ["a"]):
+        assert _refusal_code(_call(superuser_bearer, name, arguments)) == "invalid_argument"
+
+
+@pytest.mark.parametrize("name", _TOOLS)
+def test_junk_of_the_right_type_is_a_refusal_not_an_internal_error(superuser_bearer, name) -> None:
+    """G1's junk-required case: every required argument given a value of its
+    type that names nothing (an id, a slug, a UUID that doesn't exist)."""
+    schema = TOOL_REGISTRY[name].input_schema or {}
+    properties = schema.get("properties") or {}
+    required = schema.get("required") or next((alt.get("required", []) for alt in schema.get("anyOf", [])), [])
+    junk = {"integer": 987654, "number": 987654, "boolean": True, "array": ["c3-nope"], "object": {"c3": "nope"}}
+    arguments = {}
+    for arg in required:
+        prop = properties.get(arg) or {}
+        kind = prop.get("type")
+        kind = kind[0] if isinstance(kind, list) else kind
+        arguments[arg] = prop["enum"][0] if "enum" in prop else junk.get(kind, "c3-nope")
+    code = _refusal_code(_call(superuser_bearer, name, arguments))
+    assert code is None or code in REFUSAL_CODES
+
+
+def test_a_numeric_string_is_still_an_integer() -> None:
+    """Models often send an id as "42"; the tools convert it, so it isn't refused."""
+    schema = {"properties": {"id": {"type": "integer"}, "q": {"type": ["string", "null"]}}}
+    assert argument_type_problems(schema, {"id": "42", "q": None}) == []
+    assert argument_type_problems(schema, {"id": True}) == ["id: expected integer, got boolean"]

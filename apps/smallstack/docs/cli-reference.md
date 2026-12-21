@@ -440,7 +440,8 @@ uv run python manage.py screenshot_auth --user shots > /tmp/shots-auth.json
 uv run python manage.py screenshot_auth --domain prod.example.com > /tmp/prod-auth.json
 
 shot-scraper http://localhost:8005/smallstack/ \
-  --auth /tmp/auth.json -o /tmp/dash.png --width 1440
+  --auth /tmp/auth.json -o /tmp/dash.png --width 1440 \
+  --javascript "new Promise(r => { const t = setInterval(() => { if (!document.querySelector('.dash-cell-loading')) { clearInterval(t); r(); } }, 100); setTimeout(r, 15000); })"   # the cards load after the page
 ```
 
 | Flag | What it does |
@@ -566,7 +567,8 @@ shot-scraper http://localhost:8005/ -o /tmp/home-light.png \
 # Authenticated (using screenshot_auth)
 uv run python manage.py screenshot_auth > /tmp/auth.json
 shot-scraper http://localhost:8005/smallstack/ \
-  --auth /tmp/auth.json -o /tmp/dash.png
+  --auth /tmp/auth.json -o /tmp/dash.png \
+  --javascript "new Promise(r => { const t = setInterval(() => { if (!document.querySelector('.dash-cell-loading')) { clearInterval(t); r(); } }, 100); setTimeout(r, 15000); })"   # a dashboard's cards load after the page
 
 # Wait for animations
 shot-scraper http://localhost:8005/ -o /tmp/home.png --wait 1500

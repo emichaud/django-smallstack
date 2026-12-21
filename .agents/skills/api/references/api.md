@@ -145,8 +145,11 @@ Every API token has a budget a minute, counted separately for **reads**
 carries `X-RateLimit-Limit` / `-Remaining` / `-Reset` (the minute's end, Unix
 time), so a client can pace itself. Over it, the call is refused before anything
 runs: REST answers **`429`** with `"code": "rate_limited"` and `Retry-After`
-(seconds to the next minute); an MCP tool refuses with the `rate_limited` code,
-and `resources/read` with HTTP `429` and JSON-RPC error `-32029`. **Browser sessions are never limited**, so the site's own pages and
+(seconds to the next minute). Over MCP the answer is one object,
+`{"code": "rate_limited", "message", "retry_after"}`, with `Retry-After` on the
+response: a tool call refuses with it as its result (HTTP 200, `isError`, as MCP
+tool errors are), and `resources/read`, which has no result to refuse in, with
+HTTP `429` and JSON-RPC error `-32029` carrying it as `data`. **Browser sessions are never limited**, so the site's own pages and
 dashboards aren't affected; only callers using an API token are.
 
 | Where the numbers come from (first wins) | How to change it |

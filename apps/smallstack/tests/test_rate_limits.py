@@ -198,6 +198,44 @@ def test_mcp_resources_read_counts_as_a_read(token):
     assert "Rate limit reached" in answers[-1].json()["error"]["message"] and answers[-1]["Retry-After"]
 
 
+def test_mcp_over_the_limit_is_one_shape_for_a_tool_and_a_resource(token):
+    """G1-8: a tool call over the limit answered 200 with no Retry-After, a
+    resource read 429 with one. Both now carry Retry-After and the same
+    rate_limited object (a tool call's in its result, a read's as the error's
+    data); only MCP's envelope differs."""
+    from apps.mcp.server import clear_registry_for_tests, tool
+
+    clear_registry_for_tests()
+
+    @tool("rl_shape", "Reads.", {"type": "object", "properties": {}})
+    def rl_shape(args):
+        return {"ok": True}
+
+    def rpc(method, params):
+        return Client().post(
+            "/mcp",
+            data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}),
+            content_type="application/json",
+            HTTP_HOST="localhost",
+            HTTP_AUTHORIZATION=f"Bearer {token.raw}",
+        )
+
+    try:
+        for _ in range(3):
+            rpc("tools/call", {"name": "rl_shape"})
+        by_tool = rpc("tools/call", {"name": "rl_shape"})
+        by_read = rpc("resources/read", {"uri": "help://nope"})
+    finally:
+        clear_registry_for_tests()
+    tool_refusal = json.loads(by_tool.json()["result"]["content"][0]["text"])["error"]
+    read_refusal = by_read.json()["error"]["data"]
+    assert by_tool.json()["result"]["isError"] is True and by_read.json()["error"]["code"] == -32029
+    for response, refusal in ((by_tool, tool_refusal), (by_read, read_refusal)):
+        assert int(response["Retry-After"]) == refusal["retry_after"] > 0
+        assert refusal["code"] == "rate_limited" and refusal["message"]
+    assert set(tool_refusal) == set(read_refusal)
+
+
 # -- changing them --------------------------------------------------------------------
 
 

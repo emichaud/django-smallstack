@@ -46,6 +46,10 @@ The user wants a tool that doesn't fit "list/get/create/update/delete one model"
   The server then refuses an argument the schema doesn't name (`invalid_argument`, listing what the tool takes);
   `@tool(..., unknown_argument_hint=fn)` adds advice to that refusal, `fn(unknown_names) -> str` (`""` for none):
   a dataset tool says how its primary key filters.
+  Each argument is also checked against its property's `type` before the tool runs: a number for a `string`, a
+  word for an `integer`, or `arguments` that isn't an object is refused `invalid_argument` naming the argument.
+  An `integer` or `number` may come as a numeric string (`"42"`), and `null` passes as "not given", so convert
+  and default as before; `enum`, `maxLength` and the like are still the tool's to check.
 - Return JSON-serializable Python (dict, list, str, int, bool, None, datetime — the dispatcher stringifies datetime via `json.dumps(default=str)`).
 
 ## Write tools
@@ -108,7 +112,8 @@ vocabulary (`apps.mcp.server.REFUSAL_CODES`); add one only deliberately, there
 and here. The general ones, for any tool: `invalid_argument` · `not_found` ·
 `not_permitted` · `validation_error` (with `fields`) · `conflict` · `unsupported` ·
 `rate_limited` (sent by the server, not by tools: the token's API rate limit,
-before the tool runs; the message says how long to wait).
+before the tool runs; `retry_after` is the seconds to wait, also in the
+`Retry-After` header).
 The approval tools (`request_approval`, `decide_approval`,
 `access_request_membership`) name a few outcomes an agent acts on differently:
 `not_eligible` (you can't decide this one; ask someone who can) ·
@@ -118,7 +123,9 @@ on this site) · `unknown_kind` · `bad_target` · `bad_assignees` ·
 `directory_managed` (the group follows a directory: change it there) ·
 `unchanged` (already as asked; nothing to approve).
 A lookup that raises `Http404` / `DoesNotExist` out of a tool is answered
-`not_found`, and `PermissionDenied` `not_permitted`, by the dispatcher.
+`not_found`, `PermissionDenied` `not_permitted`, and Django's `ValidationError`
+(a value the database can't take, such as an id that isn't a UUID)
+`invalid_argument`, by the dispatcher.
 Use the same message text a person would read; `fields` carries per-field detail.
 
 Clients **validate** `structuredContent` against `outputSchema` and throw on a
