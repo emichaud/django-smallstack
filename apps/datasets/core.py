@@ -1511,6 +1511,10 @@ class Dataset:
         which it takes, ``options``) an option of the route it was sent to."""
         pk = self.model._meta.pk
         if pk is not None and key.partition("__")[0] in {pk.name, pk.attname, "pk"}:
+            head, sep, lookup = key.partition("__")
+            if pk.name in types and head != pk.name:
+                # filterable= names the key already, under its own name (pk -> id).
+                return f"{key}: use {pk.name}{sep}{lookup} (this dataset filters its primary key as {pk.name!r})"
             return (
                 f"{key}: the primary key filters only when the dataset's filterable= names it "
                 f"(filterable=[..., {pk.name!r}]); its filters: {', '.join(sorted(types))}"

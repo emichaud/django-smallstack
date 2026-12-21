@@ -83,6 +83,16 @@ def test_a_pk_named_in_filterable_narrows_to_one_row(users_by_id_ds, people):
     assert "id" not in users_by_id_ds.column_names(), "a hidden filter, not a displayed column"
 
 
+@pytest.mark.parametrize("key, meant", [("pk", "id"), ("pk__gte", "id__gte")])
+def test_pk_on_a_dataset_filtering_its_key_as_id_says_to_use_id(users_by_id_ds, people, key, meant):
+    """Its filterable= already names the key: the advice to name it there was wrong
+    (main-review C1-11, T4-3)."""
+    with pytest.raises(ValueError) as err:
+        users_by_id_ds.rows(filters={key: people[1].pk})
+    assert f"{key}: use {meant} (this dataset filters its primary key as 'id')" in str(err.value)
+    assert "filterable=[" not in str(err.value)
+
+
 def test_blank_values_are_absent_and_known_keys_still_narrow(users_ds, people):
     assert users_ds.count(filters={"stauts": "", "other": None}) == 3
     assert users_ds.count(filters={"username": "u0"}) == 1
