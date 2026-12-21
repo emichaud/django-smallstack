@@ -104,10 +104,14 @@ def test_aggregate_annotation_filters_via_having(computed_ds, people):
 # --- the contracts the fix must not break ------------------------------------
 
 
-def test_unknown_filter_key_is_still_tolerated(computed_ds, people):
-    """Unknown keys stay ignored — the documented absent-not-error contract.
-    Only *declared* filter fields that are real annotations now apply."""
-    assert computed_ds.count(filters={"no_such_column": "whatever"}) == 3
+def test_unknown_filter_key_is_refused_not_every_row(computed_ds, people):
+    """An unknown key used to be ignored: every row, which reads as a real
+    answer (a downstream's ``{"id": 5668}`` returned 9,649 patients). It is
+    refused now, as the filter tree and the MCP tool already refuse it; a
+    blank value is still absent."""
+    with pytest.raises(ValueError, match="no_such_column: not a filter"):
+        computed_ds.count(filters={"no_such_column": "whatever"})
+    assert computed_ds.count(filters={"no_such_column": ""}) == 3
 
 
 def test_real_model_field_filters_unchanged(computed_ds, people):

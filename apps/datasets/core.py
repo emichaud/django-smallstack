@@ -252,12 +252,16 @@ def _infer_unit(name: str) -> Optional[str]:
 
 def _sort_spec(sort: Optional[dict]) -> tuple[str, bool]:
     """``{"by": "category"|"value", "dir": "asc"|"desc"}`` → ``(by, descending)``.
-    The default, category ascending, is the order a series always had."""
+    The default, category ascending, is the order a series always had.
+    ``"label"`` is accepted for ``"category"``: it is the key each returned
+    group carries, so it is the name a caller reaches for."""
     spec = sort or {}
     by = spec.get("by") or "category"
+    if by == "label":
+        by = "category"
     direction = spec.get("dir") or "asc"
     if by not in ("category", "value") or direction not in ("asc", "desc"):
-        raise ValueError(f"unknown sort {spec!r}; by is category or value, dir is asc or desc")
+        raise ValueError(f"unknown sort {spec!r}; by is category (the group's label) or value, dir is asc or desc")
     return by, direction == "desc"
 
 
@@ -1193,7 +1197,7 @@ class Dataset:
             if qs.values(name).distinct().count() > self._COMPUTED_CHOICE_MAX:
                 # The box's key must be a lookup the column's *declared* type
                 # takes (_LOOKUPS_BY_TYPE): otherwise it's an unknown flat key,
-                # ignored, and the box would narrow nothing.
+                # and the box would only ever be refused.
                 declared = self.filter_column_types().get(name)
                 if isinstance(output_field, (_m.CharField, _m.TextField)) and declared == "string":
                     meta["type"] = "text"
@@ -1257,8 +1261,12 @@ class Dataset:
         The single filter-application path shared by ``rows``, ``series`` and
         ``scalar`` — so all three read paths honour the same filter contract
         (an active builder filter reduces the table, the chart *and* the KPI).
-        Unknown filter keys are tolerated (ignored) exactly as the list view
-        tolerates them.
+        A key the dataset doesn't take (a name that isn't a filter, or a
+        lookup its column doesn't support) raises ValueError naming it: it
+        would narrow nothing, and every row looks like a real answer. A key
+        with a blank value is absent, as a submitted form's empty box is.
+        A caller that wants to tolerate stray keys (a browser following a
+        link with ``utm_source``) removes them first, as the REST API does.
 
         FILTER INVARIANT (stable across releases — see docs/skills/datasets.md):
         ``filters`` is a FLAT, string-keyed ``{name: scalar}`` mapping — the
@@ -1269,7 +1277,8 @@ class Dataset:
 
         The nested AND/OR form is the separate ``filter_tree`` argument — the
         stored shape — compiled strictly (``compile_tree``) and AND-ed with the
-        flat filters. Unlike an unknown flat key, a bad tree raises.
+        flat filters. Both are strict: an unknown flat key raises as a bad
+        tree does.
 
         Explicit lookups (``<col>__gte`` and the rest of ``_LOOKUPS_BY_TYPE``)
         are strict about their *value* the same way: blank means absent, but a
@@ -1283,7 +1292,17 @@ class Dataset:
                 qs = qs.filter(tree_q)
         if not filters:
             return qs
+        self._refuse_unknown_keys(filters)
         return self._apply_flat(qs, filters, request)
+
+    def _refuse_unknown_keys(self, filters: dict) -> None:
+        """ValueError naming each non-blank key this dataset doesn't take.
+        Values are :meth:`_apply_flat`'s to judge (a bad one raises there; a
+        choice no row holds narrows to nothing, which is never every row)."""
+        live = {k: v for k, v in filters.items() if v not in (None, "")}
+        problems = self.unknown_filter_problems(live, values=False)
+        if problems:
+            raise ValueError("; ".join(problems))
 
     def _apply_flat(self, qs: QuerySet, filters: dict, request: HttpRequest | None = None) -> QuerySet:
         """Apply the flat filters: each explicit lookup, then each bare key.
@@ -1444,7 +1463,9 @@ class Dataset:
                 problems.append(str(exc))
         return problems
 
-    def unknown_filter_problems(self, filters: Optional[dict], *, options: Optional[list[str]] = None) -> list[str]:
+    def unknown_filter_problems(
+        self, filters: Optional[dict], *, options: Optional[list[str]] = None, values: bool = True
+    ) -> list[str]:
         """Flat filter keys this dataset doesn't take, and values a choices
         column can never hold (empty = every key is known). A caller that
         reads the answer, an API client or an agent, is told rather than
@@ -1454,16 +1475,18 @@ class Dataset:
         Known: a filterable column's bare key, and ``<col>__<lookup>`` for a
         lookup its type takes (``schema()["filters"][*]["lookups"]``; a
         widget's ``param`` is always one of these). Reserved parameters
-        (``limit``, ``ordering`` …) are the caller's to remove first."""
+        (``limit``, ``ordering`` …) are the caller's to remove first.
+        ``values=False`` checks the keys alone."""
         types = self.filter_column_types()
         problems: list[str] = []
         for key, raw in (filters or {}).items():
             base, sep, lookup = key.partition("__")
             if key in types:
-                problems.extend(self._bad_choice(key, raw))
+                if values:
+                    problems.extend(self._bad_choice(key, raw))
                 continue
             if sep and base in types and lookup in self.column_lookups(base):
-                if lookup == "ne":
+                if lookup == "ne" and values:
                     problems.extend(self._bad_choice(base, raw, key=key))
                 continue
             if sep and base in types:
@@ -1486,6 +1509,12 @@ class Dataset:
     def _not_a_filter(self, key: str, types: dict[str, str], options: Optional[list[str]]) -> str:
         """Why *key* was refused: neither a filter nor (when the caller says
         which it takes, ``options``) an option of the route it was sent to."""
+        pk = self.model._meta.pk
+        if pk is not None and key.partition("__")[0] in {pk.name, pk.attname, "pk"}:
+            return (
+                f"{key}: the primary key filters only when the dataset's filterable= names it "
+                f"(filterable=[..., {pk.name!r}]); its filters: {', '.join(sorted(types))}"
+            )
         if options is None:
             return f"{key}: not a filter on this dataset (its filters: {', '.join(sorted(types))})"
         hint = self._OPTION_HINTS.get(key)
