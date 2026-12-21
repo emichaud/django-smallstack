@@ -46,6 +46,19 @@ Key + flags reference:
 > but must return the same *kind* of queryset for everyone: the same model, `.values()` and
 > annotations. A heavy function (many annotated columns) is then built once per read, not dozens
 > of times per card.
+>
+> **That first call passes `request=None`**, whatever the reader sent, so a function that narrows
+> by `request.user` guards it; unguarded, every read raises `AttributeError` (rows, columns and
+> scalar alike):
+>
+> ```python
+> @dataset("my_requests", access="auth")
+> def my_requests(request=None):
+>     qs = RequestLog.objects.values("path", "status_code", "timestamp")
+>     if request is None:  # the shape call: the same kind of queryset, no user to narrow by
+>         return qs
+>     return qs.filter(user=request.user)
+> ```
 
 > **`filterable` (declaration) vs `filters` (runtime) — two different things.** `@dataset(filterable=["status"])` says *which* columns may be filtered. `ds.rows(filters={"status": "open"})` passes the *active* filter values. The runtime `filters=` on `rows()/series()/scalar()` keeps its name.
 
