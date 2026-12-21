@@ -147,14 +147,12 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). One data migr
   rename an undeclared look-alike first if it should stay separate:
 
   ```python
-  from collections import defaultdict
-  from django.contrib.auth.models import Group
-  from apps.access.services import group_name_key
-  by_key = defaultdict(list)
-  for g in Group.objects.all():
-      by_key[group_name_key(g.name)].append(g.name)
-  print([names for names in by_key.values() if len(names) > 1])
+  from apps.access.services import colliding_group_names
+  print(colliding_group_names())  # e.g. [['TOP', 'ТОР'], ['va', 'να']]
   ```
+
+  It applies the same rule a create or rename does (`group_name_match`: case, spacing, look-alike
+  letters in either case), so it lists case pairs made before names were unique ignoring case too.
 
 **A declaration that several existing groups match equally well adopts none of them.**
 - *Who is affected:* a project whose database holds two or more groups that a name in `groups.py`

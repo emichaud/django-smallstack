@@ -309,7 +309,8 @@ and *Москва* are fine. A name is taken when any of its keys matches anothe
 the casefolded form (so *ТОР* and *тор*, *ΝΑ* and *να* are one name, as any
 case variant is), the look-alike reading of the small letters, or of the
 capitals (*тор* is *ТОР*, which reads as *TOP*). `services.group_name_match(a, b)`
-says how two names match: `exact`, `case` or `lookalike`. Not covered: one letter for two (*rn* / *m*), digits
+says how two names match: `exact`, `case` or `lookalike`; `services.colliding_group_names()` lists
+existing groups that match each other (pairs made before a rule refused them). Not covered: one letter for two (*rn* / *m*), digits
 (*0* / *O*), and Latin's own lookalikes (*ı*). Role keys a
 page sets are unique ignoring case too, and `register_group` refuses a name or
 role key that differs from another declaration's only by case (a `ValueError`

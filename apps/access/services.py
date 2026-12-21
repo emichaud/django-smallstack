@@ -777,6 +777,31 @@ def mixed_script_refusal(name: str) -> str:
     )
 
 
+def colliding_group_names() -> list[list[str]]:
+    """The existing groups whose names :func:`group_name_match` says are one
+    name (case, spacing or look-alike letters), in sets, each sorted: pairs
+    made before a rule refused them. UPGRADING's check calls this, so the doc
+    and the rule can't drift (C4-8)."""
+    names = sorted(Group.objects.values_list("name", flat=True))
+    keys = {name: group_name_keys(name) for name in names}
+    parent = {name: name for name in names}
+
+    def root(name: str) -> str:
+        while parent[name] != name:
+            parent[name] = parent[parent[name]]
+            name = parent[name]
+        return name
+
+    for i, a in enumerate(names):
+        for b in names[i + 1 :]:
+            if keys[a] & keys[b]:
+                parent[root(b)] = root(a)
+    sets: dict[str, list[str]] = {}
+    for name in names:
+        sets.setdefault(root(name), []).append(name)
+    return [members for members in sets.values() if len(members) > 1]
+
+
 def group_name_refusal(name: str, *, group: Group | None = None) -> str:
     """Why ``name`` can't name a group (``group`` when renaming it), or "":
     empty, longer than the column (SQLite would store it, Postgres refuses),
