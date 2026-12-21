@@ -75,14 +75,20 @@ text in "light mode", which look exactly like a palette bug. `--wait` doesn't he
 
 **Most reliable: render it light.** Set the signed-in user's preference and the server renders
 the page light from the first paint, with no switch and no fade (the same way the palette is set
-for a palette check):
+for a palette check). The preference belongs to the account, so it changes every session of it:
+on a shared server, or a dev server you also browse as `admin`, give the shots an account of
+their own and mint its session with `screenshot_auth --user` (section 4):
 
 ```bash
 uv run python manage.py shell -c "
 from django.contrib.auth import get_user_model
-p = get_user_model().objects.get(username='admin').profile
-p.theme_preference = 'light'; p.save()"
+u = get_user_model().objects.filter(username='shots').first() or get_user_model().objects.create_superuser('shots', password='shots')
+u.profile.theme_preference = 'light'; u.profile.save()"
+uv run python manage.py screenshot_auth --user shots > /tmp/shots-auth.json
+shot-scraper http://localhost:8005/smallstack/ --auth /tmp/shots-auth.json -o light.png --width 1280 --height 900
 ```
+
+Setting `admin`'s own preference works the same; set it back afterwards (`'dark'`, the default).
 
 ### 3. Multiple Pages at Once
 
@@ -124,7 +130,7 @@ shot-scraper http://localhost:8005/backups/ --auth /tmp/shot-auth.json -o backup
   --javascript "document.getElementById('djDebug')?.remove()"
 ```
 
-The `screenshot_auth` command creates a Django session for the dev superuser and outputs it in Playwright's storage state format. The auth file works until the session expires.
+The `screenshot_auth` command creates a Django session for the dev superuser and outputs it in Playwright's storage state format. The auth file works until the session expires. `--user <username>` signs in as another existing account instead (it is never created): a role's view of a page, or an account whose theme or palette you set for the shot without touching the superuser's.
 
 **Do not commit auth files** — they are in `.gitignore` by default.
 

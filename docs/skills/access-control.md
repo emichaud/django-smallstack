@@ -598,8 +598,8 @@ that acts on an account should keep the same line: what it answers must not
 tell the caller more than the read tools would.
 
 **CLI.** `manage.py access` (or `sc access`): `explain <user> [--json]`,
-`check <user> <app.codename>` (exit 1 when not held), `grant` / `revoke <user>
-<group> [--user ACTOR] [--reason …]`, `groups`, `findings`. Without `--user` a
+`check <user> <app.codename>` (exit 1 when not held), `grant` /
+`revoke <user> <group> [--user ACTOR] [--reason …]`, `groups`, `findings`. Without `--user` a
 change is recorded from `cli` with no actor, a local administrator's shell
 change; with it, the named person must be staff holding `accounts.view_user`
 (refused before any account or group is looked up, so a refusal names none)

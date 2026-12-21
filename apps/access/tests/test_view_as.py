@@ -85,13 +85,14 @@ def test_a_change_from_htmx_or_the_api_is_refused_with_a_403(client, admin, alic
 
 
 def test_a_page_that_writes_as_it_renders_is_rolled_back(client, admin, alice):
-    notify([alice], title="Your report is ready", url="/")
+    notify([alice], title="Your profile changed", url=reverse("profile"))
     note = Notification.objects.get(recipient=alice)
     _start(client, alice)
 
     # Opening a notification's target marks it read on arrival, as Alice; in
-    # the admin's view of her it must stay unread.
-    response = client.get(f"/?_notification={note.pk}")
+    # the admin's view of her it must stay unread. (Her profile, not "/": a
+    # project's home page may redirect.)
+    response = client.get(f"{reverse('profile')}?_notification={note.pk}")
 
     assert response.status_code == 200
     note.refresh_from_db()

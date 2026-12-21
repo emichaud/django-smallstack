@@ -186,3 +186,16 @@ def test_an_empty_body_is_safe(blog, owner):
     post = service.create_post(blog, title="Empty", body_markdown="", actor=owner)
     assert post.body_html == ""
     assert post.excerpt == ""
+
+
+def test_an_unclosed_image_url_leaks_no_internal_placeholder(blog, owner):
+    """``![img](x" onerror=…`` runs its URL on over the next lines and takes in
+    the placeholder of a link after it; Python-Markdown never restores one in
+    an attribute, so ``klzzwxh:000`` showed in the post (main-review T3-9)."""
+    body = '![img](x" onerror="alert(4))\n<div style="x">styled</div>\n[data](https://example.com)\n'
+    post = service.create_post(blog, title="Leak", body_markdown=body, actor=owner)
+    preview = service.render_markdown_preview(body)["html"]
+    for html in (post.body_html, preview):
+        assert "klzzwxh" not in html and "\x02" not in html and "\x03" not in html
+        assert_html_is_inert(html)
+    assert '<img alt="img" src="" />' in preview
