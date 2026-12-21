@@ -1,5 +1,5 @@
 {% extends "runbook/base.html" %}
-{% load static runbook_tags %}
+{% load static runbook_tags crud_tags %}
 
 {% block title %}{{ runbook.name }} — Table of Contents{% endblock %}
 
@@ -273,7 +273,7 @@
 <div id="edit-runbook-source" style="display: none;">
     <div style="padding: 20px 24px;">
         <form method="post" action="{% url 'runbook:runbook_update' runbook.slug %}" class="crud-form">
-            {% csrf_token %}
+            {% csrf_token %}{% row_version_input runbook %}
             <div class="crud-field">
                 <label class="crud-label">Name <span class="required">*</span></label>
                 <input type="text" name="name" class="vTextField" required value="{{ runbook.name }}">

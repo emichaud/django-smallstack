@@ -401,6 +401,51 @@ def test_every_other_update_view_carries_the_row_version():
     assert not offenders, "\n".join(sorted(offenders))
 
 
+def _versioned_url_names() -> set[str]:
+    """The names of the routes whose view checks a posted row version: every
+    CRUD edit view and every RowVersionMixin view."""
+    from django.urls import URLPattern, URLResolver, get_resolver
+
+    from apps.smallstack.crud import _CRUDUpdateBase
+
+    names: set[str] = set()
+
+    def walk(patterns, namespace=""):
+        for p in patterns:
+            if isinstance(p, URLResolver):
+                walk(p.url_patterns, f"{namespace}{p.namespace}:" if p.namespace else namespace)
+            elif isinstance(p, URLPattern) and p.name:
+                view_class = getattr(p.callback, "view_class", None)
+                if view_class and issubclass(view_class, (_CRUDUpdateBase, row_versions.RowVersionMixin)):
+                    names.add(f"{namespace}{p.name}")
+
+    walk(get_resolver().url_patterns)
+    return names
+
+
+def test_every_form_posting_to_a_versioned_view_carries_the_version():
+    """G4-2: a dialog on another page (the runbook document's Edit Details) posted
+    to a versioned view without the version, so the check let it through. Every
+    form anywhere whose action is such a route carries it."""
+    from apps.smallstack import template_hygiene
+
+    names = _versioned_url_names()
+    assert "runbook:document_update" in names and len(names) > 15, sorted(names)
+    action = re.compile(r"""action\s*=\s*["']\{%\s*url\s+["']([^"']+)["']""")
+    offenders, seen = [], 0
+    for path in template_hygiene.project_templates():
+        text = path.read_text(errors="replace")
+        for attrs, body in _FORM_RE.findall(text):
+            target = action.search(attrs)
+            if target is None or target.group(1) not in names:
+                continue
+            seen += 1
+            if not any(marker in body for marker in (*_CARRIES, "row_version_input")):
+                offenders.append(f"{path.relative_to(template_hygiene.REPO_ROOT)} → {target.group(1)}")
+    assert seen >= 2, seen  # the scan sees the runbook dialogs
+    assert not offenders, "These forms post to a versioned view without the row version:\n" + "\n".join(offenders)
+
+
 #: Edit paths outside CRUD and UpdateView, seen and judged: no agent edits these
 #: rows (no REST or MCP write), or the form merges what it opened on.
 _NOT_AGENT_EDITABLE = {
