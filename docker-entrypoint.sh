@@ -89,5 +89,7 @@ if [ "${WORKER_INLINE:-true}" = "true" ]; then
 fi
 
 echo "Starting application..."
+# A WEB_CONCURRENCY gunicorn can't read would stop it before gunicorn.conf runs.
+. /app/scripts/gunicorn-env.sh
 # Execute the main container command
 exec "$@"
