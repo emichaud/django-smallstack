@@ -694,7 +694,12 @@ def _update(view_cls, obj: Any, args: dict[str, Any], request, ctx) -> dict[str,
     fields = view_cls._get_detail_fields() or view_cls.fields
     extra = getattr(view_cls, "api_extra_fields", [])
     expand = set(getattr(view_cls, "api_expand_fields", []) or [])
-    return _versioned(obj, _shown(view_cls, request, serialize(obj, fields, extra, expand)))
+    result = _versioned(obj, _shown(view_cls, request, serialize(obj, fields, extra, expand)))
+    # A field the form locks (a code-defined schedule's description) is named,
+    # as REST names it, so a success isn't read as "everything I sent was
+    # applied" (G3-7).
+    ignored = sorted(k for k in args if k in form.fields and getattr(form.fields[k], "disabled", False))
+    return {**result, "ignored": ignored} if ignored else result
 
 
 def _build_delete_tool(view_cls, *, singular: str):

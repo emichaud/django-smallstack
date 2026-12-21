@@ -56,6 +56,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **The runbook pages' own dialogs carry the row version.** The document page's *Edit Details* dialog and the runbook page's settings dialog post to the versioned details views but sent no version, so a rename from them overwrote an agent's title (or unpublished a runbook an agent had just published). A test now fails for any form, on any page, that posts to a versioned view without the version.
 - **The row version covers many-to-many fields.** A group's permissions (or any model's own many-to-many field) live in a table of their own, so changing them never moved the version: Explorer's Group page, saved unchanged after an agent took a permission off over REST, granted it again with no message. The version now includes each many-to-many field's members, so that save is refused; REST `ETag`s and MCP `row_version`s change with them too.
 - **Correcting a hand-entered metric value doesn't put back an agent's.** The correction form (`?edit=<date>`) carries the entry's row version: if an agent recorded a value for that date while it was open (`metric_record_value`), the save is refused with the shared message instead of restoring the old value.
+- **MCP `update_*` tools name a field the form locks in `ignored`**, as REST does since the fix above: `update_schedule {description, name}` on a code-defined job answered a plain success.
 
 ## [0.39.0] - 2026-12-20
 
