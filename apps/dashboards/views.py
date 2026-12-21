@@ -112,6 +112,7 @@ from .components import (
     idle_senders,
     is_inline,
     link_gaps,
+    link_mismatches,
     widget_choices,
     widget_refused,
 )
@@ -765,7 +766,10 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
         if can_edit:
             context["editor"] = self.editor(dashboard, user)
             # Said while arranging: a channel name with one end here is a broken click.
-            context["link_gaps"] = link_gaps(dashboard.layout, shown=readable_ids(dashboard, user))
+            shown = readable_ids(dashboard, user)
+            context["link_gaps"] = link_gaps(dashboard.layout, shown=shown)
+            # ...and so is a listener whose data has no column for what it's sent (T2-10).
+            context["link_mismatches"] = link_mismatches(dashboard.layout, shown=shown)
             # ...and the Links panel: every channel, who sends on it and who listens.
             context["links"] = board_links(dashboard, user).get("links", [])
         return context

@@ -94,6 +94,13 @@
                 {% endfor %}
             </ul>
             {% endif %}
+            {% if link_mismatches %}
+            <ul class="dash-link-gaps" aria-label="Linked cards whose data can't take what they're sent">
+                {% for m in link_mismatches %}
+                <li>{{ m.name }} listens to “{{ m.channel }}”, but {% if m.narrowable %}its data has no {{ m.columns|length|pluralize:"column,columns" }} {% for c in m.columns %}“{{ c }}”{% if not forloop.last %}, {% endif %}{% endfor %} to narrow by (sent by {{ m.senders|join:", " }}). Match it to one of its own columns with Edit card.{% else %}its data can't be narrowed by another card (a rate or a value entered by hand).{% endif %}</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
         </div>
         <span class="dash-edit-bar">
             <button type="button" class="btn-outline btn-sm" id="dash-add">Add card</button>
