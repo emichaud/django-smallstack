@@ -1469,7 +1469,7 @@ def _api_create(request, crud_config):
 
 
 def _if_match(request) -> list[str] | None:
-    return row_versions.parse_if_match(request.headers.get("If-Match", ""))
+    return row_versions.parse_if_match(request.headers.get("If-Match"))  # None only when absent
 
 
 def _with_etag(response: HttpResponse, obj) -> HttpResponse:

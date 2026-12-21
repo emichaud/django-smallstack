@@ -49,9 +49,9 @@ INFO = "info"
 SEVERITIES = (ERROR, WARNING, INFO)
 
 REVIEWED_MARKER = "migration_doctor: reviewed"
-#: The marker as a comment line of its own, not anywhere in the source (a
-#: string, or a comment that mentions it in passing, isn't a review).
-_REVIEWED_LINE = re.compile(r"^\s*#\s*" + re.escape(REVIEWED_MARKER) + r"\b", re.MULTILINE)
+#: The marker exactly, as a Python comment (read with tokenize, so a line in a
+#: docstring or a string doesn't count, nor a comment with more after it).
+_REVIEWED_COMMENT = re.compile(r"#\s*" + re.escape(REVIEWED_MARKER) + r"\s*")
 
 LOCK_HINT_INDEX = (
     "On a large table, build it with django.contrib.postgres.operations.AddIndexConcurrently "
@@ -85,8 +85,18 @@ def _describe(operation: Any) -> str:
 
 
 def is_reviewed_source(source: str) -> bool:
-    """Whether a migration's source carries the ``# migration_doctor: reviewed`` line."""
-    return bool(_REVIEWED_LINE.search(source))
+    """Whether a migration's source carries the ``# migration_doctor: reviewed``
+    comment: a real comment (not a line inside a docstring) saying only that."""
+    import io
+    import tokenize
+
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            if token.type == tokenize.COMMENT and _REVIEWED_COMMENT.fullmatch(token.string):
+                return True
+    except (tokenize.TokenError, SyntaxError):
+        return False
+    return False
 
 
 def _is_reviewed(migration: Migration) -> bool:

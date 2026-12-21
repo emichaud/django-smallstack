@@ -131,7 +131,11 @@ def test_log_capture_start_and_stop_are_audited_and_noted():
     added = entries.get(action_flag=ADDITION)
     assert "the CLI" in added.change_message and "opened INFO log capture" in added.change_message
     run("log_capture", "stop")
-    assert entries.get(action_flag=CHANGE).change_message.endswith("closed log capture early")
+    closed = entries.get(action_flag=CHANGE).change_message
+    assert closed.endswith("closed log capture early")
+    import getpass
+
+    assert f"the CLI ({getpass.getuser()})" in closed  # who ran it, as the open names them (G1-10)
 
 
 def test_log_capture_start_does_not_claim_clamping_when_there_was_none():

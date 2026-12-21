@@ -112,23 +112,44 @@ def check(obj: models.Model, expected: str | list[str] | None) -> None:
     raise VersionMismatch(current)
 
 
-def parse_if_match(header: str) -> list[str] | None:
+#: What a tag that can never match is kept as: a quoted ``"*"`` (an opaque tag
+#: spelled *, not the wildcard) or something that isn't a tag at all (``W/*``).
+_NEVER = '"never"'
+
+
+def parse_if_match(header: str | None) -> list[str] | None:
     """The entity tags of an ``If-Match`` header; None when it's absent.
 
-    A header that is present but names no tag (``""``, ``,``) gives ``[]``,
-    which :func:`check` refuses: an empty entity tag never matches (RFC 9110).
-    Weak tags (``W/"…"``) are taken as strong ones: a row version has no weak
-    form, and a proxy that weakened it shouldn't make every write fail."""
-    header = (header or "").strip()
-    if not header:
+    Read strictly (RFC 9110), since a lenient reading turns the check off:
+    a header that is present but names no tag (empty, spaces, ``""``, ``,``)
+    gives ``[]``, which :func:`check` refuses; only a bare ``*`` on its own is
+    the wildcard (a quoted ``"*"`` is an ordinary tag, ``W/*`` no tag at all,
+    and neither matches). Weak tags (``W/"…"``) are taken as strong ones: a row
+    version has no weak form, and a proxy that weakened it shouldn't make every
+    write fail. An unquoted version (``abc…``, as ``sc`` and hand-written
+    clients send it) is taken as that version."""
+    if header is None:
         return None
+    header = header.strip()
+    if header == "*":
+        return ["*"]
     tags = []
     for part in header.split(","):
         tag = part.strip()
-        if tag.startswith("W/"):
+        if not tag:
+            continue
+        weak = tag.startswith("W/")
+        if weak:
             tag = tag[2:]
-        tags.append(tag.strip('"'))
-    return [t for t in tags if t]
+        if len(tag) >= 2 and tag[0] == tag[-1] == '"':
+            tag = tag[1:-1]
+            if tag == "*":
+                tag = _NEVER
+        elif weak or tag == "*" or '"' in tag:
+            tag = _NEVER  # W/ without a quoted tag, a * inside a list, a stray quote
+        if tag:
+            tags.append(tag)
+    return tags
 
 
 def etag(version: str) -> str:

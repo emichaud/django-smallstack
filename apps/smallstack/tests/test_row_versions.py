@@ -81,7 +81,8 @@ def test_an_accounts_sign_in_is_not_a_change(staff):
 
 
 def test_if_match_parsing():
-    assert row_versions.parse_if_match("") is None
+    assert row_versions.parse_if_match(None) is None
+    assert row_versions.parse_if_match("") == [] and row_versions.parse_if_match("   ") == []
     assert row_versions.parse_if_match('"a", W/"b"') == ["a", "b"]
     assert row_versions.parse_if_match("*") == ["*"]
 
@@ -132,6 +133,19 @@ def test_rest_if_match_naming_no_version_fails_closed(client, event):
         assert client.delete(f"{API}{event.pk}/", HTTP_IF_MATCH=header).status_code == 412
     event.refresh_from_db()
     assert event.title == "Release"
+
+
+def test_if_match_is_read_strictly(client, event):
+    """G1-7: a present but blank header, a quoted "*" and W/* each fail (RFC 9110);
+    only a bare * is the wildcard."""
+    for header in ("   ", '"*"', "W/*", '"a", *'):
+        resp = _patch(client, event, {"title": "Mine"}, HTTP_IF_MATCH=header)
+        assert resp.status_code == 412, header
+    event.refresh_from_db()
+    assert event.title == "Release"
+    etag = client.get(f"{API}{event.pk}/")["ETag"]
+    assert _patch(client, event, {"title": "Mine"}, HTTP_IF_MATCH=f"W/{etag}").status_code == 200  # weak taken
+    assert _patch(client, event, {"title": "Again"}, HTTP_IF_MATCH="*").status_code == 200
 
 
 def test_rest_delete_checks_it_too(client, event):

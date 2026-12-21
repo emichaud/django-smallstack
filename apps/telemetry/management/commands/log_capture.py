@@ -37,6 +37,14 @@ from apps.telemetry.handlers import get_handlers
 from apps.telemetry.models import LogRecord
 
 
+def _os_user() -> str:
+    """Who ran the command, for the audit entry ("" when it can't be told)."""
+    try:
+        return getpass.getuser()
+    except Exception:
+        return ""
+
+
 def _default_note(actor: str) -> str:
     """The note a CLI window gets when ``--note`` is left out: who opened it."""
     return f"opened via CLI by {actor or 'unknown'}"
@@ -98,7 +106,7 @@ class Command(BaseCommand):
                     actor_name=actor,
                 )
             elif action == "stop":
-                payload = queries.close_capture()
+                payload = queries.close_capture(actor_name=_os_user())
             else:
                 payload = {**queries.capture_status(), "stored_records": LogRecord.objects.count()}
         except queries.TelemetryQueryError as exc:
@@ -143,7 +151,7 @@ class Command(BaseCommand):
         self.stdout.write("  Running processes pick this up within one poll interval.")
 
     def _stop(self) -> None:
-        closed = queries.close_capture()["closed"]  # audited, as --json and the API are
+        closed = queries.close_capture(actor_name=_os_user())["closed"]  # audited, as --json and the API are
         if closed:
             self.stdout.write(self.style.SUCCESS(f"Closed {closed} capture window(s)."))
         else:

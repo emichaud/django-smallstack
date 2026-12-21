@@ -547,7 +547,7 @@ def open_capture(
     return {**capture_status(), "requested_minutes": resolved_minutes, "clamped": resolved_minutes > ceiling}
 
 
-def close_capture(*, actor=None) -> CloseCaptureResult:
+def close_capture(*, actor=None, actor_name: str = "") -> CloseCaptureResult:
     """Close any open window. Idempotent — closing nothing is a success.
 
     A caller's cleanup step runs in a ``finally``; it must not fail because the
@@ -561,7 +561,7 @@ def close_capture(*, actor=None) -> CloseCaptureResult:
 
         if actor is not None:
             log_action(actor, window, CHANGE, "Closed log capture early")
-        else:  # the CLI (V3-5)
-            log_system_write(window, CHANGE, "the CLI: closed log capture early")
+        else:  # the CLI (V3-5), naming who ran it as the open does (G1-10)
+            log_system_write(window, CHANGE, f"the CLI ({actor_name or 'unknown'}): closed log capture early")
 
     return {"open": False, "closed": closed}
