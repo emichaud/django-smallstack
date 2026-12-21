@@ -23,6 +23,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **A card's page link (`options.more`) and a menu card's links refuse a control character.** `/<TAB>/evil.com` or `/<LF>/evil.com` was saved as a page of this site, and a browser, which drops tabs and line breaks from a URL, opened it as `//evil.com`.
 - **A viewer can find a dashboard's Wall screen link.** It was only in an editor's **⋯** menu, which a viewer didn't have (they got a lone *Duplicate* button), though the help sends everyone there for a TV. A viewer's ⋯ menu now holds *Wall screen* and *Duplicate…*. The dashboard help page also says where a card's *Download data* / *Download rows* are.
 - **A rows download cut at 10,000 rows says so.** A card's *Download rows* (and a table's *Download data*) stopped at `EXPORT_LIMIT` silently; the file is now named `…-rows-first-10000.csv` and carries an `X-Rows-Truncated: 10000` header. The 0.37.0 entry that called a table's download every row now says up to 10,000.
+- **`@dataset(dimensions="pod")` is refused at import** (`ValueError` naming `dimensions=['pod']`), as is a bare string for `columns=`, `filterable=` and `free_text=`. A string was split into its letters: one `datasets.W004` per character, and the column stayed a measure.
 - **`datasets.md`** documents looking a row up by its primary key and warns against naming an annotation after a foreign key (`hospital=F("hospital__name")` breaks later lookups through `hospital`).
 
 ## [0.39.0] - 2026-12-20

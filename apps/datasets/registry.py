@@ -213,6 +213,16 @@ def dataset(
         raise ValueError(f"@dataset({key!r}): access must be one of {sorted(ACCESS_LEVELS)}, got {access!r}")
     if required_permission is not None and wider_than_view:
         raise ValueError(f"@dataset({key!r}): required_permission and wider_than_view=True contradict each other")
+    for name, given in (
+        ("columns", columns),
+        ("filterable", filterable),
+        ("filters", filters),
+        ("dimensions", dimensions),
+        ("free_text", free_text),
+    ):
+        if isinstance(given, str):
+            # A bare string is iterable: dimensions="pod" became p, o, d.
+            raise ValueError(f"@dataset({key!r}): {name}= takes a list of columns: {name}=[{given!r}]")
     if filters is not None:
         import warnings
 
