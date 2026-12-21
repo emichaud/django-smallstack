@@ -1090,10 +1090,30 @@
             if (r.left + dx < gap) dx = gap - r.left;
             if (dx) panel.style.transform = "translateX(" + Math.round(dx) + "px)";
         };
-        window.addEventListener("resize", function () { if (menu.open) keepOnScreen(); });
+        // The page keeps moving after a resize (the grid relays its cards for a few
+        // hundred ms, shifting the header): place the menu again on each frame the
+        // ⋯ moves, until it has kept still for 10 frames (at most 2 s).
+        var following = 0;
+        var followLayout = function () {
+            cancelAnimationFrame(following);
+            var last = null, still = 0, start = performance.now();
+            var step = function () {
+                if (!menu.open) return;
+                var x = Math.round(toggle.getBoundingClientRect().left);
+                if (x === last) still += 1; else { still = 0; last = x; keepOnScreen(); }
+                if (still < 10 && performance.now() - start < 2000) following = requestAnimationFrame(step);
+            };
+            following = requestAnimationFrame(step);
+        };
+        window.addEventListener("resize", function () {
+            if (!menu.open) return;
+            keepOnScreen();
+            followLayout();
+        });
         menu.addEventListener("toggle", function () {
             if (!menu.open) return;
             keepOnScreen();
+            followLayout();
             var first = menu.querySelector(".dash-header-menu a, .dash-header-menu button");
             if (first) first.focus();
         });

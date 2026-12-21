@@ -25,6 +25,7 @@ pytestmark = [pytest.mark.ui, pytest.mark.django_db(transaction=True)]
 
 User = get_user_model()
 WIDTHS = (320, 360, 390, 430, 475, 500, 640, 641, 768, 1280)
+DS = "smallstack_requests"
 NOTE = "- apple\n- pear\n\n1. one\n2. two\n\n```\nmake run\n```"
 
 
@@ -35,7 +36,14 @@ def pages(live_server, monkeypatch):
     Dashboard(
         name="A shared dashboard with a long name",
         slug="menu-ui",
-        layout=[{"id": "n", "type": "text", "options": {"markdown": NOTE}, "x": 0, "y": 0, "w": 4, "h": 3}],
+        layout=[
+            {"id": "n", "type": "text", "options": {"markdown": NOTE}, "x": 0, "y": 0, "w": 4, "h": 3},
+            # Cards that reflow as the screen narrows (G4-1 saw the header move after the resize).
+            {"id": "m", "type": "metric", "dataset": DS, "agg": "count", "x": 4, "y": 0, "w": 3, "h": 2},
+            {"id": "g", "type": "metric_group", "dataset": DS, "agg": "count", "title": "By method",
+             "options": {"dimension": "method"}, "x": 7, "y": 0, "w": 4, "h": 3},
+            {"id": "t", "type": "table", "dataset": DS, "agg": "count", "x": 0, "y": 3, "w": 6, "h": 3},
+        ],
     ).save()
     sessions = {}
     for role, staff in (("viewer", False), ("editor", True)):
@@ -72,18 +80,52 @@ def test_the_header_menu_opens_inside_the_screen_at_every_width(pages, role):
         page = pages(role, width)
         page.click(".dash-more-toggle")
         page.wait_for_selector(".dash-header-menu", state="visible")
-        # The menu is placed on the details' toggle event, which is queued: wait (briefly) for
-        # it to be inside the screen, then report where it is either way.
-        inside = "() => { const r = document.querySelector('.dash-header-menu').getBoundingClientRect();"
-        inside += " return r.left >= 0 && r.right <= document.documentElement.clientWidth; }"
-        try:
-            page.wait_for_function(inside, timeout=2000)
-        except sync_api.TimeoutError:
-            pass
-        left, right = page.eval_on_selector(
-            ".dash-header-menu", "e => { const r = e.getBoundingClientRect(); return [r.left, r.right]; }"
-        )
-        assert left >= 0 and right <= width, f"{role} at {width}px: menu spans {left:.0f}-{right:.0f}"
+        _assert_menu_on_screen(page, f"{role} at {width}px")
+
+
+#: Resolves once the ⋯ toggle has kept its place for 20 frames (at most 3 s): the page has
+#: finished reflowing (the grid relays its cards after a resize, moving the header for
+#: ~300 ms). Polling for "inside" instead passed on a frame mid-reflow (G4-1).
+SETTLED = """() => new Promise(done => {
+    const t = document.querySelector('.dash-more-toggle'), t0 = performance.now();
+    let last = null, still = 0;
+    const step = () => {
+        const x = Math.round(t.getBoundingClientRect().left);
+        still = x === last ? still + 1 : 0;
+        last = x;
+        if (still >= 20 || performance.now() - t0 > 3000) done(); else requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+})"""
+
+
+def _assert_menu_on_screen(page, where):
+    """Once the page has stopped moving, the open menu is inside the screen."""
+    page.evaluate(SETTLED)
+    left, right, room = page.eval_on_selector(
+        ".dash-header-menu",
+        "e => { const r = e.getBoundingClientRect(); return [r.left, r.right, document.documentElement.clientWidth]; }",
+    )
+    assert left >= 0 and right <= room, f"{where}: menu spans {left:.0f}-{right:.0f} on {room}px"
+
+
+@pytest.mark.parametrize("role", ["viewer", "editor"])
+@pytest.mark.parametrize(
+    "before, after",
+    [((844, 390), (390, 844)), ((1280, 900), (390, 844)), ((1280, 900), (400, 900)), ((800, 900), (360, 800))],
+)
+def test_a_menu_left_open_through_a_resize_stays_on_screen(pages, role, before, after):
+    """A phone turned from landscape to portrait, a window narrowed: the open menu is
+    placed again once the page has reflowed, not only at the resize event (main-review
+    C1-17, G4-1)."""
+    page = pages(role, before[0])
+    page.set_viewport_size({"width": before[0], "height": before[1]})
+    page.click(".dash-more-toggle")
+    page.wait_for_selector(".dash-header-menu", state="visible")
+    _assert_menu_on_screen(page, f"{role} at {before[0]}px")
+    page.set_viewport_size({"width": after[0], "height": after[1]})
+    assert page.eval_on_selector("[data-dash-more]", "e => e.open")
+    _assert_menu_on_screen(page, f"{role} resized {before[0]}->{after[0]}px")
 
 
 def test_a_text_cards_lists_show_their_markers(pages):
