@@ -11,6 +11,7 @@ from .admin_views import (
     APIAdminActivityView,
     APIAdminEndpointsView,
     APIAdminHealthView,
+    APIAdminLimitsView,
     APIAdminSelfTestView,
     APIAdminStatDetailView,
 )
@@ -23,6 +24,7 @@ urlpatterns = [
     path("health/stats/<str:stat_type>/", APIAdminStatDetailView.as_view(), name="stat_detail"),
     path("endpoints/", APIAdminEndpointsView.as_view(), name="endpoints"),
     path("activity/", APIAdminActivityView.as_view(), name="activity"),
+    path("limits/", APIAdminLimitsView.as_view(), name="limits"),
     # POST-only — backs the "Run Self-Test" button on Health.
     path("self-test/", APIAdminSelfTestView.as_view(), name="self_test"),
 ]

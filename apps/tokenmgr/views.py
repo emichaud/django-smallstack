@@ -235,6 +235,10 @@ class TokenCRUDView(CRUDView):
                 context["token_stats"] = get_usage_stats(self.object, hours=24)
                 context["can_revoke"] = may_revoke(self.request.user, self.object)
                 context["selected_hours"] = 24
+                from apps.smallstack import rate_limits
+
+                context["rate_limit_text"] = rate_limits.describe(self.object)
+                context["can_set_rate_limit"] = rate_limits.may_change(self.request.user)
                 return context
 
             view_class.get_context_data = get_context_data
@@ -305,6 +309,36 @@ class TokenRevokeView(LoginRequiredMixin, View):
         else:
             messages.info(request, f'Token "{token.name}" was already inactive.')
         return redirect(reverse("tokenmgr:tokens-list"))
+
+
+class TokenRateLimitView(LoginRequiredMixin, View):
+    """Set or clear a token's own rate limit (apps/smallstack/rate_limits.py).
+
+    Blank puts it back on the site's limits; 0 means no limit. Needs the
+    permission that changes the site's limits: a token's owner can't raise
+    their own."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        from apps.smallstack import rate_limits
+        from apps.smallstack.audit import CHANGE, log_write
+
+        if not rate_limits.may_change(request.user):
+            raise PermissionDenied(f"Setting a token's rate limit needs {rate_limits.CHANGE_PERMISSION}.")
+        token = get_object_or_404(APIToken.objects.select_related("user"), pk=pk)
+        raw = (request.POST.get("rate_limit") or "").strip()
+        if raw == "":
+            token.rate_limit = None
+        elif raw.isdigit():
+            token.rate_limit = int(raw)
+        else:
+            messages.error(request, "A rate limit is a whole number of requests a minute (0 for no limit), or blank.")
+            return redirect(reverse("tokenmgr:tokens-detail", kwargs={"pk": token.pk}))
+        token.save(update_fields=["rate_limit"])
+        log_write(request.user, token, CHANGE, "web")
+        messages.success(request, f'"{token.name}": {rate_limits.describe(token)}.')
+        return redirect(reverse("tokenmgr:tokens-detail", kwargs={"pk": token.pk}))
 
 
 class TokenStatsView(LoginRequiredMixin, TemplateView):

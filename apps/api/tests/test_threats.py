@@ -133,3 +133,35 @@ def test_count_high_severity_threats():
     assert count_high_severity_threats() == 0
     _seed(15, ip="3.3.3.3")  # auth burst → HIGH
     assert count_high_severity_threats() == 1
+
+
+# -- what counts as API traffic ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/smallstack/api/calendar/events/",  # a CRUDView's REST endpoint
+        "/smallstack/dashboards/api/boards/ops/values/",  # an app's own JSON API
+        "/mcp",
+        "/api/auth/token/",
+    ],
+)
+def test_every_api_surface_is_watched(path):
+    """Filtering on path__startswith="/api" missed the CRUD endpoints under
+    /smallstack/api/ and MCP, so a token hammering them never showed."""
+    from apps.api.threats import detect_auth_failure_burst
+
+    _seed(10, path=path)
+    assert len(detect_auth_failure_burst()) == 1
+
+
+def test_the_api_admin_pages_are_not_api_traffic():
+    from apps.activity.models import RequestLog
+    from apps.api.threats import rest_paths
+
+    for path in ("/smallstack/api/", "/smallstack/api/activity/", "/smallstack/api/limits/"):
+        RequestLog.objects.create(path=path, method="GET", status_code=200, response_time_ms=1)
+    RequestLog.objects.create(path="/smallstack/api/blog/posts/", method="GET", status_code=200, response_time_ms=1)
+    paths = list(RequestLog.objects.filter(rest_paths()).values_list("path", flat=True))
+    assert paths == ["/smallstack/api/blog/posts/"]

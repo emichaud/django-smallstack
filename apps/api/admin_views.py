@@ -6,6 +6,7 @@ Two pages plus one POST endpoint:
   prints, as color-coded HTML cards.
 - Activity (``api_admin:activity``) — per-endpoint group-by + threat panel
   + filterable ``/api/*`` RequestLog table. (Implemented in Phase 3.)
+- Limits (``api_admin:limits``) — the API rate limits: edit, reset, usage.
 - Self-test (``api_admin:self_test``) — POST-only. Mints + revokes a temp
   token, hits /api/schema/ + /api/schema/openapi.json + first list
   endpoint via the Django test client. Returns an htmx fragment.
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from django.core.exceptions import PermissionDenied
 from django.http import Http404, HttpResponse
 from django.views.generic import TemplateView, View
 
@@ -267,7 +269,9 @@ class APIAdminActivityView(_AdminBase):
         else:  # all
             cutoff = None
 
-        base = RequestLog.objects.filter(path__startswith="/api")
+        from apps.api.threats import rest_paths
+
+        base = RequestLog.objects.filter(rest_paths())
         if cutoff is not None:
             base = base.filter(timestamp__gte=cutoff)
 
@@ -362,3 +366,72 @@ class APIAdminSelfTestView(StaffRequiredMixin, View):
 
         entry = report[0] if report else {"status": "FAIL", "detail": "self-test produced no result"}
         return render(request, "api/admin/_self_test_result.html", {"entry": entry})
+
+
+class APIAdminLimitsView(_AdminBase):
+    """The site's API rate limits (apps/smallstack/rate_limits.py): edit them,
+    put them back to the shipped defaults, and see who's using the budget.
+
+    Staff see the page; changing it needs ``smallstack.change_ratelimitpolicy``
+    (or a superuser). A token's own limit is set on its page."""
+
+    template_name = "api/admin/limits.html"
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        from apps.api.forms import RateLimitPolicyForm
+        from apps.smallstack import rate_limits
+
+        ctx = super().get_context_data(**kwargs)
+        limits = rate_limits.current()
+        ctx["page"] = "limits"
+        ctx["limits"] = limits
+        ctx["defaults"] = rate_limits.defaults()
+        ctx["may_change"] = rate_limits.may_change(self.request.user)
+        ctx.setdefault(
+            "form",
+            RateLimitPolicyForm(
+                initial={
+                    "enabled": limits.enabled,
+                    "read_per_minute": limits.read_per_minute,
+                    "write_per_minute": limits.write_per_minute,
+                    "staff_multiplier": limits.staff_multiplier,
+                }
+            ),
+        )
+        ctx["usage"] = rate_limits.usage(minutes=60)[:25]
+        from apps.smallstack.models import APIToken
+
+        ctx["custom_tokens"] = (
+            APIToken.objects.filter(rate_limit__isnull=False, is_active=True).select_related("user").order_by("name")
+        )
+        return ctx
+
+    def post(self, request: Any, *args: Any, **kwargs: Any) -> HttpResponse:
+        from django.contrib import messages
+        from django.shortcuts import redirect
+
+        from apps.api.forms import RateLimitPolicyForm
+        from apps.smallstack import rate_limits
+        from apps.smallstack.audit import ADDITION, CHANGE, DELETION, log_write
+        from apps.smallstack.models import RateLimitPolicy
+
+        if not rate_limits.may_change(request.user):
+            raise PermissionDenied(f"Changing the API rate limits needs {rate_limits.CHANGE_PERMISSION}.")
+        row = RateLimitPolicy.objects.order_by("pk").first()
+        if request.POST.get("action") == "reset":
+            if row is not None:
+                log_write(request.user, row, DELETION, "web")
+                RateLimitPolicy.objects.all().delete()
+            rate_limits.invalidate()
+            messages.success(request, "API rate limits are back to the defaults from settings.")
+            return redirect("api_admin:limits")
+        form = RateLimitPolicyForm(request.POST, instance=row)
+        if not form.is_valid():
+            return self.render_to_response(self.get_context_data(form=form))
+        saved = form.save(commit=False)
+        saved.updated_by = request.user
+        saved.save()
+        log_write(request.user, saved, CHANGE if row else ADDITION, "web")
+        rate_limits.invalidate()
+        messages.success(request, "API rate limits saved. Every server process uses them within 10 seconds.")
+        return redirect("api_admin:limits")

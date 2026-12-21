@@ -379,6 +379,19 @@ SMALLSTACK_EXPLORER_MODEL_PERMISSIONS = config(
 # no API published — the routes 404, the "API Health" nav + status monitor hide.
 # Default on.
 SMALLSTACK_API_ENABLED = config("SMALLSTACK_API_ENABLED", default=True, cast=bool)
+
+# API rate limits: requests a minute per API token, counted separately for reads
+# (GET, read-only MCP tools) and writes. A staff account's tokens get
+# staff_multiplier times both. 0 means no limit. These are the defaults: staff
+# change them at /smallstack/api/limits/ (stored in the database, back to these
+# with Reset), and a token can carry its own limit. Browser sessions aren't
+# limited. docs/skills/api.md → Rate limits.
+SMALLSTACK_API_RATE_LIMITS = {
+    "enabled": True,
+    "read_per_minute": 120,
+    "write_per_minute": 30,
+    "staff_multiplier": 2,
+}
 # A write to the REST API (POST/PUT/PATCH/DELETE) authenticated by the browser
 # *session* always needs the CSRF token (X-CSRFToken), as a form post does. The
 # SMALLSTACK_API_SESSION_CSRF escape hatch was removed in 0.36.0; setting it now

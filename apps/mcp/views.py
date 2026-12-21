@@ -345,6 +345,19 @@ class McpHttpView(View):
                             {"content": [{"type": "text", "text": json.dumps(refusal)}], "isError": True},
                         )
 
+                # The token's rate limit (apps/smallstack/rate_limits.py): refused
+                # before the tool runs, in the one refusal shape.
+                from apps.smallstack import rate_limits
+
+                decision = rate_limits.hit(token, write=bool(tdef.write))
+                if not decision.allowed:
+                    logger.warning("MCP TOOL rate_limited tool=%s token=%s", name, getattr(token, "pk", None))
+                    refusal = {"error": {"code": "rate_limited", "message": decision.message}}
+                    return _rpc_result(
+                        rpc_id,
+                        {"content": [{"type": "text", "text": json.dumps(refusal)}], "isError": True},
+                    )
+
                 tool_started = time.perf_counter()
                 try:
                     if inspect.iscoroutinefunction(handler):

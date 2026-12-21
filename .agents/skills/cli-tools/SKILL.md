@@ -42,6 +42,7 @@ Two tables: a **task → tool map** (the most common lookups) and a **tool → d
 | check that **MCP is healthy** | `uv run python manage.py mcp_doctor` (or `make mcp-doctor`) |
 | see **what MCP tools Claude sees** | `uv run python manage.py mcp_doctor --explain` |
 | smoke-test MCP against a running server | `make mcp-test` (= `manage.py mcp_smoke`) |
+| **see or change API rate limits** (a token getting 429 / `rate_limited`) | `sc token limit` (site: `--read/--write/--off/--reset`; one token: `sc token limit <prefix> <n\|site\|none>`), or `/smallstack/api/limits/` — see [`api.md`](api.md) |
 | check that **webhooks are healthy** | `uv run python manage.py webhook_doctor` (or `sc doctor webhook`) |
 | check **migrations are safe to deploy** (table locks on Postgres, breaks to the release still serving) | `uv run python manage.py migration_doctor [--postgres] [--strict]` (or `sc doctor migrations`); `--all <app>` reviews history — see [`postgres/production.md`](postgres/production.md) |
 | **report on webhook deliveries / get status** | `sc webhook status` · `sc webhook list` · `sc webhook deliveries [--status dead]` |

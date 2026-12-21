@@ -1,0 +1,124 @@
+{% extends "smallstack/base.html" %}
+{% load static theme_tags %}
+
+{% block title %}API — Limits{% endblock %}
+
+{% block breadcrumbs %}{% endblock %}
+
+{% block page_header %}
+<div class="page-header-bleed page-header-with-actions" style="display: flex; align-items: center; justify-content: space-between;">
+  <div class="page-header-content">
+    <h1>API</h1>
+    <p class="page-subtitle">How many requests a minute each API token may make.</p>
+    <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
+      <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+      <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
+      <span style="color: var(--body-fg);">API</span>
+      <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
+      <span style="color: var(--body-fg);">Limits</span>
+    </nav>
+  </div>
+</div>
+{% endblock %}
+
+{% block content %}
+{% include "api/admin/_nav.html" %}
+<link rel="stylesheet" href="{% static 'api/css/limits.css' %}">
+
+<div class="limits-grid">
+  {# ── The site's limits ─────────────────────────────────────────── #}
+  <div class="card">
+    <div class="card-header limits-head">
+      <h2>Site limits</h2>
+      <span class="limits-source">{% if limits.source == "page" %}Edited here{% else %}The defaults from settings{% endif %}</span>
+    </div>
+    <div class="card-body">
+      {% if may_change %}
+      <form method="post" class="limits-form">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="crud-form-errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        <label class="limits-toggle">{{ form.enabled }} {{ form.enabled.label }}</label>
+        <div class="limits-fields">
+          {% for field in form %}{% if field.name != "enabled" %}
+          <div class="limits-field">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            <div class="limits-input">{{ field }}<span class="limits-unit">{% if field.name == "staff_multiplier" %}× the limits{% else %}per token{% endif %}</span></div>
+            {% if field.errors %}<p class="limits-error" role="alert">{{ field.errors|join:" " }}</p>{% endif %}
+            <p class="limits-help">{{ field.help_text }}</p>
+          </div>
+          {% endif %}{% endfor %}
+        </div>
+        <div class="limits-actions">
+          <button type="submit" class="btn-primary">Save limits</button>
+          {% if limits.source == "page" %}
+          <button type="submit" name="action" value="reset" class="btn-outline" formnovalidate
+                  data-confirm="Put the API rate limits back to the defaults from settings?">Reset to defaults</button>
+          {% endif %}
+        </div>
+      </form>
+      {% else %}
+      <dl class="limits-readonly">
+        <dt>Limits</dt><dd>{% if limits.enabled %}On{% else %}Off: no token is limited{% endif %}</dd>
+        <dt>Reads a minute</dt><dd>{{ limits.read_per_minute|default:"No limit" }}</dd>
+        <dt>Writes a minute</dt><dd>{{ limits.write_per_minute|default:"No limit" }}</dd>
+        <dt>Staff tokens get</dt><dd>{{ limits.staff_multiplier }}× the limits</dd>
+      </dl>
+      <p class="limits-help">Changing them needs the <code>smallstack.change_ratelimitpolicy</code> permission.</p>
+      {% endif %}
+      <p class="limits-help limits-defaults">
+        Defaults from settings (<code>SMALLSTACK_API_RATE_LIMITS</code>):
+        {% if defaults.enabled %}{{ defaults.read_per_minute }} reads and {{ defaults.write_per_minute }} writes a minute, staff ×{{ defaults.staff_multiplier }}{% else %}off{% endif %}.
+        Browser sessions are never limited. A token over its limit gets <code>429</code> with <code>Retry-After</code> (MCP: <code>rate_limited</code>).
+      </p>
+    </div>
+  </div>
+
+  {# ── Tokens with their own limit ───────────────────────────────── #}
+  <div class="card">
+    <div class="card-header"><h2>Tokens with their own limit</h2></div>
+    <div class="card-body" style="padding: 0;">
+      <table class="table-plain limits-table">
+        <thead><tr><th>Token</th><th>Owner</th><th class="num">A minute</th></tr></thead>
+        <tbody>
+          {% for t in custom_tokens %}
+          <tr>
+            <td><a href="{% url 'tokenmgr:tokens-detail' t.pk %}">{{ t.name }}</a> <code class="limits-prefix">{{ t.prefix }}…</code></td>
+            <td>{{ t.user.get_username }}</td>
+            <td class="num">{% if t.rate_limit %}{{ t.rate_limit }}{% else %}No limit{% endif %}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="3" class="limits-empty">None: every token uses the site limits. Set one on a token's page.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+{# ── Usage ─────────────────────────────────────────────────────────── #}
+<div class="card" style="margin-top: 24px;">
+  <div class="card-header limits-head">
+    <h2>The last hour</h2>
+    <span class="limits-source">Busiest tokens, those held back first</span>
+  </div>
+  <div class="card-body" style="padding: 0;">
+    <table class="table-plain limits-table">
+      <thead><tr><th>Token</th><th>Owner</th><th class="num">Reads</th><th class="num">Writes</th><th class="num">Refused</th><th class="num">Limit (reads / writes)</th></tr></thead>
+      <tbody>
+        {% for u in usage %}
+        <tr>
+          <td><a href="{% url 'tokenmgr:tokens-detail' u.token.pk %}">{{ u.token.name }}</a> <code class="limits-prefix">{{ u.token.prefix }}…</code></td>
+          <td>{{ u.token.user.get_username }}</td>
+          <td class="num">{{ u.reads }}</td>
+          <td class="num">{{ u.writes }}</td>
+          <td class="num{% if u.refused %} limits-refused{% endif %}">{{ u.refused }}</td>
+          <td class="num">{% if u.read_limit %}{{ u.read_limit }}{% else %}—{% endif %} / {% if u.write_limit %}{{ u.write_limit }}{% else %}—{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="limits-empty">No token has called the API in the last hour{% if not limits.enabled %} (limits are off, so nothing is counted){% endif %}.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

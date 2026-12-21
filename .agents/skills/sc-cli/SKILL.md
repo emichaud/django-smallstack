@@ -48,7 +48,7 @@ prints the canonical token for each. A miss raises a "did you mean …" error.
 | `sc rm <model> <pk> --force` | Delete; respects `can_delete`; `--force` required (no undo). `--if-version` as for `set`. | `--force`, `--user`, `--if-version`, `--json` |
 | `sc doctor [api\|mcp\|search\|webhook\|migrations\|all]` | Health-check the surfaces (`all` aggregates api, mcp, search and webhook); `migrations` checks the unapplied migrations for Postgres locks and rolling-deploy breaks (`migration_doctor`). | passthrough (`--json`, `--check-only`) |
 | `sc backup` | SQLite backup (`backup_db`). | passthrough |
-| `sc token create\|list\|revoke` | API-token ops (`create` fronts `create_api_token`; `list`/`revoke` are queries). | `list`: `--user`, `--all`, `--json` |
+| `sc token create\|list\|revoke\|limit` | API-token ops (`create` fronts `create_api_token`; `list`/`revoke` are queries; `limit` reads or changes the API rate limits, the site's or one token's). | `list`: `--user`, `--all`, `--json`; `limit`: `[<prefix> <n\|site\|none>]`, `--read`, `--write`, `--staff-multiplier`, `--on`/`--off`, `--reset`, `--json` |
 | `sc status [check\|maintenance …]` | Run monitors (`heartbeat`) or manage maintenance windows. | passthrough |
 | `sc index [rebuild\|sync]` | Rebuild the search index / sync the help index. | passthrough |
 | `sc webhook status\|list\|test\|replay\|deliveries\|tick\|pair` | Webhook **ops** (fronts `manage.py webhook`). `replay --status dead` bulk-replays every dead delivery; `pair` links two SmallStacks (S2S). Endpoint/receiver CRUD uses the generic verbs (`sc ls/new/set/rm webhook`). | `--status`, `--endpoint`, `--since`, `--limit`, `--target`, `--events`, `--slug`, `--send-secret`, `--recv-secret`, `--one-way`, `--verify`, `--json` |
@@ -106,6 +106,9 @@ sc rm monitoredendpoint 5 --force --user admin
 sc doctor all                           # api + mcp + search + webhook health
 sc token list --all
 sc token revoke -- -AbC1234             # '--' when a prefix starts with '-' (pre-0.20 tokens)
+sc token limit                          # the API rate limits now
+sc token limit --read 300 --write 60    # change the site's (as the Limits page does)
+sc token limit Ab12Cd34 1000            # one token's own; 'site' to clear, 'none' for no limit
 sc backup
 sc commands                             # discover everything else
 

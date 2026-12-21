@@ -1,0 +1,25 @@
+/* The API Limits page (api/admin/limits.html). Theme tokens only. */
+.limits-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; align-items: start; }
+@media (max-width: 900px) { .limits-grid { grid-template-columns: minmax(0, 1fr); } }
+.limits-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.limits-source { font-size: 0.8rem; color: var(--body-quiet-color); }
+.limits-form { display: flex; flex-direction: column; gap: 16px; }
+.limits-toggle { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--body-fg); }
+.limits-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; }
+.limits-field label { display: block; font-size: 0.8rem; font-weight: 600; color: var(--body-fg); margin-bottom: 4px; }
+.limits-input { display: flex; align-items: center; gap: 8px; }
+.limits-input input { width: 6.5rem; font-variant-numeric: tabular-nums; }
+.limits-unit { font-size: 0.8rem; color: var(--body-quiet-color); white-space: nowrap; }
+.limits-help { margin: 6px 0 0; font-size: 0.78rem; color: var(--body-quiet-color); line-height: 1.45; }
+.limits-defaults { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--card-border); }
+.limits-error { margin: 4px 0 0; font-size: 0.78rem; color: var(--error-fg); }
+.limits-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.limits-readonly { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+.limits-readonly dt { color: var(--body-quiet-color); font-size: 0.85rem; }
+.limits-readonly dd { margin: 0; color: var(--body-fg); font-weight: 600; }
+.limits-table { width: 100%; border-collapse: collapse; }
+.limits-table th, .limits-table td { padding: 10px 16px; text-align: left; }
+.limits-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.limits-prefix { font-size: 0.72rem; color: var(--body-quiet-color); }
+.limits-refused { color: var(--error-fg); font-weight: 700; }
+.limits-empty { padding: 20px 16px !important; text-align: center !important; color: var(--body-quiet-color); }

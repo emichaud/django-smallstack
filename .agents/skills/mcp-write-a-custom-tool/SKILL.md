@@ -114,7 +114,9 @@ def invoice_total(args: dict[str, Any]) -> InvoiceTotal | ToolError:
 hand-written, answers a refusal as `{"error": {"code", "message", "fields"?}}`,
 so an agent branches on `code` instead of parsing prose. The codes are a closed
 vocabulary; add one only deliberately: `invalid_argument` · `not_found` ·
-`not_permitted` · `validation_error` (with `fields`) · `conflict` · `unsupported`.
+`not_permitted` · `validation_error` (with `fields`) · `conflict` · `unsupported` ·
+`rate_limited` (sent by the server, not by tools: the token's API rate limit,
+before the tool runs; the message says how long to wait).
 Use the same message text a person would read; `fields` carries per-field detail.
 
 Clients **validate** `structuredContent` against `outputSchema` and throw on a

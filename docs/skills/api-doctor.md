@@ -40,7 +40,9 @@ Issue?
         ├── HIGH auth-failure burst → grab the IP, block at the edge or revoke the token they're trying
         ├── MEDIUM path scanning   → likely fuzzer; check error rate in the Top endpoints card
         ├── MEDIUM scanner UA      → name of the tool (sqlmap/dirbuster/etc) is in the row
-        └── MEDIUM request burst   → 200+ req/min from one IP; same response: edge block
+        ├── MEDIUM request burst   → 200+ req/min from one IP; same response: edge block
+        └── MEDIUM rate-limited token → a token refused 10+ calls in an hour; /smallstack/api/limits/
+                                        shows its use; revoke it, or give it its own limit if it's legitimate
 ```
 
 ## CLI quick reference

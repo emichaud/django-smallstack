@@ -452,7 +452,8 @@ def _build_list_tool(view_cls, *, base: str):
 #
 # Codes are a closed vocabulary — add to it deliberately, since agents branch on
 # these strings: invalid_argument · not_found · not_permitted · validation_error
-# · unsupported.
+# · conflict · unsupported · rate_limited (the dispatcher's, for a token over its
+# API rate limit: apps/smallstack/rate_limits.py).
 def _tool_error(code: str, message: str, **extra: Any) -> dict[str, Any]:
     return {"error": {"code": code, "message": message, **extra}}
 
