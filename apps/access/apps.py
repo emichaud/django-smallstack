@@ -25,6 +25,14 @@ class AccessConfig(AppConfig):
         post_migrate.connect(_sync_groups_after_migrate, dispatch_uid="access_sync_groups")
         # The access.review.signed webhook event, in the endpoint picker.
         cadence.register_event()
+        # The log's access events (who was added to which group) read as the
+        # Access pages do: with accounts.view_user (G5-2/c1149).
+        from django.apps import apps as global_apps
+
+        if global_apps.is_installed("apps.telemetry"):
+            from apps.telemetry.queries import restrict_logger
+
+            restrict_logger("apps.access", _can_read_access)
 
         nav.register(
             section="admin",

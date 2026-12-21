@@ -6,12 +6,14 @@ from typing import Optional
 from urllib.parse import urlencode
 
 from django.db.models import QuerySet
+from django.http import HttpRequest
 from django.urls import reverse
 
 from apps.calendar import register_calendar
 from apps.datasets.framework import framework_dataset
 
 from .models import LogCaptureWindow, LogRecord
+from .queries import visible_records
 
 
 def _log_record_link(record: LogRecord) -> Optional[str]:
@@ -52,9 +54,12 @@ def _logs_page(_window: LogCaptureWindow) -> str:
     filterable=["ts", "level", "logger", "module", "request_id", "trace_id", "exc_type", "message"],
     free_text=["message"],
     link=_log_record_link,
+    # A restricted logger's records (the access events) are left out for a
+    # viewer who may not read them, as on the log viewer (queries.visible_records).
+    per_user=True,
 )
-def log_records() -> QuerySet[LogRecord]:
-    return LogRecord.objects.all()
+def log_records(request: HttpRequest | None = None) -> QuerySet[LogRecord]:
+    return visible_records(LogRecord.objects.all(), getattr(request, "user", None))
 
 
 @framework_dataset(

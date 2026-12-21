@@ -285,6 +285,14 @@ Access matches the REST surface exactly: the **user** must be staff (the tools a
 non-staff and refuse them at call time), and the two capture tools are `write=True`, so a
 read-only token can investigate but cannot turn DEBUG on.
 
+**Some loggers need more than staff.** The access events (`apps.access`: who was added to which
+group) are shown only to a viewer who may read access (`accounts.view_user`), as on the Access pages:
+on the viewer (rows, detail, logger list, counts), REST, these tools and the
+`smallstack_log_records` dataset alike; for anyone else they aren't there (`logs_get` answers
+`not_found`). The `logs` command reads them all. An app restricts its own logger the same way, in
+its `ready()`: `apps.telemetry.queries.restrict_logger("apps.myapp", may_read)`, with `may_read(user)`
+the check its own pages ask.
+
 ### From a shell — `manage.py logs`
 
 Reading captured records no longer needs a browser:

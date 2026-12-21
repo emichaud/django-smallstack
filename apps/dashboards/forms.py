@@ -480,6 +480,9 @@ class CoverInput(forms.ClearableFileInput):
 
 
 class DashboardForm(_OwnedForm):
+    #: A save that hands the dashboard over clears its shares (Dashboard._save_row),
+    #: so the edit page's version covers them (row_versions.form_many_to_many).
+    row_version_many_to_many = ("shared_with",)
     default_period = forms.ChoiceField(required=False)
     # Not stored: the layout's fingerprint as the writer read it (``version`` on
     # get_dashboard / the board's REST read). Sent, a dashboard changed since is a

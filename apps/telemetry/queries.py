@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from typing import Annotated, Any, NotRequired, TypedDict
+from typing import Annotated, Any, Callable, NotRequired, TypedDict
 
 from django.conf import settings
 from django.db.models import Count, Max, Q
@@ -73,6 +73,37 @@ FILTER_NAMES = (
 
 class TelemetryQueryError(ValueError):
     """Invalid input. Adapters render this as a 400 / tool error / CLI error."""
+
+
+# --- loggers only some staff may read ------------------------------------------
+# A logger whose records say what its app's own pages ask more than staff for:
+# ``apps.access`` logs who was added to which group, which the Access pages,
+# REST and MCP show only to holders of accounts.view_user (G5-2/c1149). The app
+# registers the prefix with the check (apps/access/apps.py); every surface reads
+# through visible_records, so the log viewer, REST, MCP and the dataset agree.
+
+_RESTRICTED: dict[str, Callable[[Any], bool]] = {}
+
+
+def restrict_logger(prefix: str, may_read: Callable[[Any], bool]) -> None:
+    """Show the records of ``prefix`` and its children (hierarchy-aware) only
+    to a viewer for whom ``may_read(user)`` is true. Idempotent by prefix."""
+    _RESTRICTED[prefix] = may_read
+
+
+def hidden_loggers(viewer: Any) -> list[str]:
+    """The restricted logger prefixes ``viewer`` may not read. ``None`` is an
+    internal caller (the ``logs`` command, a task), not a person: none."""
+    if viewer is None:
+        return []
+    return [prefix for prefix, may_read in _RESTRICTED.items() if not may_read(viewer)]
+
+
+def visible_records(qs: Any, viewer: Any) -> Any:
+    """``qs`` (log records) without those ``viewer`` may not read."""
+    for prefix in hidden_loggers(viewer):
+        qs = qs.exclude(prefix_q("logger", prefix))
+    return qs
 
 
 # --- result shapes -----------------------------------------------------------
@@ -294,6 +325,7 @@ def search_records(
     after_id: Any = None,
     before_id: Any = None,
     limit: Any = None,
+    viewer: Any = None,
 ) -> SearchResult:
     """Filtered log records, newest-first — or oldest-first when tailing.
 
@@ -310,9 +342,13 @@ def search_records(
     ``next_after_id`` is always a tail cursor: on a newest-first page it is the
     highest matching id, so passing it as ``after_id`` returns only records
     written since, never ones the page already showed.
+
+    ``viewer`` is the person asking: the records of a logger they may not read
+    are left out (:func:`visible_records`). Every surface a person reads passes
+    it; ``None`` (the CLI) reads them all.
     """
     applied: dict[str, Any] = {}
-    qs = LogRecord.objects.all()
+    qs = visible_records(LogRecord.objects.all(), viewer)
 
     level = parse_level(level)
     if level:
@@ -406,14 +442,15 @@ def search_records(
     }
 
 
-def get_record(record_id: Any) -> LogRecordPayload | None:
-    """One record with the full untruncated traceback, or None."""
+def get_record(record_id: Any, *, viewer: Any = None) -> LogRecordPayload | None:
+    """One record with the full untruncated traceback, or None (also for one
+    ``viewer`` may not read: :func:`visible_records`)."""
     pk = parse_int(record_id, "id", minimum=1)
-    record = LogRecord.objects.filter(pk=pk).first()
+    record = visible_records(LogRecord.objects.all(), viewer).filter(pk=pk).first()
     return serialize_record(record, full=True) if record else None
 
 
-def logger_counts(limit: Any = 100) -> LoggerCounts:
+def logger_counts(limit: Any = 100, *, viewer: Any = None) -> LoggerCounts:
     """Logger names that have produced records, most active first.
 
     Discovery: a caller filtering by logger has to know which names exist.
@@ -429,7 +466,7 @@ def logger_counts(limit: Any = 100) -> LoggerCounts:
     # viewer's level counts, which aggregate an already-ordered queryset, do
     # genuinely need it.
     rows = (
-        LogRecord.objects.order_by()
+        visible_records(LogRecord.objects.order_by(), viewer)
         .values("logger")
         .annotate(count=Count("pk"))
         .order_by("-count", "logger")[:resolved]

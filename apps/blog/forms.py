@@ -83,6 +83,9 @@ class PostForm(_UserScopedForm):
     #: Left out of a partial update (MCP update_blog_post, REST PATCH), the
     #: tags stay as they are; sent blank, they're cleared (G5-1).
     kept_when_absent = ("tag_names",)
+    #: The tags are saved through tag_names, so the edit page's version covers
+    #: them (row_versions.form_many_to_many).
+    row_version_many_to_many = ("tags",)
     tag_names = forms.CharField(
         required=False,
         label="Tags",

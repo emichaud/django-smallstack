@@ -295,9 +295,13 @@ class UserCRUDView(CRUDView):
                         return self._rerender(form, profile_form)
 
                     with transaction.atomic():
-                        # The row as the page was opened (row_versions.py): a
-                        # save over an agent's edit made meanwhile is refused.
-                        if row_versions.refuse_if_stale(form, request, self.object):
+                        # The account and its profile as the page was opened
+                        # (row_versions.py, row_version below): a save over an
+                        # agent's edit, or the user's own profile edit, made
+                        # meanwhile is refused.
+                        if row_versions.refuse_if_stale(
+                            form, request, self.object, current=self.row_version(form, lock=True)
+                        ):
                             return self._rerender(form, profile_form)
                         # Save profile fields directly to avoid the
                         # User post_save signal overwriting our changes.
@@ -317,6 +321,20 @@ class UserCRUDView(CRUDView):
                     return HttpResponseRedirect(reverse(f"{url_base}-update", kwargs={"pk": self.object.pk}))
                 return self._rerender(form, profile_form)
 
+            def row_version(self, form=None, *, lock=False):
+                """The account as the page edits it (its groups left out:
+                the page neither shows nor saves them; G5-2) and the profile
+                fields it saves (G3-10), not the ones it doesn't (theme,
+                palette: the user's own switch doesn't refuse the page)."""
+                own = super(view_class, self).row_version(form, lock=lock)
+                profile = getattr(self.object, "profile", None)
+                if not own or profile is None or profile.pk is None:
+                    return own
+                saved = row_versions.stored_version(
+                    type(profile), profile.pk, lock=lock, fields=UserProfileForm.base_fields, many_to_many=()
+                )
+                return row_versions.combined(own, saved or "")
+
             def _rerender(self, form, profile_form):
                 """The page again with the errors: the header names the
                 account as stored, the form holds what was typed (G2-3)."""
@@ -326,6 +344,7 @@ class UserCRUDView(CRUDView):
                 return self.render_to_response(context)
 
             view_class.get_context_data = get_context_data
+            view_class.row_version = row_version
             view_class._rerender = _rerender
             view_class.post = post
 

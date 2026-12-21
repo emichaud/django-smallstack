@@ -90,6 +90,71 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations
 - *Migration:* expect the version to go up by one after a page save. An in-place change stays
   available to code and agents (`service.write_version(mode="overwrite")`, `on_exists="overwrite"`).
 
+**An edit page's row version covers only the many-to-many fields its form edits.**
+- *Who is affected:* a CRUDView (or a `RowVersionMixin` `UpdateView`) whose form saves a
+  many-to-many field without a form field of that name: a text box of tag names, an `on_form_valid`
+  hook that calls `.set()`, a model `save()` that clears one.
+- Through v0.39.0 an edit page's version covered every many-to-many field of the row, so an
+  account's edit page was refused after a group membership change it neither shows nor saves. A
+  page's version (`row_versions.page_version(obj, form)`) now covers every column and only the
+  many-to-many fields its form has a field for. REST's `ETag` and MCP's `row_version` are unchanged.
+- *Migration:* on such a form, name the field so a change to it made while the page is open still
+  refuses the save:
+
+  ```python
+  class PostForm(forms.ModelForm):
+      row_version_many_to_many = ("tags",)  # saved through tag_names
+  ```
+
+  A view that saves a second row (an account and its profile) overrides `row_version(form, lock=False)`
+  and joins them with `row_versions.combined(...)` (`apps/usermanager/views.py`).
+
+**REST group writes refuse a key they don't take.**
+- *Who is affected:* a script or agent that creates or patches a group over REST with keys the
+  endpoint doesn't take: a `permissions` list, a whole group as read back (`members`, `drift`, ...).
+- Through v0.39.0 such a key was ignored: `POST {"name": "x", "permissions": [...]}` answered 201
+  with a group that granted nothing. It is now a 400, `Unknown key(s) [...]; this write takes [...]`,
+  and nothing is created or changed, as the MCP tools refuse an unknown argument.
+- *Migration:* send only `name` to create; `name`, `directory_role` and `staff` to patch. Grant a
+  permission with `PUT /smallstack/api/access/groups/{group}/permissions/{perm}/`.
+
+**The log's access events need `accounts.view_user`.**
+- *Who is affected:* a staff account, script or agent without `accounts.view_user` that reads the
+  `apps.access` log lines (who was added to which group, a permission granted) from the log viewer,
+  `/api/logger/`, the `logs_*` MCP tools or the `smallstack_log_records` dataset; and code calling
+  `apps.telemetry.queries` on a person's behalf.
+- Through v0.39.0 every staff account read them there, though the Access pages, REST and MCP ask
+  `accounts.view_user`. They are now left out for such an account (a record's detail is 404 /
+  `not_found`); a holder of the permission, or a superuser, sees them as before. The `logs` command
+  still reads everything.
+- *Migration:* give the account that reads them the Access reviewer group (or `accounts.view_user`).
+  Code that calls `search_records`, `get_record` or `logger_counts` for a person passes `viewer=user`;
+  without it the call reads every record, as an internal caller. To restrict an app's own logger the
+  same way: `restrict_logger("apps.myapp", may_read)` in its `ready()`.
+
+**A group name in another alphabet that reads as an existing one is taken.**
+- *Who is affected:* a project with group names written wholly in Cyrillic, Greek, Armenian,
+  Cherokee or Coptic letters that look like a Latin name (`ТОР` and `TOP`), and one that declares in
+  `groups.py` a name an existing group only looks like.
+- A word mixing alphabets was refused already. Through v0.39.0 a name written wholly in one of them
+  was a different name from its Latin look-alike; now `group_name_key` reads each letter drawn like a
+  Latin one as that letter, so creating or renaming to it is refused (400 on REST, the form's error
+  on the page, admin and Explorer, `CommandError` from the CLI). Two such groups made before keep
+  their names and work as before; renaming either to anything else is fine.
+- *Migration:* none for most projects. Run the check below to find look-alike pairs; a declared
+  group's look-alike is adopted and renamed to the declared spelling on the next `migrate`, so
+  rename an undeclared look-alike first if it should stay separate:
+
+  ```python
+  from collections import defaultdict
+  from django.contrib.auth.models import Group
+  from apps.access.services import group_name_key
+  by_key = defaultdict(list)
+  for g in Group.objects.all():
+      by_key[group_name_key(g.name)].append(g.name)
+  print([names for names in by_key.values() if len(names) > 1])
+  ```
+
 ---
 
 ## v0.39.0 — stale approvals, row versions, API rate limits, migration_doctor, gunicorn workers

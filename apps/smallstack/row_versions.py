@@ -20,6 +20,12 @@ Otherwise a token in use, or a schedule that ticks, could never be edited.
 Models with a version of their own (runbook documents, dashboard layouts) keep
 theirs.
 
+An edit *page* carries a narrower version (:func:`page_version`): the same
+columns, but only the many-to-many fields its form shows or saves. An account's
+edit page doesn't edit its groups, so a membership change made while it is open
+doesn't refuse its save (G5-2); a group's page edits its permissions, so a
+change to them does. REST and MCP always cover every many-to-many field.
+
 The comparison runs inside the write's transaction with the row locked
 (``select_for_update``; SQLite's IMMEDIATE transactions serialize writers), so
 two writers holding the same version can't both pass it.
@@ -29,6 +35,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from typing import Any, TypeVar
 
 from django.db import models
@@ -58,14 +65,28 @@ def _ignored(model: type[models.Model]) -> set[str]:
     return ignored
 
 
-def stored_version(model: type[models.Model], pk: Any, *, lock: bool = False) -> str | None:
+def stored_version(
+    model: type[models.Model],
+    pk: Any,
+    *,
+    lock: bool = False,
+    many_to_many: Iterable[str] | None = None,
+    fields: Iterable[str] | None = None,
+) -> str | None:
     """The version of row ``pk`` as stored, or None when it doesn't exist.
 
     Read from the database, not an instance, so what a form or a hook holds in
     memory never disagrees with what a later reader sees. ``lock=True`` takes
-    the row lock: call it inside ``transaction.atomic()``."""
+    the row lock: call it inside ``transaction.atomic()``. ``many_to_many``
+    names the many-to-many fields to cover (every one when None), ``fields``
+    the columns (every one when None): a page's narrower version."""
     ignored = _ignored(model)
-    names = [f.attname for f in model._meta.concrete_fields if f.name not in ignored and f.attname not in ignored]
+    only = None if fields is None else set(fields)
+    names = [
+        f.attname
+        for f in model._meta.concrete_fields
+        if f.name not in ignored and f.attname not in ignored and (only is None or f.name in only or f.primary_key)
+    ]
     qs = model._base_manager.filter(pk=pk)
     if lock:
         qs = qs.select_for_update()
@@ -75,8 +96,9 @@ def stored_version(model: type[models.Model], pk: Any, *, lock: bool = False) ->
     # A many-to-many field is part of the row as an editor sees it (a group's
     # permissions, a post's tags), though it lives in a table of its own: a
     # change to it moves the version too (G3-5).
+    covered = None if many_to_many is None else set(many_to_many)
     for field in model._meta.many_to_many:
-        if field.name in ignored:
+        if field.name in ignored or (covered is not None and field.name not in covered):
             continue
         through: Any = field.remote_field.through
         source, target = field.m2m_field_name(), field.m2m_reverse_field_name()  # type: ignore[attr-defined]
@@ -89,6 +111,33 @@ def stored_version(model: type[models.Model], pk: Any, *, lock: bool = False) ->
 def version_of(obj: models.Model) -> str:
     """``obj``'s stored version ("" for a row that no longer exists)."""
     return stored_version(type(obj), obj.pk) or ""
+
+
+def form_many_to_many(model: type[models.Model], form: Any) -> list[str]:
+    """The many-to-many fields of ``model`` an edit page's ``form`` (a form or
+    form class) shows or saves: those it has a field for, and those it names in
+    ``row_version_many_to_many`` (a form that saves them some other way: a
+    post's tags through a text box, a dashboard's shares cleared on handover)."""
+    names = set(getattr(form, "fields", None) or getattr(form, "base_fields", None) or ())
+    names |= set(getattr(form, "row_version_many_to_many", ()) or ())
+    return [f.name for f in model._meta.many_to_many if f.name in names]
+
+
+def page_version(obj: models.Model, form: Any, *, lock: bool = False) -> str:
+    """The version an edit page carries for ``obj``: every stored column, and
+    the many-to-many fields its ``form`` shows or saves (:func:`form_many_to_many`),
+    not the others. An account's page doesn't edit its groups, so a membership
+    change doesn't refuse its save (G5-2). "" for a row that no longer exists."""
+    model = type(obj)
+    return stored_version(model, obj.pk, lock=lock, many_to_many=form_many_to_many(model, form)) or ""
+
+
+def combined(*versions: str) -> str:
+    """One version for a page that saves several rows (an account and its
+    profile): "" when the first (the page's own row) is gone."""
+    if not versions or not versions[0]:
+        return ""
+    return versions[0] if len(versions) == 1 else _digest({"rows": list(versions)})
 
 
 class VersionMismatch(Exception):
@@ -119,8 +168,15 @@ def check(obj: models.Model, expected: str | list[str] | None) -> None:
     ``transaction.atomic()`` and make the write in the same block."""
     if expected is None or expected == "":
         return
+    compare(stored_version(type(obj), obj.pk, lock=True) or "", expected)
+
+
+def compare(current: str, expected: str | list[str] | None) -> None:
+    """Raise :class:`VersionMismatch` unless ``current`` (a version just read,
+    under the row lock) is ``expected``; :func:`check`'s rules."""
+    if expected is None or expected == "":
+        return
     wanted = [expected] if isinstance(expected, str) else list(expected)
-    current = stored_version(type(obj), obj.pk, lock=True) or ""
     if current and ("*" in wanted or current in wanted):
         return
     raise VersionMismatch(current)
@@ -199,12 +255,17 @@ def stale_html(request: Any, *, deleted: bool = False) -> str:
     return mark_safe(render_to_string(STALE_TEMPLATE, {"deleted": deleted, "reload_url": request.path}))
 
 
-def refuse_if_stale(form: Any, request: Any, obj: models.Model) -> bool:
+def refuse_if_stale(form: Any, request: Any, obj: models.Model, *, current: str | None = None) -> bool:
     """True, with the message on ``form``, when ``obj``'s row moved on since the
     page was opened; False (go ahead and save) otherwise, or when the page sent
-    no version. Locks the row: call it inside the save's ``transaction.atomic()``."""
+    no version. Locks the row: call it inside the save's ``transaction.atomic()``.
+    ``current`` is the page's own version read now under the lock, for a page
+    whose version isn't the row's (:func:`page_version`, :func:`combined`)."""
     try:
-        check(obj, posted(request))
+        if current is None:
+            check(obj, posted(request))
+        else:
+            compare(current, posted(request))
     except VersionMismatch as exc:
         form.add_error(None, stale_message(request, exc))
         return True
@@ -245,7 +306,9 @@ class RowVersionMixin:
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)  # type: ignore[misc]
-        context["row_version"] = posted(self.request) or version_of(self.object)  # type: ignore[attr-defined]
+        context["row_version"] = posted(self.request) or page_version(  # type: ignore[attr-defined]
+            self.object, context.get("form") or self.get_form_class()  # type: ignore[attr-defined]
+        )
         context["row_version_input"] = FORM_INPUT
         return context
 
@@ -259,7 +322,7 @@ class RowVersionMixin:
         if not form.is_valid():
             return self.form_invalid(form)
         with transaction.atomic():
-            if refuse_if_stale(form, request, self.object):
+            if refuse_if_stale(form, request, self.object, current=page_version(self.object, form, lock=True)):
                 return self.form_invalid(form)
             return self.form_valid(form)  # type: ignore[attr-defined]
 

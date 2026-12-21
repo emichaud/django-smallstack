@@ -69,6 +69,26 @@ class ToolDef:
     # argument the schema doesn't take ("" for none). A dataset tool says how
     # its primary key filters, as its Python and REST refusals do.
     unknown_argument_hint: Optional[Callable[[list[str]], str]] = None
+    # The tool's own MCP annotations (``destructiveHint``, ``idempotentHint``,
+    # ``openWorldHint``, ``title``) over the ones ``write`` implies; see
+    # ``tool_annotations()``. ``readOnlyHint`` always follows ``write``.
+    annotations: Optional[dict[str, Any]] = None
+
+
+def tool_annotations(td: ToolDef) -> dict[str, Any]:
+    """The ``annotations`` tools/list sends for ``td`` (MCP 2025-03-26 on): hints
+    a host uses to auto-approve a call or ask first (T3-10). A tool that writes
+    nothing is ``readOnlyHint: true``; one that writes is ``readOnlyHint: false``
+    and, unless it says otherwise, ``destructiveHint: true`` (the spec's own
+    default). Generated tools say more: a create isn't destructive, an update
+    or a delete is idempotent. ``readOnlyHint`` comes from ``write``, never from
+    the tool's own annotations, so a write tool can't be listed as a read: the
+    flag is the one the rate limit and a read-only token's refusal use."""
+    if not td.write:
+        return {"readOnlyHint": True}
+    notes: dict[str, Any] = {"readOnlyHint": False, "destructiveHint": True}
+    notes.update({k: v for k, v in (td.annotations or {}).items() if k != "readOnlyHint"})
+    return notes
 
 
 class ToolErrorDetail(TypedDict):
@@ -200,6 +220,7 @@ def tool(
     meta: dict[str, Any] | None = None,
     output_schema: dict[str, Any] | None = None,
     unknown_argument_hint: Callable[[list[str]], str] | None = None,
+    annotations: dict[str, Any] | None = None,
 ) -> Callable[[Callable], Callable]:
     """Register a tool callback with the MCP server.
 
@@ -222,6 +243,10 @@ def tool(
     it, a handler annotated ``-> MyResult`` or ``-> MyResult | ToolError``
     (``MyResult`` a TypedDict) gets the schema derived from that annotation:
     see ``apps.mcp.typed_output``.
+
+    ``annotations`` adds MCP hints to the ones ``write`` implies
+    (``tool_annotations``): ``{"destructiveHint": False}`` for a write that
+    only adds, ``{"idempotentHint": True}`` for one that is safe to repeat.
     """
     if output_schema is not None and output_schema.get("type") != "object":
         raise ValueError(f"MCP tool {name!r}: output_schema must have type 'object' at its root")
@@ -251,6 +276,7 @@ def tool(
             meta=meta,
             output_schema=schema,
             unknown_argument_hint=unknown_argument_hint,
+            annotations=annotations,
         )
         TOOL_HANDLERS[name] = fn
         logger.debug("MCP registered tool %r (write=%s, requires=%s)", name, write, requires_access)

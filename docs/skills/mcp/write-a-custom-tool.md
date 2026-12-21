@@ -65,6 +65,15 @@ def send_invoice(args):
 
 `write=True` ⇒ readonly tokens rejected.
 
+**Annotations.** tools/list sends each tool's MCP `annotations`, the hints a host uses to auto-approve
+a call or ask first (`server.tool_annotations`). A tool without `write=True` is `readOnlyHint: true`,
+so leave `write` off only for a tool that changes nothing. A write tool is `readOnlyHint: false` and
+`destructiveHint: true` unless it says otherwise: `@tool(..., write=True, annotations={"destructiveHint":
+False})` for one that only adds, `"idempotentHint": True` for one a repeat call changes nothing more
+(`"openWorldHint"` and `"title"` pass through too). `readOnlyHint` always follows `write`. The
+generated tools say it themselves: `create_*` isn't destructive, `delete_*` is destructive and
+idempotent, `update_*` is destructive.
+
 ## Access gating beyond write/read
 
 ```python

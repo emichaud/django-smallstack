@@ -1190,12 +1190,19 @@ class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDCo
         # The version this page was opened at, posted back as _row_version so a
         # save doesn't overwrite a change made meanwhile (row_versions.py). A
         # re-shown form keeps the version first read, not the one now stored.
-        from . import row_versions
-
         posted = self.request.POST.get(ROW_VERSION_INPUT, "") if self.request.method == "POST" else ""
-        context["row_version"] = posted or row_versions.version_of(self.object)
+        context["row_version"] = posted or self.row_version(context.get("form"))
         context["row_version_input"] = ROW_VERSION_INPUT
         return self._inject_display_context(context, obj=self.object)
+
+    def row_version(self, form=None, *, lock=False) -> str:
+        """The version this page carries (row_versions.page_version): the row's
+        columns and the many-to-many fields its form shows or saves, not the
+        others (an account's page doesn't edit its groups; G5-2). A page that
+        saves another row too (the User Manager: the profile) adds it here."""
+        from . import row_versions
+
+        return row_versions.page_version(self.object, form or self.get_form_class(), lock=lock)
 
     def form_valid(self, form):
         from django.db import transaction
@@ -1207,7 +1214,7 @@ class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDCo
             return self._save(form)
         with transaction.atomic():
             try:
-                row_versions.check(self.object, expected)
+                row_versions.compare(self.row_version(form, lock=True), expected)
             except row_versions.VersionMismatch as exc:
                 add_stale_version_error(form, self.request, exc)
                 return self.form_invalid(form)
