@@ -118,6 +118,20 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations
 - *Migration:* send only `name` to create; `name`, `directory_role` and `staff` to patch. Grant a
   permission with `PUT /smallstack/api/access/groups/{group}/permissions/{perm}/`.
 
+**The log's access events need `accounts.view_user`.**
+- *Who is affected:* a staff account, script or agent without `accounts.view_user` that reads the
+  `apps.access` log lines (who was added to which group, a permission granted) from the log viewer,
+  `/api/logger/`, the `logs_*` MCP tools or the `smallstack_log_records` dataset; and code calling
+  `apps.telemetry.queries` on a person's behalf.
+- Through v0.39.0 every staff account read them there, though the Access pages, REST and MCP ask
+  `accounts.view_user`. They are now left out for such an account (a record's detail is 404 /
+  `not_found`); a holder of the permission, or a superuser, sees them as before. The `logs` command
+  still reads everything.
+- *Migration:* give the account that reads them the Access reviewer group (or `accounts.view_user`).
+  Code that calls `search_records`, `get_record` or `logger_counts` for a person passes `viewer=user`;
+  without it the call reads every record, as an internal caller. To restrict an app's own logger the
+  same way: `restrict_logger("apps.myapp", may_read)` in its `ready()`.
+
 ---
 
 ## v0.39.0 — stale approvals, row versions, API rate limits, migration_doctor, gunicorn workers

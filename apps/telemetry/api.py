@@ -140,7 +140,8 @@ def api_logger_index(request):
 def api_logger_records(request):
     """Search captured log records."""
     reject_unknown(request.GET.keys(), RECORD_FILTERS)
-    return search_records(**{name: request.GET[name] for name in RECORD_FILTERS if name in request.GET})
+    filters = {name: request.GET[name] for name in RECORD_FILTERS if name in request.GET}
+    return search_records(**filters, viewer=request.user)
 
 
 @api_view(methods=["GET"], require_staff=True)
@@ -148,7 +149,7 @@ def api_logger_records(request):
 def api_logger_record_detail(request, record_id: int):
     """One record, untruncated — the full traceback and extra fields."""
     reject_unknown(request.GET.keys(), ())
-    record = get_record(record_id)
+    record = get_record(record_id, viewer=request.user)
     if record is None:
         return api_error("Log record not found", 404)
     return record
@@ -200,7 +201,7 @@ def api_logger_config(request):
 def api_logger_loggers(request):
     """Which loggers have produced records, and how many."""
     reject_unknown(request.GET.keys(), ("limit",))
-    return logger_counts(request.GET.get("limit", 100))
+    return logger_counts(request.GET.get("limit", 100), viewer=request.user)
 
 
 # --- OpenAPI ---------------------------------------------------------------

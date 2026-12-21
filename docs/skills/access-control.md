@@ -216,7 +216,10 @@ Each event goes to three places:
 - **The log**, under `apps.access.record`: WARNING for a grant (so it reaches
   `/smallstack/logs/` at its default level), INFO for a removal and for the
   `migrate` sync giving a declared group its declared permissions, with the
-  request id and the fields as structured extras.
+  request id and the fields as structured extras. The log viewer, the logger
+  REST API, `logs_search` / `logs_get` and the log dataset show `apps.access`
+  records only to a viewer who may read access (`accounts.view_user`), like
+  every other access read.
 - **The account's History** (`LogEntry`), when a person made the change.
 
 **Deactivating an account revokes its live API tokens and ends its sessions**

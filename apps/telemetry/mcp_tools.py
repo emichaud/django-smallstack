@@ -161,7 +161,7 @@ def logs_search(args: dict[str, Any]) -> SearchResult | ToolError:
         return denied
     try:
         queries.reject_unknown(args.keys(), queries.FILTER_NAMES, kind="argument")
-        return queries.search_records(**args)
+        return queries.search_records(**args, viewer=current_context().user)
     except queries.TelemetryQueryError as exc:
         return _error(exc)
 
@@ -186,7 +186,7 @@ def logs_get(args: dict[str, Any]) -> queries.LogRecordPayload | ToolError:
         return denied
     try:
         queries.reject_unknown(args.keys(), ("id",), kind="argument")
-        record = queries.get_record(args.get("id"))
+        record = queries.get_record(args.get("id"), viewer=current_context().user)
     except queries.TelemetryQueryError as exc:
         return _error(exc)
     if record is None:
@@ -221,7 +221,7 @@ def logs_status(args: dict[str, Any]) -> LogsStatusResult | ToolError:
         return {
             "capture": queries.capture_status(),
             "config": queries.config_snapshot(),
-            "top_loggers": queries.logger_counts(20)["loggers"],
+            "top_loggers": queries.logger_counts(20, viewer=current_context().user)["loggers"],
         }
 
     return _gather()

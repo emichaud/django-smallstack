@@ -33,6 +33,7 @@ from . import capture, queries
 from .handlers import get_handlers
 from .logger_match import prefix_q
 from .models import LogRecord
+from .queries import visible_records
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +83,9 @@ class LogListView(StaffRequiredMixin, TemplateView):
         }
 
     def filtered_queryset(self, filters: dict[str, str]):
-        qs = LogRecord.objects.all()
+        # Less a restricted logger's records the viewer may not read (the
+        # access events: accounts.view_user), as REST and MCP (queries.py).
+        qs = visible_records(LogRecord.objects.all(), self.request.user)
 
         level_no = dict((name, no) for name, _label, no in LEVEL_FILTERS).get(filters["level"])
         if level_no:
@@ -172,7 +175,7 @@ class LogListView(StaffRequiredMixin, TemplateView):
                 "logger_options": self.logger_options(filters.get("logger", "")),
                 "querystring": self.querystring(filters),
                 "has_filters": any(filters.values()),
-                "total_stored": LogRecord.objects.count(),
+                "total_stored": visible_records(LogRecord.objects.all(), self.request.user).count(),
                 "live": self.request.GET.get("live") == "1",
                 **capture_context(),
             }
@@ -187,7 +190,12 @@ class LogListView(StaffRequiredMixin, TemplateView):
         Same ``.order_by()`` caveat as the level counts — Meta.ordering would
         otherwise join the GROUP BY and give one group per record.
         """
-        rows = LogRecord.objects.order_by().values("logger").annotate(n=Count("pk")).order_by("-n")[:40]
+        rows = (
+            visible_records(LogRecord.objects.order_by(), self.request.user)
+            .values("logger")
+            .annotate(n=Count("pk"))
+            .order_by("-n")[:40]
+        )
         names = [row["logger"] for row in rows]
         if active and active not in names:
             names.insert(0, active)
@@ -214,7 +222,7 @@ class LogDetailView(StaffRequiredMixin, View):
     """
 
     def get(self, request, pk):
-        record = get_object_or_404(LogRecord, pk=pk)
+        record = get_object_or_404(visible_records(LogRecord.objects.all(), request.user), pk=pk)
         return render(
             request,
             "telemetry/partials/log_detail.html",
