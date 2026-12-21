@@ -66,9 +66,12 @@ added to which group (`PUT /smallstack/api/access/users/<user>/groups/<group>/`)
 of `accounts.view_user` may read, so the access app registers those parameters and the row reads
 `/smallstack/api/access/users/***/groups/***/` (the access events keep who and what). An app does the
 same for its own routes in its `ready()`:
-`apps.smallstack.redaction.redact_route_params("/api/myapp/", ("customer",))` redacts the segments
-those URL parameters capture on every route containing the fragment. Migration `activity.0007`
-redacts rows recorded before.
+`apps.smallstack.redaction.redact_route_params("/api/myapp/", ("customer",), routes)` redacts the
+segments those URL parameters capture on every route containing the fragment; `routes` (the app's URL
+patterns, `[str(p.pattern) for p in urlpatterns]`) redacts the same paths wherever they appear in text:
+Django's `Not Found: …` line in the log viewer and the console, gunicorn's access log, and
+runserver's request lines (development sends `django.server` through the redacting console handler).
+Migration `activity.0007` redacts rows recorded before.
 
 ## Configuration
 

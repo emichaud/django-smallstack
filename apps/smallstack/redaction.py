@@ -46,11 +46,59 @@ SENSITIVE_URL_KWARGS = frozenset({"token"})
 _ROUTE_PARAMS: dict[str, frozenset[str]] = {}
 
 
-def redact_route_params(fragment: str, params: "Iterable[str]") -> None:
+#: Text patterns for the same parameters, compiled from the routes an app
+#: passes (:func:`redact_route_params`): a log line, a gunicorn access line or
+#: an unrouted path carries the path but no route (``Not Found: …``; C4-7).
+_ROUTE_TEXT: dict[str, list[re.Pattern[str]]] = {}
+
+
+def redact_route_params(fragment: str, params: "Iterable[str]", routes: "Iterable[str]" = ()) -> None:
     """Redact the segments the URL parameters ``params`` capture on every route
     containing ``fragment`` (the matched pattern, so a mount prefix doesn't
-    matter) when a request path is recorded. Idempotent by fragment."""
+    matter) when a request path is recorded. ``routes`` are the app's URL
+    patterns (``"api/access/users/<str:user>/groups/<str:group>/"``): each one
+    taking such a parameter is also redacted wherever its path appears in text
+    (log messages, the access log, a path recorded without its route), with
+    any mount prefix before it. Idempotent by fragment."""
     _ROUTE_PARAMS[fragment] = frozenset(params)
+    patterns = [_route_text_pattern(route, _ROUTE_PARAMS[fragment]) for route in routes]
+    # Longest first, so a deeper route is matched before the one it extends.
+    _ROUTE_TEXT[fragment] = [p for p in sorted(patterns, key=lambda p: -len(p.pattern)) if p.groups]
+
+
+def _route_text_pattern(route: str, params: frozenset[str]) -> re.Pattern[str]:
+    """``route`` as a regex over text: each segment a ``params`` parameter
+    captures is a group, any other parameter a plain segment."""
+    parts = []
+    for part in route.strip("/").split("/"):
+        m = _ROUTE_PARAM.match(part)
+        if m is None:
+            parts.append(re.escape(part))
+        elif m.group(1) in params:
+            parts.append(f"({_SEG})")
+        else:
+            parts.append(_SEG)
+    return re.compile("/" + "/".join(parts) + r"(?=/|[\s?#'\"<>]|$)")
+
+
+def _by_route_text(text: str) -> str:
+    """``text`` with the segments of every registered route's sensitive
+    parameters replaced, wherever the route's path appears in it."""
+    for patterns in _ROUTE_TEXT.values():
+        for pattern in patterns:
+            text = pattern.sub(_sub_groups, text)
+    return text
+
+
+def _sub_groups(match: re.Match[str]) -> str:
+    out, at = [], match.start()
+    for group in range(1, (match.re.groups or 0) + 1):
+        start, end = match.span(group)
+        out.append(match.string[at:start])
+        out.append(REDACTED)
+        at = end
+    out.append(match.string[at : match.end()])
+    return "".join(out)
 
 
 def _sensitive_params(route: str) -> frozenset[str]:
@@ -142,7 +190,7 @@ def redact_path(path: str, route: str = "") -> str:
     if not path:
         return path
     try:
-        path = _by_route(path, route)
+        path = _by_route_text(_by_route(path, route))
         for pattern in _TOKEN_PATHS:
             path = pattern.sub(_sub_token, path)
         return _QUERY.sub(lambda m: m.group(1) + REDACTED, path)
@@ -155,6 +203,7 @@ def redact_text(text: str) -> str:
     if not text or not isinstance(text, str):
         return text
     try:
+        text = _by_route_text(text)
         for pattern in _TOKEN_PATHS:
             text = pattern.sub(_sub_token, text)
         return _QUERY.sub(lambda m: m.group(1) + REDACTED, text)

@@ -37,9 +37,13 @@ class AccessConfig(AppConfig):
         # access API's name the user, the group and the permission, so those
         # segments are redacted as it records them (G1-4): the access events
         # above keep who and what.
+        # The same paths in log lines (Django's "Not Found: …", the access log)
+        # are redacted from the routes themselves (C4-7).
         from apps.smallstack.redaction import redact_route_params
 
-        redact_route_params("/api/access/", ("user", "group", "perm"))
+        from .api_urls import urlpatterns as api_routes
+
+        redact_route_params("/api/access/", ("user", "group", "perm"), [str(p.pattern) for p in api_routes])
 
         nav.register(
             section="admin",
