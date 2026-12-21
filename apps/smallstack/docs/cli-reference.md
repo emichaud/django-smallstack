@@ -556,10 +556,10 @@ shot-scraper install                                          # one-time Chromiu
 # Basic screenshot
 shot-scraper http://localhost:8005/ -o /tmp/home.png --width 1440
 
-# Light mode
+# Light mode (the Promise waits out the theme's 0.15s fade; without it the shot is half-dark)
 shot-scraper http://localhost:8005/ -o /tmp/home-light.png \
   --width 1440 \
-  --javascript "document.documentElement.setAttribute('data-theme','light')"
+  --javascript "document.documentElement.setAttribute('data-theme','light'); new Promise(r => setTimeout(r, 400))"
 
 # Authenticated (using screenshot_auth)
 uv run python manage.py screenshot_auth > /tmp/auth.json

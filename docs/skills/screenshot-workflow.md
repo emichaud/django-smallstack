@@ -63,9 +63,25 @@ The default theme is dark. To capture light mode, use JavaScript to toggle:
 # Dark mode (default)
 shot-scraper http://localhost:8005/ -o dark.png --width 1280 --height 900
 
-# Light mode — set theme before screenshot
+# Light mode — switch the theme, then wait out the fade before the shot
 shot-scraper http://localhost:8005/ -o light.png --width 1280 --height 900 \
-  --javascript "document.documentElement.setAttribute('data-theme', 'light')"
+  --javascript "document.documentElement.setAttribute('data-theme', 'light'); new Promise(r => setTimeout(r, 400))"
+```
+
+**Why the wait.** Surfaces and controls transition `background` / `color` (0.12–0.15s), so a shot
+taken the instant `data-theme` flips catches them mid-fade: half-dark cards and washed-out sidebar
+text in "light mode", which look exactly like a palette bug. `--wait` doesn't help (it runs
+*before* the JavaScript); returning a Promise does, because shot-scraper waits for it.
+
+**Most reliable: render it light.** Set the signed-in user's preference and the server renders
+the page light from the first paint, with no switch and no fade (the same way the palette is set
+for a palette check):
+
+```bash
+uv run python manage.py shell -c "
+from django.contrib.auth import get_user_model
+p = get_user_model().objects.get(username='admin').profile
+p.theme_preference = 'light'; p.save()"
 ```
 
 ### 3. Multiple Pages at Once
