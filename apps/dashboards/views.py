@@ -1514,7 +1514,15 @@ class CellRowsView(MetricRowsView):
         source = cell_source(cell) if cell is not None else None
         if source is None:
             raise Http404
+        if not may_read(source, request.user):
+            raise PermissionDenied  # a card on a board they may open: refused as Download data is
         return self.rows(request, source)
+
+
+def _card_refused(cell: dict[str, Any], ct: Any, user: Any) -> bool:
+    """Whether *user*, who may open the dashboard, may not read this card: its
+    type's gate (an info card is staff only) or its data's access tier."""
+    return (ct is not None and ct.visible_to is not None and not ct.visible_to(user)) or cell_unreadable(cell, user)
 
 
 def _exports_data(cell: dict[str, Any], ct: Any, user: Any) -> bool:
@@ -1544,7 +1552,7 @@ def card_downloads(
     has none or the viewer can't read it. A table's data is its rows, so it
     gets the first only, pointing at them."""
     out = {"export_url": "", "rows_export_url": ""}
-    if not cell.get("id") or cell_unreadable(cell, user) or not _exports_data(cell, ct, user):
+    if not cell.get("id") or _card_refused(cell, ct, user) or not _exports_data(cell, ct, user):
         return out
     has_rows = ct.drillable and bool(cell.get("metric") or cell.get("dataset")) and cell.get("metric") not in rates
     if ct.shows_rows:
@@ -1570,6 +1578,8 @@ class DashboardCardExportView(LoginRequiredMixin, View):
             raise Http404
         period = requested_period(request, dashboard.default_period)
         ct = get_component_type(str(cell.get("type", "")))
+        if _card_refused(cell, ct, request.user):
+            raise PermissionDenied  # before a table's redirect, which carries its drill-down design
         if ct is not None and ct.shows_rows:
             return redirect(_rows_csv_url(slug, cell, period))
         entry = board_values(dashboard, request, period, only=cell_id)[0]
