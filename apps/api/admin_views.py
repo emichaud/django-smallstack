@@ -267,7 +267,9 @@ class APIAdminActivityView(_AdminBase):
         else:  # all
             cutoff = None
 
-        base = RequestLog.objects.filter(path__startswith="/api")
+        from apps.api.threats import rest_paths
+
+        base = RequestLog.objects.filter(rest_paths())
         if cutoff is not None:
             base = base.filter(timestamp__gte=cutoff)
 

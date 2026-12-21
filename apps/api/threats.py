@@ -73,12 +73,44 @@ class ThreatSignal:
 
 
 # ---------------------------------------------------------------------------
+# What counts as API traffic
+# ---------------------------------------------------------------------------
+#
+# The REST surface isn't only /api/: every CRUDView's endpoints live under
+# /smallstack/api/<base>/, apps serve their own JSON under .../api/...
+# (/smallstack/dashboards/api/...), and MCP is /mcp. Filtering on
+# path__startswith="/api" saw only the docs, auth and custom endpoints, so a
+# token hammering a CRUD endpoint never registered as a burst. The staff pages
+# that watch the API are mounted under /smallstack/api/ too and are left out.
+
+ADMIN_PAGES = (
+    "/smallstack/api/health",
+    "/smallstack/api/endpoints",
+    "/smallstack/api/activity",
+    "/smallstack/api/self-test",
+)
+
+
+def rest_paths() -> Q:
+    """Requests to the REST API (any ``/api/`` path), minus the API admin pages."""
+    q = Q(path__contains="/api/") | Q(path="/api")
+    for page in ADMIN_PAGES:
+        q &= ~Q(path__startswith=page)
+    return q & ~Q(path="/smallstack/api/")
+
+
+def api_paths() -> Q:
+    """REST plus MCP: everything a token can call."""
+    return rest_paths() | Q(path__startswith="/mcp")
+
+
+# ---------------------------------------------------------------------------
 # Detectors
 # ---------------------------------------------------------------------------
 
 
 def detect_auth_failure_burst(*, window_hours: int = 1, threshold: int = 10) -> list[ThreatSignal]:
-    """IPs with >= threshold 401/403 responses on /api/* within window."""
+    """IPs with >= threshold 401/403 responses on the API (REST and MCP) within window."""
     try:
         from apps.activity.models import RequestLog
     except ImportError:
@@ -86,7 +118,7 @@ def detect_auth_failure_burst(*, window_hours: int = 1, threshold: int = 10) -> 
     cutoff = timezone.now() - timedelta(hours=window_hours)
     rows = (
         RequestLog.objects.filter(
-            path__startswith="/api",
+            api_paths(),
             status_code__in=(401, 403),
             timestamp__gte=cutoff,
             ip_address__isnull=False,
@@ -100,7 +132,7 @@ def detect_auth_failure_burst(*, window_hours: int = 1, threshold: int = 10) -> 
     for r in top_rows:
         ip = r["ip_address"]
         log_qs = RequestLog.objects.filter(
-            path__startswith="/api",
+            api_paths(),
             status_code__in=(401, 403),
             timestamp__gte=cutoff,
             ip_address=ip,
@@ -125,7 +157,7 @@ def detect_auth_failure_burst(*, window_hours: int = 1, threshold: int = 10) -> 
 def detect_path_scanning(
     *, window_hours: int = 1, threshold_distinct: int = 10, threshold_404: int = 20
 ) -> list[ThreatSignal]:
-    """IPs hitting many distinct /api paths with many 404s — classic fuzzer."""
+    """IPs hitting many distinct API paths with many 404s — classic fuzzer."""
     try:
         from apps.activity.models import RequestLog
     except ImportError:
@@ -133,7 +165,7 @@ def detect_path_scanning(
     cutoff = timezone.now() - timedelta(hours=window_hours)
     rows = (
         RequestLog.objects.filter(
-            path__startswith="/api",
+            api_paths(),
             timestamp__gte=cutoff,
             ip_address__isnull=False,
         )
@@ -149,7 +181,7 @@ def detect_path_scanning(
     for r in rows:
         ip = r["ip_address"]
         log_qs = RequestLog.objects.filter(
-            path__startswith="/api",
+            api_paths(),
             timestamp__gte=cutoff,
             ip_address=ip,
             status_code=404,
@@ -186,7 +218,7 @@ def detect_request_burst(
     cutoff = timezone.now() - timedelta(minutes=window_minutes)
     rows = (
         RequestLog.objects.filter(
-            path__startswith="/api",
+            api_paths(),
             timestamp__gte=cutoff,
             ip_address__isnull=False,
         )
@@ -199,7 +231,7 @@ def detect_request_burst(
     for r in rows:
         ip = r["ip_address"]
         log_qs = RequestLog.objects.filter(
-            path__startswith="/api",
+            api_paths(),
             timestamp__gte=cutoff,
             ip_address=ip,
         ).order_by("-timestamp")
@@ -234,7 +266,7 @@ def detect_scanner_user_agents(*, window_hours: int = 24) -> list[ThreatSignal]:
         ua_q |= Q(user_agent__icontains=pattern)
     rows = (
         RequestLog.objects.filter(
-            path__startswith="/api",
+            api_paths(),
             timestamp__gte=cutoff,
         )
         .filter(ua_q)
@@ -251,7 +283,7 @@ def detect_scanner_user_agents(*, window_hours: int = 24) -> list[ThreatSignal]:
         match = SCANNER_UA_REGEX.search(ua)
         matched_tool = match.group(0).lower() if match else "scanner"
         log_qs = RequestLog.objects.filter(
-            path__startswith="/api",
+            api_paths(),
             timestamp__gte=cutoff,
             user_agent=ua,
             ip_address=ip,
@@ -283,7 +315,7 @@ def detect_revoked_token_use(*, window_hours: int = 24) -> list[ThreatSignal]:
     cutoff = timezone.now() - timedelta(hours=window_hours)
     rows = (
         RequestLog.objects.filter(
-            path__startswith="/api",
+            api_paths(),
             timestamp__gte=cutoff,
             api_token__isnull=False,
             api_token__is_active=False,
@@ -297,7 +329,7 @@ def detect_revoked_token_use(*, window_hours: int = 24) -> list[ThreatSignal]:
         ip = r["ip_address"]
         token_label = f"{r['api_token__prefix']} ({r['api_token__name']})"
         log_qs = RequestLog.objects.filter(
-            path__startswith="/api",
+            api_paths(),
             timestamp__gte=cutoff,
             api_token__prefix=r["api_token__prefix"],
         ).order_by("-timestamp")
