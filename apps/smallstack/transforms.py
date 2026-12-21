@@ -36,6 +36,9 @@ import yaml
 from django.urls import reverse
 from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
+from markdown.extensions import Extension
+from markdown.extensions.sane_lists import SaneListExtension
+from markdown.preprocessors import Preprocessor
 from markdown.treeprocessors import Treeprocessor
 
 # ---------------------------------------------------------------------------
@@ -200,6 +203,111 @@ class RenderedMarkdown(TypedDict):
     toc_tokens: list[dict]
 
 
+# A list item's marker: a bullet, or the number 1 (only "1." / "1)" may start
+# a list in the middle of a paragraph, as in CommonMark, so a wrapped line that
+# happens to begin "2026. was…" stays prose). Up to three spaces of indent:
+# four is an indented code block.
+_LIST_START = re.compile(r"^ {0,3}(?:[-*+]|1[.)])[ \t]+\S")
+# Any item, at any indent (a nested one is judged against its parent's).
+_LIST_ITEM = re.compile(r"^ *(?:[-*+]|\d{1,9}[.)]) +\S")
+
+
+class _ListAfterParagraphPreprocessor(Preprocessor):
+    """Lists as GitHub, CommonMark and every chat model write them.
+
+    1. **A list right after a paragraph.** Python-Markdown needs a blank line
+       first: ``"Next come:\\n- A\\n- B"`` was one paragraph with the dashes in
+       it. The blank line is inserted. Only a bullet or ``1.`` starts a list
+       mid-paragraph (CommonMark's rule), so a wrapped line that begins
+       ``2026. was…`` stays prose.
+    2. **A nested list indented to its parent's text** (2 spaces under ``- ``,
+       3 under ``1. ``). Python-Markdown nests only at 4 spaces a level, so
+       such a list came out flattened into its parent's siblings, or (with
+       ``sane_lists``, a bullet list under a numbered item) as literal dashes.
+       An item line, or a line inside one, indented less than its level needs
+       is re-indented to 4 spaces a level; anything already deep enough is
+       left exactly as written.
+
+    Runs after ``normalize_whitespace`` (tabs are spaces by then) and after
+    ``fenced_code`` / ``html_block`` have set code and raw HTML aside (they're
+    single placeholder lines). A line outside a list is never re-indented, so
+    an indented code block stays one.
+    """
+
+    def run(self, lines: list[str]) -> list[str]:
+        out: list[str] = []
+        # The open items: (marker indent and text column, in the input's
+        # columns; where the item starts in ``out``).
+        stack: list[tuple[int, int, int]] = []
+        prev_blank = True
+        prev_para = False  # the last line was paragraph text, not an item's own line
+        for line in lines:
+            if not line.strip():
+                prev_blank = True
+                prev_para = False
+                out.append(line)
+                continue
+            indent = len(line) - len(line.lstrip(" "))
+            item = _LIST_ITEM.match(line)
+            if stack and not prev_blank and not item:
+                out.append(line)  # a continuation of the text above: as written
+                prev_blank = False
+                continue
+            in_list = bool(stack)
+            # Close the items this line isn't inside: it starts left of their
+            # text (a sibling starts at its marker, so the last one closes).
+            closed: list[tuple[int, int, int]] = []
+            while stack and indent < stack[-1][1]:
+                closed.append(stack.pop())
+            if item and stack and indent >= stack[-1][1] + 4:
+                item = None  # deep enough to be a code block inside the item
+            if item and not in_list and (indent > 3 or not (prev_blank or _LIST_START.match(line))):
+                item = None  # an indented code block, or prose that starts "2."
+            if item:
+                # Stepping back out of a nested list in a loose list (a blank
+                # line since its sibling began): Python-Markdown reads blank-
+                # separated blocks, and the nested list's block would take
+                # this item in too.
+                leaves_loose = len(closed) > 1 and "" in out[closed[-1][2] :]
+                if not prev_blank and (prev_para or not in_list or leaves_loose):
+                    # A list right after a paragraph (a heading, a table…), or
+                    # a nested one after a paragraph inside an item.
+                    out.append("")
+                stack.append((indent, item.end() - 1, len(out)))  # item.end() - 1: where its text starts
+                out.append(self._indent(line, indent, stack[:-1]))
+            elif stack:
+                out.append(self._indent(line, indent, stack))
+            else:
+                out.append(line)
+            prev_para = not item
+            prev_blank = False
+        return out
+
+    @staticmethod
+    def _indent(line: str, indent: int, stack: list[tuple[int, int, int]]) -> str:
+        """*line* at the 4-spaces-a-level indent its depth needs, keeping any
+        indent past its parent's text (code inside an item stays code); as
+        written when it's already deep enough."""
+        level = len(stack)
+        if level == 0 or indent >= 4 * level:
+            return line
+        return " " * (4 * level + max(0, indent - stack[-1][1])) + line.lstrip(" ")
+
+
+class ListsExtension(Extension):
+    """Lists the way people write them: ``sane_lists`` (a bulleted list and a
+    numbered one after it stay two lists) plus a list allowed straight after a
+    paragraph (:class:`_ListAfterParagraphPreprocessor`). Both renderers use
+    it: :func:`render_markdown` and the help pages'."""
+
+    def extendMarkdown(self, md: "markdown.Markdown") -> None:
+        md.registerExtension(self)
+        SaneListExtension().extendMarkdown(md)
+        # Below fenced_code (25) and html_block (20): code and raw HTML are
+        # already set aside when this reads the lines.
+        md.preprocessors.register(_ListAfterParagraphPreprocessor(md), "list_after_paragraph", 15)
+
+
 # Structural, output-only extensions — safe for untrusted input.
 _DEFAULT_MD_EXTENSIONS: tuple[str, ...] = ("fenced_code", "tables")
 
@@ -279,7 +387,7 @@ def render_markdown(
             exts.append("toc")
         configs["toc"] = {"permalink": False}
 
-    renderer = markdown.Markdown(extensions=exts, extension_configs=configs)
+    renderer = markdown.Markdown(extensions=[*exts, ListsExtension()], extension_configs=configs)
     harden_markdown_renderer(renderer)
     html = wrap_tables(renderer.convert(content))
     return {
@@ -333,10 +441,10 @@ def split_frontmatter(text: str) -> tuple[str, str]:
         while j < len(lines) and lines[j].strip() != "---":
             j += 1
         if j < len(lines):  # found the closing fence
-            block = [ln.strip() for ln in lines[i + 1:j] if ln.strip()]
+            block = [ln.strip() for ln in lines[i + 1 : j] if ln.strip()]
             if block and all(_FM_KEYVAL.fullmatch(ln) for ln in block):
-                body = "".join(lines[:i] + lines[j + 1:]).strip()
-                return "".join(lines[i + 1:j]), body
+                body = "".join(lines[:i] + lines[j + 1 :]).strip()
+                return "".join(lines[i + 1 : j]), body
 
     return "", text.strip()
 
@@ -376,7 +484,13 @@ class PreviewTransform(FieldTransform):
     has_expanded = True
 
     def inline(
-        self, value: Any, obj: Any, field_name: str, context: Any, threshold: int | None = None, **options: Any,
+        self,
+        value: Any,
+        obj: Any,
+        field_name: str,
+        context: Any,
+        threshold: int | None = None,
+        **options: Any,
     ) -> Any:
         from django.utils.safestring import SafeString
 
@@ -454,7 +568,13 @@ class LocaltimeTransform(FieldTransform):
     has_expanded = False
 
     def inline(
-        self, value: Any, obj: Any, field_name: str, context: Any, fmt: str = "M d, Y g:i A T", **options: Any,
+        self,
+        value: Any,
+        obj: Any,
+        field_name: str,
+        context: Any,
+        fmt: str = "M d, Y g:i A T",
+        **options: Any,
     ) -> Any:
         import datetime
 
