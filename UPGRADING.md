@@ -8,6 +8,48 @@ listed, no downstream migration is required.
 
 ---
 
+## v0.39.0 — stale approvals, row versions, API rate limits, migration_doctor, gunicorn workers
+
+The CHANGELOG's *Upgrading from 0.38.2* says the same in brief.
+
+**Migrations.**
+- *Migration:* `make migrate` runs `smallstack_approvals 0004` (`ApprovalRequest.target_fingerprint`,
+  the `stale` status) and `smallstack 0010` (the API rate limits). Neither rewrites a table.
+
+**API rate limits are on by default.**
+- *Who is affected:* any script, integration or agent calling REST or MCP with an API token.
+  Browser sessions are not limited.
+- Each token may make 120 reads and 30 writes a minute (a staff account's tokens ×2). Over it, REST
+  answers `429` with `Retry-After`; MCP refuses with the new `rate_limited` code.
+- *Migration:* for a token that needs more, set its own limit on its page or with
+  `sc token limit <prefix> <n|none>`; raise the site's at `/smallstack/api/limits/`; or set
+  `SMALLSTACK_API_RATE_LIMITS` (`"enabled": False` turns them off). If you keep test settings of your
+  own, add `SMALLSTACK_API_RATE_LIMITS = {**SMALLSTACK_API_RATE_LIMITS, "enabled": False}`.
+
+**Gunicorn workers.**
+- *Who is affected:* deploys using the shipped `gunicorn.conf`, which ran a fixed 2 workers.
+- It now runs `WEB_CONCURRENCY` workers, 1 by default.
+- *Migration:* to keep two, set `WEB_CONCURRENCY: "2"` under `env.clear` in `config/deploy.yml`.
+  `docs/skills/kamal-deployment.md` → *Workers* says when more than one is worth the memory.
+
+**Approvals can end `stale`.**
+- *Who is affected:* code that lists every approval status, and kinds whose target changes on its own.
+- Approving after the target changed (or was deleted) makes the request `stale` and applies nothing;
+  the kind's callback runs with that status.
+- *Migration:* add `stale` where you enumerate statuses. For a target with fields that move by
+  themselves, give the kind `fingerprint=` (the data its decision depends on) or `fingerprint=False`.
+
+**Row versions.**
+- *Who is affected:* tests comparing a whole MCP `get_`/`create_`/`update_` result, edit-form templates
+  of your own, and models whose columns change as they're used.
+- Those results gain a `row_version` key; REST detail answers gain an `ETag`; `sc get` prints a line.
+- *Migration:* update exact-dict assertions. In your own `<model>_form.html`, add
+  `{% if row_version %}<input type="hidden" name="{{ row_version_input }}" value="{{ row_version }}">{% endif %}`
+  after `{% csrf_token %}` to protect it. List bookkeeping columns (a counter, `last_used_at`) in the
+  model's `row_version_ignore`, or saving its edit form while it's in use reports a conflict.
+
+---
+
 ## v0.38.2 — one shape for MCP refusals, typed tool output
 
 The CHANGELOG's *Upgrading from 0.38.1* says the same in brief. No migrations, settings or

@@ -9,14 +9,15 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
-### Upgrading
-- **`make migrate`**: `smallstack_approvals 0004` adds `ApprovalRequest.target_fingerprint` (blank on existing requests, which are never made stale) and the `stale` status.
+## [0.39.0] - 2026-12-20
+
+### Upgrading from 0.38.2
+- **`make migrate`**: `smallstack_approvals 0004` adds `ApprovalRequest.target_fingerprint` (blank on existing requests, which are never made stale) and the `stale` status; `smallstack 0010` adds the API rate limits (`APIToken.rate_limit`, `RateLimitPolicy`, `RateLimitWindow`). Before deploying to Postgres, `manage.py migration_doctor --postgres` reads them (and yours).
 - **A request can now end `stale`.** Code that lists every approval status (a `match`, a badge map, a dataset of your own) gains one: approved after its target changed, nothing applied. A kind's callback runs for it like `expired`; callbacks that act only on `approved` need nothing.
 - **A kind whose target changes on its own** (a counter, a last-seen time on the row) makes its requests go stale: give it `fingerprint=` (the data the decision depends on) or `fingerprint=False`.
 - **REST single-row answers carry an `ETag`, and MCP `get_`/`create_`/`update_` results a `row_version` key.** A test that compares a whole MCP result to a dict gains the key; `sc get` prints a `row_version` line.
 - **An edit-form template of your own** (`<app>/crud/<model>_form.html`) is unchanged and unchecked until it carries the version: add `{% if row_version %}<input type="hidden" name="{{ row_version_input }}" value="{{ row_version }}">{% endif %}` after `{% csrf_token %}`.
 - **A model with columns rewritten as it's used** (a hit counter, `last_used_at`) should list them in `row_version_ignore`, or saving its edit form while it's in use reports a conflict.
-- **`make migrate`**: `smallstack 0010` adds the API rate limits (`APIToken.rate_limit`, `RateLimitPolicy`, `RateLimitWindow`).
 - **API tokens are now rate limited by default**: 120 reads and 30 writes a minute per token, ×2 for a staff account's tokens; browser sessions aren't. An integration that makes more gets `429` / `rate_limited`: give its token its own limit (its page, or `sc token limit <prefix> <n|none>`), raise the site's at `/smallstack/api/limits/`, or set `SMALLSTACK_API_RATE_LIMITS` (`"enabled": False` turns them off).
 - **A test suite of your own** that makes many token calls in a minute: upstream's `config/settings/test.py` turns the limits off; if you keep your own test settings, add `SMALLSTACK_API_RATE_LIMITS = {**SMALLSTACK_API_RATE_LIMITS, "enabled": False}`.
 - **MCP's refusal codes gain `rate_limited`**, sent before a tool runs when the token is over its limit.
@@ -4143,7 +4144,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.38.2...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.39.0...HEAD
+[0.39.0]: https://github.com/emichaud/django-smallstack/compare/v0.38.2...v0.39.0
 [0.38.2]: https://github.com/emichaud/django-smallstack/compare/v0.38.1...v0.38.2
 [0.38.1]: https://github.com/emichaud/django-smallstack/compare/v0.38.0...v0.38.1
 [0.38.0]: https://github.com/emichaud/django-smallstack/compare/v0.37.0...v0.38.0
