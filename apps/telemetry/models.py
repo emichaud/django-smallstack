@@ -10,6 +10,19 @@ from django.db import models
 from django.utils import timezone
 
 
+class LogRecordQuerySet(models.QuerySet):
+    def visible_to(self, viewer):
+        """These records without those ``viewer`` may not read: a restricted
+        logger's (``queries.restrict_logger``; the access events need
+        ``accounts.view_user``). Every surface that shows records to a person
+        reads through this: the log viewer, REST, MCP, the dataset, and Django
+        admin's changelist, which Explorer's page follows (G1-2). ``None`` is an
+        internal caller (the ``logs`` command), which reads everything."""
+        from .queries import visible_records
+
+        return visible_records(self, viewer)
+
+
 class LogRecord(models.Model):
     """One captured log line.
 
@@ -38,6 +51,8 @@ class LogRecord(models.Model):
     exc_text = models.TextField(blank=True, default="")
 
     extra = models.JSONField(default=dict, blank=True)
+
+    objects = LogRecordQuerySet.as_manager()
 
     class Meta:
         ordering = ["-ts", "-pk"]

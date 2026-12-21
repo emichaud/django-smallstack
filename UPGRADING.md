@@ -167,6 +167,16 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations
 - *Migration:* if `access.W003` appears, rename all but the group the declaration means (the Access
   page, or `manage.py access group rename <group> <name>`), then run `manage.py migrate`.
 
+**Explorer shows only the rows a ModelAdmin's own `get_queryset(request)` keeps.**
+- *Who is affected:* a project with a ModelAdmin that declares `get_queryset` for a model Explorer
+  lists (registered with `explorer.register`, `explorer_enabled`, or `EXPLORER_DISCOVER_ALL`).
+- Through v0.39.0 Explorer read every row of the model and only the admin changelist applied it.
+  Explorer now keeps only the rows that `get_queryset(request)` returns for the same person, on
+  every Explorer surface for that model. A `get_queryset` that only annotates or orders changes
+  nothing. `LogRecordAdmin` declares one: the access events need `accounts.view_user` there too.
+- *Migration:* none, unless the admin's `get_queryset` narrows rows on purpose for the changelist
+  alone; then give Explorer a ModelAdmin of its own (`explorer.register(Model, OtherAdmin)`).
+
 ---
 
 ## v0.39.0 — stale approvals, row versions, API rate limits, migration_doctor, gunicorn workers

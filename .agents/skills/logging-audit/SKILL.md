@@ -299,9 +299,11 @@ read-only token can investigate but cannot turn DEBUG on.
 
 **Some loggers need more than staff.** The access events (`apps.access`: who was added to which
 group) are shown only to a viewer who may read access (`accounts.view_user`), as on the Access pages:
-on the viewer (rows, detail, logger list, counts), REST, these tools and the
-`smallstack_log_records` dataset alike; for anyone else they aren't there (`logs_get` answers
-`not_found`). The `logs` command reads them all. An app restricts its own logger the same way, in
+on the viewer (rows, detail, logger list, counts), REST, these tools, the
+`smallstack_log_records` dataset, Django admin's changelist and Explorer's Log records page alike;
+for anyone else they aren't there (`logs_get` answers `not_found`). The rule is on the model's
+queryset, `LogRecord.objects.visible_to(user)`, so code of your own that shows records to a person
+reads through it too. The `logs` command reads them all. An app restricts its own logger the same way, in
 its `ready()`: `apps.telemetry.queries.restrict_logger("apps.myapp", may_read)`, with `may_read(user)`
 the check its own pages ask.
 

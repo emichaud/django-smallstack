@@ -315,6 +315,8 @@ These attributes can be set on any `ModelAdmin` used with Explorer:
 | `explorer_enable_mcp` / `explorer_enable_search` / `explorer_enable_webhooks` | `bool` | `False` | MCP tools, the ranked search index, outbound webhook events |
 | `explorer_model_permissions` | `bool\|None` | `None` | Check Django model permissions (`None`: the `SMALLSTACK_EXPLORER_MODEL_PERMISSIONS` setting) |
 | `explorer_wider_than_view` | `bool` | `False` | Don't ask the model's own CRUD view gate (`required_permission`, `model_permissions`); by default Explorer refuses whatever that view refuses |
+
+A ModelAdmin that declares `get_queryset(request)` scopes Explorer's pages for that model too: Explorer shows only the rows the admin's changelist would show the same person.
 | `explorer_enable_history` | `bool` | `True` | The History button on the detail page |
 | `explorer_export_formats` | `list` | `[]` | Enabled export formats (e.g., `["csv", "json"]`) |
 | `explorer_bulk_actions` | `list` | `["delete"]` | Bulk actions available on list view. Options: `"delete"`, `"update"`. Set to `[]` to disable. |
