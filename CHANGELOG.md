@@ -59,6 +59,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **MCP `update_*` tools name a field the form locks in `ignored`**, as REST does since the fix above: `update_schedule {description, name}` on a code-defined job answered a plain success.
 - **A sectioned form shows the fields no section names.** `SectionedFormDisplay` left them off the page, so they posted nothing: Explorer's UserProfile edit page (its required `user` field in no section) never saved and said nothing, and a non-required field would have been cleared. They now appear in a last *More* section (a hidden one as itself, with its errors).
 - **The goal-list, report and card settings pages say the right thing when refused.** Their field-by-field conflict said "this dashboard's name" on a goal list or a report, with the reload link on a line before the sentence; it now names the kind and ends with the shared, visibly-linked *Reload this page*. `# migration_doctor: reviewed` after code on the same line no longer counts.
+- **Edit pages with no bound form carry the version too.** The Access group page's rename box and directory-role box wrote back what they showed with no check, so a rename or role an agent set over REST while the page was open was undone; they now refuse with the shared message (`row_versions.refuse_post_if_stale`). A test fails for any POST form, on any page, that shows a stored value in an editable field and posts it back without a version, unless judged (the class the runbook content editor slipped through).
 
 ## [0.39.0] - 2026-12-20
 

@@ -264,10 +264,15 @@ a visible reload link; `api.md` → *Edits that don't overwrite each other*).
 `row_versions.RowVersionMixin`; any other view that saves a form over an existing row puts
 `{% row_version_input obj %}` (`crud_tags`) in the form and calls
 `row_versions.refuse_if_stale(form, request, obj)` inside the save's `transaction.atomic()`
-(`apps/blog/studio_views.py` is the example). Three tests in
-`apps/smallstack/tests/test_row_versions.py` walk the CRUD edit views, the routed `UpdateView`s and
-every view binding `request.POST` to a form with `instance=`, and fail for one that leaves it out;
-they cover your apps too.
+(`apps/blog/studio_views.py` is the example). A page that writes a shown value back with no bound
+form and answers with a redirect (a rename box) calls `row_versions.refuse_post_if_stale(request, obj)`
+instead: it queues the shared message for the next page. The tests in
+`apps/smallstack/tests/test_row_versions.py` walk the CRUD edit views, the routed `UpdateView`s,
+every view binding `request.POST` to a form with `instance=`, every form on any page that posts to a
+versioned view, and every POST form that shows a stored value in an editable field (the runbook
+content editor and the Access group page's rename box were edit pages with no bound form); each
+fails for one that leaves the version out, unless it is judged in the test with its reason. They
+cover your apps too.
 
 ## Overriding View Behavior
 

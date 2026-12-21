@@ -211,6 +211,23 @@ def refuse_if_stale(form: Any, request: Any, obj: models.Model) -> bool:
     return False
 
 
+def refuse_post_if_stale(request: Any, obj: models.Model | None) -> bool:
+    """For a page that writes back a row's values with no bound form (a rename
+    box, a role field) and answers with a redirect: True, with the shared
+    message queued for the next page, when ``obj`` moved on since the page was
+    opened. Locks the row: call it inside the write's ``transaction.atomic()``."""
+    from django.contrib import messages
+
+    if obj is None:
+        return False
+    try:
+        check(obj, posted(request))
+    except VersionMismatch as exc:
+        messages.error(request, stale_message(request, exc))
+        return True
+    return False
+
+
 def stored_copy(obj: _M) -> _M:
     """``obj`` as stored, for a page re-shown after a refused save: validating a
     ModelForm writes the posted values onto its instance, so a header or title
