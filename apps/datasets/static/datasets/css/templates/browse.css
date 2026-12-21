@@ -49,7 +49,7 @@
 .ds-bar-cell { width: 40%; }
 .ds-bar-track { background: var(--card-header-bg); border-radius: 4px; }
 
-.ds-meta { color: var(--body-quiet-color); font-size: 0.78rem; }
+.ds-meta { color: var(--body-quiet-color); font-size: 0.86rem; }
 .ds-key { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 0.78rem; color: var(--body-quiet-color); }
 .paginator { padding: 10px 14px; }
 

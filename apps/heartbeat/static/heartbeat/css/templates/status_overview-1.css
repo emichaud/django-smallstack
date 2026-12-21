@@ -13,7 +13,7 @@
 .svc-icon { color: var(--primary); display: inline-flex; align-items: center; }
 .svc-monitor-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--card-border); }
 .svc-monitor-row:first-child { border-top: none; }
-.svc-monitor-meta { color: var(--body-quiet-color); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.svc-monitor-meta { color: var(--body-quiet-color); font-size: 0.86rem; font-variant-numeric: tabular-nums; }
 a.svc-monitor-row { text-decoration: none; color: inherit; }
 a.svc-monitor-row:hover { background: color-mix(in srgb, var(--primary) 6%, transparent); }
 .svc-monitor-name { flex: 1; }
@@ -30,7 +30,7 @@ a.svc-monitor-row:hover .svc-chevron { color: var(--primary); transform: transla
 .svc-monitor-orphaned .svc-monitor-name { color: var(--body-quiet-color); }
 /* The three overview tiers (Site / Site Monitors / External Monitors) —
    each a single collapsed card with one row per surface. */
-.status-category-hint { color: var(--body-quiet-color); font-size: 0.85rem; margin: 0; }
+.status-category-hint { color: var(--body-quiet-color); font-size: 0.86rem; margin: 0; }
 .svc-row-icon { color: var(--primary); display: inline-flex; align-items: center; flex: 0 0 auto; }
 .svc-row-icon svg { width: 17px; height: 17px; }
 
@@ -74,7 +74,7 @@ details.site-core[open] > .site-core-summary .site-core-caret { transform: rotat
 .site-core-link:link, .site-core-link:visited { color: var(--body-quiet-color); }
 .site-core-link:hover { color: var(--primary); }
 .site-core-items { padding: 0 0 12px 42px; display: flex; flex-direction: column; gap: 6px; }
-.site-core-item { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; flex-wrap: wrap; min-width: 0; }
+.site-core-item { display: flex; align-items: center; gap: 10px; font-size: 0.86rem; flex-wrap: wrap; min-width: 0; }
 .site-core-item > * { min-width: 0; overflow-wrap: anywhere; }
 .site-core-item a:link, .site-core-item a:visited { color: var(--primary); text-decoration: none; }
 .site-core-item a:hover { text-decoration: underline; }

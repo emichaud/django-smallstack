@@ -1,7 +1,9 @@
 {% comment %}
 One row in the Diagnostics table. Expects `entry` (a dict with
 name / status / detail and optional tools / orphans).
-Status badge uses the canonical status colors used by Backups.
+Status badge uses the canonical status colors used by Backups. The detail
+is 0.86rem (12px, Lighthouse's legible size on a phone); dt/dd inherit it
+over Django admin's 0.8125rem (PX-7).
 {% endcomment %}
 <tr>
   <td style="padding: 12px 16px; vertical-align: top;">
@@ -13,12 +15,12 @@ Status badge uses the canonical status colors used by Backups.
   <td style="padding: 12px 16px; vertical-align: top; font-weight: 600;">
     {{ entry.name }}
   </td>
-  <td style="padding: 12px 16px; vertical-align: top; font-size: 0.85rem;">
+  <td style="padding: 12px 16px; vertical-align: top; font-size: 0.86rem;">
     {% if entry.detail|stringformat:"s"|slice:":1" == "{" %}
-      <dl style="margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.8rem;">
+      <dl style="margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.86rem;">
         {% for k, v in entry.detail.items %}
-          <dt style="color: var(--body-quiet-color);">{{ k }}</dt>
-          <dd style="margin: 0;">{{ v }}</dd>
+          <dt style="color: var(--body-quiet-color); font-size: inherit;">{{ k }}</dt>
+          <dd style="margin: 0; font-size: inherit;">{{ v }}</dd>
         {% endfor %}
       </dl>
     {% else %}
@@ -26,7 +28,7 @@ Status badge uses the canonical status colors used by Backups.
     {% endif %}
 
     {% if entry.tools %}
-      <div style="margin-top: 8px; font-size: 0.8rem; color: var(--body-quiet-color);">
+      <div style="margin-top: 8px; font-size: 0.86rem; color: var(--body-quiet-color);">
         Tools: <span style="font-family: var(--font-monospace, ui-monospace, Menlo, monospace);">{{ entry.tools|join:", " }}{% if entry.tools|length >= 20 %}…{% endif %}</span>
       </div>
     {% endif %}

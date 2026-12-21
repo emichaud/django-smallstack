@@ -75,7 +75,7 @@ class EventFilterWidget(forms.Widget):
 
         checkboxes = format_html_join(
             "",
-            '<label style="display:block; font-size:0.85rem; margin:2px 0;">'
+            '<label style="display:block; font-size:0.86rem; margin:2px 0;">'
             '<input type="checkbox" name="{}_choice" value="{}"{}> <code>{}</code>'
             '<span style="color:var(--body-quiet-color);">{}</span></label>',
             (

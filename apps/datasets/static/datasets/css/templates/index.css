@@ -8,7 +8,7 @@
     font-size: 0.78rem;
     color: var(--body-quiet-color);
 }
-.ds-desc { color: var(--body-quiet-color); font-size: 0.8rem; margin-top: 2px; }
+.ds-desc { color: var(--body-quiet-color); font-size: 0.86rem; margin-top: 2px; }
 .ds-pill {
     display: inline-block; padding: 1px 7px; border-radius: 999px;
     font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em;

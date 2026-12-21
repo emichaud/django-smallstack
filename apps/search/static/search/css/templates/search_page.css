@@ -277,7 +277,7 @@
   margin-top: 1.5rem;
   padding-top: 1rem;
   border-top: 1px solid color-mix(in srgb, var(--body-fg) 10%, transparent);
-  font-size: 0.82rem;
+  font-size: 0.86rem;
   color: var(--body-quiet-color);
   line-height: 1.6;
 }
@@ -457,7 +457,7 @@
 }
 .ssearch-signature {
   font-family: var(--font-monospace);
-  font-size: 0.78rem;
+  font-size: 0.86rem;
   line-height: 1.6;
   padding: 0.7rem 0.85rem;
   background: color-mix(in srgb, var(--body-fg) 4%, var(--card-bg));
