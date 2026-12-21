@@ -1286,12 +1286,10 @@ class MetricDetailView(LoginRequiredMixin, TemplateView):
             # 5.5, as it was typed, not the column's 5.5000.
             "editing_value": format(editing.value.normalize(), "f") if editing else "",
             "entry_date": editing.date if editing else site_today(),
-            # A refused correction comes back with what was typed (G5-3).
-            "typed": {
-                k: request.GET[f"typed_{k}"]
-                for k in ("date", "value", "note", "version")
-                if f"typed_{k}" in request.GET
-            },
+            # A refused correction comes back with what was typed (G5-3), held for
+            # one reading in the session, never read from the address: a link
+            # can't fill the form in for whoever opens it (G6-4).
+            "typed": typed_correction(request, metric, editing),
             "entry_max_date": site_today(),
         }
 
@@ -1327,21 +1325,52 @@ class MetricEntrySaveView(LoginRequiredMixin, View):
                     except row_versions.VersionMismatch as exc:
                         messages.error(request, row_versions.stale_message(request, exc))
                         # Back to the correction as it is now, with what was typed kept.
-                        typed = urlencode(
-                            {
-                                "edit": opened_day.isoformat(),
-                                "typed_date": request.POST.get("date", ""),
-                                "typed_value": request.POST.get("value", ""),
-                                "typed_note": request.POST.get("note", ""),
-                                # The version first read, not the one now stored: a
-                                # second press of Save is refused again (G6-1).
-                                "typed_version": opened,
-                            }
+                        # The version first read, not the one now stored: a second
+                        # press of Save is refused again (G6-1).
+                        return _back_to_correction(request, metric, opened_day, opened)
+                    # Moved onto a date that already has a value: that value was never
+                    # shown on this form, so it isn't replaced unseen (G6-3). Correct
+                    # it from its own row, or pick another date.
+                    taken = MetricEntry.objects.filter(metric=metric, date=day).first() if day != opened_day else None
+                    if taken is not None:
+                        shown = format_value(taken.value, metric.format, metric.unit)
+                        messages.error(
+                            request,
+                            f"{day:%b} {day.day}, {day.year} already has a value ({shown}), which this form "
+                            "didn't show you. Nothing was saved. Correct that value from its own row, or pick "
+                            "another date.",
                         )
-                        return redirect(f"{metric.get_absolute_url()}?{typed}#me-value")
+                        return _back_to_correction(request, metric, opened_day, opened)
                 record_entry(metric, day, value, request.POST.get("note", "").strip(), by=request.user)
             messages.success(request, f"Saved the value for {day:%b} {day.day}, {day.year}.")
         return redirect(metric.get_absolute_url())
+
+
+def _typed_key(metric: Metric) -> str:
+    return f"dashboards:typed:{metric.key}"
+
+
+def _back_to_correction(request: HttpRequest, metric: Metric, opened_day: date, opened: str) -> HttpResponse:
+    """A refused correction: back to the form opened on *opened_day*, with what
+    was typed (and the version first read) held in the session for that page
+    to show once (G6-4)."""
+    request.session[_typed_key(metric)] = {
+        "edit": opened_day.isoformat(),
+        "date": request.POST.get("date", ""),
+        "value": request.POST.get("value", ""),
+        "note": request.POST.get("note", ""),
+        "version": opened,
+    }
+    return redirect(f"{metric.get_absolute_url()}?{urlencode({'edit': opened_day.isoformat()})}#me-value")
+
+
+def typed_correction(request: HttpRequest, metric: Metric, editing: Optional[MetricEntry]) -> dict[str, str]:
+    """What a refused correction of *metric* had typed (``_back_to_correction``),
+    taken from the session: shown once, on the correction it was refused from."""
+    held = request.session.pop(_typed_key(metric), None)
+    if not isinstance(held, dict) or editing is None or held.get("edit") != editing.date.isoformat():
+        return {}
+    return {k: str(held[k]) for k in ("date", "value", "note", "version") if k in held}
 
 
 class MetricEntryDeleteView(LoginRequiredMixin, View):
