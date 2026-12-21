@@ -202,8 +202,9 @@ def _register(registry: dict[str, Any], kind: str, name: str) -> Callable[[Any],
         if name in registry:
             logger.warning("webhook %s %r already registered — keeping the first", kind, name)
             return fn
+        # No log line here: the built-ins register on every start-up, which printed
+        # on every manage.py command in development. registered() lists them.
         registry[name] = fn
-        logger.debug("webhooks: registered %s %r", kind, name)
         return fn
 
     return decorator
