@@ -898,7 +898,10 @@ class SectionedFormDisplay(FormDisplay):
         ])
 
     Each section is a tuple of (title, icon_html_or_None, [field_names]).
-    Fields not present in the form are silently skipped.
+    Fields not present in the form are silently skipped. A form field no
+    section names is shown in a last "More" section (a hidden one as itself):
+    left off the page, it posted nothing, so its value was cleared or, when
+    required, the save failed with no error shown (G4-4).
     """
 
     name = "sectioned"
@@ -920,11 +923,18 @@ class SectionedFormDisplay(FormDisplay):
 
     def get_context(self, form: Any, obj: Any, crud_config: Any, request: HttpRequest) -> dict[str, Any]:
         sections = []
+        placed: set[str] = set()
         for title, icon, field_names in self.sections:
             fields = [form[name] for name in field_names if name in form.fields]
+            placed.update(name for name in field_names if name in form.fields)
             if fields:
                 sections.append({"title": title, "icon": icon, "fields": fields})
-        return {"form_sections": sections, "form_columns": self.columns}
+        left = [form[name] for name in form.fields if name not in placed]
+        hidden = [field for field in left if field.is_hidden]
+        visible = [field for field in left if not field.is_hidden]
+        if visible:
+            sections.append({"title": "More", "icon": None, "fields": visible})
+        return {"form_sections": sections, "form_columns": self.columns, "form_hidden_fields": hidden}
 
 
 # ---------------------------------------------------------------------------

@@ -57,6 +57,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **The row version covers many-to-many fields.** A group's permissions (or any model's own many-to-many field) live in a table of their own, so changing them never moved the version: Explorer's Group page, saved unchanged after an agent took a permission off over REST, granted it again with no message. The version now includes each many-to-many field's members, so that save is refused; REST `ETag`s and MCP `row_version`s change with them too.
 - **Correcting a hand-entered metric value doesn't put back an agent's.** The correction form (`?edit=<date>`) carries the entry's row version: if an agent recorded a value for that date while it was open (`metric_record_value`), the save is refused with the shared message instead of restoring the old value.
 - **MCP `update_*` tools name a field the form locks in `ignored`**, as REST does since the fix above: `update_schedule {description, name}` on a code-defined job answered a plain success.
+- **A sectioned form shows the fields no section names.** `SectionedFormDisplay` left them off the page, so they posted nothing: Explorer's UserProfile edit page (its required `user` field in no section) never saved and said nothing, and a non-required field would have been cleared. They now appear in a last *More* section (a hidden one as itself, with its errors).
 
 ## [0.39.0] - 2026-12-20
 
