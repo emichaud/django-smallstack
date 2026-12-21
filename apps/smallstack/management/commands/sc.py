@@ -806,7 +806,7 @@ class Command(BaseCommand):
         self._run("access", list(argv))
 
     def _cmd_token(self, argv: list[str]) -> None:
-        """sc token create|list|revoke — API token operations."""
+        """sc token create|list|revoke|limit — API token operations."""
         rest = list(argv)
         sub = rest.pop(0) if rest else None
         if sub == "create":
@@ -815,8 +815,98 @@ class Command(BaseCommand):
             self._token_list(rest)
         elif sub == "revoke":
             self._token_revoke(rest)
+        elif sub == "limit":
+            self._token_limit(rest)
         else:
-            raise CommandError("usage: sc token create <username> [--name --access-level] | list | revoke <prefix>")
+            raise CommandError(
+                "usage: sc token create <username> [--name --access-level] | list | revoke <prefix> "
+                "| limit [<prefix> <n|site|none>] [--read N --write N --staff-multiplier N --on|--off|--reset]"
+            )
+
+    def _token_limit(self, argv: list[str]) -> None:
+        """sc token limit — read or change the API rate limits (rate_limits.py).
+
+        ``sc token limit`` prints the site's; ``--read/--write/--staff-multiplier``
+        and ``--on/--off`` change them (as the Limits page does), ``--reset`` puts
+        back the defaults from settings; ``sc token limit <prefix> <n|site|none>``
+        sets one token's own limit (``site``: back to the site's; ``none``: no limit)."""
+        from apps.smallstack import rate_limits
+        from apps.smallstack.models import APIToken, RateLimitPolicy
+
+        parser = self._parser("token limit")
+        parser.add_argument("prefix", nargs="?", help="a token's prefix, to set its own limit")
+        parser.add_argument("value", nargs="?", help="requests a minute, 'site' (the site's) or 'none' (no limit)")
+        parser.add_argument("--read", type=int, help="the site's reads a minute (0: no limit)")
+        parser.add_argument("--write", type=int, help="the site's writes a minute (0: no limit)")
+        parser.add_argument("--staff-multiplier", type=int, help="staff tokens get this many times the limits")
+        parser.add_argument("--on", action="store_true", help="turn the limits on")
+        parser.add_argument("--off", action="store_true", help="turn every limit off")
+        parser.add_argument("--reset", action="store_true", help="the site's limits back to the defaults from settings")
+        parser.add_argument("--json", action="store_true")
+        opts = parser.parse_args(argv)
+
+        if opts.prefix:
+            if opts.value is None:
+                raise CommandError("usage: sc token limit <prefix> <n|site|none>")
+            tokens = list(APIToken.objects.filter(prefix=opts.prefix, is_active=True))
+            if not tokens:
+                raise CommandError(f"no active token with prefix {opts.prefix!r}")
+            word = opts.value.strip().lower()
+            if word in ("site", "default"):
+                value = None
+            elif word in ("none", "unlimited"):
+                value = 0
+            elif word.isdigit():
+                value = int(word)
+            else:
+                raise CommandError("the limit is a number of requests a minute, 'site' or 'none'")
+            for token in tokens:
+                token.rate_limit = value
+                token.save(update_fields=["rate_limit"])
+                log_write(None, token, CHANGE, "CLI")
+            self.stdout.write(self.style.SUCCESS(f"{opts.prefix}: {rate_limits.describe(tokens[0])}"))
+            return
+
+        changing = opts.read is not None or opts.write is not None or opts.staff_multiplier is not None
+        if opts.on and opts.off:
+            raise CommandError("--on or --off, not both")
+        if opts.reset:
+            RateLimitPolicy.objects.all().delete()
+        elif changing or opts.on or opts.off:
+            limits = rate_limits.current()
+            row = RateLimitPolicy.objects.order_by("pk").first() or RateLimitPolicy(
+                enabled=limits.enabled,
+                read_per_minute=limits.read_per_minute,
+                write_per_minute=limits.write_per_minute,
+                staff_multiplier=limits.staff_multiplier,
+            )
+            if opts.read is not None:
+                row.read_per_minute = max(0, opts.read)
+            if opts.write is not None:
+                row.write_per_minute = max(0, opts.write)
+            if opts.staff_multiplier is not None:
+                row.staff_multiplier = max(1, opts.staff_multiplier)
+            if opts.on or opts.off:
+                row.enabled = bool(opts.on)
+            row.save()
+        rate_limits.invalidate()
+        limits = rate_limits.current()
+        data = {
+            "enabled": limits.enabled,
+            "read_per_minute": limits.read_per_minute,
+            "write_per_minute": limits.write_per_minute,
+            "staff_multiplier": limits.staff_multiplier,
+            "source": limits.source,
+        }
+        if opts.json:
+            self.stdout.write(json_dump(data))
+            return
+        state = "on" if limits.enabled else "off"
+        where = "edited" if limits.source == "page" else "the defaults from settings"
+        self.stdout.write(
+            f"API rate limits {state} ({where}): {limits.read_per_minute or 'any'} reads, "
+            f"{limits.write_per_minute or 'any'} writes a minute per token; staff ×{limits.staff_multiplier}"
+        )
 
     def _token_list(self, argv: list[str]) -> None:
         from apps.smallstack.models import APIToken

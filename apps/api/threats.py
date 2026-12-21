@@ -87,6 +87,7 @@ ADMIN_PAGES = (
     "/smallstack/api/health",
     "/smallstack/api/endpoints",
     "/smallstack/api/activity",
+    "/smallstack/api/limits",
     "/smallstack/api/self-test",
 )
 
@@ -392,6 +393,35 @@ def detect_axes_lockouts() -> list[ThreatSignal]:
 # ---------------------------------------------------------------------------
 
 
+def detect_rate_limited_tokens(*, window_minutes: int = 60, threshold: int = 10) -> list[ThreatSignal]:
+    """Tokens refused >= threshold calls by their rate limit within the window.
+
+    Read from the limit's own counters (apps/smallstack/rate_limits.py), so MCP
+    refusals count too: they're JSON-RPC answers, not HTTP 429s in the log."""
+    import time
+
+    from apps.smallstack import rate_limits
+
+    signals: list[ThreatSignal] = []
+    for entry in rate_limits.usage(minutes=window_minutes, now=time.time()):
+        if entry["refused"] < threshold:
+            continue
+        token = entry["token"]
+        signals.append(
+            ThreatSignal(
+                severity="medium",
+                label=(
+                    f"Token {token.name} ({token.prefix}…) refused {entry['refused']} calls by its rate limit "
+                    f"in the last {window_minutes}m"
+                ),
+                ip=None,
+                count=entry["refused"],
+                extra={"token_id": token.pk, "user": token.user.get_username()},
+            )
+        )
+    return signals
+
+
 def collect_threats(*, window_hours: int = 24) -> list[ThreatSignal]:
     """Run every detector and return the combined list, severity-ordered."""
     signals: list[ThreatSignal] = []
@@ -401,6 +431,7 @@ def collect_threats(*, window_hours: int = 24) -> list[ThreatSignal]:
     signals.extend(detect_path_scanning(window_hours=1))
     signals.extend(detect_scanner_user_agents(window_hours=window_hours))
     signals.extend(detect_revoked_token_use(window_hours=window_hours))
+    signals.extend(detect_rate_limited_tokens(window_minutes=60))
     order = {"high": 0, "medium": 1, "low": 2}
     signals.sort(key=lambda s: (order[s.severity], -s.count))
     return signals

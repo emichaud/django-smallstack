@@ -99,3 +99,7 @@ SMALLSTACK_DASHBOARD_DEFAULTS_SYNC = False
 # Clients that validate (both official SDKs) reject a mismatching result.
 # Needs the dev-only jsonschema; off everywhere else.
 MCP_VALIDATE_OUTPUT_SCHEMAS = True
+
+# API rate limits are off for the suite, which makes many calls with one token
+# in a minute; apps/smallstack/tests/test_rate_limits.py turns them on.
+SMALLSTACK_API_RATE_LIMITS = {**SMALLSTACK_API_RATE_LIMITS, "enabled": False}  # noqa: F405

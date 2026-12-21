@@ -48,6 +48,10 @@ Don't suggest workarounds like fetching the hash and reversing — it can't be d
 3. Click it — is the `access_level` correct for what they're trying to do? (`readonly` can't POST.)
 4. Usage panel: do recent requests show up? If yes, the token works; their client is sending it wrong.
 
+### "My script / agent gets 429 or `rate_limited`"
+
+The token hit its API rate limit for this minute (default 120 reads and 30 writes a minute; staff ×2). Wait `Retry-After` seconds, or raise it: for that token on its page (*Rate limit*) or `sc token limit <prefix> <n>`; for everyone at `/smallstack/api/limits/`. Raising needs `smallstack.change_ratelimitpolicy`. See `api.md` → Rate limits.
+
 ### "I think I leaked a token"
 
 Visit `/smallstack/tokens/`, find it (search by name or prefix), click in, hit Revoke. The token is soft-deleted (`is_active=False`, `revoked_at=<now>`). Any client using it starts getting 401s immediately. Then mint a fresh one.

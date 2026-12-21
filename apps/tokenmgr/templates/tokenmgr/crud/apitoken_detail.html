@@ -102,6 +102,21 @@
               {% if object.expires_at %}{% localtime_tooltip object.expires_at "M d, Y g:i A" %}{% else %}Never{% endif %}
             </td>
           </tr>
+          <tr>
+            <td style="padding: 8px 16px; color: var(--body-quiet-color);">Rate limit</td>
+            <td style="padding: 8px 16px;">
+              {{ rate_limit_text }}
+              {% if can_set_rate_limit %}
+              <form method="post" action="{% url 'tokenmgr:token-rate-limit' pk=object.pk %}" style="display: flex; gap: 8px; align-items: center; margin: 8px 0 0; flex-wrap: wrap;">
+                {% csrf_token %}
+                <label for="token-rate-limit" class="sr-only">Requests a minute</label>
+                <input id="token-rate-limit" type="number" name="rate_limit" min="0" value="{{ object.rate_limit|default_if_none:'' }}" placeholder="Site" class="vTextField" style="width: 6rem;">
+                <button type="submit" class="btn-outline btn-sm">Set</button>
+                <span style="font-size: 0.75rem; color: var(--body-quiet-color);">a minute · blank: the site's · 0: none · <a href="{% url 'api_admin:limits' %}">site limits</a></span>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
           {% if object.revoked_at %}
           <tr>
             <td style="padding: 8px 16px; color: var(--body-quiet-color);">Revoked</td>

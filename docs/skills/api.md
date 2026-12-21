@@ -137,6 +137,37 @@ Lockout is configured in `config/settings/smallstack.py`:
 | `AXES_LOCKOUT_PARAMETERS` | `["username", "ip_address"]` | Lock per username+IP combination |
 | `AXES_RESET_ON_SUCCESS` | `True` | Reset failure count after successful login |
 
+### Rate limits per token
+
+Every API token has a budget a minute, counted separately for **reads**
+(`GET`/`HEAD`, read-only MCP tools) and **writes** (everything else, write MCP
+tools). Over it, the call is refused before anything runs: REST answers **`429`**
+with `"code": "rate_limited"`, `Retry-After` (seconds to the next minute) and
+`X-RateLimit-Limit` / `-Remaining` / `-Reset`; MCP refuses with the `rate_limited`
+code. **Browser sessions are never limited**, so the site's own pages and
+dashboards aren't affected; only callers using an API token are.
+
+| Where the numbers come from (first wins) | How to change it |
+|---|---|
+| The token's own limit: one number for reads and writes; `0` = no limit | its page (`/smallstack/tokens/<pk>/` → Rate limit), or `sc token limit <prefix> <n\|site\|none>` |
+| The site's limits, as edited | `/smallstack/api/limits/` (the API pages' **Limits** tab), or `sc token limit --read N --write N --staff-multiplier N [--on\|--off]` |
+| `SMALLSTACK_API_RATE_LIMITS` in settings: the defaults | `config/settings/smallstack.py`; *Reset to defaults* / `sc token limit --reset` returns to them |
+
+The shipped defaults: **120 reads and 30 writes a minute** per token; a staff
+account's tokens get **×2**. `enabled: False` (setting, page or `--off`) turns
+every limit off. Changing the site's limits or a token's own needs
+`smallstack.change_ratelimitpolicy` (or a superuser), so a token's owner can't
+raise their own. Edits reach every server process within 10 seconds.
+
+One budget across every endpoint, split only into reads and writes: an agent
+can reason about one number, and the headers tell it where it stands. The
+counts are one row a token a minute (`RateLimitWindow`, an atomic `UPDATE`), so
+every process shares them on SQLite or Postgres without a cache server. The
+Limits page shows the busiest tokens of the last hour and how many calls each
+had refused; a token refused 10+ calls in an hour is also a threat signal on the
+Activity tab. Floods from many addresses belong at the proxy (kamal-proxy,
+Cloudflare), not here. `apps/smallstack/rate_limits.py`.
+
 ### Session (Browser)
 
 If the user is logged in via Django session, API endpoints work without a token.
@@ -759,6 +790,7 @@ All errors use a consistent format: `{"errors": {"__all__": ["message"]}}` for g
 | 403 | `{"errors": {"__all__": ["Staff access required"]}}` | Non-staff user |
 | 404 | `{"errors": {"__all__": ["Not found"]}}` | Object doesn't exist |
 | 405 | `{"errors": {"__all__": ["Method not allowed"]}}` | Action not in `actions` |
+| 429 | `{"errors": {"__all__": ["Rate limit reached: this token may make 120 reads a minute. Try again in 12 seconds."]}, "code": "rate_limited"}` | The token's rate limit for this minute (`Retry-After` header) |
 | 412 | `{"errors": {"__all__": ["This row changed since you read it…"]}, "code": "conflict"}` | `If-Match` no longer matches the row (its current `ETag` is in the response) |
 
 ## Serialization

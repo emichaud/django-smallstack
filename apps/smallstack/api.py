@@ -376,6 +376,26 @@ def _token_from_authorization(auth_header: str) -> str | None:
     return None
 
 
+def _rate_limited(request: HttpRequest, token: Any) -> JsonResponse | None:
+    """Count this call against ``token``'s rate limit (rate_limits.py); a 429
+    with ``Retry-After`` when it's over, else None. Once per request, however
+    many times the view authenticates."""
+    if getattr(request, "_rate_limit_counted", False):
+        return None
+    setattr(request, "_rate_limit_counted", True)
+    from . import rate_limits
+
+    decision = rate_limits.hit(token, write=request.method not in ("GET", "HEAD", "OPTIONS"))
+    if decision.allowed:
+        return None
+    response = _error(decision.message, 429, code="rate_limited")
+    response["Retry-After"] = str(decision.retry_after)
+    response["X-RateLimit-Limit"] = str(decision.limit)
+    response["X-RateLimit-Remaining"] = "0"
+    response["X-RateLimit-Reset"] = str(decision.reset_at)
+    return response
+
+
 def authenticate_api_request(
     request: HttpRequest,
     *,
@@ -418,6 +438,9 @@ def authenticate_api_request(
         # Dynamic attributes read back downstream (audit log, throttling).
         setattr(request, "_api_token", token)
         setattr(request, "_api_token_auth", True)
+        refused = _rate_limited(request, token)
+        if refused is not None:
+            return None, refused
         return user, None
 
     # No token header — use existing session auth. A session is ambient: a

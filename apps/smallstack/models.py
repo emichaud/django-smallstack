@@ -101,6 +101,14 @@ class APIToken(models.Model):
     revoked_at = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
     request_count = models.PositiveIntegerField(default=0)
+    # Requests a minute this token may make, reads and writes alike, instead of
+    # the site's limits (rate_limits.py). Blank: the site's; 0: no limit.
+    rate_limit = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        verbose_name="requests per minute",
+        help_text="Blank uses the site's limits; 0 means no limit.",
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -229,3 +237,54 @@ class APIToken(models.Model):
         token.request_count = models.F("request_count") + 1
         token.save(update_fields=["last_used_at", "request_count"])
         return token.user, token
+
+
+class RateLimitPolicy(models.Model):
+    """The site's API rate limits as edited on /smallstack/api/limits/.
+
+    One row at most. With none, ``SMALLSTACK_API_RATE_LIMITS`` (the shipped
+    defaults) applies; saving the page writes this row, and *Reset to defaults*
+    deletes it (rate_limits.py)."""
+
+    enabled = models.BooleanField(default=True)
+    read_per_minute = models.PositiveIntegerField(
+        help_text="GET requests and read-only MCP tools a token may make each minute. 0 means no limit."
+    )
+    write_per_minute = models.PositiveIntegerField(
+        help_text="Creates, updates, deletes and write MCP tools a token may make each minute. 0 means no limit."
+    )
+    staff_multiplier = models.PositiveSmallIntegerField(
+        default=2, help_text="A staff account's tokens get this many times the limits."
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "API rate limits"
+        verbose_name_plural = "API rate limits"
+
+    def __str__(self) -> str:
+        return f"API rate limits: {self.read_per_minute} reads, {self.write_per_minute} writes a minute"
+
+
+class RateLimitWindow(models.Model):
+    """Requests one token made in one minute: the counter the limits check.
+
+    ``key`` is ``token:<pk>:read`` or ``token:<pk>:write``; ``window`` is the
+    minute (Unix time // 60). Bumped with an atomic UPDATE, so every server
+    process shares the count. A key keeps a day of minutes (the Limits page
+    reads the last hour); older ones are deleted as new minutes start."""
+
+    key = models.CharField(max_length=64)
+    window = models.PositiveIntegerField()
+    count = models.PositiveIntegerField(default=0)
+    rejected = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["key", "window"], name="ratelimit_key_window")]
+        indexes = [models.Index(fields=["window"], name="ratelimit_window")]
+
+    def __str__(self) -> str:
+        return f"{self.key} @ {self.window}: {self.count}"

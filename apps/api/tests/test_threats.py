@@ -160,7 +160,7 @@ def test_the_api_admin_pages_are_not_api_traffic():
     from apps.activity.models import RequestLog
     from apps.api.threats import rest_paths
 
-    for path in ("/smallstack/api/", "/smallstack/api/activity/", "/smallstack/api/endpoints/"):
+    for path in ("/smallstack/api/", "/smallstack/api/activity/", "/smallstack/api/limits/"):
         RequestLog.objects.create(path=path, method="GET", status_code=200, response_time_ms=1)
     RequestLog.objects.create(path="/smallstack/api/blog/posts/", method="GET", status_code=200, response_time_ms=1)
     paths = list(RequestLog.objects.filter(rest_paths()).values_list("path", flat=True))

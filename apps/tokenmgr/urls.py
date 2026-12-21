@@ -19,6 +19,7 @@ urlpatterns = [
     path("tokens/<int:pk>/reveal/", views.TokenRevealView.as_view(), name="token-reveal"),
     path("tokens/<int:pk>/revoke/", views.TokenRevokeView.as_view(), name="token-revoke"),
     path("tokens/<int:pk>/stats/", views.TokenStatsView.as_view(), name="token-stats"),
+    path("tokens/<int:pk>/rate-limit/", views.TokenRateLimitView.as_view(), name="token-rate-limit"),
     # Overview stat-card drill-down modals on the list page.
     path("tokens/stats/<str:stat_type>/", views.token_stat_detail, name="token-stat-detail"),
     # CRUDView-generated list + detail (tokens/ and tokens/<pk>/).
