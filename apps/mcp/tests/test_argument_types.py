@@ -22,7 +22,20 @@ from apps.mcp.views import argument_type_problems
 
 pytestmark = pytest.mark.django_db
 
-_TOOLS = sorted(TOOL_REGISTRY)
+
+
+def _test_probe_tools() -> set[str]:
+    """``query_dataset_*`` tools that other test modules registered for their own probes.
+
+    Collection imports every test module first, so a probe dataset (a ``managed = False``
+    model with no table) is in the registry here; it isn't a tool the project ships.
+    """
+    from apps.datasets.registry import all_defs
+
+    return {f"query_dataset_{d.key}" for d in all_defs() if ".tests." in getattr(d.fn, "__module__", "")}
+
+
+_TOOLS = sorted(set(TOOL_REGISTRY) - _test_probe_tools())
 
 #: Values of each JSON type, tried in order for one the declared type doesn't take.
 _CANDIDATES = (("string", "c3-x"), ("integer", 987654), ("array", ["c3"]), ("object", {"c3": 1}))
