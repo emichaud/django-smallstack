@@ -80,6 +80,9 @@ class _UserScopedForm(forms.ModelForm):
 
 
 class PostForm(_UserScopedForm):
+    #: Left out of a partial update (MCP update_blog_post, REST PATCH), the
+    #: tags stay as they are; sent blank, they're cleared (G5-1).
+    kept_when_absent = ("tag_names",)
     tag_names = forms.CharField(
         required=False,
         label="Tags",

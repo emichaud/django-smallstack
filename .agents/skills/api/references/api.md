@@ -724,6 +724,8 @@ Success: 200 with serialized object
 ```
 
 PATCH merges incoming data with the existing object's values. PUT requires all fields.
+A form-only field whose blank means "clear" (a post's `tag_names`) is kept by a PATCH or an MCP
+`update_*` that leaves it out: the form lists it in `kept_when_absent`; send it blank to clear it.
 A key the write didn't take (unknown, read-only, or a field the form locks, such as a
 code-defined schedule's `description`) is named in the answer's `"ignored": [...]`, so a
 200 is never read as "everything I sent was applied".
