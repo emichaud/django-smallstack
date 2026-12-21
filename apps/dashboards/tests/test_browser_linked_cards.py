@@ -104,22 +104,48 @@ def test_a_sending_pie_switched_to_a_single_stat_saves_without_its_channel(brows
     assert errors == []
 
 
-def test_a_legacy_stat_with_a_channel_can_be_edited_in_the_dialog(browser_page):
+def _listen_to(page, choice, typed=""):
+    """Narrowed by clicks on: pick a sending card (``ch:<channel>``), or "Other channel
+    name…" and type one. The typed box shows only for "Other" (since the picker, 31a25ffd)."""
+    page.eval_on_selector("#cb-link-pick", "e => { e.closest('details').open = true; }")  # Linked cards, folded
+    page.select_option("#cb-link-pick", choice)
+    if typed:
+        assert page.is_visible("#cb-link-listen")
+        page.fill("#cb-link-listen", typed)
+        page.dispatch_event("#cb-link-listen", "change")
+    else:
+        assert page.is_hidden("#cb-link-listen")
+
+
+def _save(page, quiet):
+    with page.expect_navigation():
+        page.click("#cb-form .cb-dialog-actions button[type=submit]")
+    quiet.settle()
+
+
+@pytest.mark.parametrize(
+    "choice, typed",
+    [
+        ("ch:verb", ""),  # the pie that sends, picked by name
+        ("other", "verb"),  # the same channel, typed under "Other channel name…"
+    ],
+)
+def test_a_legacy_stat_with_a_channel_can_be_edited_in_the_dialog(browser_page, choice, typed):
+    """A single stat stored with a publish (before the rule) opens without it and saves a
+    listen either way the dialog offers. The test filled the typed box straight, which the
+    picker now shows only for "Other channel name…" (main-review C1-13, T4-7)."""
     page, quiet, errors = browser_page
     _open_edit_card(page, quiet, "s")
     assert "publish" not in _options(page)
     page.fill('#cb-form [name="name"]', "Edited")
-    page.eval_on_selector("#cb-link-listen", "e => { e.closest('details').open = true; }")  # Linked cards, folded
-    page.fill("#cb-link-listen", "verb")
-    page.dispatch_event("#cb-link-listen", "change")
+    _listen_to(page, choice, typed)
+    assert _options(page)["listen"] == {"channel": "verb"}
     # "…to this card's column" offers what a slice can land on: the filters (T2-5).
     offered = set(page.eval_on_selector_all("#cb-link-to option", "os => os.map(o => o.value)")) - {""}
     from apps.datasets.core import get_dataset
 
     assert offered and offered <= set(get_dataset("smallstack_requests").filter_column_types())
-    with page.expect_navigation():
-        page.click("#cb-form .cb-dialog-actions button[type=submit]")
-    quiet.settle()
+    _save(page, quiet)
     saved = _cells()["s"]
     assert saved["title"] == "Edited" and saved["options"] == {"listen": {"channel": "verb"}}
     assert errors == []
