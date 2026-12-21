@@ -43,6 +43,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **`access-control.md`** names the `accounts.view_user` bar on every group write (create, rename, delete, a group's permissions) and on taking a direct permission off, in the REST table and *Groups themselves*, as the code has asked since 0.36.0.
 - **A dashboard settings post with a layout the board refuses says why.** The layout's errors were shown only on create, so a hand-built settings post carrying a bad layout came back as the form with no message and nothing saved; the page now names them.
 - **`manage.py log_capture start` / `stop` are audited and noted.** Without `--json` they bypassed the shared path, so the window had an empty note and nothing in the audit log; they now go through it: the note defaults to `opened via CLI by <user>` and the open and early close are recorded (as the system user, naming who ran it).
+- **A REST write naming a field the form locks is told so.** A code-defined schedule's `description`, `name` or `task_path` (fields its form disables) was dropped with a bare `200`; it is now listed in the answer's `ignored`, as unknown and read-only keys already were.
 
 ## [0.39.0] - 2026-12-20
 

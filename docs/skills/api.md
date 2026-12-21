@@ -721,6 +721,9 @@ Success: 200 with serialized object
 ```
 
 PATCH merges incoming data with the existing object's values. PUT requires all fields.
+A key the write didn't take (unknown, read-only, or a field the form locks, such as a
+code-defined schedule's `description`) is named in the answer's `"ignored": [...]`, so a
+200 is never read as "everything I sent was applied".
 
 ### Edits that don't overwrite each other (`ETag` / `If-Match`)
 

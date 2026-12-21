@@ -1417,11 +1417,14 @@ def _api_list(request, crud_config):
 
 
 def _with_ignored(payload: dict, raw: Any, form) -> dict:
-    """Name the body keys this write didn't take (read-only, unknown, misspelt)
-    as ``ignored``, so a 200 isn't read as "everything I sent was applied":
-    ``{"archived_at": …}`` or ``{"ownr": 3}`` used to vanish without a word."""
+    """Name the body keys this write didn't take (read-only, unknown, misspelt,
+    or a field the form disables) as ``ignored``, so a 200 isn't read as
+    "everything I sent was applied": ``{"archived_at": …}``, ``{"ownr": 3}`` or a
+    code-defined schedule's ``description`` (G1-6) used to vanish without a word."""
     if isinstance(raw, dict):
-        ignored = sorted(k for k in raw if k not in form.fields and k != "id")
+        ignored = sorted(
+            k for k in raw if k != "id" and (k not in form.fields or getattr(form.fields[k], "disabled", False))
+        )
         if ignored:
             return {**payload, "ignored": ignored}
     return payload
