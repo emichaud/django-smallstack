@@ -6,16 +6,17 @@ development. SmallStack runs on both; nothing in the framework assumes SQLite
 [sqlite-vs-postgres.md](sqlite-vs-postgres.md) before you rely on search or
 write data migrations — there are real behavioral differences.
 
-> **TL;DR**
-> ```bash
-> docker run -d --name ss-pg -e POSTGRES_PASSWORD=postgres \
->   -e POSTGRES_USER=postgres -e POSTGRES_DB=smallstack \
->   -p 5432:5432 postgres:16
-> uv sync --extra postgres           # installs psycopg
-> # point DATABASES at Postgres (below), then:
-> make setup                         # migrate + dev superuser; FTS auto-provisions
-> uv run python manage.py search_doctor   # expect backend = postgresql-fts
-> ```
+**TL;DR**
+
+```bash
+docker run -d --name ss-pg -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_USER=postgres -e POSTGRES_DB=smallstack \
+  -p 5432:5432 postgres:16
+uv sync --extra postgres           # installs psycopg
+# point DATABASES at Postgres (below), then:
+make setup                         # migrate + dev superuser; FTS auto-provisions
+uv run python manage.py search_doctor   # expect backend = postgresql-fts
+```
 
 ## 1. Start a Postgres server
 
