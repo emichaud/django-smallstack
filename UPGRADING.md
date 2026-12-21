@@ -90,6 +90,25 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations
 - *Migration:* expect the version to go up by one after a page save. An in-place change stays
   available to code and agents (`service.write_version(mode="overwrite")`, `on_exists="overwrite"`).
 
+**An edit page's row version covers only the many-to-many fields its form edits.**
+- *Who is affected:* a CRUDView (or a `RowVersionMixin` `UpdateView`) whose form saves a
+  many-to-many field without a form field of that name: a text box of tag names, an `on_form_valid`
+  hook that calls `.set()`, a model `save()` that clears one.
+- Through v0.39.0 an edit page's version covered every many-to-many field of the row, so an
+  account's edit page was refused after a group membership change it neither shows nor saves. A
+  page's version (`row_versions.page_version(obj, form)`) now covers every column and only the
+  many-to-many fields its form has a field for. REST's `ETag` and MCP's `row_version` are unchanged.
+- *Migration:* on such a form, name the field so a change to it made while the page is open still
+  refuses the save:
+
+  ```python
+  class PostForm(forms.ModelForm):
+      row_version_many_to_many = ("tags",)  # saved through tag_names
+  ```
+
+  A view that saves a second row (an account and its profile) overrides `row_version(form, lock=False)`
+  and joins them with `row_versions.combined(...)` (`apps/usermanager/views.py`).
+
 ---
 
 ## v0.39.0 — stale approvals, row versions, API rate limits, migration_doctor, gunicorn workers

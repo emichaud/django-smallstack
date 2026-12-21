@@ -274,6 +274,17 @@ content editor and the Access group page's rename box were edit pages with no bo
 fails for one that leaves the version out, unless it is judged in the test with its reason. They
 cover your apps too.
 
+**A page's version covers only the many-to-many fields its form edits.** A CRUD edit page (and a
+`RowVersionMixin` page) carries `row_versions.page_version(obj, form)`: every stored column, and the
+many-to-many fields the form has a field for, not the others. An account's edit page doesn't edit its
+groups, so a membership change made while it is open doesn't refuse its save; Explorer's group page
+edits the permissions, so a change to them does. A form that saves a many-to-many some other way (the
+blog post form's `tag_names` text box) names it: `row_version_many_to_many = ("tags",)`. A page that
+saves a second row too overrides the view's `row_version(form, lock=False)` and joins the two with
+`row_versions.combined(...)` (the User Manager: the account and the profile fields its form saves),
+then checks with `refuse_if_stale(form, request, obj, current=self.row_version(form, lock=True))`.
+REST's `ETag` and MCP's `row_version` always cover every many-to-many field.
+
 ## Overriding View Behavior
 
 First reach for a classmethod hook (`get_list_queryset`, `can_update`, `on_form_valid`,
