@@ -109,6 +109,15 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations
   A view that saves a second row (an account and its profile) overrides `row_version(form, lock=False)`
   and joins them with `row_versions.combined(...)` (`apps/usermanager/views.py`).
 
+**REST group writes refuse a key they don't take.**
+- *Who is affected:* a script or agent that creates or patches a group over REST with keys the
+  endpoint doesn't take: a `permissions` list, a whole group as read back (`members`, `drift`, ...).
+- Through v0.39.0 such a key was ignored: `POST {"name": "x", "permissions": [...]}` answered 201
+  with a group that granted nothing. It is now a 400, `Unknown key(s) [...]; this write takes [...]`,
+  and nothing is created or changed, as the MCP tools refuse an unknown argument.
+- *Migration:* send only `name` to create; `name`, `directory_role` and `staff` to patch. Grant a
+  permission with `PUT /smallstack/api/access/groups/{group}/permissions/{perm}/`.
+
 ---
 
 ## v0.39.0 — stale approvals, row versions, API rate limits, migration_doctor, gunicorn workers

@@ -331,7 +331,9 @@ what the *Direct permissions* finding reports; use a group. The same writes
 exist over REST (`POST /smallstack/api/access/groups/`, `PATCH` / `DELETE
 …/groups/{group}/`, `PUT` / `DELETE …/groups/{group}/permissions/{perm}/`,
 `DELETE …/users/{user}/permissions/{perm}/`; an auth-level token, 403 for
-who's asking and 400 for what they sent) and from the shell (`access group
+who's asking and 400 for what they sent: a create takes only `name` and a `PATCH` only `name`,
+`directory_role` and `staff`, and any other key is refused, naming the ones taken, with nothing
+changed) and from the shell (`access group
 new|rename|rm|grant|revoke|role`, `access perm rm`; `--user` applies the actor's
 rules, without it a local command keeps only the group's own).
 

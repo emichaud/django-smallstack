@@ -26,6 +26,7 @@ checked and recorded the same way.
     GET    api/access/evidence/packs/[{id}/]      stored packs with their SHA-256 (&format=zip for the file)
     GET    api/access/reviews/cadence/            where the periodic review stands, and its schedule
 
+A group write refuses a key it doesn't take (400, naming the ones it does).
 ``{user}`` is a username, email or id; ``{group}`` a name or id. Reads need a
 staff account holding ``accounts.view_user`` (any token tier; superusers
 pass); the write needs an auth-level token *and*
@@ -183,6 +184,27 @@ def api_user_permission(request: HttpRequest, user: str, perm: str) -> ApiResult
     return {"username": target.get_username(), "permission": perm, "held": False, "changed": changed}
 
 
+#: The keys each group write takes. Any other is refused (400, naming it), as
+#: the MCP tools refuse an unknown argument: a create carrying "permissions"
+#: answered 201 with a group that granted nothing, read as granted (T1-4).
+_CREATE_KEYS = ("name",)
+_PATCH_KEYS = ("name", "directory_role", "staff")
+
+
+def _unknown_keys(request: HttpRequest, accepted: tuple[str, ...]) -> JsonResponse | None:
+    """400 naming the body's keys outside ``accepted``, and the accepted ones."""
+    body = getattr(request, "json", None) or {}
+    unknown = sorted(k for k in body if k not in accepted) if isinstance(body, dict) else []
+    if not unknown:
+        return None
+    hint = (
+        " Grant a permission with PUT api/access/groups/{group}/permissions/{perm}/."
+        if "permissions" in unknown
+        else ""
+    )
+    return api_error(f"Unknown key(s) {unknown}; this write takes {list(accepted)}. Nothing was changed.{hint}", 400)
+
+
 def _posted_name(request: HttpRequest) -> str:
     """``name`` from the JSON body ``api_view`` parsed onto the request."""
     body = getattr(request, "json", None) or {}
@@ -209,6 +231,9 @@ def _groups_create(request: HttpRequest) -> ApiResult:
     refused = _read_refusal(request)  # before any lookup: a 404 mustn't say what exists (G9-6)
     if refused:
         return refused
+    unknown = _unknown_keys(request, _CREATE_KEYS)
+    if unknown:
+        return unknown
     try:
         grp = services.create_group(_posted_name(request), actor=request.user, source="rest")
     except services.GroupRefused as exc:
@@ -265,6 +290,9 @@ def _group_write(request: HttpRequest, group: str) -> ApiResult:
             name = grp.name
             services.delete_group(grp, actor=request.user, source="rest")
             return {"group": name, "deleted": True}
+        unknown = _unknown_keys(request, _PATCH_KEYS)
+        if unknown:
+            return unknown
         if not ({"name", "directory_role", "staff"} & set(body)):
             return api_error("Send name, directory_role or staff.", 400)
         changed = False
@@ -583,7 +611,12 @@ _NAME_BODY = {
     "required": True,
     "content": {
         "application/json": {
-            "schema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
+            "schema": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"],
+                "additionalProperties": False,  # any other key: 400 (T1-4)
+            }
         }
     },
 }
@@ -657,6 +690,7 @@ register_api_path(
                         },
                         "staff": {"type": "boolean"},
                     },
+                    "additionalProperties": False,  # any other key: 400 (T1-4)
                 }
             }
         },
