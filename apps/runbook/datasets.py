@@ -16,7 +16,7 @@ from .models import Document, DocumentVersion
     "smallstack_runbook_documents",
     label="Runbook documents",
     description=(
-        "Every runbook document: runbook, section, key, title, current version, type, provenance, "
+        "Every runbook document: runbook, section, key, title, description, current version, type, provenance, "
         "lifecycle flags and dates."
     ),
     columns=[
@@ -25,6 +25,7 @@ from .models import Document, DocumentVersion
         "key",
         "slug",
         "title",
+        "description",
         "version",
         "doc_type",
         "source",
@@ -38,6 +39,7 @@ from .models import Document, DocumentVersion
         "created_at",
         "updated_at",
     ],
+    # Free text (evaluation 55 T3-9): a "contains…" box and is-empty, never probed for choices.
     filterable=[
         "runbook",
         "section",
@@ -51,7 +53,10 @@ from .models import Document, DocumentVersion
         "locked",
         "created_at",
         "updated_at",
+        "title",
+        "description",
     ],
+    free_text=["title", "description"],
 )
 def runbook_documents() -> QuerySet[Document]:
     return Document.objects.select_related("runbook", "section", "created_by")
@@ -64,7 +69,9 @@ def runbook_documents() -> QuerySet[Document]:
         "One row per saved version of a document: which document, the version number, who wrote it, how, and when."
     ),
     columns=["document", "version", "title", "source", "via", "created_by", "created_at"],
-    filterable=["document", "source", "via", "created_by", "created_at"],
+    # Free text (evaluation 55 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=["document", "source", "via", "created_by", "created_at", "title"],
+    free_text=["title"],
 )
 def runbook_document_versions() -> QuerySet[DocumentVersion]:
     return DocumentVersion.objects.select_related("document", "created_by")

@@ -26,7 +26,18 @@ from .models import UserProfile
         "created_at",
         "updated_at",
     ],
-    filterable=["user", "theme_preference", "color_palette", "timezone", "created_at", "updated_at"],
+    # Free text (evaluation 55 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=[
+        "user",
+        "theme_preference",
+        "color_palette",
+        "timezone",
+        "created_at",
+        "updated_at",
+        "display_name",
+        "location",
+    ],
+    free_text=["display_name", "location"],
 )
 def user_profiles() -> QuerySet[UserProfile]:
     return UserProfile.objects.select_related("user")

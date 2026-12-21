@@ -106,6 +106,23 @@ OPENED = [
     ("smallstack_webhook_receipts", "error"),
     ("smallstack_blog_deliveries", "last_error"),
     ("smallstack_metric_entries", "note"),
+    # evaluation 55 T3-9: the names and titles shown, and the notes behind them.
+    ("smallstack_scheduled_jobs", "name"),
+    ("smallstack_scheduled_jobs", "task_path"),
+    ("smallstack_scheduled_jobs", "description"),
+    ("smallstack_runbook_documents", "title"),
+    ("smallstack_runbook_documents", "description"),
+    ("smallstack_runbook_document_versions", "title"),
+    ("smallstack_blog_posts", "title"),
+    ("smallstack_blog_issues", "subject"),
+    ("smallstack_webhook_endpoints", "name"),
+    ("smallstack_webhook_receivers", "name"),
+    ("smallstack_calendar_views", "name"),
+    ("smallstack_user_profiles", "display_name"),
+    ("smallstack_user_profiles", "location"),
+    ("smallstack_users", "first_name"),
+    ("smallstack_users", "last_name"),
+    ("smallstack_api_tokens", "name"),
 ]
 
 
@@ -175,3 +192,39 @@ def test_event_notes_filter_without_being_shown(rest, staff):
     assert "description" not in data["results"][0]  # filterable, not displayed
     assert rest.get(url, {"title": "patch"}).json()["total"] == 1
     assert rest.get(url, {"description": "__empty__"}).json()["total"] == 1
+
+
+def test_which_jobs_have_no_description_has_an_answer(rest, rpc):
+    """Evaluation 55 T3-9: "which records have no description?" had no answer:
+    ``description`` was a column or a filter of no shipped dataset but the
+    events'. A scheduled job's and a runbook document's are columns now,
+    filterable as contains and is-empty, over REST and MCP."""
+    from apps.scheduler.models import ScheduledJob
+
+    common = {"task_path": "apps.x.tasks.y", "schedule_type": "interval", "interval_spec": "1h"}
+    ScheduledJob.objects.create(name="t39 nightly export", description="Ships the CSV to finance", **common)
+    ScheduledJob.objects.create(name="t39 cleanup", description="", **common)
+    url = reverse("datasets:rows", args=["smallstack_scheduled_jobs"])
+    data = rest.get(url, {"description": "__empty__", "name": "t39"}).json()
+    assert [r["name"] for r in data["results"]] == ["t39 cleanup"]
+    assert data["results"][0]["description"] == ""
+    assert rest.get(url, {"description": "FINANCE"}).json()["total"] == 1
+    tree = {"and": [{"field": "name", "op": "contains", "value": "t39"}, {"field": "description", "op": "isnull"}]}
+    out = rpc("metric_preview", dataset="smallstack_scheduled_jobs", filter_tree=tree, agg="count")
+    assert out["ok"] and out["result"]["value"] == 1, out
+
+
+def test_a_profiles_location_is_filterable_on_every_road(rest, rpc, staff):
+    """The original repro (location isnull: "unknown field") on the dataset that
+    still had it: a profile's location and display name."""
+    from apps.profile.models import UserProfile
+
+    for name, where in (("t39-a", "Lisbon"), ("t39-b", ""), ("t39-c", "lisbon harbour")):
+        user = User.objects.create_user(name, password="x")
+        UserProfile.objects.filter(user=user).update(location=where)
+    url = reverse("datasets:scalar", args=["smallstack_user_profiles"])
+    assert rest.get(url, {"location": "LISBON"}).json()["value"] == 2
+    mine = list(User.objects.filter(username__startswith="t39-").values_list("pk", flat=True))
+    tree = {"and": [{"field": "user", "op": "in", "value": mine}, {"field": "location", "op": "isnull"}]}
+    out = rpc("metric_preview", dataset="smallstack_user_profiles", filter_tree=tree, agg="count")
+    assert out["ok"] and out["result"]["value"] == 1, out
