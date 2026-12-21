@@ -75,6 +75,13 @@ service.delete_document(runbook="ops", key="backup-report", force=True)  # hard-
 | `fail` | Raise `DocumentAlreadyExists`. |
 
 **`expected_version=N`** is an optimistic lock — the write raises `VersionConflict` if the head moved.
+It compares version numbers, so it can't see an `overwrite` or `append` (they keep the number):
+an agent that needs the guard writes with `new_version` / `append_version`. The browser's
+**Edit content** page saves every change as a new version (what it replaces stays in the
+history, and a stale `expected_version` is refused), and it carries the head's content
+version (`service.content_version`): a save over a write made while it was open, an agent's
+append among them, is refused with the shared "someone saved this" message and the typed
+text kept.
 
 **Instance ops** (`write_version`, `attach_image`, `archive_document`, …) work on any `Document`, including sectionless/keyless ones — the browser UI uses these.
 

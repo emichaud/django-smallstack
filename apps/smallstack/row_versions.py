@@ -173,10 +173,16 @@ def posted(request: Any) -> str | None:
 
 def stale_message(request: Any, exc: VersionMismatch) -> str:
     """The page's message for a refused save, with the way to reload it."""
+    return stale_html(request, deleted=not exc.current)
+
+
+def stale_html(request: Any, *, deleted: bool = False) -> str:
+    """The shared message for a page whose own version check refused a save
+    (the runbook content editor's), with the way to reload it."""
     from django.template.loader import render_to_string
     from django.utils.safestring import mark_safe
 
-    return mark_safe(render_to_string(STALE_TEMPLATE, {"deleted": not exc.current, "reload_url": request.path}))
+    return mark_safe(render_to_string(STALE_TEMPLATE, {"deleted": deleted, "reload_url": request.path}))
 
 
 def refuse_if_stale(form: Any, request: Any, obj: models.Model) -> bool:
