@@ -151,8 +151,11 @@ def _parse_dimension(request: HttpRequest, field: str | None) -> dict | None:
             raise ValueError(f"bad buckets JSON: {exc}") from exc
         if not isinstance(parsed, list):
             raise ValueError("buckets must be a JSON list of bucket objects")
-        dim["buckets"] = parsed
-    elif auto:
+        if parsed:
+            dim["buckets"] = parsed
+        elif not auto:
+            return None  # [] is no buckets, as over MCP: group by the raw values
+    if "buckets" not in dim and auto:
         opts: dict = {}
         if request.GET.get("auto_limit"):
             try:

@@ -81,3 +81,35 @@ def test_a_good_list_still_counts(seeded):  # noqa: F811
         }
     )
     assert [(s["key"], s["value"]) for s in series] == [("get", 3), ("rest", 3)]
+
+
+def test_a_label_that_is_a_number_is_read_as_text(seeded):  # noqa: F811
+    """It worked before the check (a stored card may hold one): accepted, as text
+    (main-review C1-18, G3-8)."""
+    series = seeded.series({"field": "status_code", "buckets": [{"key": "ok", "label": 200, "value": 200}]})
+    assert [(s["key"], s["label"], s["value"]) for s in series] == [("ok", "200", 3)]
+    with pytest.raises(ValueError, match="needs a label"):
+        seeded.series({"field": "status_code", "buckets": [{"key": "ok", "label": True, "value": 200}]})
+
+
+def test_an_empty_list_is_no_buckets_on_rest_and_mcp_alike(client, seeded):  # noqa: F811
+    """An agent fills an optional array with []: both roads read it as not given and
+    group by the raw values (REST answered 400, MCP grouped) (main-review C1-18, G3-8)."""
+    staff = User.objects.create_user("bk-empty", password="x", is_staff=True)
+    _obj, raw = APIToken.create_token(user=staff, name="bk-empty", access_level="staff")
+    auth = {"authorization": f"Bearer {raw}"}
+    url = reverse("datasets:series", args=[KEY])
+    plain = client.get(url, {"dimension": "method"}, headers=auth).json()
+    empty = client.get(url, {"dimension": "method", "buckets": "[]"}, headers=auth)
+    assert empty.status_code == 200 and empty.json() == plain
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": f"query_dataset_{KEY}", "arguments": {"group_by": "method", "buckets": []}},
+    }
+    out = client.post("/mcp", json.dumps(body), content_type="application/json", headers=auth).json()["result"]
+    series = json.loads(out["content"][0]["text"])["series"]
+    assert not out["isError"] and [(s["label"], s["value"]) for s in series] == [
+        (s["label"], s["value"]) for s in plain["series"]
+    ]

@@ -412,9 +412,11 @@ ds.series({"field": "queue", "auto": {"limit": 8, "label_field": "queue_name"}})
 ```
 
 A hand-authored list is checked first (`buckets.validate_buckets`): each bucket an object with a
-unique, non-blank `key`, a `label`, and one shape (`lo`/`hi`, `value`, `values` as a list, or
-`other: true`). The first problem raises `ValueError` naming it (`buckets[0]: needs a label`), a 400
-over REST and `invalid_argument` over MCP.
+unique, non-blank `key`, a `label` (text; a number such as `200` is read as `"200"`), and one shape
+(`lo`/`hi`, `value`, `values` as a list, or `other: true`). The first problem raises `ValueError`
+naming it (`buckets[0]: needs a label`), a 400 over REST and `invalid_argument` over MCP. An empty
+list over REST (`?buckets=[]`) or MCP (`buckets: []`) is no buckets: the series groups by the raw
+values, as without it; a dimension dict passed to `series()` must still carry buckets or `auto`.
 
 Returns `[{key, label, value, lo, hi}]` — `value` is the bucket's **row count** (bucketed grouping is **count-only**; `measure`/`agg` don't apply, that's a future extension). Guarantees:
 
