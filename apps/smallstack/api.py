@@ -26,6 +26,7 @@ from django.http import Http404, HttpRequest, HttpResponse, JsonResponse, QueryD
 from django.urls import URLPattern, path
 from django.views.decorators.csrf import csrf_exempt
 
+from . import row_versions
 from .audit import ADDITION, CHANGE, DELETION, log_write
 from .crud import Action, BulkAction, _apply_admin_filters, _apply_ordering_fields
 from .exceptions import FeatureDisabled
@@ -1201,7 +1202,7 @@ def _make_api_detail_view(crud_config):
         if request.method == "GET":
             fields = crud_config._get_detail_fields() or crud_config.fields
             data = _serialize(obj, fields, crud_config.api_extra_fields, expand_fields)
-            return JsonResponse(_shown(crud_config, request, data))
+            return _with_etag(JsonResponse(_shown(crud_config, request, data)), obj)
 
         elif request.method in ("PUT", "PATCH"):
             if Action.UPDATE not in crud_config.actions:
@@ -1219,10 +1220,14 @@ def _make_api_detail_view(crud_config):
                 crud_config.check_cascade_permission(obj, request)
             except PermissionDenied as exc:
                 return _error(str(exc) or "Permission denied", 403)
-            log_write(request.user, obj, DELETION, "REST API")  # before delete
             from django.db import transaction
 
             with transaction.atomic():
+                try:  # If-Match: delete only the version the caller read
+                    row_versions.check(obj, _if_match(request))
+                except row_versions.VersionMismatch as exc:
+                    return _precondition_failed(exc)
+                log_write(request.user, obj, DELETION, "REST API")  # before delete
                 crud_config.on_delete(request, obj)
                 obj.delete()
             return HttpResponse(status=204)
@@ -1424,7 +1429,7 @@ def _api_create(request, crud_config):
         log_write(request.user, obj, ADDITION, "REST API")
         expand_fields = _resolve_expand_fields(request, crud_config)
         fields = crud_config._get_detail_fields() or crud_config.fields
-        return JsonResponse(
+        response = JsonResponse(
             _with_ignored(
                 _shown(crud_config, request, _serialize(obj, fields, crud_config.api_extra_fields, expand_fields)),
                 raw,
@@ -1432,11 +1437,51 @@ def _api_create(request, crud_config):
             ),
             status=201,
         )
+        return _with_etag(response, obj)
     return JsonResponse({"errors": form.errors}, status=400)
 
 
+def _if_match(request) -> list[str] | None:
+    return row_versions.parse_if_match(request.headers.get("If-Match", ""))
+
+
+def _with_etag(response: HttpResponse, obj) -> HttpResponse:
+    """Give a successful single-row answer the row's version as its ``ETag``,
+    for the caller to send back in ``If-Match`` (row_versions.py)."""
+    if 200 <= response.status_code < 300:
+        version = row_versions.version_of(obj)
+        if version:
+            response["ETag"] = row_versions.etag(version)
+    return response
+
+
+def _precondition_failed(exc: row_versions.VersionMismatch) -> JsonResponse:
+    response = _error(str(exc), 412, code="conflict")
+    if exc.current:
+        response["ETag"] = row_versions.etag(exc.current)
+    return response
+
+
 def _api_update(request, obj, crud_config):
-    """Handle PUT/PATCH on detail endpoint."""
+    """Handle PUT/PATCH on detail endpoint.
+
+    With ``If-Match``, the row is locked and compared first, and the write is
+    made in the same transaction: a row changed since the caller read it is
+    left alone (412) rather than overwritten."""
+    expected = _if_match(request)
+    if expected is None:
+        return _with_etag(_api_write(request, obj, crud_config), obj)
+    from django.db import transaction
+
+    with transaction.atomic():
+        try:
+            row_versions.check(obj, expected)
+        except row_versions.VersionMismatch as exc:
+            return _precondition_failed(exc)
+        return _with_etag(_api_write(request, obj, crud_config), obj)
+
+
+def _api_write(request, obj, crud_config):
     from .form_bridge import build_form, merge_form_payload
 
     raw, err = _load_json_body(request)

@@ -311,6 +311,28 @@ def _build_crud_paths(crud_config, list_url_name: str) -> dict[str, dict]:
         {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}},
     ]
 
+    # Row versions (row_versions.py): a single-row answer carries the row's
+    # version as its ETag; a write that sends it back in If-Match is made only
+    # while the row is still at that version, else 412 and nothing is saved.
+    etag_header = {
+        "ETag": {
+            "description": "The row's version. Send it back in If-Match to update or delete only this version.",
+            "schema": {"type": "string"},
+        }
+    }
+    if_match = {
+        "name": "If-Match",
+        "in": "header",
+        "required": False,
+        "description": "The ETag you read: the write is made only if the row hasn't changed since (else 412).",
+        "schema": {"type": "string"},
+    }
+    write_params = [*detail_params, if_match]
+    changed = _response("The row changed since you read it (its ETag differs); nothing was saved", error_ref)
+
+    def _versioned(response: dict) -> dict:
+        return {**response, "headers": etag_header}
+
     # The REST detail route answers GET whenever it exists, HTML detail page or not.
     if actions & {Action.DETAIL, Action.UPDATE, Action.DELETE}:
         detail_ops["get"] = {
@@ -319,7 +341,7 @@ def _build_crud_paths(crud_config, list_url_name: str) -> dict[str, dict]:
             "parameters": detail_params,
             "security": [{"bearerAuth": []}],
             "responses": {
-                "200": _response("Detail", ref_schema),
+                "200": _versioned(_response("Detail", ref_schema)),
                 "404": _response("Not found"),
             },
         }
@@ -331,23 +353,25 @@ def _build_crud_paths(crud_config, list_url_name: str) -> dict[str, dict]:
         detail_ops["put"] = {
             "tags": [tag],
             "summary": f"Update a {model_name}",
-            "parameters": detail_params,
+            "parameters": write_params,
             "security": [{"bearerAuth": []}],
             "requestBody": _request_body(ref_schema, required=True),
             "responses": {
-                "200": _response("Updated", ref_schema),
+                "200": _versioned(_response("Updated", ref_schema)),
                 "400": _response("Validation error", error_ref),
+                "412": changed,
                 **update_extra,
             },
         }
         detail_ops["patch"] = {
             "tags": [tag],
             "summary": f"Partially update a {model_name}",
-            "parameters": detail_params,
+            "parameters": write_params,
             "security": [{"bearerAuth": []}],
             "requestBody": _request_body(ref_schema, required=True),
             "responses": {
-                "200": _response("Updated", ref_schema),
+                "200": _versioned(_response("Updated", ref_schema)),
+                "412": changed,
                 **update_extra,
             },
         }
@@ -356,9 +380,9 @@ def _build_crud_paths(crud_config, list_url_name: str) -> dict[str, dict]:
         detail_ops["delete"] = {
             "tags": [tag],
             "summary": f"Delete a {model_name}",
-            "parameters": detail_params,
+            "parameters": write_params,
             "security": [{"bearerAuth": []}],
-            "responses": {"204": _response("Deleted")},
+            "responses": {"204": _response("Deleted"), "412": changed},
         }
 
     if detail_ops:

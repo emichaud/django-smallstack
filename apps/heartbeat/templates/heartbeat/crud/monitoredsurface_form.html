@@ -28,6 +28,7 @@
     <div class="card-body">
         <form method="POST" action="{{ request.path }}" class="ep-form">
             {% csrf_token %}
+            {% if row_version %}<input type="hidden" name="{{ row_version_input }}" value="{{ row_version }}">{% endif %}
             <p class="ep-intro">A <strong>site monitor</strong> watches one surface this project exposes — a REST
                 endpoint or an MCP tool. The list below is everything exposed right now; if a surface is later
                 removed, its monitor is flagged <em>not exposed</em> rather than failing.</p>

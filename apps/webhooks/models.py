@@ -107,7 +107,8 @@ class WebhookEndpoint(models.Model):
         blank=True,
     )
 
-    # Bookkeeping maintained by the delivery task.
+    # Bookkeeping maintained by the delivery task (not an edit: row_versions.py).
+    row_version_ignore = ("last_delivery_at", "last_status", "total_deliveries", "consecutive_failures")
     last_delivery_at = models.DateTimeField(null=True, blank=True)
     last_status = models.CharField(max_length=10, choices=Status.choices, blank=True)
     total_deliveries = models.PositiveIntegerField(default=0)
