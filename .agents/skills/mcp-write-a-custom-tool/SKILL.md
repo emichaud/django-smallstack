@@ -113,10 +113,21 @@ def invoice_total(args: dict[str, Any]) -> InvoiceTotal | ToolError:
 **Refuse with `tool_error(code, message)`**: every tool, generated and
 hand-written, answers a refusal as `{"error": {"code", "message", "fields"?}}`,
 so an agent branches on `code` instead of parsing prose. The codes are a closed
-vocabulary; add one only deliberately: `invalid_argument` · `not_found` ·
+vocabulary (`apps.mcp.server.REFUSAL_CODES`); add one only deliberately, there
+and here. The general ones, for any tool: `invalid_argument` · `not_found` ·
 `not_permitted` · `validation_error` (with `fields`) · `conflict` · `unsupported` ·
 `rate_limited` (sent by the server, not by tools: the token's API rate limit,
 before the tool runs; the message says how long to wait).
+The approval tools (`request_approval`, `decide_approval`,
+`access_request_membership`) name a few outcomes an agent acts on differently:
+`not_eligible` (you can't decide this one; ask someone who can) ·
+`too_many_pending` (wait for your open requests) · `disabled` (approvals are off
+on this site) · `unknown_kind` · `bad_target` · `bad_assignees` ·
+`bad_permission` (an argument names nothing usable) · `reason_required` ·
+`directory_managed` (the group follows a directory: change it there) ·
+`unchanged` (already as asked; nothing to approve).
+A lookup that raises `Http404` / `DoesNotExist` out of a tool is answered
+`not_found`, and `PermissionDenied` `not_permitted`, by the dispatcher.
 Use the same message text a person would read; `fields` carries per-field detail.
 
 Clients **validate** `structuredContent` against `outputSchema` and throw on a

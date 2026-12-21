@@ -554,7 +554,7 @@ staff account holding `accounts.view_user`, any token tier; 403 says so otherwis
 
 **MCP.** Three read tools, at any token tier as the REST reads, for staff
 callers holding `accounts.view_user` (hidden from, and refusing with
-`forbidden`, anyone else),
+`not_permitted`, anyone else),
 `access_explain_user`, `access_check_permission`, `access_findings`, and one write tool that only
 *proposes*: `access_request_membership(username, group, member, reason)` files
 an `access.membership` approval (`apps/access/approvals.py`). The request

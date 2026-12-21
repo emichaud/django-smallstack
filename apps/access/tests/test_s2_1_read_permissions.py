@@ -109,10 +109,10 @@ def test_s2_1_access_rest_reads_refuse_staff_without_view_user(olaf, rita, lee, 
 
 
 def test_s2_1_access_mcp_reads_refuse_staff_without_view_user(olaf, rita, lee):
-    assert _run_tool("access_explain_user", {"username": "lee"}, user=olaf)["error"]["code"] == "forbidden"
-    assert _run_tool("access_findings", {}, user=olaf)["error"]["code"] == "forbidden"
+    assert _run_tool("access_explain_user", {"username": "lee"}, user=olaf)["error"]["code"] == "not_permitted"
+    assert _run_tool("access_findings", {}, user=olaf)["error"]["code"] == "not_permitted"
     check = _run_tool("access_check_permission", {"username": "lee", "permission": "accounts.view_user"}, user=olaf)
-    assert check["error"]["code"] == "forbidden"
+    assert check["error"]["code"] == "not_permitted"
     assert _run_tool("access_explain_user", {"username": "lee"}, user=rita)["username"] == "lee"
 
 

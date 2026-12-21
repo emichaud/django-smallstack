@@ -22,7 +22,8 @@ from typing import Any
 
 from asgiref.sync import async_to_sync
 from django.conf import settings
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
+from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
@@ -36,6 +37,7 @@ from .server import (
     reset_context,
     resource_providers,
     set_context,
+    tool_error,
 )
 
 logger = logging.getLogger(__name__)
@@ -379,6 +381,15 @@ class McpHttpView(View):
                         result_value = async_to_sync(handler)(tool_args)
                     else:
                         result_value = handler(tool_args)
+                except (Http404, ObjectDoesNotExist, PermissionDenied) as exc:
+                    # A lookup or a permission check the tool didn't turn into a
+                    # refusal itself: the one refusal shape an agent branches on,
+                    # not a -32603 naming the exception class (T3-4).
+                    logger.warning("MCP TOOL unhandled refusal tool=%s exc=%s", name, exc.__class__.__name__)
+                    if isinstance(exc, PermissionDenied):
+                        result_value = tool_error("not_permitted", str(exc) or "You can't do that.")
+                    else:
+                        result_value = tool_error("not_found", str(exc) or "Not found.")
                 except Exception as exc:
                     logger.exception("MCP TOOL exception tool=%s", name)
                     return _rpc_error(
