@@ -34,7 +34,7 @@
     <form method="post" class="cal-form">
         {% csrf_token %}
         {% if row_version %}<input type="hidden" name="{{ row_version_input }}" value="{{ row_version }}">{% endif %}
-        {% for error in form.non_field_errors %}<p class="cal-error" role="alert">{{ error }}</p>{% endfor %}
+        {% include "smallstack/includes/form_errors.html" %}
 
         <section class="cal-group">
             {% include "calendar/crud/_field.html" with field=form.name %}

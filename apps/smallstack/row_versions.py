@@ -28,13 +28,19 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any
+from typing import Any, TypeVar
 
 from django.db import models
+
+_M = TypeVar("_M", bound=models.Model)
 
 #: The MCP result key and argument, and ``sc``'s, for a row's version.
 RESULT_KEY = "row_version"
 ARGUMENT = "if_version"
+#: The browser edit form's hidden input carrying the version it was opened at.
+FORM_INPUT = "_row_version"
+#: The one template every edit page says "someone saved this meanwhile" with.
+STALE_TEMPLATE = "smallstack/includes/stale_version_message.html"
 
 
 def _digest(values: dict[str, Any]) -> str:
@@ -127,3 +133,79 @@ def parse_if_match(header: str) -> list[str] | None:
 
 def etag(version: str) -> str:
     return f'"{version}"'
+
+
+# -- edit pages ----------------------------------------------------------------------------
+#
+# A CRUDView's edit page does all of this itself (crud._CRUDUpdateBase). A page
+# that saves on its own path (a studio editor, a settings page, a plain Django
+# UpdateView) uses these three: ``{% row_version_input obj %}`` inside the form
+# (crud_tags), :func:`refuse_if_stale` inside the save's transaction, and
+# ``{% include "smallstack/includes/form_errors.html" %}`` where the form's own
+# errors are shown, or :class:`RowVersionMixin` on an UpdateView.
+
+
+def posted(request: Any) -> str | None:
+    """The version an edit page was opened at, as its form posted it back."""
+    return (request.POST.get(FORM_INPUT) or None) if request.method == "POST" else None
+
+
+def stale_message(request: Any, exc: VersionMismatch) -> str:
+    """The page's message for a refused save, with the way to reload it."""
+    from django.template.loader import render_to_string
+    from django.utils.safestring import mark_safe
+
+    return mark_safe(render_to_string(STALE_TEMPLATE, {"deleted": not exc.current, "reload_url": request.path}))
+
+
+def refuse_if_stale(form: Any, request: Any, obj: models.Model) -> bool:
+    """True, with the message on ``form``, when ``obj``'s row moved on since the
+    page was opened; False (go ahead and save) otherwise, or when the page sent
+    no version. Locks the row: call it inside the save's ``transaction.atomic()``."""
+    try:
+        check(obj, posted(request))
+    except VersionMismatch as exc:
+        form.add_error(None, stale_message(request, exc))
+        return True
+    return False
+
+
+def stored_copy(obj: _M) -> _M:
+    """``obj`` as stored, for a page re-shown after a refused save: validating a
+    ModelForm writes the posted values onto its instance, so a header or title
+    read from it would name what was refused (G2-3). ``obj`` when it's gone."""
+    if obj.pk is None:
+        return obj
+    return type(obj)._base_manager.filter(pk=obj.pk).first() or obj
+
+
+class RowVersionMixin:
+    """For a Django ``UpdateView`` that isn't a CRUDView: the page carries the
+    version it was opened at (``row_version`` / ``row_version_input`` in the
+    context, as a CRUD edit page's), and a save over a change made meanwhile is
+    refused with the form shown again."""
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        context = super().get_context_data(**kwargs)  # type: ignore[misc]
+        context["row_version"] = posted(self.request) or version_of(self.object)  # type: ignore[attr-defined]
+        context["row_version_input"] = FORM_INPUT
+        return context
+
+    def post(self, request: Any, *args: Any, **kwargs: Any) -> Any:
+        # UpdateView's post, with the check and the view's own form_valid (which
+        # may save without calling super) in one transaction.
+        from django.db import transaction
+
+        self.object = self.get_object()  # type: ignore[attr-defined]
+        form = self.get_form()  # type: ignore[attr-defined]
+        if not form.is_valid():
+            return self.form_invalid(form)
+        with transaction.atomic():
+            if refuse_if_stale(form, request, self.object):
+                return self.form_invalid(form)
+            return self.form_valid(form)  # type: ignore[attr-defined]
+
+    def form_invalid(self, form: Any) -> Any:
+        self.object = stored_copy(self.object)  # type: ignore[attr-defined]
+        return super().form_invalid(form)  # type: ignore[misc]
+

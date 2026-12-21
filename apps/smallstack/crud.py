@@ -1154,27 +1154,16 @@ class _CRUDCreateBase(_CRUDFormDisplayMixin, _CRUDContextMixin, CreateView):
 
 
 #: The edit form's hidden input carrying the row version it was opened at.
-ROW_VERSION_INPUT = "_row_version"
+ROW_VERSION_INPUT = "_row_version"  # row_versions.FORM_INPUT
 
 
 def add_stale_version_error(form, request, exc) -> None:
     """Say on ``form`` that the row moved on since the page was opened
     (``exc`` a ``row_versions.VersionMismatch``), with the way to reload it.
     For an edit view that saves on its own path rather than ``form_valid``."""
-    from django.utils.html import format_html
+    from .row_versions import stale_message
 
-    if exc.current:
-        message = "Someone saved this since you opened it, so your changes weren't saved."
-    else:
-        message = "This was deleted since you opened it, so your changes weren't saved."
-    form.add_error(
-        None,
-        format_html(
-            '{} <a href="{}">Reload this page</a> to see it as it is now (copy anything you typed first).',
-            message,
-            request.path,
-        ),
-    )
+    form.add_error(None, stale_message(request, exc))
 
 
 class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDContextMixin, UpdateView):
@@ -1223,6 +1212,14 @@ class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDCo
                 add_stale_version_error(form, self.request, exc)
                 return self.form_invalid(form)
             return self._save(form)
+
+    def form_invalid(self, form):
+        # The header, title and breadcrumb name the row as stored, not the
+        # values just refused (ModelForm validation wrote them onto it; G2-3).
+        from .row_versions import stored_copy
+
+        self.object = stored_copy(self.object)
+        return super().form_invalid(form)
 
     def _save(self, form):
         from django.core.exceptions import ValidationError

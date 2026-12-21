@@ -534,3 +534,20 @@ def crud_detail(context):
             rows.append({"label": label, "value": value})
 
     return {"detail_rows": rows}
+
+
+@register.simple_tag(takes_context=True)
+def row_version_input(context, obj):
+    """The hidden input carrying ``obj``'s row version, for an edit page that
+    isn't a CRUDView's (row_versions.py): the version first read, kept when the
+    page is shown again after a refused save. Nothing for an unsaved row."""
+    from django.utils.html import format_html
+
+    from apps.smallstack import row_versions
+
+    if obj is None or getattr(obj, "pk", None) is None:
+        return ""
+    request = context.get("request")
+    version = (row_versions.posted(request) if request is not None else None) or row_versions.version_of(obj)
+    return format_html('<input type="hidden" name="{}" value="{}">', row_versions.FORM_INPUT, version)
+

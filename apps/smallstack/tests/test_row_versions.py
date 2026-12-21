@@ -314,20 +314,121 @@ def _edit_templates(config) -> list[str]:
     return names
 
 
+#: The shared errors block (smallstack/includes/form_errors.html), as inlined.
+_SHOWS_ERRORS = "Every edit page that carries a row version shows them through this."
+
+
+def _offenders(template_names, owner):
+    """What's wrong with these edit templates: a self-posting form without the
+    version, or one with it that doesn't show the refusal (the shared block)."""
+    found = []
+    for name in template_names:
+        forms = [body for attrs, body in _FORM_RE.findall(_expanded(name)) if _posts_to_itself(attrs)]
+        if not forms:
+            continue
+        if not any(marker in body for body in forms for marker in _CARRIES):
+            found.append(f"{owner}: {name} posts without the row version")
+        elif not any("row_version_input" in body and _SHOWS_ERRORS in body for body in forms) and not any(
+            'name="opened"' in body for body in forms
+        ):
+            found.append(f"{owner}: {name} doesn't show form errors through smallstack/includes/form_errors.html")
+    return found
+
+
 def test_every_crud_edit_form_carries_the_row_version():
     views = _edit_views()
     assert len(views) > 15, f"only {len(views)} edit views found: the walk is broken"
     offenders = []
     for config in views:
-        for name in _edit_templates(config):
-            forms = [body for attrs, body in _FORM_RE.findall(_expanded(name)) if _posts_to_itself(attrs)]
-            if forms and not any(marker in body for body in forms for marker in _CARRIES):
-                offenders.append(f"{config.__module__}.{config.__name__}: {name}")
+        offenders += _offenders(_edit_templates(config), f"{config.__module__}.{config.__name__}")
     assert not offenders, (
-        "These edit forms post without the row version, so a save quietly undoes a change made "
-        'meanwhile. Add {% if row_version %}<input type="hidden" name="{{ row_version_input }}" '
-        'value="{{ row_version }}">{% endif %} inside the form:\n' + "\n".join(sorted(set(offenders)))
+        "These edit forms would quietly undo a change made meanwhile, or not say why a save was refused. "
+        'Add {% if row_version %}<input type="hidden" name="{{ row_version_input }}" value="{{ row_version }}">'
+        '{% endif %} and {% include "smallstack/includes/form_errors.html" %} inside the form:\n'
+        + "\n".join(sorted(set(offenders)))
     )
+
+
+# -- edit pages that aren't a CRUDView's (G1-1) ------------------------------------------------
+
+
+def _routed_view_classes():
+    from django.urls import URLPattern, URLResolver, get_resolver
+
+    def walk(patterns):
+        for p in patterns:
+            if isinstance(p, URLResolver):
+                yield from walk(p.url_patterns)
+            elif isinstance(p, URLPattern):
+                view_class = getattr(p.callback, "view_class", None)
+                if view_class is not None:
+                    yield view_class
+
+    return set(walk(get_resolver().url_patterns))
+
+
+def test_every_other_update_view_carries_the_row_version():
+    """A plain Django UpdateView (runbook, profile) takes RowVersionMixin and
+    its template carries the version and shows the refusal."""
+    from django.views.generic.edit import BaseUpdateView
+
+    from apps.smallstack.crud import _CRUDUpdateBase
+
+    views = [
+        v for v in _routed_view_classes() if issubclass(v, BaseUpdateView) and not issubclass(v, _CRUDUpdateBase)
+    ]
+    assert len(views) >= 4, views
+    offenders = []
+    for view in views:
+        owner = f"{view.__module__}.{view.__name__}"
+        if not issubclass(view, row_versions.RowVersionMixin):
+            offenders.append(f"{owner} doesn't take row_versions.RowVersionMixin")
+        offenders += _offenders([view.template_name], owner)
+    assert not offenders, "\n".join(sorted(offenders))
+
+
+#: Edit paths outside CRUD and UpdateView, seen and judged: no agent edits these
+#: rows (no REST or MCP write), or the form merges what it opened on.
+_NOT_AGENT_EDITABLE = {
+    ("apps/heartbeat/views.py", "maintenance_edit"): "MaintenanceWindow has no REST or MCP write",
+    ("apps/api/admin_views.py", "APIAdminLimitsView"): "the site's one RateLimitPolicy row; no REST or MCP write",
+    ("apps/dashboards/views.py", "DashboardCardEditView"): "ComponentForm merges what the dialog opened on (opened)",
+}
+
+
+def test_every_page_saving_a_form_over_an_existing_row_checks_the_version():
+    """A view that binds a POST to a form over an existing row (``Form(request.POST,
+    ..., instance=x)``) outside the CRUD engine is an edit page: it calls
+    row_versions.refuse_if_stale (or is judged above). The blog Studio editor
+    and settings page saved over an agent's MCP edit before (G1-1)."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[3]
+    found, offenders = set(), []
+    for path in (root / "apps").rglob("*.py"):
+        if "tests" in path.parts or "migrations" in path.parts:
+            continue
+        text = path.read_text()
+        if "request.POST" not in text:
+            continue
+        for node in ast.parse(text).body:  # a module-level function or class is the unit judged
+            if not isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                continue
+            source = ast.get_source_segment(text, node) or ""
+            if not re.search(r"request\.POST[^)]*instance=|instance=[^)]*request\.POST", source, re.S):
+                continue
+            key = (str(path.relative_to(root)), node.name)
+            found.add(key)
+            if key not in _NOT_AGENT_EDITABLE and "refuse_if_stale" not in source:
+                offenders.append(f"{key[0]}: {key[1]}")
+    assert ("apps/blog/studio_views.py", "_editor") in found, sorted(found)  # the scan sees them
+    assert not offenders, (
+        "These save a form over an existing row without checking its version; an agent's edit made "
+        "while the page was open is lost. Call row_versions.refuse_if_stale(form, request, obj) inside "
+        "the save's transaction.atomic() and put {% row_version_input obj %} in the form:\n" + "\n".join(offenders)
+    )
+    assert set(_NOT_AGENT_EDITABLE) <= found, set(_NOT_AGENT_EDITABLE) - found  # no stale entries
 
 
 class _FormFields(HTMLParser):
@@ -426,7 +527,11 @@ def test_a_custom_edit_form_does_not_undo_an_agents_edit(client, make, url_name,
     data[mine[0]] = [mine[1]]
     resp = client.post(url, data)
     assert resp.status_code == 200, resp.get("Location")
-    assert "Someone saved this since you opened it" in resp.content.decode(), resp.context["form"].errors
+    html = resp.content.decode()
+    assert "Someone saved this since you opened it" in html, resp.context["form"].errors
+    assert 'class="stale-version-reload"' in html and 'role="alert"' in html  # one shared message (G2-2)
+    page_title = re.search(r"<title>(.*?)</title>", html, re.S).group(1)
+    assert mine[1] not in page_title and mine[1] not in html.split("<form", 1)[0]  # the header as stored (G2-3)
     obj.refresh_from_db()
     assert getattr(obj, theirs[0]) == theirs[1]
     assert getattr(obj, mine[0]) != mine[1]

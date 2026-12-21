@@ -1,5 +1,5 @@
 {% extends "blog/studio/base.html" %}
-{% load theme_tags %}
+{% load theme_tags crud_tags %}
 {% block title %}{{ blog.name }} settings{% endblock %}
 {% block breadcrumbs %}{% endblock %}
 {% block page_header %}
@@ -26,9 +26,9 @@
 <div class="studio-page studio-page--narrow">
 
   <form method="post" class="studio-form">
-    {% csrf_token %}<input type="hidden" name="which" value="basics">
+    {% csrf_token %}<input type="hidden" name="which" value="basics">{% row_version_input blog %}
     <h2 class="studio-h2">Basics</h2>
-    {% for error in basics.non_field_errors %}<p class="studio-error" role="alert">{{ error }}</p>{% endfor %}
+    {% include "smallstack/includes/form_errors.html" with form=basics %}
     {% include "blog/studio/_field.html" with field=basics.name %}
     {% include "blog/studio/_field.html" with field=basics.tagline %}
     {% include "blog/studio/_field.html" with field=basics.visibility %}
@@ -38,8 +38,9 @@
   </form>
 
   <form method="post" class="studio-form">
-    {% csrf_token %}<input type="hidden" name="which" value="newsletter">
+    {% csrf_token %}<input type="hidden" name="which" value="newsletter">{% row_version_input blog %}
     <h2 class="studio-h2">Newsletter</h2>
+    {% include "smallstack/includes/form_errors.html" with form=newsletter %}
     <p class="studio-help studio-help--lead">
       Readers subscribe from the blog, confirm by email, and receive posts you choose to send.
       Before the first send, set the site address and your sending domain's SPF, DKIM and DMARC —
