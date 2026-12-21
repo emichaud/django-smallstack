@@ -1286,6 +1286,8 @@ class MetricDetailView(LoginRequiredMixin, TemplateView):
             # 5.5, as it was typed, not the column's 5.5000.
             "editing_value": format(editing.value.normalize(), "f") if editing else "",
             "entry_date": editing.date if editing else site_today(),
+            # A refused correction comes back with what was typed (G5-3).
+            "typed": {k: request.GET[f"typed_{k}"] for k in ("date", "value", "note") if f"typed_{k}" in request.GET},
             "entry_max_date": site_today(),
         }
 
@@ -1307,16 +1309,29 @@ class MetricEntrySaveView(LoginRequiredMixin, View):
             with transaction.atomic():
                 # A correction (?edit=<date>) carries the entry's version: if an
                 # agent recorded a value for that date since, it isn't put back (G3-4).
+                # The version is the entry the form was opened on (``opened_date``),
+                # not the one at the date now posted: moving a value to another day
+                # is a correction too (G5-3).
                 opened = row_versions.posted(request)
                 if opened is not None:
-                    entry = MetricEntry.objects.filter(metric=metric, date=day).first()
+                    opened_day = parse_day(request.POST.get("opened_date", "")) or day
+                    entry = MetricEntry.objects.filter(metric=metric, date=opened_day).first()
                     try:
                         if entry is None:
                             raise row_versions.VersionMismatch("")
                         row_versions.check(entry, opened)
                     except row_versions.VersionMismatch as exc:
                         messages.error(request, row_versions.stale_message(request, exc))
-                        return redirect(f"{metric.get_absolute_url()}?edit={day.isoformat()}#me-value")
+                        # Back to the correction as it is now, with what was typed kept.
+                        typed = urlencode(
+                            {
+                                "edit": opened_day.isoformat(),
+                                "typed_date": request.POST.get("date", ""),
+                                "typed_value": request.POST.get("value", ""),
+                                "typed_note": request.POST.get("note", ""),
+                            }
+                        )
+                        return redirect(f"{metric.get_absolute_url()}?{typed}#me-value")
                 record_entry(metric, day, value, request.POST.get("note", "").strip(), by=request.user)
             messages.success(request, f"Saved the value for {day:%b} {day.day}, {day.year}.")
         return redirect(metric.get_absolute_url())
