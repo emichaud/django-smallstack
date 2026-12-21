@@ -1299,7 +1299,9 @@ class MetricDetailView(LoginRequiredMixin, TemplateView):
 
 
 class MetricEntrySaveView(LoginRequiredMixin, View):
-    """Save one value of a hand-entered metric, from its page. Same date = replace."""
+    """Save one value of a hand-entered metric, from its page. A new value for a
+    date that has one is refused and comes back as a correction of it (G1-5);
+    a correction replaces, checked against the version it was opened at."""
 
     def post(self, request: HttpRequest, key: str) -> HttpResponse:
         metric = _editable_manual_metric(request, key)
@@ -1345,6 +1347,21 @@ class MetricEntrySaveView(LoginRequiredMixin, View):
                             "another date.",
                         )
                         return _back_to_correction(request, metric, opened_day, opened)
+                else:
+                    # A new value for a date that already has one (G1-5): that value
+                    # may not be the one the page listed (an agent may have recorded
+                    # it since), so it isn't replaced unseen either. The form comes
+                    # back as a correction of it, with what was typed: Save there
+                    # replaces it, checked against the version shown now.
+                    taken = MetricEntry.objects.filter(metric=metric, date=day).first()
+                    if taken is not None:
+                        shown = format_value(taken.value, metric.format, metric.unit)
+                        messages.error(
+                            request,
+                            f"{day:%b} {day.day}, {day.year} already has a value ({shown}). Nothing was saved. "
+                            f"Your value is below as a change to it: Save change to replace {shown}, or Cancel.",
+                        )
+                        return _back_to_correction(request, metric, day, row_versions.version_of(taken))
                 record_entry(metric, day, value, request.POST.get("note", "").strip(), by=request.user)
             messages.success(request, f"Saved the value for {day:%b} {day.day}, {day.year}.")
         return redirect(metric.get_absolute_url())

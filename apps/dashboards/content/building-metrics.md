@@ -21,7 +21,9 @@ When you create a metric, choose where its number comes from:
 ### Entering values by hand
 
 Save the metric, then enter values on its page: a date, a value and an optional note. Each date
-holds one value, so entering a date again replaces it. **Edit** and **Remove** are beside each
+holds one value. Entering a date that already has one saves nothing at first: you're told its
+value, and the form turns into a change to it with what you typed, so **Save change** replaces it
+(unless someone, or an agent, changed it meanwhile). **Edit** and **Remove** are beside each
 value. Editing a value and changing its date saves it on the new date, unless that date already
 has a value: you're told, nothing is saved, and you correct that one from its own row instead.
 Anyone who can edit the metric can enter values, and anyone who can see it sees them.
