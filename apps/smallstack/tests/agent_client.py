@@ -47,6 +47,7 @@ class Agent:
         return json.loads(body["result"]["content"][0]["text"])["error"]
 
     def rest(self, method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
-        return getattr(self.client, method.lower())(
-            path, data=json.dumps(payload) if payload is not None else None, content_type="application/json"
-        )
+        call = getattr(self.client, method.lower())
+        if payload is None:
+            return call(path)
+        return call(path, data=json.dumps(payload), content_type="application/json")

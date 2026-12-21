@@ -731,8 +731,8 @@ code-defined schedule's `description`) is named in the answer's `"ignored": [...
 ### Edits that don't overwrite each other (`ETag` / `If-Match`)
 
 Every single-row answer (detail `GET`, a create's `201`, an update's `200`)
-carries the row's version as its `ETag`: a hash of the row as stored, on every
-model, no field to add. Send it back in `If-Match` on `PUT` / `PATCH` / `DELETE`
+carries the row's version as its `ETag`: a hash of the row as stored (its columns and
+its own many-to-many fields, such as a group's permissions), on every model, no field to add. Send it back in `If-Match` on `PUT` / `PATCH` / `DELETE`
 and the write is made only while the row is still at that version; if someone
 (a person in the browser, an agent, a script) saved it since, nothing is saved
 and you get **`412`** with `"code": "conflict"` and the row's current `ETag`.

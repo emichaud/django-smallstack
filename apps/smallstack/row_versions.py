@@ -12,7 +12,8 @@ the detail response's ``ETag`` and takes it in ``If-Match``; the generated MCP
 tools return ``row_version`` and take ``if_version``; ``sc get`` prints it and
 ``sc set`` / ``sc rm`` take ``--if-version``. Every model gets it, with no field
 to add: the hash covers every stored column (``updated_at`` included, so any
-save moves it) except bookkeeping the system rewrites as the row is *used*: a
+save moves it) and the model's own many-to-many fields (a group's permissions)
+except bookkeeping the system rewrites as the row is *used*: a
 model names those in ``row_version_ignore`` (``APIToken`` its ``last_used_at``
 and ``request_count``), and an account's ``last_login`` is always left out.
 Otherwise a token in use, or a schedule that ticks, could never be edited.
@@ -69,7 +70,20 @@ def stored_version(model: type[models.Model], pk: Any, *, lock: bool = False) ->
     if lock:
         qs = qs.select_for_update()
     row = qs.values(*names).first()
-    return None if row is None else _digest(row)
+    if row is None:
+        return None
+    # A many-to-many field is part of the row as an editor sees it (a group's
+    # permissions, a post's tags), though it lives in a table of its own: a
+    # change to it moves the version too (G3-5).
+    for field in model._meta.many_to_many:
+        if field.name in ignored:
+            continue
+        through: Any = field.remote_field.through
+        source, target = field.m2m_field_name(), field.m2m_reverse_field_name()  # type: ignore[attr-defined]
+        row[field.name] = sorted(
+            map(str, through._base_manager.filter(**{f"{source}_id": pk}).values_list(f"{target}_id", flat=True))
+        )
+    return _digest(row)
 
 
 def version_of(obj: models.Model) -> str:
