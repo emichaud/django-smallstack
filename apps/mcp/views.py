@@ -37,6 +37,7 @@ from .server import (
     reset_context,
     resource_providers,
     set_context,
+    tool_annotations,
     tool_error,
 )
 
@@ -392,6 +393,7 @@ class McpHttpView(View):
                     }
                     if td.output_schema:
                         entry["outputSchema"] = td.output_schema
+                    entry["annotations"] = tool_annotations(td)
                     if td.meta:
                         entry["_meta"] = td.meta
                     tools.append(entry)

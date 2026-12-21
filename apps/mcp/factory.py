@@ -638,7 +638,16 @@ def _build_create_tool(view_cls, *, singular: str):
     desc = _action_description(view_cls, Action.CREATE)
     requires = "staff" if _has_staff_mixin(view_cls) else None
     out = _row_schema(view_cls, detail=True)
-    return tool(name, desc, schema, write=True, requires_access=requires, output_schema=out)(handler)
+    # Adds a row, changing none (MCP annotations: server.tool_annotations).
+    return tool(
+        name,
+        desc,
+        schema,
+        write=True,
+        requires_access=requires,
+        output_schema=out,
+        annotations={"destructiveHint": False},
+    )(handler)
 
 
 def _build_update_tool(view_cls, *, singular: str):
@@ -756,7 +765,16 @@ def _build_delete_tool(view_cls, *, singular: str):
     schema = _object_id_schema(view_cls, versioned=True)
     desc = _action_description(view_cls, Action.DELETE)
     requires = "staff" if _has_staff_mixin(view_cls) else None
-    return tool(name, desc, schema, write=True, requires_access=requires, output_schema=_DELETE_OUTPUT_SCHEMA)(
+    # Gone after the first call; a second changes nothing (it answers not_found).
+    return tool(
+        name,
+        desc,
+        schema,
+        write=True,
+        requires_access=requires,
+        output_schema=_DELETE_OUTPUT_SCHEMA,
+        annotations={"destructiveHint": True, "idempotentHint": True},
+    )(
         handler
     )
 
