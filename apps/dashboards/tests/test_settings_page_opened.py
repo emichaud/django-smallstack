@@ -329,3 +329,20 @@ def test_two_saves_validated_at_once_cant_both_win(staff, board):
     with pytest.raises(Conflict):
         forms[1].save()
     assert Dashboard.objects.get(pk=board.pk).description == "Described by A"
+
+
+@pytest.mark.parametrize(
+    "layout", ["not json", json.dumps([{"id": "b", "type": "text", "x": 0, "y": 0, "w": 4, "h": 2}])]
+)
+def test_a_settings_post_with_a_bad_layout_says_why(staff, board, layout):
+    """Z1-2: a hand-built settings post carrying a layout the board refuses came
+    back as the form with no word of why (the layout errors were shown only on
+    create), and nothing was saved."""
+    page = Client()
+    page.force_login(staff)
+    opened = _open(page, board)
+    resp = _save(page, board, opened, layout=layout, description="Mine")
+    html = resp.content.decode()
+    assert resp.status_code == 200 and 'id="id_layout_error"' in html
+    assert "The layout sent with this save can't be saved as it is" in html
+    assert Dashboard.objects.get(pk=board.pk).description == ""

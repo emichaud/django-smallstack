@@ -28,6 +28,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **`WEB_CONCURRENCY` that isn't a whole number** (`abc`, `2.5`) runs one Gunicorn worker with a warning on stderr instead of a `ValueError` in `gunicorn.conf` that kept the container from starting. `docker-deployment.md` and `.env.example` now list the variable (only the Kamal docs did).
 - **Rate-limit headers on every answer, and MCP `resources/read` counted.** `X-RateLimit-Limit` / `-Remaining` / `-Reset` came only with the `429`; they now come on every answer to a limited token's call (REST, custom JSON APIs, MCP), so a client can pace itself. `resources/read` counts as a read (over the limit: HTTP `429`, JSON-RPC `-32029`). The threat signals' API admin pages are matched with their slash, so a CRUDView at `/smallstack/api/activity-logs/` is API traffic, not hidden.
 - **`access-control.md`** names the `accounts.view_user` bar on every group write (create, rename, delete, a group's permissions) and on taking a direct permission off, in the REST table and *Groups themselves*, as the code has asked since 0.36.0.
+- **A dashboard settings post with a layout the board refuses says why.** The layout's errors were shown only on create, so a hand-built settings post carrying a bad layout came back as the form with no message and nothing saved; the page now names them.
 
 ## [0.39.0] - 2026-12-20
 
