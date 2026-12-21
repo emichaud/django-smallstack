@@ -317,7 +317,9 @@ tokens, scheduled jobs) are declared in `apps/datasets/labels.py`. Without
 label fields the search reads up to 5,000 labels. Past that, names can't be
 searched for that column: the schema says `search_by: "id"`, and the box says so
 and takes the row's id. The condition builder and the browse box use it as a
-type-to-find combobox; the stored value stays the row's id.
+type-to-find combobox; the stored value stays the row's id. Declare only fields
+the label shows: a hidden one (an email) never matches, but with more than 5,000
+rows holding the typed text in it, the answer's `partial` would say so.
 
 **Periods** (`apps/datasets/dateranges.py`) resolve *at query time*, so a saved
 "Month to date" stays current: `today`, `yesterday`, `wtd`, `pwtd`, `mtd`,

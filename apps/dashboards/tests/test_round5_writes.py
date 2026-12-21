@@ -180,6 +180,41 @@ def test_a_goal_list_renamed_while_a_goal_is_added_keeps_the_goal(rest, metric, 
     assert stored.name == "Renamed" and len(stored.goals()) == 1
 
 
+def test_a_goal_list_renamed_while_its_metric_is_deleted_doesnt_get_the_goal_back(rest, staff, metric, monkeypatch):
+    """Evaluation 55 round 2 (Q3-5 carried): the report race's twin on a goal
+    list. The metric is deleted over REST between the rename's checks and its
+    save: the rename stands and the deleted metric's goal stays gone."""
+    other = Metric(key="r5-keep-g", name="Keep", dataset="smallstack_requests", agg="count")
+    other.save()
+    goals = GoalList(
+        name="R5 goals",
+        slug="r5-goals-del",
+        sections=[
+            {
+                "title": "S",
+                "goals": [
+                    {"id": "g1", "metric": "r5-m", "target": {"op": ">=", "value": 1}},
+                    {"id": "g2", "metric": "r5-keep-g", "target": {"op": ">=", "value": 1}},
+                ],
+            }
+        ],
+    )
+    goals.save()
+
+    def delete_the_metric():
+        resp = rest.delete(f"/smallstack/api/dashboards/metrics/{Metric.objects.get(key='r5-m').pk}/")
+        assert resp.status_code in (200, 204), resp.content
+
+    _meanwhile(monkeypatch, dashboard_forms.GoalListForm, delete_the_metric)
+    resp = rest.patch(
+        f"/smallstack/api/dashboards/goals/{goals.pk}/", json.dumps({"name": "Renamed"}), "application/json"
+    )
+    assert resp.status_code == 200, resp.json()
+    stored = GoalList.objects.get(pk=goals.pk)
+    assert not Metric.objects.filter(key="r5-m").exists()
+    assert stored.name == "Renamed" and [g["metric"] for g in stored.goals()] == ["r5-keep-g"]
+
+
 def test_a_goal_list_page_left_open_keeps_an_agents_goal(page, metric):
     from apps.dashboards.goals import add_goal
 

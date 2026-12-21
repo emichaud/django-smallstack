@@ -19,7 +19,11 @@ They're looked up, first match wins:
 
 None of this decides what can match: every row the query finds is checked
 against its real label before it's returned, so a field that isn't in the label
-narrows nothing it shouldn't and can't be searched by itself.
+narrows nothing it shouldn't and can't be searched by itself. Declare only the
+fields the label is built from all the same: past ``RELATED_SCAN_MAX`` rows
+that match a declared field but not the label, the answer's ``partial`` says the
+search was cut short, which tells the typist that many rows hold the text in a
+field they can't see (evaluation 49 Z1-6).
 """
 
 from __future__ import annotations
