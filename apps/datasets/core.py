@@ -1506,11 +1506,20 @@ class Dataset:
         "search": "there is no keyword search here; filter a text column with <col>__icontains",
     }
 
+    def _is_pk_key(self, key: str) -> bool:
+        """Whether *key* (``id``, ``pk__gte``) names the model's primary key."""
+        pk = self.model._meta.pk
+        return pk is not None and key.partition("__")[0] in {pk.name, pk.attname, "pk"}
+
     def _not_a_filter(self, key: str, types: dict[str, str], options: Optional[list[str]]) -> str:
         """Why *key* was refused: neither a filter nor (when the caller says
         which it takes, ``options``) an option of the route it was sent to."""
         pk = self.model._meta.pk
-        if pk is not None and key.partition("__")[0] in {pk.name, pk.attname, "pk"}:
+        if pk is not None and self._is_pk_key(key):
+            head, sep, lookup = key.partition("__")
+            if pk.name in types and head != pk.name:
+                # filterable= names the key already, under its own name (pk -> id).
+                return f"{key}: use {pk.name}{sep}{lookup} (this dataset filters its primary key as {pk.name!r})"
             return (
                 f"{key}: the primary key filters only when the dataset's filterable= names it "
                 f"(filterable=[..., {pk.name!r}]); its filters: {', '.join(sorted(types))}"
@@ -2016,17 +2025,19 @@ class Dataset:
         dvals = _dimension_values(buckets)
 
         qs = self._filtered_qs(request, filters, filter_tree)
-        anns = {b["key"]: Count("id", filter=_bucket_cond(field, b, dvals)) for b in buckets}
+        # Count the pk (a model may not call it id), under generated aliases: a bucket
+        # key carries the stored value, which may hold a space, a quote or a datetime.
+        anns = {f"_b{i}": Count("pk", filter=_bucket_cond(field, b, dvals)) for i, b in enumerate(buckets)}
         row = qs.aggregate(**anns)
         return [
             {
                 "key": b["key"],
                 "label": b["label"],
-                "value": row[b["key"]] or 0,
+                "value": row[f"_b{i}"] or 0,
                 "lo": b.get("lo"),
                 "hi": b.get("hi"),
             }
-            for b in buckets
+            for i, b in enumerate(buckets)
         ]
 
     # -- scalar (ungrouped aggregate → a single number for a KPI tile) --------

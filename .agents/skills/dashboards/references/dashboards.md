@@ -178,7 +178,8 @@ while its owner keeps editing it (`can_edit` unchanged; `can_view` and
 The header's **⋯ → Share** opens `d/<slug>/share/` (the dialog, in the stat modal:
 everyone on/off, find and add people, remove); `boards.set_sharing(dashboard,
 actor=, everyone=, add=, remove=)` is the service (a `notify()` bell with the link
-for each person added), `dashboard.sharing` is what REST reads, and the
+for each person added), `dashboard.sharing` is what REST reads (read-only: a
+`PATCH` carrying it answers 200 with `"ignored": ["sharing"]` and changes nothing), and the
 `dashboard_share` MCP tool reports or sets it. A viewer reads the cards as the
 owner does: a card over the owner's personal metric still draws, and its rows
 open by the card's place (`d/<slug>/cards/<id>/rows/`, access = the dashboard's)
@@ -477,7 +478,7 @@ Ranked and Table) can design that modal:
   an optional `label` and a `format`: number, compact, decimal, percent, currency,
   duration, date, datetime or yesno.
 - **Rows:** `sort` is a column, with `-` for descending; `limit` is 1–500 rows shown.
-- **Export:** the CSV uses the same columns and formats, up to 10,000 rows.
+- **Export:** the CSV uses the same columns and formats, up to 10,000 rows (`metrics.EXPORT_LIMIT`). A file cut there says so: its name ends `-first-10000` and the response carries `X-Rows-Truncated: 10000`.
 - **Without a design**, the modal shows the dataset's first six columns, as stored.
 - **In the modal:**
   - Headers are sort links (`?order=col` / `-col`, validated, overriding the design's
@@ -904,7 +905,7 @@ The evaluation tools are custom:
 | `card_preview` | `POST dashboards/api/card-preview/` | dry-run an unsaved card: draw it and list every problem |
 | `metric_usage` | — | where a metric is used, before an edit or delete |
 | `goal_list_add_goal` | — | append one goal to a section of a goal list |
-| `dashboard_share` (`everyone`, `add`/`remove` usernames; nothing = report) | `GET /smallstack/api/dashboards/boards/<pk>/` reads `sharing` | who may open a personal dashboard; its owner still edits it |
+| `dashboard_share` (`everyone`, `add`/`remove` usernames; nothing = report) | `GET /smallstack/api/dashboards/boards/<pk>/` reads `sharing` (read-only: a write names it under `ignored`) | who may open a personal dashboard; its owner still edits it |
 | `dashboard_snapshot` | `GET dashboards/api/boards/<slug>/values/` | every card, to check your work (stores nothing). Each cell: placement, `type`, `title`, `options`, its source (`metric`, or an inline card's `dataset`, `filter_tree`, `agg`, `measure`, `period_field`; `component` + `name` for a placed saved card), and what it shows: `result` (a one-number card), `groups` (`[{label, value, display, state, other}]`, a split or a bar, pie or ranked chart, + `dimension`, `total`; a pie adds `percent`), `series` (a trend's buckets: `{label, lo, hi, value, display, state, partial}` + `grain`), `columns` + `rows` + `total` + `pages` (a table's first page, as shown), `events` (a calendar card's window: `mode`, `start`, `end`, `total`, each event as `calendar_events` gives it), `goals`, `markdown`; `problems` on a card stored before a rule tightened (fix it with `dashboard_update_card`); or `restricted` / `error`. A card over data the reader can't open gives only placement, type, title and source name with `restricted: true`, here and in `get_dashboard` and list rows, as on the page. A card type of your own adds its data through `ComponentType.values` (`card-types.md`) |
 | `dashboard_set_picture` (base64, or `remove`) | `POST`/`DELETE dashboards/api/boards/<slug>/picture/` (multipart `image`, `alt`) | the dashboard's picture. The JSON CRUD can't carry a file, so `cover_image` is read-only there (its URL) and left out of the MCP write schema. A session caller sends `X-CSRFToken` |
 | `report_values` | `GET dashboards/api/reports/<slug>/values/` | a report's matrix |
@@ -1046,7 +1047,7 @@ surface importing another, or a private name imported from another app fails the
 | `…/mine/` | **My dashboards**: the personal ones you own plus the shared ones you made (`Dashboard.objects.mine(user)`, which reads `created_by`; `owner` is blank once a row is shared). Newest change first, each with its "needs attention" line. In the sidebar beside Dashboards |
 | `…/d/<slug>/` | a dashboard — controls in the page header, the period bar above the cards, each card's ⋯ menu, **Edit layout** (drag/resize, Add card, Remove, Save) |
 | `…/d/<slug>/cards/<id>/edit/` | **Edit card**: the component builder for one card, as a fragment for the dashboard's dialog (`DashboardCardEditView`) |
-| `…/d/<slug>/cards/<id>/export/` (`?period=`) | **Download data**: one card's values as CSV (`DashboardCardExportView` → `boards.board_values` → `exports.card_table`), the same values `dashboard_snapshot` gives; a table's goes to its rows CSV. **Download rows** is `…/cards/<id>/rows/?format=csv` |
+| `…/d/<slug>/cards/<id>/export/` (`?period=`) | **Download data**: one card's values as CSV (`DashboardCardExportView` → `boards.board_values` → `exports.card_table`), the same values `dashboard_snapshot` gives; a table's goes to its rows CSV. **Download rows** is `…/cards/<id>/rows/?format=csv`. A viewer who may open the dashboard but not read the card (its type's `visible_to`, or its data's access tier) is offered neither, and both answer 403 |
 | `…/d/<slug>/cards/<id>/copy/` (POST, `metric=1`) | **Make a unique copy** / **Give it its own metric**: one card becomes the dashboard's own (`DashboardCardCopyView` → `boards.make_card_unique`) |
 | `…/d/<slug>/cards/` (`?order=`), `…/cards/<id>/value/` | the settings page's cards table and one row's lazy value (`boards.board_cards`, `boards.cell_value`). It swaps only itself, so a form with unsaved edits is safe; sorting never moves a card |
 | `…/m/<key>/` | a metric — value, filter reading + JSON, the rows, where it's used |
@@ -1080,11 +1081,11 @@ anywhere without the rest:
   header**, in one row: how fresh the cards are (Refresh is the ↻ icon beside the
   time, `#dash-refresh`), then **Edit layout** (`#dash-edit`, the one primary
   button) and a **⋯ menu** (`<details data-dash-more>`, `.dash-header-menu`) with
-  what comes up less often: Settings, Saved cards, Share…, Duplicate…, then Reset
-  to default… and Archive…/Restore. It is a disclosure, so it opens without
-  JavaScript; `dashboard.js` (`headerMenu`) closes it on Escape, a click outside
-  or a chosen entry. A viewer, who can only copy, gets a **Duplicate** button
-  instead of a menu of one. `admin_home.html` passes `system_links=True` to add
+  what comes up less often: Settings, Saved cards, Share…, Wall screen (`?kiosk=1`),
+  Duplicate…, then Reset to default… and Archive…/Restore. It is a disclosure, so it
+  opens without JavaScript; `dashboard.js` (`headerMenu`) closes it on Escape, a click
+  outside or a chosen entry. A viewer's menu holds Wall screen and Duplicate… only.
+  `admin_home.html` passes `system_links=True` to add
   All dashboards and Docs to the menu.
   `dashboard.js` finds each by id, so a page of your own can include them wherever
   its header is. Only the period bar stays above the cards, because it changes what

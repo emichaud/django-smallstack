@@ -96,7 +96,12 @@ def test_the_component_list_names_the_options_every_card_shares(staff):
     assert {"publish", "listen", "style", "thresholds"} <= set(got["shared_options"])
 
 
-@pytest.mark.parametrize("url", ["/\\evil.example", "//evil.example"])
+@pytest.mark.parametrize(
+    "url",
+    # A browser drops a tab or a line break anywhere in a URL: "/<TAB>/evil" is "//evil"
+    # (main-review C1-5, T2-3).
+    ["/\\evil.example", "//evil.example", "/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "#\x00x"],
+)
 def test_a_menu_link_that_leaves_the_site_isnt_a_page_of_it(url):
     from apps.dashboards.components import menu_url_problem
 

@@ -1834,6 +1834,9 @@ def menu_url_problem(url: Any) -> str:
     if not isinstance(url, str) or not url.strip():
         return "needs a url"
     value = url.strip()
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        # A browser drops a tab or a line break anywhere in a URL: "/<TAB>/host" is "//host".
+        return "url can't hold a tab, a line break or another control character"
     lowered = value.lower()
     # "//host" and "/\\host" (a browser reads the backslash as a slash) leave the site.
     if lowered.startswith(("/", "#")) and not lowered.startswith(("//", "/\\")):

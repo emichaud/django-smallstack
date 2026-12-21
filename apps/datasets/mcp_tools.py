@@ -257,10 +257,11 @@ def _input_schema(dfn: DatasetDef) -> dict[str, Any]:
     }
     props["sort"] = {
         "type": "string",
-        "enum": ["category", "-category", "value", "-value"],
+        "enum": ["category", "-category", "label", "-label", "value", "-value"],
         "description": (
-            "Series order (default category: the dimension's order). value/-value ranks by the "
-            "aggregate before limit applies, so -value with limit N is a top N."
+            "Series order (default category: the dimension's order; label is the same order, by "
+            "the stored value, not the label's text). value/-value ranks by the aggregate before "
+            "limit applies, so -value with limit N is a top N."
         ),
     }
     props["buckets"] = {
@@ -437,11 +438,22 @@ def _build_query_tool(tool: Any, dfn: DatasetDef) -> None:
         "Apply the filter args to reduce the rows. "
         "A row's 'url' (when present) is the page where that record can be viewed."
     ).strip()
+    def unknown_hint(unknown: list[str], *, _key: str = dfn.key) -> str:
+        """The primary-key advice Python and REST give, for an id/pk argument."""
+        from .core import get_dataset
+
+        ds = get_dataset(_key)
+        if ds is None:
+            return ""
+        pk_keys = [k for k in unknown if ds._is_pk_key(k)]
+        return ds._not_a_filter(pk_keys[0], ds.filter_column_types(), None) if pk_keys else ""
+
     tool(
         _tool_name(dfn.key),
         desc,
         _input_schema(dfn),
         requires_access=dfn.mcp_access,
+        unknown_argument_hint=unknown_hint,
     )(handler)
 
 
