@@ -29,6 +29,7 @@ AUDITED = {
     "smallstack_approval_requests": True,  # a kind's view_permission narrows rows between staff
     "smallstack_events": False,  # staff-only dataset; staff see every entry
     "metric_entries": False,  # the entries of metrics you can see: the same for a shared metric's readers
+    "smallstack_log_records": True,  # the access events need accounts.view_user (G5-2/c1149)
 }
 
 
