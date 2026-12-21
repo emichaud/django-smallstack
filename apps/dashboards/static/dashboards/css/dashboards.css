@@ -239,6 +239,20 @@ a.dash-tag.is-current:link, a.dash-tag.is-current:visited { color: var(--primary
 }
 .dash-text h1, .dash-text h2, .dash-text h3 { margin: 0 0 0.4rem; font-size: 1.05rem; }
 .dash-text p { margin: 0 0 0.5rem; }
+/* lists keep their markers inside the card (the page's reset leaves ul/ol no indent) */
+.dash-text ul, .dash-text ol { margin: 0 0 0.5rem; padding-left: 1.4rem; }
+.dash-text ul { list-style: disc; }
+.dash-text ol { list-style: decimal; }
+.dash-text li > ul, .dash-text li > ol { margin-bottom: 0; }
+.dash-text pre {
+    margin: 0 0 0.5rem;
+    padding: 0.5rem 0.65rem;
+    overflow-x: auto;
+    border: 1px solid var(--card-border);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--body-fg) 6%, var(--card-bg));
+    font-size: 0.85em;
+}
 .dash-cell-body > .dashboard-widget { flex: 1; border: 0; border-radius: 0; margin: 0; }
 .dash-message {
     margin: auto;
