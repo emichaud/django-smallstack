@@ -808,6 +808,49 @@ class Dataset:
 
     # -- schema (may hit DB via _build_filter_meta's distinct-value probe) ----
 
+    def _column_entries(self) -> list[dict[str, Any]]:
+        """``schema()["columns"]``: no database, no filter widgets."""
+        model = self.model
+        units = self.dfn.units or {}
+        columns: list[dict[str, Any]] = [
+            {
+                "name": name,
+                "label": _label_for(model, name),
+                "type": typ,
+                "role": self.role(name, typ),
+                # Declared wins; else a guess from the name; else None.
+                "unit": units.get(name) or _infer_unit(name),
+            }
+            for name, typ in self.columns()
+        ]
+        # Declared ratio measures are computed, not real columns — surface them
+        # so builders offer them like any measure (role=measure, computed=true).
+        # A "percent" ratio is a percentage, so that's its unit by default.
+        for mname, spec in self.declared_measures().items():
+            columns.append(
+                {
+                    "name": mname,
+                    "label": mname.replace("_", " ").capitalize(),
+                    "type": spec["fmt"],
+                    "role": "measure",
+                    "computed": True,
+                    "unit": units.get(mname) or ("percent" if spec["fmt"] == "percent" else None),
+                }
+            )
+        return columns
+
+    def capabilities(self) -> frozenset[str]:
+        """What this dataset can feed (a date, a dimension, a measure…): the same
+        set as ``schema()["capabilities"]``, from its columns alone.
+
+        ``schema()`` also builds every filter widget, which reads distinct
+        values and counts from the rows: dozens of queries a dataset. Checking
+        whether a chart card fits its dataset needs none of that, and a
+        dashboard check runs once per card."""
+        from .capabilities import capabilities
+
+        return capabilities({"columns": self._column_entries()})
+
     def schema(self, request: HttpRequest | None = None) -> dict:
         """Typed columns (dimension vs measure) + filter widget metadata.
 
@@ -825,32 +868,7 @@ class Dataset:
 
         model = self.model
         cols = self.columns()
-        units = self.dfn.units or {}
-        columns: list[dict[str, Any]] = [
-            {
-                "name": name,
-                "label": _label_for(model, name),
-                "type": typ,
-                "role": self.role(name, typ),
-                # Declared wins; else a guess from the name; else None.
-                "unit": units.get(name) or _infer_unit(name),
-            }
-            for name, typ in cols
-        ]
-        # Declared ratio measures are computed, not real columns — surface them
-        # so builders offer them like any measure (role=measure, computed=true).
-        # A "percent" ratio is a percentage, so that's its unit by default.
-        for mname, spec in self.declared_measures().items():
-            columns.append(
-                {
-                    "name": mname,
-                    "label": mname.replace("_", " ").capitalize(),
-                    "type": spec["fmt"],
-                    "role": "measure",
-                    "computed": True,
-                    "unit": units.get(mname) or ("percent" if spec["fmt"] == "percent" else None),
-                }
-            )
+        columns = self._column_entries()
         date_types = {"date", "datetime"}
         # Each period with what it covers in words and the days it is right now
         # (inclusive, in the site's zone), so "last_7" and ">= today-7d" can't

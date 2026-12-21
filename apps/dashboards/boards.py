@@ -322,7 +322,14 @@ def board_values(
 
     out = []
     # A card stored before a rule tightened (V1-4) says what is wrong with it.
-    broken = layout_problems(dashboard.layout, owner_id=dashboard.owner_id)
+    # Asked for one card, check that card alone: checking every card on the
+    # board to answer for one cost a 31-card board's per-card fetch ~3 s of
+    # server time. Problems that only exist between cards (two overlapping)
+    # belong to the whole board's read.
+    checked = dashboard.layout
+    if only is not None:
+        checked = [c for c in dashboard.layout if isinstance(c, dict) and c.get("id") == only]
+    broken = layout_problems(checked, owner_id=dashboard.owner_id)
     for cell in dashboard.layout:
         if not isinstance(cell, dict) or (only is not None and cell.get("id") != only):
             continue
