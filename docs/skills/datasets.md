@@ -411,6 +411,11 @@ ds.series({"field": "queue", "buckets": [
 ds.series({"field": "queue", "auto": {"limit": 8, "label_field": "queue_name"}})
 ```
 
+A hand-authored list is checked first (`buckets.validate_buckets`): each bucket an object with a
+unique, non-blank `key`, a `label`, and one shape (`lo`/`hi`, `value`, `values` as a list, or
+`other: true`). The first problem raises `ValueError` naming it (`buckets[0]: needs a label`), a 400
+over REST and `invalid_argument` over MCP.
+
 Returns `[{key, label, value, lo, hi}]` — `value` is the bucket's **row count** (bucketed grouping is **count-only**; `measure`/`agg` don't apply, that's a future extension). Guarantees:
 
 - **Part-to-whole sums.** With an `{other: true}` bucket the counts sum to the filtered total — no silently dropped rows. Numeric bands are half-open so adjacent bands never double-count.

@@ -108,6 +108,39 @@ def _derive_buckets(scope_qs: QuerySet[Any], dimension: dict[str, Any]) -> list[
 
 # --- dataset-side helpers ---------------------------------------------------
 
+_SHAPES = ("lo", "value", "values", "other")
+
+
+def validate_buckets(buckets: Any) -> list[dict]:
+    """A hand-authored bucket list, checked: each an object with a non-blank
+    ``key`` (unique) and a ``label``, and one shape (``lo``/``hi``, ``value``,
+    ``values`` (a list) or ``other: true``). Raises ValueError naming the first
+    problem (REST 400, MCP ``invalid_argument``), never a KeyError mid-query."""
+    if buckets is None:
+        raise ValueError("a bucketed dimension needs buckets=[{key, label, …}] or auto")
+    if not isinstance(buckets, list):
+        raise ValueError("buckets: must be a list of bucket objects {key, label, lo/hi | value | values | other}")
+    if not buckets:
+        raise ValueError("buckets: at least one bucket {key, label, lo/hi | value | values | other}")
+    seen: set = set()
+    for n, b in enumerate(buckets):
+        where = f"buckets[{n}]"
+        if not isinstance(b, dict):
+            raise ValueError(f"{where}: must be an object {{key, label, lo/hi | value | values | other}}")
+        key = b.get("key")
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError(f"{where}: needs a key (text)")
+        if not isinstance(b.get("label"), str):
+            raise ValueError(f"{where}: needs a label (text)")
+        if key in seen:
+            raise ValueError(f"{where}: duplicate key {key!r}")
+        seen.add(key)
+        if not any(s in b for s in _SHAPES):
+            raise ValueError(f"{where}: needs one of lo/hi, value, values or other")
+        if "values" in b and not isinstance(b["values"], list):
+            raise ValueError(f"{where}.values: must be a list")
+    return list(buckets)
+
 
 def resolve_buckets(ds: Any, dimension: dict, request: Any) -> list[dict]:
     """Concrete bucket list for a dimension dict.
@@ -119,7 +152,7 @@ def resolve_buckets(ds: Any, dimension: dict, request: Any) -> list[dict]:
     """
     if dimension.get("auto"):
         return _derive_buckets(ds.queryset(request, {}), dimension)
-    return list(dimension.get("buckets") or [])
+    return validate_buckets(dimension.get("buckets"))
 
 
 def bucket_by_key(buckets: list[dict], key: str) -> Optional[dict]:
