@@ -1506,11 +1506,16 @@ class Dataset:
         "search": "there is no keyword search here; filter a text column with <col>__icontains",
     }
 
+    def _is_pk_key(self, key: str) -> bool:
+        """Whether *key* (``id``, ``pk__gte``) names the model's primary key."""
+        pk = self.model._meta.pk
+        return pk is not None and key.partition("__")[0] in {pk.name, pk.attname, "pk"}
+
     def _not_a_filter(self, key: str, types: dict[str, str], options: Optional[list[str]]) -> str:
         """Why *key* was refused: neither a filter nor (when the caller says
         which it takes, ``options``) an option of the route it was sent to."""
         pk = self.model._meta.pk
-        if pk is not None and key.partition("__")[0] in {pk.name, pk.attname, "pk"}:
+        if pk is not None and self._is_pk_key(key):
             head, sep, lookup = key.partition("__")
             if pk.name in types and head != pk.name:
                 # filterable= names the key already, under its own name (pk -> id).

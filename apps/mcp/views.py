@@ -334,12 +334,14 @@ class McpHttpView(View):
                     accepted = schema.get("properties") or {}
                     unknown = sorted(k for k in tool_args if k not in accepted)
                     if unknown:
-                        refusal = {
-                            "error": {
-                                "code": "invalid_argument",
-                                "message": f"unknown argument(s) {unknown}; this tool accepts {sorted(accepted)}",
-                            }
-                        }
+                        message = f"unknown argument(s) {unknown}; this tool accepts {sorted(accepted)}"
+                        try:
+                            hint = tdef.unknown_argument_hint(unknown) if tdef.unknown_argument_hint else ""
+                        except Exception:  # noqa: BLE001 — advice is optional; the refusal stands
+                            hint = ""
+                        if hint:
+                            message = f"{message}. {hint}"
+                        refusal = {"error": {"code": "invalid_argument", "message": message}}
                         return _rpc_result(
                             rpc_id,
                             {"content": [{"type": "text", "text": json.dumps(refusal)}], "isError": True},

@@ -377,7 +377,8 @@ absent; `apps.dashboards.trends.metric_trend` fills them in. A grain on a non-da
 ignored. It's the call_stats grammar, lifted verbatim, so extend it here rather than forking it.
 
 **Order.** `sort={"by": "category"|"value", "dir": "asc"|"desc"}` orders a grouped series
-(`"label"` is accepted for `"category"`: each group carries its category as `label`). The
+(`"label"` is accepted for `"category"`: each group carries its category as `label`; it is the
+category's order, by the stored value, so a choices column sorts by its keys, not its labels' text). The
 default, category ascending, is the dimension's order (chronological for a grain). `by: "value"`
 ranks by the aggregate, and the database applies it before `limit`, so value-descending with
 `limit=N` is a top N, not the first N alphabetically. Ties read in the dimension's order; a group

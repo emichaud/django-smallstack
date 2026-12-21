@@ -55,6 +55,9 @@ The user wants a tool that doesn't fit "list/get/create/update/delete one model"
 - `name`: snake_case, verb-noun (`list_`, `summary_`, `find_`, `recent_`, `count_`, `send_`).
 - `description`: one sentence, written for the LLM. Tell it *when* to call this tool over alternatives.
 - `input_schema`: JSON Schema object. Always set `additionalProperties: False` so the LLM doesn't make up params.
+  The server then refuses an argument the schema doesn't name (`invalid_argument`, listing what the tool takes);
+  `@tool(..., unknown_argument_hint=fn)` adds advice to that refusal, `fn(unknown_names) -> str` (`""` for none):
+  a dataset tool says how its primary key filters.
 - Return JSON-serializable Python (dict, list, str, int, bool, None, datetime — the dispatcher stringifies datetime via `json.dumps(default=str)`).
 
 ## Write tools

@@ -65,6 +65,10 @@ class ToolDef:
     # for these tools. Test settings turn on ``MCP_VALIDATE_OUTPUT_SCHEMAS``,
     # which checks every call the suite makes against the declared schema.
     output_schema: Optional[dict[str, Any]] = None
+    # ``(unknown_names) -> str``: advice the dispatcher adds when it refuses an
+    # argument the schema doesn't take ("" for none). A dataset tool says how
+    # its primary key filters, as its Python and REST refusals do.
+    unknown_argument_hint: Optional[Callable[[list[str]], str]] = None
 
 
 class ToolErrorDetail(TypedDict):
@@ -168,6 +172,7 @@ def tool(
     visible_to: Callable[[Any], bool] | None = None,
     meta: dict[str, Any] | None = None,
     output_schema: dict[str, Any] | None = None,
+    unknown_argument_hint: Callable[[list[str]], str] | None = None,
 ) -> Callable[[Callable], Callable]:
     """Register a tool callback with the MCP server.
 
@@ -218,6 +223,7 @@ def tool(
             visible_to=visible_to,
             meta=meta,
             output_schema=schema,
+            unknown_argument_hint=unknown_argument_hint,
         )
         TOOL_HANDLERS[name] = fn
         logger.debug("MCP registered tool %r (write=%s, requires=%s)", name, write, requires_access)
