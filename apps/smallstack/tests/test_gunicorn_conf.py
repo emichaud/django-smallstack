@@ -142,10 +142,37 @@ def test_a_bad_or_empty_web_concurrency_boots_one_worker() -> None:
 
 
 def test_web_concurrency_is_taken_and_capped() -> None:
-    import os
+    import runpy
 
     assert _booted_workers(" 2 ")[0] == 2
-    most = 4 * (os.cpu_count() or 1)
+    most = 4 * runpy.run_path(str(CONF))["_cpus"]()
     workers, stderr = _booted_workers("100000")
     assert workers == most
     assert f"outside 1-{most}" in stderr
+
+
+def test_the_cap_counts_the_cpus_the_container_may_use(tmp_path) -> None:
+    """G3-9: under docker --cpus=1 on a 10-core host the cap was 40, from
+    os.cpu_count(). The CPU quota (cgroup v2 cpu.max, v1 cfs quota) cuts it."""
+    import os
+    import runpy
+
+    cpus = runpy.run_path(str(CONF))["_cpus"]
+    try:
+        allowed = len(os.sched_getaffinity(0))
+    except AttributeError:
+        allowed = os.cpu_count() or 1
+
+    def cgroup(files: dict[str, str]) -> str:
+        root = tmp_path / str(len(list(tmp_path.iterdir())))
+        for name, text in files.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
+        return str(root)
+
+    assert cpus(cgroup({"cpu.max": "100000 100000\n"})) == 1  # --cpus=1, cgroup v2
+    assert cpus(cgroup({"cpu.max": "150000 100000\n"})) == min(2, allowed)  # --cpus=1.5 rounds up
+    assert cpus(cgroup({"cpu.max": "max 100000\n"})) == allowed  # no quota
+    assert cpus(cgroup({"cpu/cpu.cfs_quota_us": "100000", "cpu/cpu.cfs_period_us": "100000"})) == 1  # v1
+    assert cpus(cgroup({"cpu/cpu.cfs_quota_us": "-1", "cpu/cpu.cfs_period_us": "100000"})) == allowed
+    assert cpus(str(tmp_path / "none")) == allowed  # no cgroup files: the CPUs it may run on

@@ -335,7 +335,7 @@ says otherwise. Set it in `config/deploy.yml` under `env.clear`
 (`WEB_CONCURRENCY: "2"`) and redeploy; no file to edit. (`GUNICORN_CMD_ARGS`
 overrides anything else in the file, e.g. `"--threads 8"`.) A value that isn't a
 whole number runs 1 worker with a warning in the log, and more than 4 per CPU
-core is cut to that.
+core the container may use is cut to that.
 
 **Why one is the default.** Each worker is a whole copy of the app in memory:
 about 75 MB at start, more once it has served dashboards and exports. Its

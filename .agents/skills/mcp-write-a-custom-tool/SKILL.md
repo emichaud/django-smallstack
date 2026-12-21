@@ -61,7 +61,10 @@ The user wants a tool that doesn't fit "list/get/create/update/delete one model"
   Each argument is also checked against its property's `type` before the tool runs: a number for a `string`, a
   word for an `integer`, or `arguments` that isn't an object is refused `invalid_argument` naming the argument.
   An `integer` or `number` may come as a numeric string (`"42"`), and `null` passes as "not given", so convert
-  and default as before; `enum`, `maxLength` and the like are still the tool's to check.
+  and default as before; `enum`, `maxLength` and the like are still the tool's to check. A handler that
+  also reads a string form (a JSON object as text, keys separated by commas) declares it:
+  `"type": ["object", "string", "null"]`. A generated tool does this for a list field whose form field
+  reads one string (`CalendarKeysField`).
 - Return JSON-serializable Python (dict, list, str, int, bool, None, datetime — the dispatcher stringifies datetime via `json.dumps(default=str)`).
 
 ## Write tools

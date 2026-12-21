@@ -23,7 +23,6 @@ from apps.mcp.views import argument_type_problems
 pytestmark = pytest.mark.django_db
 
 
-
 def _test_probe_tools() -> set[str]:
     """``query_dataset_*`` tools that other test modules registered for their own probes.
 
@@ -119,3 +118,57 @@ def test_a_numeric_string_is_still_an_integer() -> None:
     schema = {"properties": {"id": {"type": "integer"}, "q": {"type": ["string", "null"]}}}
     assert argument_type_problems(schema, {"id": "42", "q": None}) == []
     assert argument_type_problems(schema, {"id": True}) == ["id: expected integer, got boolean"]
+
+
+# --- What a tool takes beyond its native types, through /mcp (G3-6) -----------
+#
+# The type check holds a caller to the schema, so a string form a handler reads
+# (and the docs promise) has to be in the schema, or the dispatcher refuses a
+# call that worked before it. Each case runs the real dispatcher and reads the
+# result back.
+
+
+def test_dashboard_update_card_reads_options_sent_as_a_json_string(superuser_bearer) -> None:
+    """dashboards.md: options sent as a JSON string are read as that object."""
+    from apps.dashboards.models import Dashboard
+
+    assert _refusal_code(_call(superuser_bearer, "create_dashboard", {"name": "c3 opts", "slug": "c3-opts"})) is None
+    card = {"dashboard": "c3-opts", "type": "ranked", "dataset": "smallstack_api_tokens", "agg": "count", "id": "c3r"}
+    added = _call(superuser_bearer, "dashboard_add_card", {**card, "options": {"dimension": "access_level"}})
+    assert _refusal_code(added) is None
+    changes = {"dashboard": "c3-opts", "cell_id": "c3r", "options": '{"limit": 3}'}
+    changed = _call(superuser_bearer, "dashboard_update_card", changes)
+    assert _refusal_code(changed) is None
+    [cell] = Dashboard.objects.get(slug="c3-opts").layout
+    assert cell["options"] == {"dimension": "access_level", "limit": 3}
+
+
+def test_calendar_events_takes_a_comma_separated_string(superuser_bearer) -> None:
+    answer = _call(superuser_bearer, "calendar_events", {"calendars": "smallstack_api_tokens"})
+    assert _refusal_code(answer) is None
+    assert json.loads(answer["result"]["content"][0]["text"])["calendars"] == ["smallstack_api_tokens"]
+
+
+def test_a_saved_calendar_view_takes_its_calendars_as_one_string(superuser_bearer) -> None:
+    from apps.calendar.models import SavedCalendarView
+
+    answer = _call(superuser_bearer, "create_calendar_view", {"name": "c3 view", "datasets": "smallstack_api_tokens"})
+    assert _refusal_code(answer) is None
+    assert SavedCalendarView.objects.get(name="c3 view").datasets == ["smallstack_api_tokens"]
+
+
+def test_a_generated_list_field_declares_the_string_its_form_field_reads() -> None:
+    """The factory types a list field ["array", "string"] when its form field
+    reads one string as the list (CalendarKeysField), and "array" when it
+    refuses one (a plain MultipleChoiceField), so the dispatcher's check lets
+    through exactly what the form takes."""
+    from django import forms
+
+    from apps.calendar.forms import CalendarKeysField
+    from apps.mcp.factory import _takes_a_string
+
+    assert _takes_a_string(CalendarKeysField(choices=[("a", "A")]))
+    assert not _takes_a_string(forms.MultipleChoiceField(choices=[("a", "A")]))
+    for name in ("create_calendar_view", "update_calendar_view"):
+        assert TOOL_REGISTRY[name].input_schema["properties"]["datasets"]["type"] == ["array", "string"]
+    assert TOOL_REGISTRY["create_report"].input_schema["properties"]["periods"]["type"] == "array"

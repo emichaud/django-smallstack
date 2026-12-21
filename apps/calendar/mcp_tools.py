@@ -182,9 +182,10 @@ def register_calendar_tools() -> int:
                 "type": "object",
                 "properties": {
                     "calendars": {
-                        "type": "array",
+                        "type": ["array", "string"],
                         "items": {"type": "string"},
-                        "description": "Calendar keys from list_calendars.",
+                        "description": "Calendar keys from list_calendars: a list, or one string of keys "
+                        "separated by commas.",
                     },
                     "start": {"type": "string", "description": "ISO date (inclusive)."},
                     "end": {"type": "string", "description": "ISO date (exclusive)."},
