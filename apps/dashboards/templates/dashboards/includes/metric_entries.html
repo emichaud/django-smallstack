@@ -1,4 +1,4 @@
-{% comment %}A hand-entered metric's values: the form to add or correct one, then the values, newest first. Entering a date again replaces its value.{% endcomment %}
+{% load crud_tags %}{% comment %}A hand-entered metric's values: the form to add or correct one, then the values, newest first. Entering a date again replaces its value.{% endcomment %}
 <section class="md-rows" id="md-rows" aria-labelledby="md-rows-title">
     <div class="md-section-head">
         <h2 id="md-rows-title">Values</h2>
@@ -7,17 +7,19 @@
     {% if can_edit %}
     <form method="post" action="{% url 'dashboards_metric_entry_save' metric.key %}" class="card me-form">
         {% csrf_token %}
+        {% comment %}Correcting a value carries the version it was opened at: a value an agent recorded for that date meanwhile isn't put back (G3-4).{% endcomment %}
+        {% if editing %}{% if typed.version %}<input type="hidden" name="_row_version" value="{{ typed.version }}">{% else %}{% row_version_input editing %}{% endif %}<input type="hidden" name="opened_date" value="{{ editing.date|date:'Y-m-d' }}">{% endif %}
         <div class="me-field">
             <label for="me-date">Date</label>
-            <input id="me-date" type="date" name="date" value="{{ entry_date|date:'Y-m-d' }}" max="{{ entry_max_date|date:'Y-m-d' }}" required>
+            <input id="me-date" type="date" name="date" value="{% if typed.date %}{{ typed.date }}{% else %}{{ entry_date|date:'Y-m-d' }}{% endif %}" max="{{ entry_max_date|date:'Y-m-d' }}" required>
         </div>
         <div class="me-field">
             <label for="me-value">Value{% if metric.unit %} <span class="dash-muted">({{ metric.unit }})</span>{% endif %}</label>
-            <input id="me-value" type="text" inputmode="decimal" name="value" autocomplete="off" value="{{ editing_value }}" required>
+            <input id="me-value" type="text" inputmode="decimal" name="value" autocomplete="off" value="{% if 'value' in typed %}{{ typed.value }}{% else %}{{ editing_value }}{% endif %}" required>
         </div>
         <div class="me-field me-field--note">
             <label for="me-note">Note <span class="dash-muted">(optional)</span></label>
-            <input id="me-note" type="text" name="note" maxlength="200" value="{{ editing.note|default:'' }}" placeholder="Where it came from">
+            <input id="me-note" type="text" name="note" maxlength="200" value="{% if 'note' in typed %}{{ typed.note }}{% else %}{{ editing.note|default:'' }}{% endif %}" placeholder="Where it came from">
         </div>
         <button type="submit" class="btn-primary btn-sm">{% if editing %}Save change{% else %}Save value{% endif %}</button>
         {% if editing %}<a href="{{ metric.get_absolute_url }}" class="btn-outline btn-sm">Cancel</a>{% endif %}

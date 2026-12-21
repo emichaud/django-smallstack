@@ -161,6 +161,7 @@ from .models import (
     Dashboard,
     GoalList,
     Metric,
+    MetricEntry,
     OwnedModel,
     Playlist,
     Report,
@@ -1285,6 +1286,12 @@ class MetricDetailView(LoginRequiredMixin, TemplateView):
             # 5.5, as it was typed, not the column's 5.5000.
             "editing_value": format(editing.value.normalize(), "f") if editing else "",
             "entry_date": editing.date if editing else site_today(),
+            # A refused correction comes back with what was typed (G5-3).
+            "typed": {
+                k: request.GET[f"typed_{k}"]
+                for k in ("date", "value", "note", "version")
+                if f"typed_{k}" in request.GET
+            },
             "entry_max_date": site_today(),
         }
 
@@ -1299,7 +1306,40 @@ class MetricEntrySaveView(LoginRequiredMixin, View):
             for message in errors.values():
                 messages.error(request, message)
         elif day is not None and value is not None:
-            record_entry(metric, day, value, request.POST.get("note", "").strip(), by=request.user)
+            from django.db import transaction
+
+            from apps.smallstack import row_versions
+
+            with transaction.atomic():
+                # A correction (?edit=<date>) carries the entry's version: if an
+                # agent recorded a value for that date since, it isn't put back (G3-4).
+                # The version is the entry the form was opened on (``opened_date``),
+                # not the one at the date now posted: moving a value to another day
+                # is a correction too (G5-3).
+                opened = row_versions.posted(request)
+                if opened is not None:
+                    opened_day = parse_day(request.POST.get("opened_date", "")) or day
+                    entry = MetricEntry.objects.filter(metric=metric, date=opened_day).first()
+                    try:
+                        if entry is None:
+                            raise row_versions.VersionMismatch("")
+                        row_versions.check(entry, opened)
+                    except row_versions.VersionMismatch as exc:
+                        messages.error(request, row_versions.stale_message(request, exc))
+                        # Back to the correction as it is now, with what was typed kept.
+                        typed = urlencode(
+                            {
+                                "edit": opened_day.isoformat(),
+                                "typed_date": request.POST.get("date", ""),
+                                "typed_value": request.POST.get("value", ""),
+                                "typed_note": request.POST.get("note", ""),
+                                # The version first read, not the one now stored: a
+                                # second press of Save is refused again (G6-1).
+                                "typed_version": opened,
+                            }
+                        )
+                        return redirect(f"{metric.get_absolute_url()}?{typed}#me-value")
+                record_entry(metric, day, value, request.POST.get("note", "").strip(), by=request.user)
             messages.success(request, f"Saved the value for {day:%b} {day.day}, {day.year}.")
         return redirect(metric.get_absolute_url())
 
@@ -1461,13 +1501,24 @@ class MetricRowsView(LoginRequiredMixin, View):
         order: str = "",
     ) -> HttpResponse:
         """The drill-down as CSV — the modal's columns, formats and sort, up to
-        ``metrics.EXPORT_LIMIT`` rows."""
+        ``metrics.EXPORT_LIMIT`` rows. A file cut there says so: ``-first-<n>``
+        in its name and an ``X-Rows-Truncated: <n>`` header."""
+        from . import metrics
+
+        cap = metrics.EXPORT_LIMIT
         try:
-            headers, rows = drill_csv(metric, request, period=period, extra_tree=narrow, spec=spec, order=order)
+            headers, rows = drill_csv(
+                metric, request, period=period, extra_tree=narrow, spec=spec, order=order, limit=cap + 1
+            )
         except (FilterTreeError, ValueError) as exc:
             return HttpResponse(str(exc), status=400)
+        cut = len(rows) > cap
         response = HttpResponse(content_type="text/csv")
-        response["Content-Disposition"] = f'attachment; filename="{metric.key or "card"}-rows.csv"'
+        name = f"{metric.key or 'card'}-rows" + (f"-first-{cap}" if cut else "")
+        response["Content-Disposition"] = f'attachment; filename="{name}.csv"'
+        if cut:
+            rows = rows[:cap]
+            response["X-Rows-Truncated"] = str(cap)
         writer = SafeCsvWriter(response)
         writer.writerow(headers)
         writer.writerows(rows)
@@ -1514,7 +1565,15 @@ class CellRowsView(MetricRowsView):
         source = cell_source(cell) if cell is not None else None
         if source is None:
             raise Http404
+        if not may_read(source, request.user):
+            raise PermissionDenied  # a card on a board they may open: refused as Download data is
         return self.rows(request, source)
+
+
+def _card_refused(cell: dict[str, Any], ct: Any, user: Any) -> bool:
+    """Whether *user*, who may open the dashboard, may not read this card: its
+    type's gate (an info card is staff only) or its data's access tier."""
+    return (ct is not None and ct.visible_to is not None and not ct.visible_to(user)) or cell_unreadable(cell, user)
 
 
 def _exports_data(cell: dict[str, Any], ct: Any, user: Any) -> bool:
@@ -1544,7 +1603,7 @@ def card_downloads(
     has none or the viewer can't read it. A table's data is its rows, so it
     gets the first only, pointing at them."""
     out = {"export_url": "", "rows_export_url": ""}
-    if not cell.get("id") or cell_unreadable(cell, user) or not _exports_data(cell, ct, user):
+    if not cell.get("id") or _card_refused(cell, ct, user) or not _exports_data(cell, ct, user):
         return out
     has_rows = ct.drillable and bool(cell.get("metric") or cell.get("dataset")) and cell.get("metric") not in rates
     if ct.shows_rows:
@@ -1570,6 +1629,8 @@ class DashboardCardExportView(LoginRequiredMixin, View):
             raise Http404
         period = requested_period(request, dashboard.default_period)
         ct = get_component_type(str(cell.get("type", "")))
+        if _card_refused(cell, ct, request.user):
+            raise PermissionDenied  # before a table's redirect, which carries its drill-down design
         if ct is not None and ct.shows_rows:
             return redirect(_rows_csv_url(slug, cell, period))
         entry = board_values(dashboard, request, period, only=cell_id)[0]

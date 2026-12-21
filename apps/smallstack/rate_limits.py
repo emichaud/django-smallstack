@@ -178,6 +178,29 @@ def _bump(key: str, window: int) -> int:
     return int(rows.values_list("count", flat=True).first() or 1)
 
 
+#: Where a request keeps the decision for its own call (see :func:`add_headers`).
+REQUEST_ATTR = "_rate_limit_decision"
+
+
+def remember(request: Any, decision: Decision) -> None:
+    """Keep ``decision`` on ``request`` for :func:`add_headers`."""
+    if request is not None:
+        setattr(request, REQUEST_ATTR, decision)
+
+
+def add_headers(request: Any, response: Any) -> None:
+    """``X-RateLimit-Limit`` / ``-Remaining`` / ``-Reset`` on the answer to a
+    limited token's call, a success as well as the ``429``, so a client can pace
+    itself before it's refused. Called by ``RequestIDMiddleware`` for every
+    response; nothing for a call no limit applied to (a session, an exempt token)."""
+    decision = getattr(request, REQUEST_ATTR, None)
+    if decision is None or not decision.limit:
+        return
+    response.setdefault("X-RateLimit-Limit", str(decision.limit))
+    response.setdefault("X-RateLimit-Remaining", str(decision.remaining))
+    response.setdefault("X-RateLimit-Reset", str(decision.reset_at))
+
+
 def hit(token: Any, *, write: bool, now: float | None = None) -> Decision:
     """Count one call by ``token`` and say whether it may go ahead.
 

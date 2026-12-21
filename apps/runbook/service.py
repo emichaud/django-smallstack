@@ -191,6 +191,17 @@ def _md_file(body: str, doc: Document) -> ContentFile:
     return ContentFile(body.encode("utf-8"), name=f"{doc.key or doc.slug or 'document'}.md")
 
 
+def content_version(doc: Document) -> str:
+    """A short hash of ``doc``'s head as it stands: its version number and its
+    text. The content editor carries it, so a save over a write made while the
+    page was open (an agent's append or put, which may keep the version number)
+    is refused instead of replacing it (G3-1)."""
+    import hashlib
+
+    head = f"{doc.current_version_id or 0}:{doc.version}:{read_head(doc)}"
+    return hashlib.sha256(head.encode()).hexdigest()[:24]
+
+
 def read_head(doc: Document) -> str:
     """Return the current version's markdown body ('' if there is none)."""
     if not doc.current_version_id:

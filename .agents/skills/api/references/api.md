@@ -140,11 +140,16 @@ Lockout is configured in `config/settings/smallstack.py`:
 ### Rate limits per token
 
 Every API token has a budget a minute, counted separately for **reads**
-(`GET`/`HEAD`, read-only MCP tools) and **writes** (everything else, write MCP
-tools). Over it, the call is refused before anything runs: REST answers **`429`**
-with `"code": "rate_limited"`, `Retry-After` (seconds to the next minute) and
-`X-RateLimit-Limit` / `-Remaining` / `-Reset`; MCP refuses with the `rate_limited`
-code. **Browser sessions are never limited**, so the site's own pages and
+(`GET`/`HEAD`, read-only MCP tools, MCP `resources/read`) and **writes**
+(everything else, write MCP tools). Every answer to a limited token's call
+carries `X-RateLimit-Limit` / `-Remaining` / `-Reset` (the minute's end, Unix
+time), so a client can pace itself. Over it, the call is refused before anything
+runs: REST answers **`429`** with `"code": "rate_limited"` and `Retry-After`
+(seconds to the next minute). Over MCP the answer is one object,
+`{"code": "rate_limited", "message", "retry_after"}`, with `Retry-After` on the
+response: a tool call refuses with it as its result (HTTP 200, `isError`, as MCP
+tool errors are), and `resources/read`, which has no result to refuse in, with
+HTTP `429` and JSON-RPC error `-32029` carrying it as `data`. **Browser sessions are never limited**, so the site's own pages and
 dashboards aren't affected; only callers using an API token are.
 
 | Where the numbers come from (first wins) | How to change it |
@@ -719,18 +724,27 @@ Success: 200 with serialized object
 ```
 
 PATCH merges incoming data with the existing object's values. PUT requires all fields.
+A form-only field whose blank means "clear" (a post's `tag_names`) is kept by a PATCH or an MCP
+`update_*` that leaves it out: the form lists it in `kept_when_absent`; send it blank to clear it.
+A key the write didn't take (unknown, read-only, or a field the form locks, such as a
+code-defined schedule's `description`) is named in the answer's `"ignored": [...]`, so a
+200 is never read as "everything I sent was applied".
 
 ### Edits that don't overwrite each other (`ETag` / `If-Match`)
 
 Every single-row answer (detail `GET`, a create's `201`, an update's `200`)
-carries the row's version as its `ETag`: a hash of the row as stored, on every
-model, no field to add. Send it back in `If-Match` on `PUT` / `PATCH` / `DELETE`
+carries the row's version as its `ETag`: a hash of the row as stored (its columns and
+its own many-to-many fields, such as a group's permissions), on every model, no field to add. Send it back in `If-Match` on `PUT` / `PATCH` / `DELETE`
 and the write is made only while the row is still at that version; if someone
 (a person in the browser, an agent, a script) saved it since, nothing is saved
 and you get **`412`** with `"code": "conflict"` and the row's current `ETag`.
 Read it again, re-apply your change, send the new ETag. Without `If-Match` a
 write works as before (last write wins); `If-Match: *` only requires that the
-row still exists.
+row still exists; an `If-Match` that is blank or names no version (`""`), a quoted
+`"*"` and `W/*` never match (`412`): only a bare `*` is the wildcard.
+**Django admin (`/admin/`) is outside this guarantee:** its change forms carry no version, so a
+save there can undo an agent's edit made while it was open. Explorer's pages for the same models
+check it; point people there (or keep the admin to superusers who know it).
 
 ```
 GET api/manage/widgets/1/          → ETag: "5e00bc88…"

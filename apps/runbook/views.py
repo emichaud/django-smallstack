@@ -21,6 +21,8 @@ from django.views import View
 from django.views.generic import CreateView, DetailView, ListView, TemplateView, UpdateView
 from django.views.generic.edit import FormView
 
+from apps.smallstack.row_versions import RowVersionMixin
+
 from . import permissions, service, subscriptions
 from .forms import (
     DocumentCreateFromScratchForm,
@@ -153,7 +155,7 @@ class RunbookCreateView(LoginRequiredMixin, CreateView):
         return self.object.get_absolute_url()
 
 
-class RunbookUpdateView(LoginRequiredMixin, UpdateView):
+class RunbookUpdateView(LoginRequiredMixin, RowVersionMixin, UpdateView):
     model = Runbook
     form_class = RunbookForm
     template_name = "runbook/runbook_form.html"
@@ -379,7 +381,7 @@ class SectionCreateView(LoginRequiredMixin, CreateView):
         return self.object.get_absolute_url()
 
 
-class SectionUpdateView(LoginRequiredMixin, UpdateView):
+class SectionUpdateView(LoginRequiredMixin, RowVersionMixin, UpdateView):
     model = Section
     form_class = SectionForm
     template_name = "runbook/section_form.html"
@@ -670,7 +672,7 @@ class DocumentMakeTemplateView(LoginRequiredMixin, View):
         return redirect(doc.get_absolute_url())
 
 
-class DocumentUpdateView(LoginRequiredMixin, UpdateView):
+class DocumentUpdateView(LoginRequiredMixin, RowVersionMixin, UpdateView):
     model = Document
     form_class = DocumentForm
     template_name = "runbook/document_form.html"
@@ -914,6 +916,9 @@ class DocumentEditContentView(LoginRequiredMixin, View):
             raise Http404("Content editing is only available for Markdown documents.")
         return doc
 
+    #: The hidden input carrying the head's content version the page opened on.
+    VERSION_INPUT = "_content_version"
+
     def get(self, request: HttpRequest, pk: int) -> HttpResponse:
         doc = self._get_markdown_doc(pk)
         _require_edit(request.user, doc)
@@ -923,34 +928,45 @@ class DocumentEditContentView(LoginRequiredMixin, View):
             raise Http404("Document has no content.")
         raw = doc.file.read().decode("utf-8")
         doc.file.seek(0)
+        return self._render(request, doc, raw, service.content_version(doc))
+
+    def _render(self, request: HttpRequest, doc: Document, content: str, version: str, error: str = "") -> HttpResponse:
         return render(request, "runbook/document_edit_content.html", {
             "document": doc,
-            "content": raw,
+            "content": content,
+            "content_version": version,
+            "content_version_input": self.VERSION_INPUT,
+            "error": error,
         })
 
     def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        from django.db import transaction
+
+        from apps.smallstack import row_versions
+
         doc = self._get_markdown_doc(pk)
         _require_edit(request.user, doc)
         if not _editable(request.user, doc):
             return _lock_redirect(request, doc)
         content = request.POST.get("content", "")
+        opened = request.POST.get(self.VERSION_INPUT) or None
         actor = request.user if request.user.is_authenticated else None
 
-        # "Save as new version" cuts a version instead of overwriting in place —
-        # but only when the content actually changed (no empty version churn).
-        if request.POST.get("save_as_version"):
+        with transaction.atomic():
+            doc = Document.objects.select_for_update().get(pk=doc.pk)
+            if opened is not None and opened != service.content_version(doc):
+                # An agent (or another tab) wrote while the page was open: keep
+                # what was typed, say so, and leave their text in place (G3-1).
+                return self._render(request, doc, content, opened, error=row_versions.stale_html(request))
             if content == service.read_head(doc):
                 messages.info(request, "No changes detected — version not created.")
                 return redirect(doc.get_absolute_url())
+            # Every save is a new version: what it replaces stays in the history,
+            # and an agent holding the old version number is refused (G3-2).
             service.write_version(
                 doc, body=content, mode="new_version", description="Edited content", actor=actor, via="web"
             )
-            messages.success(request, f'Saved as version {doc.version} of "{doc.title}".')
-            return redirect(doc.get_absolute_url())
-
-        # Default: overwrite the current version in place.
-        service.write_version(doc, body=content, mode="overwrite", actor=actor, via="web")
-        messages.success(request, f'Content of "{doc.title}" saved.')
+        messages.success(request, f'Saved as version {doc.version} of "{doc.title}".')
         return redirect(doc.get_absolute_url())
 
 

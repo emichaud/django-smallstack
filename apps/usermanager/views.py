@@ -18,6 +18,7 @@ from django.utils.safestring import mark_safe
 from django.views.decorators.http import require_POST
 
 from apps.activity.models import RequestLog
+from apps.smallstack import row_versions
 from apps.smallstack.audit import CHANGE, log_action
 from apps.smallstack.crud import Action, CRUDView
 from apps.smallstack.mixins import StaffRequiredMixin
@@ -291,11 +292,13 @@ class UserCRUDView(CRUDView):
                         guard_error = "You can't deactivate the last active superuser."
                     if guard_error:
                         messages.error(request, guard_error)
-                        context = self.get_context_data(form=form)
-                        context["profile_form"] = profile_form
-                        return self.render_to_response(context)
+                        return self._rerender(form, profile_form)
 
                     with transaction.atomic():
+                        # The row as the page was opened (row_versions.py): a
+                        # save over an agent's edit made meanwhile is refused.
+                        if row_versions.refuse_if_stale(form, request, self.object):
+                            return self._rerender(form, profile_form)
                         # Save profile fields directly to avoid the
                         # User post_save signal overwriting our changes.
                         # (signals.save_user_profile calls profile.save()
@@ -312,12 +315,18 @@ class UserCRUDView(CRUDView):
                     messages.success(request, "User updated successfully.")
                     url_base = self.crud_config._get_url_base()
                     return HttpResponseRedirect(reverse(f"{url_base}-update", kwargs={"pk": self.object.pk}))
-                # Re-render with errors
+                return self._rerender(form, profile_form)
+
+            def _rerender(self, form, profile_form):
+                """The page again with the errors: the header names the
+                account as stored, the form holds what was typed (G2-3)."""
+                self.object = row_versions.stored_copy(self.object)
                 context = self.get_context_data(form=form)
                 context["profile_form"] = profile_form
                 return self.render_to_response(context)
 
             view_class.get_context_data = get_context_data
+            view_class._rerender = _rerender
             view_class.post = post
 
         elif base_class is _CRUDDeleteBase:

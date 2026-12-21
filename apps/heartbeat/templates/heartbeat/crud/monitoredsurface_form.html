@@ -32,7 +32,7 @@
             <p class="ep-intro">A <strong>site monitor</strong> watches one surface this project exposes — a REST
                 endpoint or an MCP tool. The list below is everything exposed right now; if a surface is later
                 removed, its monitor is flagged <em>not exposed</em> rather than failing.</p>
-            {% if form.non_field_errors %}<div class="ff-err" style="margin-bottom:16px;">{{ form.non_field_errors }}</div>{% endif %}
+            {% include "smallstack/includes/form_errors.html" %}
 
             {# ── Surface picker ── #}
             <div class="ff">

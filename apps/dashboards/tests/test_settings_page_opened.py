@@ -306,3 +306,76 @@ def test_a_board_showing_a_personal_metric_cant_be_shared_from_any_road(staff):
     out = rest.post("/mcp", json.dumps(body), "application/json").json()
     assert out["result"]["isError"] is True
     assert Dashboard.objects.get(pk=board.pk).owner == staff  # personal on every road
+
+
+def test_two_saves_validated_at_once_cant_both_win(staff, board):
+    """T3-2: two saves of the same field from one opened page, interleaved so that
+    both are validated (each sees the row as opened) before either writes. The
+    second write is refused under the row lock, never a silent last-write-wins."""
+    from apps.dashboards.forms import DashboardForm
+    from apps.smallstack.exceptions import Conflict
+
+    page = Client()
+    page.force_login(staff)
+    opened = _open(page, board)
+    forms = []
+    for who in ("A", "B"):
+        data = {k: v for k, v in opened.items() if k != "csrfmiddlewaretoken"}
+        data["description"] = f"Described by {who}"
+        form = DashboardForm(data, instance=Dashboard.objects.get(pk=board.pk), user=staff)
+        assert form.is_valid(), form.errors
+        forms.append(form)
+    forms[0].save()
+    with pytest.raises(Conflict):
+        forms[1].save()
+    assert Dashboard.objects.get(pk=board.pk).description == "Described by A"
+
+
+@pytest.mark.parametrize(
+    "layout", ["not json", json.dumps([{"id": "b", "type": "text", "x": 0, "y": 0, "w": 4, "h": 2}])]
+)
+def test_a_settings_post_with_a_bad_layout_says_why(staff, board, layout):
+    """Z1-2: a hand-built settings post carrying a layout the board refuses came
+    back as the form with no word of why (the layout errors were shown only on
+    create), and nothing was saved."""
+    page = Client()
+    page.force_login(staff)
+    opened = _open(page, board)
+    resp = _save(page, board, opened, layout=layout, description="Mine")
+    html = resp.content.decode()
+    assert resp.status_code == 200 and 'id="id_layout_error"' in html
+    assert "The layout sent with this save can't be saved as it is" in html
+    assert Dashboard.objects.get(pk=board.pk).description == ""
+
+
+@pytest.mark.parametrize("kind", ["goal list", "report"])
+def test_a_goal_list_or_report_conflict_names_it_and_shows_the_shared_reload_link(staff, kind):
+    """G4-5: the opened-merge pages said "this dashboard's name" on a goal list and
+    a report, with the link on its own line before the sentence. An agent renames
+    it over /mcp while the page is open; the page's rename is refused."""
+    from apps.dashboards.models import GoalList, Report
+    from apps.smallstack.tests.agent_client import Agent
+
+    staff.is_superuser = True
+    staff.save()
+    model, url_base, tool = (GoalList, "goals", "update_goal_list") if kind == "goal list" else (
+        Report,
+        "reports",
+        "update_report",
+    )
+    row = model.objects.create(name="G45", slug="g45", created_by=staff)
+    page = Client()
+    page.force_login(staff)
+    url = f"/smallstack/dashboards/{url_base}/{row.pk}/edit/"
+    parser = _Form()
+    html = page.get(url).content.decode()
+    parser.feed(html.replace('id="glf-form"', 'id="df-form"').replace('id="rf-form"', 'id="df-form"'))
+    fields = dict(parser.fields)
+    Agent(staff).tool(tool, {"id": row.pk, "name": "Agent named"})
+    resp = page.post(url, {**fields, "name": "Page named"})
+    html = resp.content.decode()
+    assert resp.status_code == 200 and f"Someone changed this {kind}&#x27;s name" in html, html[:200]
+    sentence = html.index(f"Someone changed this {kind}")
+    assert html.index('class="stale-version-reload"', sentence) > sentence  # the way on comes after the sentence
+    row.refresh_from_db()
+    assert row.name == "Agent named"

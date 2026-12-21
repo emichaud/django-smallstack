@@ -1,6 +1,6 @@
 {% extends "blog/studio/base.html" %}
 {% load static %}
-{% load theme_tags %}
+{% load theme_tags crud_tags %}
 {% block title %}{% if post %}{{ post.title }}{% else %}New post{% endif %}{% endblock %}
 {% block breadcrumbs %}{% breadcrumb "Home" "website:home" %}{% breadcrumb "My blogs" "myblogs:dashboard" %}{% breadcrumb blog.name "myblogs:blog_detail" blog.slug %}{% breadcrumb post.title|default:"New post" %}{% render_breadcrumbs %}{% endblock %}
 
@@ -13,6 +13,7 @@ implementation of "publish" (the service).
 {% endcomment %}
 <form method="post" enctype="multipart/form-data" class="studio-editor" id="studio-editor" novalidate>
   {% csrf_token %}
+  {% row_version_input post %}
   <input type="hidden" name="action" id="studio-action" value="save">
 
   <div class="studio-bar">
@@ -31,7 +32,7 @@ implementation of "publish" (the service).
     </div>
   </div>
 
-  {% for error in form.non_field_errors %}<p class="studio-error" role="alert">{{ error }}</p>{% endfor %}
+  {% include "smallstack/includes/form_errors.html" %}
 
   <div class="studio-grid">
     <div class="studio-sheet">

@@ -89,7 +89,7 @@ def _read_refusal() -> ToolError | None:
     """The read tools need ``accounts.view_user`` (``services.can_read_access``)."""
     if services.can_read_access(getattr(current_context(), "user", None)):
         return None
-    return _err("forbidden", services.READ_ACCESS_REFUSAL)
+    return _err("not_permitted", services.READ_ACCESS_REFUSAL)
 
 
 @_register(

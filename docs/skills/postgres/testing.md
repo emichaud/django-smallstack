@@ -5,13 +5,14 @@ Postgres-only regressions (varchar enforcement, FTS tokenization, query
 ordering — see [sqlite-vs-postgres.md](sqlite-vs-postgres.md)) you run the same
 suite against a real Postgres. This skill is how.
 
-> **TL;DR**
-> ```bash
-> docker run -d --name ss-pg-test -e POSTGRES_PASSWORD=postgres \
->   -e POSTGRES_USER=postgres -p 5433:5432 postgres:16
-> uv sync --all-extras                                   # psycopg must be present
-> TEST_DB=postgres TEST_DB_PORT=5433 uv run pytest       # NOT `make test`
-> ```
+**TL;DR**
+
+```bash
+docker run -d --name ss-pg-test -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_USER=postgres -p 5433:5432 postgres:16
+uv sync --all-extras                                   # psycopg must be present
+TEST_DB=postgres TEST_DB_PORT=5433 uv run pytest       # NOT `make test`
+```
 
 ## The `TEST_DB` switch
 

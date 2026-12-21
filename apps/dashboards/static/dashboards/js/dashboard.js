@@ -1078,8 +1078,42 @@
         menu.querySelector(".dash-header-menu").addEventListener("click", function (ev) {
             if (ev.target.closest("a, button")) menu.open = false;
         });
+        // Keep the open menu on screen. CSS anchors it at one edge of ⋯, but where ⋯
+        // sits depends on the row (a viewer's ends it, an editor's is followed by
+        // Edit layout, a narrow screen wraps it): shift by whatever runs over.
+        var panel = menu.querySelector(".dash-header-menu");
+        var keepOnScreen = function () {
+            panel.style.transform = "";
+            var gap = 8, r = panel.getBoundingClientRect();
+            var room = document.documentElement.clientWidth;
+            var dx = r.right > room - gap ? room - gap - r.right : 0;
+            if (r.left + dx < gap) dx = gap - r.left;
+            if (dx) panel.style.transform = "translateX(" + Math.round(dx) + "px)";
+        };
+        // The page keeps moving after a resize (the grid relays its cards for a few
+        // hundred ms, shifting the header): place the menu again on each frame the
+        // ⋯ moves, until it has kept still for 10 frames (at most 2 s).
+        var following = 0;
+        var followLayout = function () {
+            cancelAnimationFrame(following);
+            var last = null, still = 0, start = performance.now();
+            var step = function () {
+                if (!menu.open) return;
+                var x = Math.round(toggle.getBoundingClientRect().left);
+                if (x === last) still += 1; else { still = 0; last = x; keepOnScreen(); }
+                if (still < 10 && performance.now() - start < 2000) following = requestAnimationFrame(step);
+            };
+            following = requestAnimationFrame(step);
+        };
+        window.addEventListener("resize", function () {
+            if (!menu.open) return;
+            keepOnScreen();
+            followLayout();
+        });
         menu.addEventListener("toggle", function () {
             if (!menu.open) return;
+            keepOnScreen();
+            followLayout();
             var first = menu.querySelector(".dash-header-menu a, .dash-header-menu button");
             if (first) first.focus();
         });

@@ -153,3 +153,30 @@ def test_the_command_reports_and_exits_by_severity():
     out = StringIO()
     call_command("migration_doctor", stdout=out)
     assert "No findings in the unapplied migrations." in out.getvalue()
+
+
+# -- the reviewed marker (T3-7) -------------------------------------------------------------
+
+
+def test_reviewed_quiets_warnings_but_never_an_error():
+    from apps.smallstack.migration_checks import Finding, as_reviewed
+
+    warning = Finding(WARNING, "shop", "0002", "op", "Builds an index.")
+    error = Finding(ERROR, "shop", "0002", "op", "unique with a callable default.")
+    assert as_reviewed(warning).severity == INFO and "(marked reviewed)" in as_reviewed(warning).message
+    assert as_reviewed(error).severity == ERROR  # it fails whatever the table's size: --strict still fails
+    assert "fails on any table with rows" in as_reviewed(error).message
+
+
+def test_the_marker_is_a_comment_line_of_its_own():
+    from apps.smallstack.migration_checks import is_reviewed_source
+
+    assert is_reviewed_source("# migration_doctor: reviewed\nfrom django.db import migrations\n")
+    assert is_reviewed_source("class Migration:\n    # migration_doctor: reviewed\n    atomic = True\n")
+    # G1-9: not a line inside a docstring, nor a comment that says more
+    assert not is_reviewed_source('"""\n# migration_doctor: reviewed\n"""\nfrom django.db import migrations\n')
+    assert not is_reviewed_source("# migration_doctor: reviewed — not really\n")
+    assert not is_reviewed_source("x = 1  # migration_doctor: reviewed\n")  # G3-11: after code
+    assert not is_reviewed_source('HELP = "add # migration_doctor: reviewed to quiet it"\n')
+    assert not is_reviewed_source("# TODO: migration_doctor: reviewed once we know the table size\n")
+    assert not is_reviewed_source("from django.db import migrations\n")

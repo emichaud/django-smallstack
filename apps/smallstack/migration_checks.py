@@ -22,15 +22,18 @@ And ``error`` for what goes wrong outright: a unique field added with a callable
 default gives every existing row the *same* value, so the migration fails.
 
 Nothing here applies to a table the same deploy creates (it's empty and no old
-code knows it). A migration whose source contains ``migration_doctor: reviewed``
-has its findings reported as ``info``: someone checked them.
+code knows it). A migration with a ``# migration_doctor: reviewed`` comment line
+has its warnings reported as ``info``: someone checked them (a small table, a
+maintenance window). Its errors stay errors: those fail whatever the table's
+size or the hour.
 """
 
 from __future__ import annotations
 
 import inspect
+import re
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Iterable
 
 from django.db import connections
@@ -46,6 +49,9 @@ INFO = "info"
 SEVERITIES = (ERROR, WARNING, INFO)
 
 REVIEWED_MARKER = "migration_doctor: reviewed"
+#: The marker exactly, as a Python comment (read with tokenize, so a line in a
+#: docstring or a string doesn't count, nor a comment with more after it).
+_REVIEWED_COMMENT = re.compile(r"#\s*" + re.escape(REVIEWED_MARKER) + r"\s*")
 
 LOCK_HINT_INDEX = (
     "On a large table, build it with django.contrib.postgres.operations.AddIndexConcurrently "
@@ -78,14 +84,44 @@ def _describe(operation: Any) -> str:
         return type(operation).__name__
 
 
+def is_reviewed_source(source: str) -> bool:
+    """Whether a migration's source carries the ``# migration_doctor: reviewed``
+    comment: a real comment (not a line inside a docstring) saying only that."""
+    import io
+    import tokenize
+
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            if (
+                token.type == tokenize.COMMENT
+                and _REVIEWED_COMMENT.fullmatch(token.string)
+                and token.line.strip() == token.string.strip()  # a line of its own, not after code (G3-11)
+            ):
+                return True
+    except (tokenize.TokenError, SyntaxError):
+        return False
+    return False
+
+
 def _is_reviewed(migration: Migration) -> bool:
     module = sys.modules.get(type(migration).__module__)
     if module is None:
         return False
     try:
-        return REVIEWED_MARKER in inspect.getsource(module)
+        return is_reviewed_source(inspect.getsource(module))
     except (OSError, TypeError):
         return False
+
+
+def as_reviewed(finding: Finding) -> Finding:
+    """``finding`` from a migration marked reviewed: a warning becomes info
+    (someone judged the lock or the old release acceptable); an error stays an
+    error, because what it reports fails outright."""
+    if finding.severity == WARNING:
+        return replace(finding, severity=INFO, message=finding.message + " (marked reviewed)")
+    if finding.severity == ERROR:
+        return replace(finding, message=finding.message + " (marked reviewed, but this fails on any table with rows)")
+    return finding
 
 
 def _field_of(state: ProjectState, app_label: str, model_name: str, name: str) -> Field | None:
@@ -348,11 +384,6 @@ def check_migrations(
             continue
         reviewed = _is_reviewed(migration)
         for finding in inspector.findings:
-            severity = INFO if reviewed and finding.severity != INFO else finding.severity
-            message = finding.message + (" (marked reviewed)" if reviewed and finding.severity != INFO else "")
-            findings.append(
-                Finding(
-                    severity, finding.app_label, finding.migration, finding.operation, message, finding.hint, is_applied
-                )
-            )
+            finding = replace(finding, applied=is_applied)
+            findings.append(as_reviewed(finding) if reviewed else finding)
     return findings

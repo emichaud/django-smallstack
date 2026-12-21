@@ -162,11 +162,29 @@ def _is_safe_url(url: str) -> bool:
     return True if not match else match.group(1).lower() in _ALLOWED_URL_SCHEMES
 
 
+# Python-Markdown's inline placeholder (STX "klzzwxh:" n ETX), whole or cut.
+_INLINE_PLACEHOLDER = re.compile("\x02klzzwxh:[0-9]+\x03?|[\x02\x03]")
+
+
 class _SafeUrlTreeprocessor(Treeprocessor):
-    """Blank ``href``/``src`` values that use a disallowed URL scheme."""
+    """Blank ``href``/``src`` values that use a disallowed URL scheme.
+
+    Also blanks one that swallowed an inline placeholder: an image or link
+    whose destination runs on over the next lines (``![i](x" …`` with an
+    unclosed quote) takes in the placeholders of the links after it, which
+    Python-Markdown never restores inside an attribute, so ``klzzwxh:000``
+    showed in the page (main-review T3-9). Such a URL is text, not a
+    destination; any other attribute just loses the placeholder.
+    """
 
     def run(self, root):
         for el in root.iter():
+            for name, value in list(el.attrib.items()):
+                if "\x02" in value or "\x03" in value:
+                    blank = {"href": "#", "src": ""}.get(name)
+                    el.set(name, _INLINE_PLACEHOLDER.sub("", value) if blank is None else blank)
+                    if el.tail and el.tail.startswith("\x03"):
+                        el.tail = el.tail[1:]  # the cut placeholder's end
             if el.tag == "a" and "href" in el.attrib and not _is_safe_url(el.attrib["href"]):
                 el.set("href", "#")
             elif el.tag == "img" and "src" in el.attrib and not _is_safe_url(el.attrib["src"]):
@@ -210,6 +228,9 @@ class RenderedMarkdown(TypedDict):
 _LIST_START = re.compile(r"^ {0,3}(?:[-*+]|1[.)])[ \t]+\S")
 # Any item, at any indent (a nested one is judged against its parent's).
 _LIST_ITEM = re.compile(r"^ *(?:[-*+]|\d{1,9}[.)]) +\S")
+# A code fence opening inside a list item (``fenced_code`` takes only the ones
+# at column 0): its indent and its fence.
+_FENCE_OPEN = re.compile(r"^( *)(`{3,}|~{3,})")
 
 
 class _ListAfterParagraphPreprocessor(Preprocessor):
@@ -227,6 +248,15 @@ class _ListAfterParagraphPreprocessor(Preprocessor):
        An item line, or a line inside one, indented less than its level needs
        is re-indented to 4 spaces a level; anything already deep enough is
        left exactly as written.
+    3. **A bulleted list straight after a numbered one** (or the reverse), no
+       blank line between: two lists, as in CommonMark. ``sane_lists`` alone
+       made the second list text inside the first one's last item; the blank
+       line is inserted.
+    4. **A code fence inside an item**, indented to the item's text.
+       ``fenced_code`` only takes fences at column 0, so it was never code,
+       and re-indenting its lines turned a ``# comment`` in it into a
+       heading. The fence is handed to ``fenced_code`` here, dedented, and
+       its code placeholder put in the item.
 
     Runs after ``normalize_whitespace`` (tabs are spaces by then) and after
     ``fenced_code`` / ``html_block`` have set code and raw HTML aside (they're
@@ -237,17 +267,41 @@ class _ListAfterParagraphPreprocessor(Preprocessor):
     def run(self, lines: list[str]) -> list[str]:
         out: list[str] = []
         # The open items: (marker indent and text column, in the input's
-        # columns; where the item starts in ``out``).
-        stack: list[tuple[int, int, int]] = []
+        # columns; where the item starts in ``out``; numbered or not).
+        stack: list[tuple[int, int, int, bool]] = []
         prev_blank = True
         prev_para = False  # the last line was paragraph text, not an item's own line
-        for line in lines:
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            i += 1
             if not line.strip():
                 prev_blank = True
                 prev_para = False
                 out.append(line)
                 continue
             indent = len(line) - len(line.lstrip(" "))
+            fence = _FENCE_OPEN.match(line) if stack else None
+            if fence:
+                while stack and indent < stack[-1][1]:
+                    stack.pop()  # a fence left of an item's text ends it
+                code = None
+                if stack and indent < stack[-1][1] + 4:  # 4 past the text: an indented code block
+                    code = self._fence(lines, i - 1, indent, fence.group(2))
+                if code is not None:
+                    taken, code_lines = code
+                    i += taken - 1
+                    # In a loose item (a blank line in it, or right after the
+                    # fence) the code is a block of its own, not inside a <p>;
+                    # in a tight one it follows the item's text.
+                    loose = "" in out[stack[-1][2] :] or (i < len(lines) and not lines[i].strip())
+                    if loose and not prev_blank:
+                        out.append("")
+                    out.extend(" " * (4 * len(stack)) + c for c in code_lines)
+                    if loose:
+                        out.append("")
+                    prev_blank = loose
+                    continue
             item = _LIST_ITEM.match(line)
             if stack and not prev_blank and not item:
                 out.append(line)  # a continuation of the text above: as written
@@ -256,7 +310,7 @@ class _ListAfterParagraphPreprocessor(Preprocessor):
             in_list = bool(stack)
             # Close the items this line isn't inside: it starts left of their
             # text (a sibling starts at its marker, so the last one closes).
-            closed: list[tuple[int, int, int]] = []
+            closed: list[tuple[int, int, int, bool]] = []
             while stack and indent < stack[-1][1]:
                 closed.append(stack.pop())
             if item and stack and indent >= stack[-1][1] + 4:
@@ -264,16 +318,20 @@ class _ListAfterParagraphPreprocessor(Preprocessor):
             if item and not in_list and (indent > 3 or not (prev_blank or _LIST_START.match(line))):
                 item = None  # an indented code block, or prose that starts "2."
             if item:
+                numbered = item.group(0).lstrip(" ")[0].isdigit()
                 # Stepping back out of a nested list in a loose list (a blank
                 # line since its sibling began): Python-Markdown reads blank-
                 # separated blocks, and the nested list's block would take
                 # this item in too.
                 leaves_loose = len(closed) > 1 and "" in out[closed[-1][2] :]
-                if not prev_blank and (prev_para or not in_list or leaves_loose):
+                # The previous sibling is the other kind: a new list.
+                switches = bool(closed) and closed[-1][3] != numbered
+                if not prev_blank and (prev_para or not in_list or leaves_loose or switches):
                     # A list right after a paragraph (a heading, a table…), or
                     # a nested one after a paragraph inside an item.
                     out.append("")
-                stack.append((indent, item.end() - 1, len(out)))  # item.end() - 1: where its text starts
+                # item.end() - 1: where its text starts
+                stack.append((indent, item.end() - 1, len(out), numbered))
                 out.append(self._indent(line, indent, stack[:-1]))
             elif stack:
                 out.append(self._indent(line, indent, stack))
@@ -283,8 +341,27 @@ class _ListAfterParagraphPreprocessor(Preprocessor):
             prev_blank = False
         return out
 
+    def _fence(self, lines: list[str], start: int, indent: int, fence: str) -> tuple[int, list[str]] | None:
+        """The fence opening at ``lines[start]`` as ``fenced_code`` renders it:
+        (how many lines it takes, its placeholder lines). None when it isn't
+        closed or ``fenced_code`` isn't on (left as written then)."""
+        if "fenced_code_block" not in self.md.preprocessors:
+            return None
+        fenced_code = self.md.preprocessors["fenced_code_block"]
+        for end in range(start + 1, len(lines)):
+            if lines[end].strip() == fence:
+                break
+        else:
+            return None
+        # Each line loses up to the fence's own indent, as in CommonMark.
+        block = [ln[min(indent, len(ln) - len(ln.lstrip(" "))) :] for ln in lines[start : end + 1]]
+        rendered = [ln for ln in fenced_code.run(block) if ln.strip()]  # the placeholder
+        if len(rendered) != 1:  # not a fence fenced_code takes (an odd info string): as written
+            return None
+        return end - start + 1, rendered
+
     @staticmethod
-    def _indent(line: str, indent: int, stack: list[tuple[int, int, int]]) -> str:
+    def _indent(line: str, indent: int, stack: list[tuple[int, int, int, bool]]) -> str:
         """*line* at the 4-spaces-a-level indent its depth needs, keeping any
         indent past its parent's text (code inside an item stays code); as
         written when it's already deep enough."""

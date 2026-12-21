@@ -16,6 +16,8 @@ from django.urls import reverse_lazy
 from django.views import View
 from django.views.generic import DetailView, UpdateView
 
+from apps.smallstack.row_versions import RowVersionMixin
+
 from .forms import UserProfileForm
 from .models import UserProfile
 
@@ -34,7 +36,7 @@ class ProfileView(LoginRequiredMixin, DetailView):
         return get_object_or_404(UserProfile, user=self.request.user)
 
 
-class ProfileEditView(LoginRequiredMixin, UpdateView):
+class ProfileEditView(LoginRequiredMixin, RowVersionMixin, UpdateView):
     """View for editing the current user's profile."""
 
     model = UserProfile

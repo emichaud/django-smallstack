@@ -46,6 +46,19 @@ Key + flags reference:
 > but must return the same *kind* of queryset for everyone: the same model, `.values()` and
 > annotations. A heavy function (many annotated columns) is then built once per read, not dozens
 > of times per card.
+>
+> **That first call passes `request=None`**, whatever the reader sent, so a function that narrows
+> by `request.user` guards it; unguarded, every read raises `AttributeError` (rows, columns and
+> scalar alike):
+
+```python
+@dataset("my_requests", access="auth")
+def my_requests(request=None):
+    qs = RequestLog.objects.values("path", "status_code", "timestamp")
+    if request is None:  # the shape call: the same kind of queryset, no user to narrow by
+        return qs
+    return qs.filter(user=request.user)
+```
 
 > **`filterable` (declaration) vs `filters` (runtime) — two different things.** `@dataset(filterable=["status"])` says *which* columns may be filtered. `ds.rows(filters={"status": "open"})` passes the *active* filter values. The runtime `filters=` on `rows()/series()/scalar()` keeps its name.
 
@@ -364,7 +377,8 @@ absent; `apps.dashboards.trends.metric_trend` fills them in. A grain on a non-da
 ignored. It's the call_stats grammar, lifted verbatim, so extend it here rather than forking it.
 
 **Order.** `sort={"by": "category"|"value", "dir": "asc"|"desc"}` orders a grouped series
-(`"label"` is accepted for `"category"`: each group carries its category as `label`). The
+(`"label"` is accepted for `"category"`: each group carries its category as `label`; it is the
+category's order, by the stored value, so a choices column sorts by its keys, not its labels' text). The
 default, category ascending, is the dimension's order (chronological for a grain). `by: "value"`
 ranks by the aggregate, and the database applies it before `limit`, so value-descending with
 `limit=N` is a top N, not the first N alphabetically. Ties read in the dimension's order; a group
@@ -396,6 +410,13 @@ ds.series({"field": "queue", "buckets": [
 # auto — top-N value buckets by volume (+ Other), keyed v:<value>
 ds.series({"field": "queue", "auto": {"limit": 8, "label_field": "queue_name"}})
 ```
+
+A hand-authored list is checked first (`buckets.validate_buckets`): each bucket an object with a
+unique, non-blank `key`, a `label` (text; a number such as `200` is read as `"200"`), and one shape
+(`lo`/`hi`, `value`, `values` as a list, or `other: true`). The first problem raises `ValueError`
+naming it (`buckets[0]: needs a label`), a 400 over REST and `invalid_argument` over MCP. An empty
+list over REST (`?buckets=[]`) or MCP (`buckets: []`) is no buckets: the series groups by the raw
+values, as without it; a dimension dict passed to `series()` must still carry buckets or `auto`.
 
 Returns `[{key, label, value, lo, hi}]` — `value` is the bucket's **row count** (bucketed grouping is **count-only**; `measure`/`agg` don't apply, that's a future extension). Guarantees:
 

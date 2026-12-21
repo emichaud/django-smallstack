@@ -65,6 +65,10 @@ class ToolDef:
     # for these tools. Test settings turn on ``MCP_VALIDATE_OUTPUT_SCHEMAS``,
     # which checks every call the suite makes against the declared schema.
     output_schema: Optional[dict[str, Any]] = None
+    # ``(unknown_names) -> str``: advice the dispatcher adds when it refuses an
+    # argument the schema doesn't take ("" for none). A dataset tool says how
+    # its primary key filters, as its Python and REST refusals do.
+    unknown_argument_hint: Optional[Callable[[list[str]], str]] = None
 
 
 class ToolErrorDetail(TypedDict):
@@ -80,6 +84,33 @@ class ToolError(TypedDict):
     from ``MyResult`` alone (``apps.mcp.typed_output``)."""
 
     error: ToolErrorDetail
+
+
+#: Every ``code`` a refusal may carry (docs/skills/mcp/write-a-custom-tool.md).
+#: Closed: a test fails for a shipped tool that sends any other.
+REFUSAL_CODES = frozenset(
+    {
+        # general, for any tool
+        "invalid_argument",
+        "not_found",
+        "not_permitted",
+        "validation_error",
+        "conflict",
+        "unsupported",
+        "rate_limited",
+        # the approval tools' outcomes an agent acts on differently
+        "not_eligible",
+        "too_many_pending",
+        "disabled",
+        "unknown_kind",
+        "bad_target",
+        "bad_assignees",
+        "bad_permission",
+        "reason_required",
+        "directory_managed",
+        "unchanged",
+    }
+)
 
 
 def tool_error(code: str, message: str, *, fields: Any = None) -> ToolError:
@@ -168,6 +199,7 @@ def tool(
     visible_to: Callable[[Any], bool] | None = None,
     meta: dict[str, Any] | None = None,
     output_schema: dict[str, Any] | None = None,
+    unknown_argument_hint: Callable[[list[str]], str] | None = None,
 ) -> Callable[[Callable], Callable]:
     """Register a tool callback with the MCP server.
 
@@ -218,6 +250,7 @@ def tool(
             visible_to=visible_to,
             meta=meta,
             output_schema=schema,
+            unknown_argument_hint=unknown_argument_hint,
         )
         TOOL_HANDLERS[name] = fn
         logger.debug("MCP registered tool %r (write=%s, requires=%s)", name, write, requires_access)

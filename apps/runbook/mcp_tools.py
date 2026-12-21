@@ -136,7 +136,7 @@ def do_get(
 ) -> DocumentPayload | ToolError:
     try:
         return _result(service.get_document(runbook, key, id=id, uid=uid, with_body=True, viewer=viewer))
-    except service.DocumentNotFound as exc:
+    except service.DocumentServiceError as exc:  # an unknown runbook too (T3-4), not only the document
         return _err(exc)
 
 

@@ -38,7 +38,8 @@
     <div class="card-body">
         <form method="post" class="crud-form">
             {% csrf_token %}
-            {% if form.non_field_errors %}<div class="crud-error">{{ form.non_field_errors.0 }}</div>{% endif %}
+            {% if row_version %}<input type="hidden" name="{{ row_version_input }}" value="{{ row_version }}">{% endif %}
+            {% include "smallstack/includes/form_errors.html" %}
 
             <div class="crud-field{% if form.name.errors %} has-error{% endif %}">
                 <label class="crud-label" for="{{ form.name.id_for_label }}">Name <span class="required">*</span></label>

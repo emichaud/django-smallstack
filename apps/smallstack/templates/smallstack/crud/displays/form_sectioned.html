@@ -2,6 +2,8 @@
 <form method="POST" class="crud-form" {% if form.is_multipart %}enctype="multipart/form-data"{% endif %}>
     {% csrf_token %}
     {% if row_version %}<input type="hidden" name="{{ row_version_input }}" value="{{ row_version }}">{% endif %}
+    {% include "smallstack/includes/form_errors.html" %}
+    {% for field in form_hidden_fields %}{{ field }}{% for error in field.errors %}<p class="crud-error" role="alert">{{ field.label }}: {{ error }}</p>{% endfor %}{% endfor %}
 
     <div class="sf-grid sf-grid-{{ form_columns|default:'2' }}">
         {% for section in form_sections %}

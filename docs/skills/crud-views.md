@@ -254,6 +254,26 @@ def _get_template_names(cls, suffix):
     return super()._get_template_names(suffix)
 ```
 
+**An edit template (or a `FormDisplay`) of your own** carries the row version, or a
+save over an agent's edit made meanwhile undoes it without a word: put
+`{% if row_version %}<input type="hidden" name="{{ row_version_input }}" value="{{ row_version }}">{% endif %}`
+right after `{% csrf_token %}`, and `{% include "smallstack/includes/form_errors.html" %}` where the
+form's errors go (the shared "someone saved this since you opened it" message, `role="alert"`, with
+a visible reload link; `api.md` → *Edits that don't overwrite each other*).
+**An edit page that isn't a CRUDView's** does the same: a Django `UpdateView` takes
+`row_versions.RowVersionMixin`; any other view that saves a form over an existing row puts
+`{% row_version_input obj %}` (`crud_tags`) in the form and calls
+`row_versions.refuse_if_stale(form, request, obj)` inside the save's `transaction.atomic()`
+(`apps/blog/studio_views.py` is the example). A page that writes a shown value back with no bound
+form and answers with a redirect (a rename box) calls `row_versions.refuse_post_if_stale(request, obj)`
+instead: it queues the shared message for the next page. The tests in
+`apps/smallstack/tests/test_row_versions.py` walk the CRUD edit views, the routed `UpdateView`s,
+every view binding `request.POST` to a form with `instance=`, every form on any page that posts to a
+versioned view, and every POST form that shows a stored value in an editable field (the runbook
+content editor and the Access group page's rename box were edit pages with no bound form); each
+fails for one that leaves the version out, unless it is judged in the test with its reason. They
+cover your apps too.
+
 ## Overriding View Behavior
 
 First reach for a classmethod hook (`get_list_queryset`, `can_update`, `on_form_valid`,

@@ -302,14 +302,21 @@ def test_the_header_keeps_edit_layout_out_and_the_rest_in_its_menu(client, staff
     assert 'class="btn-outline btn-sm">Settings<' not in header and ">Cards<" not in header
 
 
-def test_a_viewer_gets_duplicate_not_a_menu_of_one(client, board):
+def test_a_viewer_gets_the_wall_screen_and_duplicate_in_the_menu(client, board):
+    """A viewer's menu holds what they can do: the TV link the help points at, and a copy.
+    It was a lone Duplicate button, with no Wall screen (main-review C1-6, T2-6)."""
+    from apps.smallstack.tests.html_support import element
+
     viewer = User.objects.create_user("cm-viewer", password="x")
     client.force_login(viewer)
-    html = client.get("/smallstack/dashboards/d/cm-ops/").content.decode()
+    html = client.get("/smallstack/dashboards/d/cm-ops/?period=last_7").content.decode()
     header = html.split('<div id="dash-page"', 1)[0]
-    assert "data-dash-more" not in header and 'id="dash-edit"' not in header
-    assert 'class="btn-outline btn-sm" hx-get="/smallstack/dashboards/duplicate/dashboard/' in header
-    assert ">Duplicate<" in header
+    assert "data-dash-more" in header and 'id="dash-edit"' not in header
+    menu = element(header, "div", "dash-header-menu")
+    assert 'href="?period=last_7&amp;kiosk=1"' in menu and ">Wall screen<" in menu
+    assert ">Duplicate…<" in menu
+    for entry in (">Settings<", ">Saved cards<", ">Archive…<", "Share…"):
+        assert entry not in menu, entry
 
 
 # -- the wall screen: Full screen on this device, ?kiosk=1 for a TV ----------------------

@@ -22,7 +22,8 @@ from typing import Any
 
 from asgiref.sync import async_to_sync
 from django.conf import settings
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
+from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
@@ -36,6 +37,7 @@ from .server import (
     reset_context,
     resource_providers,
     set_context,
+    tool_error,
 )
 
 logger = logging.getLogger(__name__)
@@ -43,6 +45,9 @@ logger = logging.getLogger(__name__)
 # -32xxx error codes per JSON-RPC 2.0
 _RPC_PARSE_ERROR = -32700
 _RPC_INVALID_REQUEST = -32600
+#: Server-defined (-32000..-32099): the token is over its rate limit (a
+#: resources/read; a tools/call refuses as a tool result, code rate_limited).
+_RPC_RATE_LIMITED = -32029
 _RPC_METHOD_NOT_FOUND = -32601
 _RPC_INTERNAL_ERROR = -32603
 
@@ -66,6 +71,83 @@ def _rpc_error(rpc_id: Any, code: int, message: str, status: int = 200) -> JsonR
 def _rpc_result(rpc_id: Any, result: Any, status: int = 200) -> JsonResponse:
     body = {"jsonrpc": "2.0", "id": rpc_id, "result": result}
     return JsonResponse(body, status=status)
+
+
+def _is_type(value: Any, kind: str) -> bool:
+    """Whether *value* (decoded JSON) is a JSON Schema *kind*. An integer or a
+    number may also come as a numeric string ("42"), which the tools convert
+    and models often send; a string of anything else is refused."""
+    if kind == "string":
+        return isinstance(value, str)
+    if kind == "boolean":
+        return isinstance(value, bool)
+    if kind == "integer":
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int) or (isinstance(value, float) and value.is_integer()):
+            return True
+        return isinstance(value, str) and value.strip().lstrip("+-").isdigit()
+    if kind == "number":
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, (int, float)):
+            return True
+        try:
+            float(value)
+        except (TypeError, ValueError):
+            return False
+        return isinstance(value, str)
+    if kind == "array":
+        return isinstance(value, list)
+    if kind == "object":
+        return isinstance(value, dict)
+    if kind == "null":
+        return value is None
+    return True  # a type this check doesn't know: the tool's to judge
+
+
+def argument_type_problems(schema: dict[str, Any], args: dict[str, Any]) -> list[str]:
+    """Each argument whose value isn't of its declared ``type`` in *schema*
+    (``inputSchema``), as ``"name: expected integer, got string"``.
+
+    A tool handed a number where it reads a string (``query.strip()``) raised,
+    and the caller got a JSON-RPC -32603 naming the exception (G1-3); the
+    dispatcher refuses these with ``invalid_argument`` before the tool runs.
+    A ``null`` is let through as "not given", as the tools read it.
+    """
+    problems = []
+    properties = schema.get("properties") or {}
+    for name, value in args.items():
+        declared = (properties.get(name) or {}).get("type") if isinstance(properties.get(name), dict) else None
+        if declared is None or value is None:
+            continue
+        kinds = declared if isinstance(declared, list) else [declared]
+        if not any(_is_type(value, kind) for kind in kinds):
+            got = {bool: "boolean", int: "integer", float: "number", str: "string", list: "array", dict: "object"}
+            problems.append(f"{name}: expected {' or '.join(kinds)}, got {got.get(type(value), type(value).__name__)}")
+    return problems
+
+
+def _rate_limited(rpc_id: Any, decision: Any, *, tool: bool) -> JsonResponse:
+    """The one over-the-limit answer (G1-8): ``Retry-After`` on the response and
+    ``{"code": "rate_limited", "message", "retry_after"}`` in the body, for a
+    tool call and a resource read alike.
+
+    Only the envelope differs, as MCP has it: a tool call's refusal is its
+    result (HTTP 200, ``isError``), which a client hands to the model; a
+    resource read has no result to refuse in, so it is HTTP 429 and JSON-RPC
+    error -32029 with the same object as its ``data``.
+    """
+    refusal = {"code": "rate_limited", "message": decision.message, "retry_after": decision.retry_after}
+    if tool:
+        text = json.dumps({"error": refusal})
+        response = _rpc_result(rpc_id, {"content": [{"type": "text", "text": text}], "isError": True})
+    else:
+        body = {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": _RPC_RATE_LIMITED, "message": decision.message}}
+        body["error"]["data"] = refusal
+        response = JsonResponse(body, status=429)
+    response["Retry-After"] = str(decision.retry_after)
+    return response
 
 
 def _wwwauth_header(request: HttpRequest) -> str:
@@ -250,6 +332,14 @@ class McpHttpView(View):
         ctx_token = set_context(ToolContext(user=user, token=token, request=request))
         try:
             if method == "resources/read":
+                # Counted as a read against the token's rate limit, like a read tool.
+                from apps.smallstack import rate_limits
+
+                decision = rate_limits.hit(token, write=False)
+                rate_limits.remember(request, decision)
+                if not decision.allowed:
+                    logger.warning("MCP RESOURCE rate_limited token=%s", getattr(token, "pk", None))
+                    return _rate_limited(rpc_id, decision, tool=False)
                 uri = str(params.get("uri") or "")
                 for provider in resource_providers():
                     try:
@@ -326,37 +416,44 @@ class McpHttpView(View):
                 if handler is None:
                     return _rpc_error(rpc_id, _RPC_INTERNAL_ERROR, f"Tool {name} has no handler")
 
+                def _refuse(code: str, message: str) -> JsonResponse:
+                    refusal = {"error": {"code": code, "message": message}}
+                    return _rpc_result(
+                        rpc_id, {"content": [{"type": "text", "text": json.dumps(refusal)}], "isError": True}
+                    )
+
+                if not isinstance(tool_args, dict):
+                    return _refuse("invalid_argument", "arguments must be an object of named arguments")
+
                 # The schema says additionalProperties: false, so hold callers to it.
                 # Dropping a misspelt argument and reporting success is the worst
                 # answer a model can get: it believes the edit landed.
                 schema = tdef.input_schema or {}
-                if isinstance(tool_args, dict) and schema.get("additionalProperties") is False:
+                if schema.get("additionalProperties") is False:
                     accepted = schema.get("properties") or {}
                     unknown = sorted(k for k in tool_args if k not in accepted)
                     if unknown:
-                        refusal = {
-                            "error": {
-                                "code": "invalid_argument",
-                                "message": f"unknown argument(s) {unknown}; this tool accepts {sorted(accepted)}",
-                            }
-                        }
-                        return _rpc_result(
-                            rpc_id,
-                            {"content": [{"type": "text", "text": json.dumps(refusal)}], "isError": True},
-                        )
+                        message = f"unknown argument(s) {unknown}; this tool accepts {sorted(accepted)}"
+                        try:
+                            hint = tdef.unknown_argument_hint(unknown) if tdef.unknown_argument_hint else ""
+                        except Exception:  # noqa: BLE001 — advice is optional; the refusal stands
+                            hint = ""
+                        if hint:
+                            message = f"{message}. {hint}"
+                        return _refuse("invalid_argument", message)
+                wrong = argument_type_problems(schema, tool_args)
+                if wrong:
+                    return _refuse("invalid_argument", "; ".join(wrong))
 
                 # The token's rate limit (apps/smallstack/rate_limits.py): refused
                 # before the tool runs, in the one refusal shape.
                 from apps.smallstack import rate_limits
 
                 decision = rate_limits.hit(token, write=bool(tdef.write))
+                rate_limits.remember(request, decision)
                 if not decision.allowed:
                     logger.warning("MCP TOOL rate_limited tool=%s token=%s", name, getattr(token, "pk", None))
-                    refusal = {"error": {"code": "rate_limited", "message": decision.message}}
-                    return _rpc_result(
-                        rpc_id,
-                        {"content": [{"type": "text", "text": json.dumps(refusal)}], "isError": True},
-                    )
+                    return _rate_limited(rpc_id, decision, tool=True)
 
                 tool_started = time.perf_counter()
                 try:
@@ -379,6 +476,20 @@ class McpHttpView(View):
                         result_value = async_to_sync(handler)(tool_args)
                     else:
                         result_value = handler(tool_args)
+                except (Http404, ObjectDoesNotExist, PermissionDenied) as exc:
+                    # A lookup or a permission check the tool didn't turn into a
+                    # refusal itself: the one refusal shape an agent branches on,
+                    # not a -32603 naming the exception class (T3-4).
+                    logger.warning("MCP TOOL unhandled refusal tool=%s exc=%s", name, exc.__class__.__name__)
+                    if isinstance(exc, PermissionDenied):
+                        result_value = tool_error("not_permitted", str(exc) or "You can't do that.")
+                    else:
+                        result_value = tool_error("not_found", str(exc) or "Not found.")
+                except ValidationError as exc:
+                    # A value of the right type the database can't take (a post
+                    # id that isn't a UUID): the caller's to fix (G1-3).
+                    logger.warning("MCP TOOL unhandled validation tool=%s", name)
+                    result_value = tool_error("invalid_argument", "; ".join(exc.messages))
                 except Exception as exc:
                     logger.exception("MCP TOOL exception tool=%s", name)
                     return _rpc_error(

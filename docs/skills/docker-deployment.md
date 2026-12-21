@@ -104,6 +104,7 @@ Set in `.env` file (create from `.env.example` if available):
 | `DJANGO_SUPERUSER_PASSWORD` | (optional) | Superuser password |
 | `DJANGO_SUPERUSER_EMAIL` | (optional) | Superuser email |
 | `WORKER_INLINE` | `true` | Run db_worker inside web container. Set `false` when using a separate worker service |
+| `WEB_CONCURRENCY` | `1` | Gunicorn worker processes (`gunicorn.conf`). Each is a whole copy of the app in memory (~75 MB at start), each with 4 threads; raise it only when the server has the cores and memory and pages are CPU-heavy (`kamal-deployment.md` → *Workers*). In the image, an empty value runs 1 worker and one that isn't a whole number (`abc`, `2.5`, `-3`) runs 1 with a warning (the entrypoint checks it: gunicorn itself reads it before `gunicorn.conf` and would stop); more than 4 per CPU core the container may use (its `--cpus` quota, rounded up) is cut to that, with a warning. Running `gunicorn` yourself outside the image, gunicorn refuses a value that isn't a whole number |
 
 ## Volumes
 

@@ -215,3 +215,17 @@ def test_a_person_is_told_once_however_often_they_are_added(board, alice, bob):
     set_sharing(board, actor=alice, remove=["bob"])
     set_sharing(board, actor=alice, add=["bob"])
     assert Notification.objects.filter(recipient=bob, kind="dashboards.shared").count() == 1
+
+
+def test_rest_names_sharing_as_ignored_on_a_write(client, board, alice):
+    """``sharing`` is read-only over REST: a PATCH carrying it is answered with it under
+    ``ignored`` and changes nothing; ``dashboard_share`` (or the Share dialog) shares
+    (main-review C1-8, T2-11)."""
+    client.force_login(alice)
+    resp = client.patch(
+        f"/smallstack/api/dashboards/boards/{board.pk}/",
+        data={"sharing": {"everyone": True}, "shared_with_everyone": True},
+        content_type="application/json",
+    )
+    assert resp.status_code == 200 and {"sharing", "shared_with_everyone"} <= set(resp.json()["ignored"])
+    assert client.get(f"/smallstack/api/dashboards/boards/{board.pk}/").json()["sharing"]["everyone"] is False

@@ -204,8 +204,11 @@ uv run python manage.py migration_doctor --postgres --strict   # CI: exit 1 on w
 Locks are warnings on Postgres (`--postgres`, or a Postgres `DATABASES`) and
 info elsewhere; release-still-serving findings are warnings everywhere; nothing
 is reported for a table the same deploy creates. After reviewing a migration,
-put `# migration_doctor: reviewed` in it and its findings drop to info (a small
-table, a maintenance window). `--all <app>` reviews an app's whole history.
+put a `# migration_doctor: reviewed` comment in it (exactly that, as a comment; not inside a docstring) and its warnings drop to
+info (a small table, a maintenance window). Errors stay errors: a unique column
+with a callable default fails on any table with rows, whatever the size or the
+hour, so `--strict` (and a plain run) still fails until the migration is fixed.
+`--all <app>` reviews an app's whole history.
 
 ## Checklist
 

@@ -8,6 +8,90 @@ listed, no downstream migration is required.
 
 ---
 
+## Unreleased — dataset filter keys are checked, markdown lists render as written, MCP refusals and argument types, gunicorn workers
+
+The CHANGELOG's *[Unreleased] → Upgrading* says the same in brief, one entry here for each of its
+lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations, settings or
+`INSTALLED_APPS` changes.
+
+**A dataset's Python API refuses a filter key it doesn't take.**
+- *Who is affected:* code calling `rows()` / `series()` / `scalar()` / `count()` / `queryset()` with
+  a dict it didn't build key by key: a whole `request.GET`, a form's `cleaned_data`, a dict carrying
+  paging or display options.
+- A non-blank key that isn't a filter, or a lookup its column doesn't take (`notes__isnull`), raises
+  `ValueError` naming it and listing the filters. Through v0.39.0 it was ignored, so the call returned
+  every row. A blank value (`""`, `None`) is still treated as absent.
+- *Migration:* keep only the keys the dataset filters on. `ds.filter_column_types()` names them; a
+  key is a filter's name or `<name>__<lookup>`:
+
+  ```python
+  names = ds.filter_column_types()
+  filters = {k: v for k, v in request.GET.items() if k.partition("__")[0] in names}
+  rows = ds.rows(request=request, filters=filters)
+  ```
+
+  A lookup on a real column that the column doesn't take still raises; catch `ValueError` where the
+  keys come from a person. A primary-key lookup (`{"id": 5}`) is refused unless the dataset's
+  `filterable=` names `"id"`. REST and MCP callers were already refused, and REST drops a browser's
+  key that names no column (`utm_source`).
+
+**Markdown lists render as written.**
+- *Who is affected:* content rendered by `render_markdown` (runbook pages, blog posts and their
+  preview, CRUD markdown previews, markdown cards) and your own help pages.
+- A list straight after a paragraph is a list; a bulleted list followed by a numbered one, with or
+  without a blank line, is two lists; a list nested 2 or 3 spaces nests; a numbered list keeps its
+  starting number; a code fence indented inside a list item is a code block in that item.
+- *Migration:* content that relied on the old rendering, a `- ` line meant to stay inside a paragraph,
+  now shows a list: escape the marker (`\- `) or join it to the line above. Blog posts keep the HTML
+  stored when they were saved; to re-render them all, run
+  `uv run python manage.py blog_rerender --all` (`--dry-run` first says how many).
+
+**MCP: the access read tools refuse with `not_permitted`.**
+- *Who is affected:* an MCP client, agent prompt or test that reads the refusal of
+  `access_explain_user`, `access_check_permission` or `access_findings` for a caller without
+  `accounts.view_user`, and matches its code.
+- Those three refused with `forbidden`, a code no other tool sends; they now send `not_permitted`,
+  the code every tool uses for "you may not". The message and the `isError` flag are unchanged.
+- *Migration:* match `not_permitted` where you matched `forbidden` (`out["error"]["code"]`). The
+  vocabulary is `apps.mcp.server.REFUSAL_CODES`, listed in `docs/skills/mcp/write-a-custom-tool.md`.
+
+**MCP refuses a wrong-typed argument before the tool runs.**
+- *Who is affected:* MCP clients and agents that send a value of another type than the tool's
+  `inputSchema` declares, and tools of your own whose schema leaves out a type they take.
+- A value whose type the property doesn't declare (a number for a `string`, `"x"` or `"true"` for an
+  `integer` or `boolean`), or `arguments` that isn't an object, is refused `invalid_argument`, naming
+  the argument. These used to reach the tool, and either worked by luck or answered JSON-RPC `-32603`.
+  A numeric string for an `integer` / `number` and `null` for any argument still pass.
+- *Migration:* send the declared type. In a tool of your own, declare every type the handler takes
+  (`"type": ["integer", "string"]` for an id that may be a slug). `apps/mcp/tests/test_argument_types.py`
+  runs over every registered tool, yours included.
+
+**`WEB_CONCURRENCY` over 4 per CPU core runs 4 per core.**
+- *Who is affected:* deploys that set more Gunicorn workers than 4 per core, and images that replace
+  the shipped entrypoint (`docker-entrypoint.sh`).
+- `gunicorn.conf` cuts the value to 4 per core (and one under 1 to 1), with a warning in the log.
+  The cores are the ones the container may use: its CPU quota (`--cpus`, a Kubernetes CPU limit),
+  rounded up, or the CPUs it may run on (`--cpuset-cpus`), not the host's. The
+  entrypoint now unsets a value that isn't a whole number, or is empty, before it starts gunicorn
+  (`scripts/gunicorn-env.sh`), because gunicorn reads the variable with `int()` before
+  `gunicorn.conf` and stopped on it.
+- *Migration:* to run more workers than that on purpose, set `GUNICORN_CMD_ARGS="--workers N"` (it
+  overrides the file). An entrypoint of your own sources `scripts/gunicorn-env.sh` before `exec`ing
+  gunicorn, or keeps a whole number in the variable.
+
+**The runbook's Edit content page saves every change as a new version.**
+- *Who is affected:* people who used the page's *New version* switch left off to edit a version in
+  place, and tests or scripts that post to `/smallstack/runbook/documents/<pk>/edit-content/` and
+  expect the version number to stay the same.
+- The switch is gone: every save that changes the text cuts a new version, so what it replaces stays
+  in the history, and an agent holding the old number (`expected_version`) is refused. The page also
+  carries the head's content version (`_content_version`): a save over a write made while it was
+  open, an agent's append included, is refused with the typed text kept.
+- *Migration:* expect the version to go up by one after a page save. An in-place change stays
+  available to code and agents (`service.write_version(mode="overwrite")`, `on_exists="overwrite"`).
+
+---
+
 ## v0.39.0 — stale approvals, row versions, API rate limits, migration_doctor, gunicorn workers
 
 The CHANGELOG's *Upgrading from 0.38.2* says the same in brief.

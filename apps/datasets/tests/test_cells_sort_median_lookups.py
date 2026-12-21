@@ -275,6 +275,40 @@ def test_mcp_cells_and_sort(seeded):
     assert [r["label"] for r in ranked["series"]] == ["GET"]
 
 
+def test_mcp_sort_lists_label_and_an_id_argument_gets_the_primary_key_advice(seeded, client):
+    """The sort enum names label/-label, which the tool takes; an id argument is told what
+    Python and REST say about the primary key, not only "unknown argument" (main-review
+    C1-12, T4-4)."""
+    import json
+
+    from apps.datasets.mcp_tools import _input_schema
+    from apps.datasets.registry import get_def
+    from apps.smallstack.models import APIToken
+
+    assert {"label", "-label"} <= set(_input_schema(get_def(KEY))["properties"]["sort"]["enum"])
+    staff = User.objects.create_user("t-sort-staff", password="x", is_staff=True)
+    _obj, raw = APIToken.create_token(user=staff, name="t-sort", access_level="staff")
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": f"query_dataset_{KEY}", "arguments": {"id": "5", "scalar": True}},
+    }
+    auth = {"authorization": f"Bearer {raw}"}
+    out = client.post("/mcp", json.dumps(body), content_type="application/json", headers=auth)
+    result = out.json()["result"]
+    message = json.loads(result["content"][0]["text"])["error"]["message"]
+    assert result["isError"] and "unknown argument(s) ['id']" in message
+    assert "the primary key filters only when the dataset's filterable= names it" in message
+
+
+def test_sort_by_label_is_the_categorys_order_not_the_labels_text(seeded):
+    """``label`` is a name for ``category``: a choices column sorts by its stored value,
+    as datasets.md says (main-review C1-12, T4-5)."""
+    by_label = seeded.series("method", sort={"by": "label"})
+    assert by_label == seeded.series("method", sort={"by": "category"})
+
+
 # -- the browser ---------------------------------------------------------------------------------
 
 

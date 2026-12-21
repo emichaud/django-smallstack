@@ -380,11 +380,13 @@ def test_mcp_calendar_events_validates_window_and_limit(staff, seeded):
 
 def test_saved_view_schema_is_an_array_of_keys_everywhere(client, staff):
     """An agent builds a saved view from text: a name plus a list of calendar
-    keys. Every schema that describes the field must say "array"."""
+    keys. Every schema that describes the field must say "array". The MCP one
+    also says "string": the tool reads one key or a comma-separated string,
+    and MCP's argument-type check holds callers to the schema (G3-6)."""
     from apps.mcp.server import TOOL_HANDLERS, TOOL_REGISTRY, ToolContext, reset_context, set_context
 
     prop = TOOL_REGISTRY["create_calendar_view"].input_schema["properties"]["datasets"]
-    assert prop["type"] == "array" and prop["items"]["type"] == "string"
+    assert prop["type"] == ["array", "string"] and prop["items"]["type"] == "string"
     assert MW in prop["items"]["enum"]
     # REST OPTIONS and the OpenAPI document agree.
     fields = client.options("/smallstack/api/calendar/views/").json()["fields"]

@@ -31,3 +31,24 @@ def element(html: str, tag: str, cls: str) -> str:
     if m is None:
         raise ValueError(f'no <{tag}> with class "{cls}"')
     return html[m.start() : html.index(f"</{tag}>", m.start())]
+
+
+def render_page(base: str = "smallstack/base.html", user=None, path: str = "/") -> str:
+    """A page extending *base*, rendered with the site's context processors,
+    for a user (anonymous when None).
+
+    For a test of the framework's own chrome (the footer, the cookie banner,
+    the top bar, the public header): reading it off ``/`` holds only while
+    ``/`` is the stock home page, and a project's ``/`` may be its own view or
+    a redirect (main-review T1-2). Needs the database (the context processors
+    read it)."""
+    from django.contrib.auth.models import AnonymousUser
+    from django.contrib.sessions.middleware import SessionMiddleware
+    from django.template import engines
+    from django.test import RequestFactory
+
+    request = RequestFactory().get(path, SERVER_NAME="localhost")
+    SessionMiddleware(lambda r: None).process_request(request)
+    request.user = user if user is not None else AnonymousUser()
+    template = engines["django"].from_string(f'{{% extends "{base}" %}}{{% block content %}}x{{% endblock %}}')
+    return template.render({}, request)

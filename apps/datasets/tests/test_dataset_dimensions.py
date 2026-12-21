@@ -74,3 +74,18 @@ def test_a_dimensions_entry_that_names_no_number_column_is_w004(isolated):
     assert [w.id for w in warnings] == ["datasets.W004", "datasets.W004"]
     assert "'username'" in warnings[0].msg and "string column" in warnings[0].msg
     assert "'no_such'" in warnings[1].msg and "no such column" in warnings[1].msg
+
+
+@pytest.mark.parametrize("arg", ["dimensions", "free_text", "filterable", "columns"])
+def test_a_column_list_given_as_one_string_is_refused_at_import(isolated, arg):
+    """``dimensions="pod"`` was split into letters: one W004 a character, and pod stayed a
+    measure. A list-of-columns argument given a bare string is refused, naming the list
+    form (main-review C1-10, T1-1)."""
+    kwargs = {"columns": ["pod"], arg: "pod"}
+    with pytest.raises(ValueError, match=rf"{arg}=\['pod'\]"):
+
+        @dataset("t_dims_str", **kwargs)
+        def _ds():
+            return _podded()
+
+    assert "t_dims_str" not in registry._dataset_registry

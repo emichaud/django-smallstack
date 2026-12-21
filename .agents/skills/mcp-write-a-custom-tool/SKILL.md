@@ -55,6 +55,16 @@ The user wants a tool that doesn't fit "list/get/create/update/delete one model"
 - `name`: snake_case, verb-noun (`list_`, `summary_`, `find_`, `recent_`, `count_`, `send_`).
 - `description`: one sentence, written for the LLM. Tell it *when* to call this tool over alternatives.
 - `input_schema`: JSON Schema object. Always set `additionalProperties: False` so the LLM doesn't make up params.
+  The server then refuses an argument the schema doesn't name (`invalid_argument`, listing what the tool takes);
+  `@tool(..., unknown_argument_hint=fn)` adds advice to that refusal, `fn(unknown_names) -> str` (`""` for none):
+  a dataset tool says how its primary key filters.
+  Each argument is also checked against its property's `type` before the tool runs: a number for a `string`, a
+  word for an `integer`, or `arguments` that isn't an object is refused `invalid_argument` naming the argument.
+  An `integer` or `number` may come as a numeric string (`"42"`), and `null` passes as "not given", so convert
+  and default as before; `enum`, `maxLength` and the like are still the tool's to check. A handler that
+  also reads a string form (a JSON object as text, keys separated by commas) declares it:
+  `"type": ["object", "string", "null"]`. A generated tool does this for a list field whose form field
+  reads one string (`CalendarKeysField`).
 - Return JSON-serializable Python (dict, list, str, int, bool, None, datetime — the dispatcher stringifies datetime via `json.dumps(default=str)`).
 
 ## Write tools
@@ -113,10 +123,24 @@ def invoice_total(args: dict[str, Any]) -> InvoiceTotal | ToolError:
 **Refuse with `tool_error(code, message)`**: every tool, generated and
 hand-written, answers a refusal as `{"error": {"code", "message", "fields"?}}`,
 so an agent branches on `code` instead of parsing prose. The codes are a closed
-vocabulary; add one only deliberately: `invalid_argument` · `not_found` ·
+vocabulary (`apps.mcp.server.REFUSAL_CODES`); add one only deliberately, there
+and here. The general ones, for any tool: `invalid_argument` · `not_found` ·
 `not_permitted` · `validation_error` (with `fields`) · `conflict` · `unsupported` ·
 `rate_limited` (sent by the server, not by tools: the token's API rate limit,
-before the tool runs; the message says how long to wait).
+before the tool runs; `retry_after` is the seconds to wait, also in the
+`Retry-After` header).
+The approval tools (`request_approval`, `decide_approval`,
+`access_request_membership`) name a few outcomes an agent acts on differently:
+`not_eligible` (you can't decide this one; ask someone who can) ·
+`too_many_pending` (wait for your open requests) · `disabled` (approvals are off
+on this site) · `unknown_kind` · `bad_target` · `bad_assignees` ·
+`bad_permission` (an argument names nothing usable) · `reason_required` ·
+`directory_managed` (the group follows a directory: change it there) ·
+`unchanged` (already as asked; nothing to approve).
+A lookup that raises `Http404` / `DoesNotExist` out of a tool is answered
+`not_found`, `PermissionDenied` `not_permitted`, and Django's `ValidationError`
+(a value the database can't take, such as an id that isn't a UUID)
+`invalid_argument`, by the dispatcher.
 Use the same message text a person would read; `fields` carries per-field detail.
 
 Clients **validate** `structuredContent` against `outputSchema` and throw on a

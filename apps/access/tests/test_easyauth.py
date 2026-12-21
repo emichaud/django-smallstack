@@ -22,6 +22,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
 from django.test import RequestFactory
+from django.urls import reverse
 
 from apps.access import directory, registry
 from apps.access.models import DirectoryIdentity
@@ -264,7 +265,8 @@ def test_the_themed_403_answers_a_refusal(client, settings, ops_group, trusted):
     }
     assert client.get("/smallstack/", **headers).status_code == 403
     signed_in = {**headers, "HTTP_X_MS_CLIENT_PRINCIPAL": encode(SAM)}
-    assert client.get("/", **signed_in).status_code == 200
+    # A page every signed-in account may open; a project's "/" may redirect.
+    assert client.get(reverse("profile"), **signed_in).status_code == 200
 
 
 # --- sign_in_or_refuse --------------------------------------------------------------

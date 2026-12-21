@@ -432,19 +432,22 @@ uv run python manage.py brand_logos --check    # exit 1 if any is out of date
 
 #### `screenshot_auth`
 
-Generate a Playwright auth-state JSON for `shot-scraper`. Logs in as the first staff user, writes the session cookie to stdout. Pipe to a file, pass to `shot-scraper --auth`.
+Generate a Playwright auth-state JSON for `shot-scraper`. Signs in as the dev superuser (`DEV_SUPERUSER_USERNAME`, default `admin`, created if missing), or with `--user` as another existing account, and writes the session cookie to stdout. Pipe to a file, pass to `shot-scraper --auth`.
 
 ```bash
 uv run python manage.py screenshot_auth > /tmp/auth.json
+uv run python manage.py screenshot_auth --user shots > /tmp/shots-auth.json
 uv run python manage.py screenshot_auth --domain prod.example.com > /tmp/prod-auth.json
 
 shot-scraper http://localhost:8005/smallstack/ \
-  --auth /tmp/auth.json -o /tmp/dash.png --width 1440
+  --auth /tmp/auth.json -o /tmp/dash.png --width 1440 \
+  --javascript "new Promise(r => { const t = setInterval(() => { if (!document.querySelector('.dash-cell-loading')) { clearInterval(t); r(); } }, 100); setTimeout(r, 15000); })"   # the cards load after the page
 ```
 
 | Flag | What it does |
 |---|---|
 | `--domain DOMAIN` | Cookie domain (default: `localhost`) — set when capturing prod |
+| `--user USERNAME` | Sign in as this existing account instead of the dev superuser (never created): a role's view, or an account whose theme or palette is set for the shot |
 
 See [`screenshot-workflow.md`](screenshot-workflow.md) for visual-verification recipes.
 
@@ -564,7 +567,8 @@ shot-scraper http://localhost:8005/ -o /tmp/home-light.png \
 # Authenticated (using screenshot_auth)
 uv run python manage.py screenshot_auth > /tmp/auth.json
 shot-scraper http://localhost:8005/smallstack/ \
-  --auth /tmp/auth.json -o /tmp/dash.png
+  --auth /tmp/auth.json -o /tmp/dash.png \
+  --javascript "new Promise(r => { const t = setInterval(() => { if (!document.querySelector('.dash-cell-loading')) { clearInterval(t); r(); } }, 100); setTimeout(r, 15000); })"   # a dashboard's cards load after the page
 
 # Wait for animations
 shot-scraper http://localhost:8005/ -o /tmp/home.png --wait 1500

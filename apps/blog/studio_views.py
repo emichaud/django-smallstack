@@ -16,11 +16,14 @@ from typing import Any
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.db.models import Count, Q
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
+
+from apps.smallstack import row_versions
 
 from . import permissions, service
 from .models import Blog, Post
@@ -147,22 +150,29 @@ def blog_settings(request: HttpRequest, blog_slug: str) -> HttpResponse:
     )
 
     if request.method == "POST":
+        # Each form carries the row version it was opened at: a save over an
+        # agent's update_blog made meanwhile is refused, not silently undone (G1-1).
         if which == "basics" and basics.is_valid():
-            data = basics.cleaned_data
-            wanted = (data.get("slug") or "").strip() or data["name"]
-            blog.name = data["name"]
-            blog.tagline = data.get("tagline") or ""
-            blog.description = data.get("description") or ""
-            blog.slug = service.unique_blog_slug(wanted, exclude_pk=blog.pk)
-            blog.save(update_fields=["name", "tagline", "description", "slug", "updated_at"])
-            if data["visibility"] != previous_visibility:
-                service.set_visibility(blog, visibility=data["visibility"], actor=request.user)
-            messages.success(request, "Saved.")
-            return redirect("myblogs:blog_settings", blog_slug=blog.slug)
+            with transaction.atomic():
+                if not row_versions.refuse_if_stale(basics, request, blog):
+                    data = basics.cleaned_data
+                    wanted = (data.get("slug") or "").strip() or data["name"]
+                    blog.name = data["name"]
+                    blog.tagline = data.get("tagline") or ""
+                    blog.description = data.get("description") or ""
+                    blog.slug = service.unique_blog_slug(wanted, exclude_pk=blog.pk)
+                    blog.save(update_fields=["name", "tagline", "description", "slug", "updated_at"])
+                    if data["visibility"] != previous_visibility:
+                        service.set_visibility(blog, visibility=data["visibility"], actor=request.user)
+                    messages.success(request, "Saved.")
+                    return redirect("myblogs:blog_settings", blog_slug=blog.slug)
         if which == "newsletter" and newsletter.is_valid():
-            newsletter.save()
-            messages.success(request, "Newsletter settings saved.")
-            return redirect("myblogs:blog_settings", blog_slug=blog.slug)
+            with transaction.atomic():
+                if not row_versions.refuse_if_stale(newsletter, request, blog):
+                    newsletter.save()
+                    messages.success(request, "Newsletter settings saved.")
+                    return redirect("myblogs:blog_settings", blog_slug=blog.slug)
+        blog = row_versions.stored_copy(blog)  # the header names the blog as stored (G2-3)
 
     return render(
         request,
@@ -202,6 +212,10 @@ def _transition(request: HttpRequest, post: Post, action: str) -> str:
         service.schedule_post(post, when=when, actor=request.user)
         return f"Scheduled for {timezone.localtime(when):%-d %b, %H:%M}."
     return "Saved."
+
+
+class _Refused(Exception):
+    """The editor's save was refused (the form says why)."""
 
 
 def _editor(request: HttpRequest, blog: Blog, post: Post | None) -> HttpResponse:
@@ -255,15 +269,24 @@ def _editor(request: HttpRequest, blog: Blog, post: Post | None) -> HttpResponse
                     fields["cover_image"] = None
                 elif cover:
                     fields["cover_image"] = cover
-                service.update_post(post, actor=request.user, tags=tags, **fields)
+                # The editor carries the post's row version: a save over an
+                # agent's update_blog_post made while it was open is refused (G1-1).
+                with transaction.atomic():
+                    if row_versions.refuse_if_stale(form, request, post):
+                        raise _Refused
+                    service.update_post(post, actor=request.user, tags=tags, **fields)
             toast = _transition(request, post, action) if action != "save" else (
                 "Draft saved." if request.POST.get("was_new") else "Saved."
             )
+        except _Refused:
+            pass
         except service.BlogServiceError as exc:
             form.add_error(None, str(exc))
         else:
             messages.success(request, toast)
             return redirect("myblogs:post_edit", blog_slug=blog.slug, pk=post.pk)
+        if post is not None:
+            post = row_versions.stored_copy(post)  # the header names the post as stored (G2-3)
 
     return render(
         request,

@@ -3942,3 +3942,20 @@ a.stat-list-row:hover .stat-list-name { color: var(--primary); }
 }
 a.stat-list-row:hover .stat-list-chevron { color: var(--primary); transform: translateX(3px); }
 .stat-list-empty { padding: 36px 20px; text-align: center; color: var(--body-quiet-color); margin: 0; }
+
+/* A form's own errors (smallstack/includes/form_errors.html), on any page:
+   a CRUD form, a studio editor, a settings page. */
+.crud-form-errors { margin: 0 0 1rem; }
+.crud-form-errors .crud-error { color: var(--error-fg); font-size: 0.85rem; margin: 0.25rem 0 0; }
+
+/* The "someone saved this since you opened it" message (smallstack/includes/
+   stale_version_message.html): its way on reads as a link wherever the error
+   sits, whatever colour that page gives its errors. !important beats theme.css's
+   id-weighted "no underline on links" rule. */
+.stale-version a.stale-version-reload {
+    color: var(--link-color);
+    font-weight: 600;
+    text-decoration: underline !important;
+    text-underline-offset: 2px;
+}
+

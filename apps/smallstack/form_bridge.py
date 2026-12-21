@@ -71,7 +71,10 @@ def merge_form_payload(
     """Build form data for a scripted create/update from a native payload.
 
     - ``instance`` (partial update): unspecified fields keep their current
-      values, seeded via ``model_to_dict`` limited to ``instance_fields``.
+      values, seeded via ``model_to_dict`` limited to ``instance_fields``; a
+      form-only field the form lists in ``kept_when_absent`` (a post's
+      ``tag_names``, whose blank means "no tags") from what the form shows for
+      the row, so leaving it out doesn't clear it.
     - ``fill_defaults`` (create): fields the form knows about that are absent
       from ``incoming`` fall back to the **model field default** when one
       exists — so ``BooleanField(default=True)`` stays True and a CharField
@@ -93,6 +96,17 @@ def merge_form_payload(
     if instance is not None:
         for key, value in model_to_dict(instance, fields=instance_fields).items():
             data[key] = _native(value, base_fields.get(key))
+        # A form-only field whose blank means "clear" (a post's ``tag_names``)
+        # keeps, when a partial update leaves it out, what the form shows for
+        # the row: it used to arrive blank and clear every tag (G5-1). A form
+        # names those in ``kept_when_absent``.
+        kept = [n for n in getattr(form_class, "kept_when_absent", ()) if n not in data and n not in incoming]
+        if kept:
+            shown = build_form(form_class, instance=instance)
+            for name in kept:
+                initial = shown.get_initial_for_field(shown.fields[name], name)
+                if initial is not None:
+                    data[name] = _native(initial, base_fields.get(name))
 
     if fill_defaults:
         model = form_class._meta.model

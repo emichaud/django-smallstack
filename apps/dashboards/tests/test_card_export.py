@@ -121,6 +121,20 @@ def test_the_rows_download_is_the_rows_csv(client, staff, board):
     assert len(rows) == 1 + 5
 
 
+def test_a_rows_download_cut_at_the_limit_says_so(client, staff, board, monkeypatch):
+    """The rows CSV holds at most EXPORT_LIMIT rows; one cut there says so in its file
+    name and an ``X-Rows-Truncated`` header, and one that isn't doesn't (main-review C1-7, T2-7)."""
+    from apps.dashboards import metrics
+
+    url = "/smallstack/dashboards/d/ce-ops/cards/num/rows/?format=csv&period=last_7"
+    whole = client.get(url)
+    assert "X-Rows-Truncated" not in whole and 'filename="ce_requests-rows.csv"' in whole["Content-Disposition"]
+    monkeypatch.setattr(metrics, "EXPORT_LIMIT", 3)
+    cut = client.get(url)
+    assert len(_csv(cut)) == 1 + 3
+    assert cut["X-Rows-Truncated"] == "3" and 'filename="ce_requests-rows-first-3.csv"' in cut["Content-Disposition"]
+
+
 def test_someone_who_cant_open_the_dashboard_gets_nothing(client, board):
     stranger = User.objects.create_user("ce-stranger", password="x")
     owner = User.objects.create_user("ce-owner", password="x")

@@ -120,7 +120,8 @@ What it offers depends on the card and on you:
 - **Refresh this card** reloads just that one.
 - **Download data (CSV)** saves what the card shows, at the dashboard's period: a number with
   its period, a split's groups and total, a chart's bars or days, a goal list's goals, a
-  calendar's events. A table's download is every row, not just the page on screen. An app's
+  calendar's events. A table's download is every row (up to 10,000; a file cut
+  there ends its name with *first-10000*), not just the page on screen. An app's
   info card offers it when the app supplies its rows (a leaderboard does; a status light doesn't).
 - **Download rows (CSV)** saves the rows behind the card's numbers, in the card's drill-down
   columns: the same file the rows window's export gives. A rate has no rows of its own, so it

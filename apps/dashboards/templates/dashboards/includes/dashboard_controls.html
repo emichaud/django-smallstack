@@ -4,9 +4,9 @@ apart from the cards, so the cards can be drawn anywhere ({% dashboard %}) witho
 them. One row: how fresh the cards are (Refresh is the ↻ beside the time, Full
 screen the ⛶ after it), then
 Edit layout, the action people come back for, and a ⋯ menu beside it holding the
-rest, which come up less often: Settings, Saved cards, Share, Duplicate, Archive
-(admin_home.html adds its links with `system_links`); a viewer, who can only
-copy it, gets a Duplicate button instead of a menu of one. The ⋯ is the same mark a
+rest, which come up less often: Settings, Saved cards, Share, Wall screen, Duplicate,
+Archive (admin_home.html adds its links with `system_links`); a viewer's menu holds
+the two that are theirs too, Wall screen and Duplicate. The ⋯ is the same mark a
 card's own menu uses: actions for this thing. The menu is a disclosure
 (<details>), so it opens without JavaScript; dashboard.js closes it on Escape,
 on a click outside and when an entry is chosen. Everything steps aside while the
@@ -20,10 +20,6 @@ stat modal; it swaps the audience badge out of band.
 </span>
 {% if can_edit %}{% include "dashboards/partials/default_badge.html" with kind="dashboard" obj=dashboard badge_only=True %}{% if dashboard.is_archived %}<span class="dash-archived dash-view-only" title="Out of lists and pickers; still drawn wherever it's used">Archived</span>{% endif %}{% endif %}
 <span class="dash-view-only dash-actions">
-    {% if not can_edit and not system_links %}
-    {% comment %}A viewer can only copy it: one button, not a menu of one.{% endcomment %}
-    {% if dashboard.pk %}<a href="{% url 'dashboards_duplicate' 'dashboard' dashboard.pk %}" class="btn-outline btn-sm" hx-get="{% url 'dashboards_duplicate' 'dashboard' dashboard.pk %}" hx-target="#stat-modal-body" hx-swap="innerHTML" data-stat-modal="Duplicate {{ dashboard.name }}?" aria-haspopup="dialog" title="Make a copy of this dashboard: see what the copy will be, then open its form">Duplicate</a>{% endif %}
-    {% else %}
     <details class="dash-more-menu" data-dash-more>
         <summary class="btn-outline btn-sm dash-more-toggle" aria-label="More actions for this dashboard" title="More actions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></summary>
         <div class="dash-menu dash-header-menu">
@@ -56,6 +52,5 @@ stat modal; it swaps the audience badge out of band.
             {% endif %}
         </div>
     </details>
-    {% endif %}
     {% if can_edit %}<button type="button" class="btn-primary btn-sm" id="dash-edit">Edit layout</button>{% endif %}
 </span>
