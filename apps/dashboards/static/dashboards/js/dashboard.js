@@ -1078,8 +1078,22 @@
         menu.querySelector(".dash-header-menu").addEventListener("click", function (ev) {
             if (ev.target.closest("a, button")) menu.open = false;
         });
+        // Keep the open menu on screen. CSS anchors it at one edge of ⋯, but where ⋯
+        // sits depends on the row (a viewer's ends it, an editor's is followed by
+        // Edit layout, a narrow screen wraps it): shift by whatever runs over.
+        var panel = menu.querySelector(".dash-header-menu");
+        var keepOnScreen = function () {
+            panel.style.transform = "";
+            var gap = 8, r = panel.getBoundingClientRect();
+            var room = document.documentElement.clientWidth;
+            var dx = r.right > room - gap ? room - gap - r.right : 0;
+            if (r.left + dx < gap) dx = gap - r.left;
+            if (dx) panel.style.transform = "translateX(" + Math.round(dx) + "px)";
+        };
+        window.addEventListener("resize", function () { if (menu.open) keepOnScreen(); });
         menu.addEventListener("toggle", function () {
             if (!menu.open) return;
+            keepOnScreen();
             var first = menu.querySelector(".dash-header-menu a, .dash-header-menu button");
             if (first) first.focus();
         });
