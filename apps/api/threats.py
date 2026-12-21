@@ -96,7 +96,9 @@ def rest_paths() -> Q:
     """Requests to the REST API (any ``/api/`` path), minus the API admin pages."""
     q = Q(path__contains="/api/") | Q(path="/api")
     for page in ADMIN_PAGES:
-        q &= ~Q(path__startswith=page)
+        # The page and what's under it, not every path that starts with its name:
+        # a CRUDView at /smallstack/api/activity-logs/ is API traffic (T3-12).
+        q &= ~(Q(path=page) | Q(path__startswith=page + "/"))
     return q & ~Q(path="/smallstack/api/")
 
 

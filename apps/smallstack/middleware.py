@@ -93,6 +93,11 @@ class RequestIDMiddleware:
             reset_request_id(token)
 
         response[self.HEADER] = request_id
+        # An API token's rate-limit budget, when its call was counted: on every
+        # answer, not only the 429 (rate_limits.add_headers).
+        from .rate_limits import add_headers
+
+        add_headers(request, response)
         return response
 
 

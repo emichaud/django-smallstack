@@ -123,6 +123,16 @@ def test_rest_answers_429_with_retry_after_once_over(client, token):
     assert resp["X-RateLimit-Limit"] == "3" and resp["X-RateLimit-Remaining"] == "0"
 
 
+def test_every_answer_to_a_limited_token_carries_its_budget(client, token):
+    """T3-11: the headers on a success too, so a client can pace itself before
+    it's refused; none on a session's call."""
+    resp = _get(client, token.raw)
+    assert resp.status_code == 200
+    assert resp["X-RateLimit-Limit"] == "3" and resp["X-RateLimit-Remaining"] == "2"
+    assert int(resp["X-RateLimit-Reset"]) > 0
+    assert _get(client, token.raw)["X-RateLimit-Remaining"] == "1"
+
+
 def test_a_browser_session_is_never_limited(client, member):
     client.force_login(member)
     assert all(client.get(ME).status_code == 200 for _ in range(6))
@@ -166,6 +176,26 @@ def test_mcp_refuses_with_rate_limited_before_the_tool_runs(token):
         assert refusal["error"]["code"] == "rate_limited" and len(calls) == 3
     finally:
         clear_registry_for_tests()
+
+
+def test_mcp_resources_read_counts_as_a_read(token):
+    """T3-11: resources/read was never counted, so a token over its limit kept reading."""
+
+    def read():
+        return Client().post(
+            "/mcp",
+            data=json.dumps(
+                {"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": "help://nope"}}
+            ),
+            content_type="application/json",
+            HTTP_HOST="localhost",
+            HTTP_AUTHORIZATION=f"Bearer {token.raw}",
+        )
+
+    answers = [read() for _ in range(4)]
+    assert [a.status_code for a in answers] == [200, 200, 200, 429]
+    assert answers[0]["X-RateLimit-Remaining"] == "2"
+    assert "Rate limit reached" in answers[-1].json()["error"]["message"] and answers[-1]["Retry-After"]
 
 
 # -- changing them --------------------------------------------------------------------

@@ -165,3 +165,15 @@ def test_the_api_admin_pages_are_not_api_traffic():
     RequestLog.objects.create(path="/smallstack/api/blog/posts/", method="GET", status_code=200, response_time_ms=1)
     paths = list(RequestLog.objects.filter(rest_paths()).values_list("path", flat=True))
     assert paths == ["/smallstack/api/blog/posts/"]
+
+
+def test_a_crud_endpoint_named_like_an_admin_page_is_still_api_traffic():
+    """T3-12: the admin pages were matched by prefix with no slash, so a
+    downstream CRUDView at /smallstack/api/activity-logs/ was invisible."""
+    from apps.activity.models import RequestLog
+    from apps.api.threats import rest_paths
+
+    for path in ("/smallstack/api/activity-logs/1/", "/smallstack/api/healthchecks/", "/smallstack/api/health"):
+        RequestLog.objects.create(path=path, method="GET", status_code=200, response_time_ms=1)
+    paths = sorted(RequestLog.objects.filter(rest_paths()).values_list("path", flat=True))
+    assert paths == ["/smallstack/api/activity-logs/1/", "/smallstack/api/healthchecks/"]
