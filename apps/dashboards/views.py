@@ -1287,7 +1287,11 @@ class MetricDetailView(LoginRequiredMixin, TemplateView):
             "editing_value": format(editing.value.normalize(), "f") if editing else "",
             "entry_date": editing.date if editing else site_today(),
             # A refused correction comes back with what was typed (G5-3).
-            "typed": {k: request.GET[f"typed_{k}"] for k in ("date", "value", "note") if f"typed_{k}" in request.GET},
+            "typed": {
+                k: request.GET[f"typed_{k}"]
+                for k in ("date", "value", "note", "version")
+                if f"typed_{k}" in request.GET
+            },
             "entry_max_date": site_today(),
         }
 
@@ -1329,6 +1333,9 @@ class MetricEntrySaveView(LoginRequiredMixin, View):
                                 "typed_date": request.POST.get("date", ""),
                                 "typed_value": request.POST.get("value", ""),
                                 "typed_note": request.POST.get("note", ""),
+                                # The version first read, not the one now stored: a
+                                # second press of Save is refused again (G6-1).
+                                "typed_version": opened,
                             }
                         )
                         return redirect(f"{metric.get_absolute_url()}?{typed}#me-value")

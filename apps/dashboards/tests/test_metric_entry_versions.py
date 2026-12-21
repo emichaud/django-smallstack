@@ -90,3 +90,24 @@ def test_a_refused_correction_keeps_what_was_typed(client):
     shown = {n: v for n, v in next(f for f in parser.forms if any(n == "value" for n, _ in f["fields"]))["fields"]}
     assert (shown["value"], shown["note"], shown["date"]) == ("11.5", "my typed note", DAY.isoformat())
     assert MetricEntry.objects.get(metric=metric, date=DAY).value == Decimal(42)
+
+
+def test_a_second_save_after_a_refusal_is_refused_too(client):
+    """G6-1: the refused page came back with the typed value but the row's
+    current version, so pressing Save again overwrote the agent's value. It
+    keeps the version first read, as every other edit page does."""
+    admin = get_user_model().objects.create_superuser("g61-admin", "g61@example.com", "pw-123456")
+    client.force_login(admin)
+    metric = Metric.objects.create(name="Users", key="g6_users", source=SOURCE_MANUAL, created_by=admin)
+    record_entry(metric, DAY, Decimal(10), "seed", by=admin)
+    action, data = _correction_form(client, metric, DAY)
+    Agent(admin).tool("metric_record_value", {"key": "g6_users", "date": DAY.isoformat(), "value": 42})
+    data["note"] = "note fix"
+    first = client.post(action, data, follow=True).content.decode()
+    assert "Someone saved this since you opened it" in first
+    parser = _FormFields()
+    parser.feed(first)
+    again = {n: v for n, v in next(f for f in parser.forms if any(n == "value" for n, _ in f["fields"]))["fields"]}
+    second = client.post(action, again, follow=True).content.decode()  # the second click
+    assert "Someone saved this since you opened it" in second
+    assert MetricEntry.objects.get(metric=metric, date=DAY).value == Decimal(42)
