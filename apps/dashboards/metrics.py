@@ -761,10 +761,11 @@ def drill_csv(
     spec: Optional[dict[str, Any]] = None,
     order: str = "",
     labels: bool = True,
+    limit: Optional[int] = None,
 ) -> tuple[list[str], list[list[Any]]]:
     """The drill-down's export: ``(headers, rows)`` with the same columns,
     formats and order as the modal (*order* = a clicked header), up to
-    :data:`EXPORT_LIMIT` rows."""
+    *limit* rows (:data:`EXPORT_LIMIT` by default)."""
     ds = resolve_dataset(metric)
     if ds is None:
         raise ValueError(RATE_NO_ROWS if metric.is_rate else f"dataset {metric.dataset!r} is not available")
@@ -772,7 +773,7 @@ def drill_csv(
     columns = _drill_columns(ds, spec)
     rows = ds.rows(
         filter_tree=tree,
-        limit=EXPORT_LIMIT,
+        limit=limit or EXPORT_LIMIT,
         request=request,
         ordering=order or (spec or {}).get("sort") or ("-date" if metric.is_manual else ""),
         expand=sorted(ds.fk_column_names()),

@@ -1461,13 +1461,24 @@ class MetricRowsView(LoginRequiredMixin, View):
         order: str = "",
     ) -> HttpResponse:
         """The drill-down as CSV — the modal's columns, formats and sort, up to
-        ``metrics.EXPORT_LIMIT`` rows."""
+        ``metrics.EXPORT_LIMIT`` rows. A file cut there says so: ``-first-<n>``
+        in its name and an ``X-Rows-Truncated: <n>`` header."""
+        from . import metrics
+
+        cap = metrics.EXPORT_LIMIT
         try:
-            headers, rows = drill_csv(metric, request, period=period, extra_tree=narrow, spec=spec, order=order)
+            headers, rows = drill_csv(
+                metric, request, period=period, extra_tree=narrow, spec=spec, order=order, limit=cap + 1
+            )
         except (FilterTreeError, ValueError) as exc:
             return HttpResponse(str(exc), status=400)
+        cut = len(rows) > cap
         response = HttpResponse(content_type="text/csv")
-        response["Content-Disposition"] = f'attachment; filename="{metric.key or "card"}-rows.csv"'
+        name = f"{metric.key or 'card'}-rows" + (f"-first-{cap}" if cut else "")
+        response["Content-Disposition"] = f'attachment; filename="{name}.csv"'
+        if cut:
+            rows = rows[:cap]
+            response["X-Rows-Truncated"] = str(cap)
         writer = SafeCsvWriter(response)
         writer.writerow(headers)
         writer.writerows(rows)

@@ -477,7 +477,7 @@ Ranked and Table) can design that modal:
   an optional `label` and a `format`: number, compact, decimal, percent, currency,
   duration, date, datetime or yesno.
 - **Rows:** `sort` is a column, with `-` for descending; `limit` is 1–500 rows shown.
-- **Export:** the CSV uses the same columns and formats, up to 10,000 rows.
+- **Export:** the CSV uses the same columns and formats, up to 10,000 rows (`metrics.EXPORT_LIMIT`). A file cut there says so: its name ends `-first-10000` and the response carries `X-Rows-Truncated: 10000`.
 - **Without a design**, the modal shows the dataset's first six columns, as stored.
 - **In the modal:**
   - Headers are sort links (`?order=col` / `-col`, validated, overriding the design's
