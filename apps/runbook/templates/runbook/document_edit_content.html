@@ -27,14 +27,8 @@
         </nav>
     </div>
     <div class="page-header-actions" style="display: flex; align-items: center; gap: 0.5rem;">
-        <label class="rb-switch" title="On: save your changes as a new version. Off: overwrite this version in place.">
-            <input type="checkbox" name="save_as_version" value="1" form="editor-form">
-            <span class="rb-switch-track"><span class="rb-switch-thumb"></span></span>
-            <span class="rb-switch-label">New version</span>
-        </label>
-        <span style="width: 1px; height: 1.4rem; background: var(--card-border); margin: 0 0.35rem;"></span>
         <button type="button" id="preview-toggle" data-ss-action="togglePreview" class="btn-secondary">Preview</button>
-        <button type="submit" form="editor-form" class="btn-primary">Save</button>
+        <button type="submit" form="editor-form" class="btn-primary" title="Saves a new version: the one it replaces stays in the history">Save</button>
         <a href="{% url 'runbook:document_detail' document.pk %}" class="btn-outline">Cancel</a>
     </div>
 </div>
@@ -43,6 +37,9 @@
 {% block content %}
 <form id="editor-form" method="post" action="{% url 'runbook:document_edit_content' document.pk %}">
     {% csrf_token %}
+    {% comment %}The head as this page opened it: a save over a write made since (an agent's append or put) is refused, and what was typed stays here (G3-1). Every save is a new version, so what it replaces stays in the history.{% endcomment %}
+    <input type="hidden" name="{{ content_version_input }}" value="{{ content_version }}">
+    {% if error %}<div class="crud-form-errors" role="alert"><p class="crud-error">{{ error }}</p></div>{% endif %}
     <div id="editor-panel">
         <div class="runbook-editor-toolbar" style="display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem;">
             <button type="button" id="insert-image-btn" class="btn-secondary">Insert image</button>

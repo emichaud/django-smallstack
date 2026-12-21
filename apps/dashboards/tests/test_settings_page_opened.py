@@ -346,3 +346,36 @@ def test_a_settings_post_with_a_bad_layout_says_why(staff, board, layout):
     assert resp.status_code == 200 and 'id="id_layout_error"' in html
     assert "The layout sent with this save can't be saved as it is" in html
     assert Dashboard.objects.get(pk=board.pk).description == ""
+
+
+@pytest.mark.parametrize("kind", ["goal list", "report"])
+def test_a_goal_list_or_report_conflict_names_it_and_shows_the_shared_reload_link(staff, kind):
+    """G4-5: the opened-merge pages said "this dashboard's name" on a goal list and
+    a report, with the link on its own line before the sentence. An agent renames
+    it over /mcp while the page is open; the page's rename is refused."""
+    from apps.dashboards.models import GoalList, Report
+    from apps.smallstack.tests.agent_client import Agent
+
+    staff.is_superuser = True
+    staff.save()
+    model, url_base, tool = (GoalList, "goals", "update_goal_list") if kind == "goal list" else (
+        Report,
+        "reports",
+        "update_report",
+    )
+    row = model.objects.create(name="G45", slug="g45", created_by=staff)
+    page = Client()
+    page.force_login(staff)
+    url = f"/smallstack/dashboards/{url_base}/{row.pk}/edit/"
+    parser = _Form()
+    html = page.get(url).content.decode()
+    parser.feed(html.replace('id="glf-form"', 'id="df-form"').replace('id="rf-form"', 'id="df-form"'))
+    fields = dict(parser.fields)
+    Agent(staff).tool(tool, {"id": row.pk, "name": "Agent named"})
+    resp = page.post(url, {**fields, "name": "Page named"})
+    html = resp.content.decode()
+    assert resp.status_code == 200 and f"Someone changed this {kind}&#x27;s name" in html, html[:200]
+    sentence = html.index(f"Someone changed this {kind}")
+    assert html.index('class="stale-version-reload"', sentence) > sentence  # the way on comes after the sentence
+    row.refresh_from_db()
+    assert row.name == "Agent named"

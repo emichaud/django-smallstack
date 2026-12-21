@@ -1041,7 +1041,7 @@ HIDDEN_READING = "Its filter isn't shown: you can't open this data"
 _FORGIVEN = (*_PLACEMENT, "title", "about")
 
 STALE_SETTINGS_MESSAGE = (
-    "Someone changed this dashboard's {fields} since you opened this page, so nothing was saved."
+    "Someone changed this {kind}'s {fields} since you opened this page, so nothing was saved."
 )
 
 STALE_LAYOUT_MESSAGE = (

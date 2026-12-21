@@ -77,6 +77,17 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations
   overrides the file). An entrypoint of your own sources `scripts/gunicorn-env.sh` before `exec`ing
   gunicorn, or keeps a whole number in the variable.
 
+**The runbook's Edit content page saves every change as a new version.**
+- *Who is affected:* people who used the page's *New version* switch left off to edit a version in
+  place, and tests or scripts that post to `/smallstack/runbook/documents/<pk>/edit-content/` and
+  expect the version number to stay the same.
+- The switch is gone: every save that changes the text cuts a new version, so what it replaces stays
+  in the history, and an agent holding the old number (`expected_version`) is refused. The page also
+  carries the head's content version (`_content_version`): a save over a write made while it was
+  open, an agent's append included, is refused with the typed text kept.
+- *Migration:* expect the version to go up by one after a page save. An in-place change stays
+  available to code and agents (`service.write_version(mode="overwrite")`, `on_exists="overwrite"`).
+
 ---
 
 ## v0.39.0 — stale approvals, row versions, API rate limits, migration_doctor, gunicorn workers

@@ -176,6 +176,7 @@ def test_the_marker_is_a_comment_line_of_its_own():
     # G1-9: not a line inside a docstring, nor a comment that says more
     assert not is_reviewed_source('"""\n# migration_doctor: reviewed\n"""\nfrom django.db import migrations\n')
     assert not is_reviewed_source("# migration_doctor: reviewed — not really\n")
+    assert not is_reviewed_source("x = 1  # migration_doctor: reviewed\n")  # G3-11: after code
     assert not is_reviewed_source('HELP = "add # migration_doctor: reviewed to quiet it"\n')
     assert not is_reviewed_source("# TODO: migration_doctor: reviewed once we know the table size\n")
     assert not is_reviewed_source("from django.db import migrations\n")

@@ -20,6 +20,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Q
 from django.http import (
     Http404,
@@ -37,6 +38,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 from django.views.generic import TemplateView
 
+from apps.smallstack import row_versions
 from apps.smallstack.mixins import StaffRequiredMixin, staff_required
 from apps.smallstack.models import APIToken
 from apps.smallstack.pagination import paginate_queryset
@@ -430,13 +432,19 @@ def group_directory(request: HttpRequest, pk: int) -> HttpResponse:
         messages.error(request, "Give the role key the directory sends (for example Blog.Editors).")
         return redirect("access:group_detail", pk=pk)
     try:
-        changed = services.set_directory_role(
-            group,
-            role,
-            staff=request.POST.get("staff") == "on",
-            actor=request.user,
-            source=f"web:{redact_path(request.path)}",
-        )
+        with transaction.atomic():
+            # The page's role box carries the version it showed (the group's
+            # directory settings, or the group itself before it had any): a
+            # change made since, an agent's PATCH among them, isn't overwritten.
+            if row_versions.refuse_post_if_stale(request, services.managed_for(group) or group):
+                return redirect("access:group_detail", pk=pk)
+            changed = services.set_directory_role(
+                group,
+                role,
+                staff=request.POST.get("staff") == "on",
+                actor=request.user,
+                source=f"web:{redact_path(request.path)}",
+            )
     except services.GroupRefused as exc:
         messages.error(request, str(exc))
         return redirect("access:group_detail", pk=pk)
@@ -471,7 +479,11 @@ def group_settings(request: HttpRequest, pk: int) -> HttpResponse:
     try:
         if action == "rename":
             before = group.name
-            if services.rename_group(group, request.POST.get("name", ""), actor=request.user, source=source):
+            with transaction.atomic():
+                if row_versions.refuse_post_if_stale(request, group):  # renamed (or regranted) since it opened
+                    return redirect("access:group_detail", pk=pk)
+                renamed = services.rename_group(group, request.POST.get("name", ""), actor=request.user, source=source)
+            if renamed:
                 messages.success(request, f"{before} renamed to {group.name}.")
         elif action == "delete":
             name = group.name

@@ -43,14 +43,15 @@ def _edit_url(pk):
 
 @pytest.mark.django_db
 class TestEditContentVersioning:
-    def test_default_save_is_in_place(self, staff_client, document):
-        resp = staff_client.post(_edit_url(document.pk), {"content": "# Doc edited in place"})
+    def test_every_changed_save_is_a_new_version(self, staff_client, document):
+        """G3-1/G3-2: no overwrite in place from the page, so what a save
+        replaces stays in the history and an agent's expected_version sees it."""
+        resp = staff_client.post(_edit_url(document.pk), {"content": "# Doc edited"})
         assert resp.status_code == 302
-        # head version overwritten in place — no new version
         document.refresh_from_db()
-        assert document.version == 1
-        assert document.versions.count() == 1
-        assert "edited in place" in document.content_text
+        assert document.version == 2
+        assert document.versions.count() == 2
+        assert "edited" in document.content_text
 
     def test_save_as_version_creates_version_when_changed(self, staff_client, document):
         resp = staff_client.post(

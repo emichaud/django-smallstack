@@ -731,8 +731,8 @@ code-defined schedule's `description`) is named in the answer's `"ignored": [...
 ### Edits that don't overwrite each other (`ETag` / `If-Match`)
 
 Every single-row answer (detail `GET`, a create's `201`, an update's `200`)
-carries the row's version as its `ETag`: a hash of the row as stored, on every
-model, no field to add. Send it back in `If-Match` on `PUT` / `PATCH` / `DELETE`
+carries the row's version as its `ETag`: a hash of the row as stored (its columns and
+its own many-to-many fields, such as a group's permissions), on every model, no field to add. Send it back in `If-Match` on `PUT` / `PATCH` / `DELETE`
 and the write is made only while the row is still at that version; if someone
 (a person in the browser, an agent, a script) saved it since, nothing is saved
 and you get **`412`** with `"code": "conflict"` and the row's current `ETag`.
@@ -740,6 +740,9 @@ Read it again, re-apply your change, send the new ETag. Without `If-Match` a
 write works as before (last write wins); `If-Match: *` only requires that the
 row still exists; an `If-Match` that is blank or names no version (`""`), a quoted
 `"*"` and `W/*` never match (`412`): only a bare `*` is the wildcard.
+**Django admin (`/admin/`) is outside this guarantee:** its change forms carry no version, so a
+save there can undo an agent's edit made while it was open. Explorer's pages for the same models
+check it; point people there (or keep the admin to superusers who know it).
 
 ```
 GET api/manage/widgets/1/          → ETag: "5e00bc88…"

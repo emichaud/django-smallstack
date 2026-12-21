@@ -30,3 +30,19 @@ def test_a_disabled_field_sent_over_rest_is_named_as_ignored(client):
     assert resp.json()["ignored"] == ["bogus", "description"]
     job.refresh_from_db()
     assert (job.description, job.interval_spec) == ("", "2d")
+
+
+def test_a_disabled_field_sent_over_mcp_is_named_as_ignored():
+    """G3-7: MCP update_schedule dropped the same fields with a plain success."""
+    from apps.smallstack.tests.agent_client import Agent
+
+    staff = get_user_model().objects.create_user("g37-staff", password="pw", is_staff=True, is_superuser=True)
+    job = ScheduledJob.objects.create(
+        name="nightly", task_path="apps.tasks.tasks.noop", schedule_type="interval", interval_spec="1d"
+    )
+    result = Agent(staff).tool(
+        "update_schedule", {"id": job.pk, "description": "AGENT", "name": "renamed?", "interval_spec": "2d"}
+    )
+    assert result["ignored"] == ["description", "name"]
+    job.refresh_from_db()
+    assert (job.description, job.name, job.interval_spec) == ("", "nightly", "2d")

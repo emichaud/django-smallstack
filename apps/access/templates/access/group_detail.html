@@ -1,5 +1,5 @@
 {% extends "smallstack/base.html" %}
-{% load static theme_tags %}
+{% load static theme_tags crud_tags %}
 
 {% block title %}{{ group.name }} · Access{% endblock %}
 {% block breadcrumbs %}{% endblock %}
@@ -32,7 +32,7 @@
                 <p class="access-note">Declared in <code>{{ managed.app_label|default:"code" }}/groups.py</code>; change the role there.</p>
                 {% elif can_set_directory or can_unmark_directory %}
                 {% if can_set_directory %}
-                <form method="post" action="{% url 'access:group_directory' group.pk %}" class="member-row-actions">{% csrf_token %}
+                <form method="post" action="{% url 'access:group_directory' group.pk %}" class="member-row-actions">{% csrf_token %}{% row_version_input managed|default:group %}
                     <label for="role" class="sr-only">Directory role</label>
                     <input id="role" name="role" value="{{ managed.directory_role }}" class="vTextField role-input" required maxlength="100" pattern="[A-Za-z0-9._\-]+" title="Letters, digits, . _ - (no spaces): the value the directory sends">
                     <label class="pick"><input type="checkbox" name="staff"{% if managed.grants_staff %} checked{% endif %}> Members are staff</label>
@@ -40,7 +40,7 @@
                 </form>
                 {% endif %}
                 {% if can_unmark_directory %}
-                <form method="post" action="{% url 'access:group_directory' group.pk %}" class="inline-form">{% csrf_token %}
+                <form method="post" action="{% url 'access:group_directory' group.pk %}" class="inline-form">{% csrf_token %}{% row_version_input managed|default:group %}
                     <input type="hidden" name="action" value="unmark">
                     <button type="submit" class="btn-outline btn-sm" data-confirm="Make {{ group.name }} local again? Its {{ members|length }} member{{ members|length|pluralize:' stays,s stay' }}, members are then added and removed here, and the directory no longer changes them.">Make local</button>
                 </form>
@@ -55,7 +55,7 @@
                 {% if can_set_directory %}
                 <details class="group-setting-more">
                     <summary class="btn-outline btn-sm">Make directory-managed…</summary>
-                    <form method="post" action="{% url 'access:group_directory' group.pk %}" class="member-row-actions">{% csrf_token %}
+                    <form method="post" action="{% url 'access:group_directory' group.pk %}" class="member-row-actions">{% csrf_token %}{% row_version_input managed|default:group %}
                         <label for="role" class="sr-only">Directory role</label>
                         <input id="role" name="role" value="{{ suggested_role }}" class="vTextField role-input" required maxlength="100" pattern="[A-Za-z0-9._\-]+" title="Letters, digits, . _ - (no spaces): the value the directory sends">
                         <label class="pick"><input type="checkbox" name="staff"> Members are staff</label>
@@ -72,7 +72,7 @@
             <span class="group-setting-label">Group</span>
             <div class="group-setting-body group-setting-row">
                 {% if can_rename %}
-                <form method="post" action="{% url 'access:group_settings' group.pk %}" class="member-row-actions">{% csrf_token %}
+                <form method="post" action="{% url 'access:group_settings' group.pk %}" class="member-row-actions">{% csrf_token %}{% row_version_input group %}
                     <input type="hidden" name="action" value="rename">
                     <label for="group-name" class="sr-only">Group name</label>
                     <input id="group-name" name="name" value="{{ group.name }}" class="vTextField" required maxlength="150" autocomplete="off">
@@ -80,7 +80,7 @@
                 </form>
                 {% endif %}
                 {% if can_delete %}
-                <form method="post" action="{% url 'access:group_settings' group.pk %}" class="inline-form">{% csrf_token %}
+                <form method="post" action="{% url 'access:group_settings' group.pk %}" class="inline-form">{% csrf_token %}{% row_version_input group %}
                     <input type="hidden" name="action" value="delete">
                     <button type="submit" class="btn-danger btn-sm" data-confirm="Delete {{ group.name }}? Its {{ members|length }} member{{ members|length|pluralize }} lose what it grants; the accounts stay.">Delete group</button>
                 </form>

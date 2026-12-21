@@ -401,6 +401,123 @@ def test_every_other_update_view_carries_the_row_version():
     assert not offenders, "\n".join(sorted(offenders))
 
 
+def _versioned_url_names() -> set[str]:
+    """The names of the routes whose view checks a posted row version: every
+    CRUD edit view and every RowVersionMixin view."""
+    from django.urls import URLPattern, URLResolver, get_resolver
+
+    from apps.smallstack.crud import _CRUDUpdateBase
+
+    names: set[str] = set()
+
+    def walk(patterns, namespace=""):
+        for p in patterns:
+            if isinstance(p, URLResolver):
+                walk(p.url_patterns, f"{namespace}{p.namespace}:" if p.namespace else namespace)
+            elif isinstance(p, URLPattern) and p.name:
+                view_class = getattr(p.callback, "view_class", None)
+                if view_class and issubclass(view_class, (_CRUDUpdateBase, row_versions.RowVersionMixin)):
+                    names.add(f"{namespace}{p.name}")
+
+    walk(get_resolver().url_patterns)
+    return names
+
+
+def test_every_form_posting_to_a_versioned_view_carries_the_version():
+    """G4-2: a dialog on another page (the runbook document's Edit Details) posted
+    to a versioned view without the version, so the check let it through. Every
+    form anywhere whose action is such a route carries it."""
+    from apps.smallstack import template_hygiene
+
+    names = _versioned_url_names()
+    assert "runbook:document_update" in names and len(names) > 15, sorted(names)
+    action = re.compile(r"""action\s*=\s*["']\{%\s*url\s+["']([^"']+)["']""")
+    offenders, seen = [], 0
+    for path in template_hygiene.project_templates():
+        text = path.read_text(errors="replace")
+        for attrs, body in _FORM_RE.findall(text):
+            target = action.search(attrs)
+            if target is None or target.group(1) not in names:
+                continue
+            seen += 1
+            if not any(marker in body for marker in (*_CARRIES, "row_version_input")):
+                offenders.append(f"{path.relative_to(template_hygiene.REPO_ROOT)} → {target.group(1)}")
+    assert seen >= 2, seen  # the scan sees the runbook dialogs
+    assert not offenders, "These forms post to a versioned view without the row version:\n" + "\n".join(offenders)
+
+
+#: POST forms that show a stored value in an editable field yet carry no
+#: version, seen and judged: what they write is not a row an agent edits back.
+_PREFILLED_NOT_A_WRITE_BACK = {
+    ("tokenmgr/crud/apitoken_detail.html", "rate_limit"): "one field the button names (no agent sets it)",
+    ("dashboards/partials/metric_quick.html", "name"): "creates a new metric",
+    ("dashboards/partials/goal_add_form.html", "*"): "adds a goal (every field)",
+    ("smallstack_dashboards/crud/_dashboard_delete_body.html", "textarea"): "a delete confirmation",
+    ("registration/signup.html", "username"): "no row yet",
+    ("registration/passwordless_login.html", "email"): "no row",
+    ("smallstack_blog/crud/issue_detail.html", "to"): "sends a test email",
+    ("blog/public/subscribe.html", "email"): "a subscription request",
+    ("runbook/runbook_make_template_confirm.html", "name"): "creates a new runbook",
+    ("runbook/runbook_detail.html", "name"): "make-template: creates a new runbook",
+    ("access/review_detail.html", "note"): "a decision's note, not the row's value",
+    ("access/partials/group_create_form.html", "name"): "creates a group",
+}
+
+_INPUT_RE = re.compile(r"<input\b([^>]*)>", re.S | re.I)
+_TEXTAREA_RE = re.compile(r"<textarea\b[^>]*>(.*?)</textarea>", re.S | re.I)
+
+
+def _prefilled_fields(body: str) -> list[str]:
+    """The editable fields of a form body that show a value from the page's
+    context (``value="{{ x.y }}"``, ``<textarea>{{ x }}</textarea>``)."""
+    found = []
+    for attrs in _INPUT_RE.findall(body):
+        kind = re.search(r'type\s*=\s*"([^"]+)"', attrs)
+        if kind and kind.group(1).lower() in ("hidden", "checkbox", "radio", "submit", "button", "file"):
+            continue
+        if re.search(r'value\s*=\s*"[^"]*\{\{', attrs):
+            name = re.search(r'name\s*=\s*"([^"]+)"', attrs)
+            found.append(name.group(1) if name else "input")
+    found += ["textarea" for content in _TEXTAREA_RE.findall(body) if "{{" in content]
+    return found
+
+
+def test_every_form_writing_back_a_shown_value_carries_a_version():
+    """C2-25: the gap G3-1 and G4-2 went through. A POST form that shows a stored
+    value in a field the person can change, and posts it back, is an edit form
+    whether or not a Django form is bound (the runbook content editor, the
+    Access group page's rename box, a metric value correction): it carries a
+    version (row_version_input, the dashboards' opened, or the runbook editor's
+    content version), or is judged above."""
+    from apps.smallstack import template_hygiene
+
+    markers = (*_CARRIES, "row_version", "content_version")
+    offenders, judged_seen = [], set()
+    for path in template_hygiene.project_templates():
+        name = "/".join(path.parts[path.parts.index("templates") + 1 :]) if "templates" in path.parts else path.name
+        for attrs, body in _FORM_RE.findall(path.read_text(errors="replace")):
+            if not re.search(r"""method\s*=\s*["']?post""", attrs, re.I):
+                continue
+            fields = _prefilled_fields(body)
+            if not fields or any(marker in body for marker in markers):
+                continue
+            if (name, "*") in _PREFILLED_NOT_A_WRITE_BACK:
+                judged_seen.add((name, "*"))
+                continue
+            for field in fields:
+                if (name, field) in _PREFILLED_NOT_A_WRITE_BACK:
+                    judged_seen.add((name, field))
+                else:
+                    offenders.append(f"{name}: {field}")
+    assert not offenders, (
+        "These forms post back a value they showed without a version, so a save can undo an "
+        "agent's change made meanwhile. Add {% row_version_input obj %} and check it with "
+        "row_versions.refuse_if_stale / refuse_post_if_stale, or judge them in "
+        "_PREFILLED_NOT_A_WRITE_BACK:\n" + "\n".join(sorted(set(offenders)))
+    )
+    assert judged_seen == set(_PREFILLED_NOT_A_WRITE_BACK), set(_PREFILLED_NOT_A_WRITE_BACK) - judged_seen
+
+
 #: Edit paths outside CRUD and UpdateView, seen and judged: no agent edits these
 #: rows (no REST or MCP write), or the form merges what it opened on.
 _NOT_AGENT_EDITABLE = {
