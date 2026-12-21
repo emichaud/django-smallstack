@@ -11,7 +11,9 @@ row's use rewrites (``row_version_ignore``) doesn't count as a change.
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
+from html.parser import HTMLParser
 from io import StringIO
 
 import pytest
@@ -233,3 +235,187 @@ def test_saving_the_form_after_someone_else_did_is_refused(client, event):
     assert resp.status_code == 302
     event.refresh_from_db()
     assert event.title == "Mine"
+
+
+# -- every edit form carries it (T3-1) ------------------------------------------------------------
+#
+# The version check runs only when the form posts ``_row_version`` back: a CRUDView
+# with an edit template (or form display) of its own that leaves the hidden input
+# out saves over whatever an agent wrote meanwhile, with no word. This walks every
+# routed edit view and reads its templates, so a new custom form can't miss it.
+
+_FORM_RE = re.compile(r"<form\b([^>]*)>(.*?)</form>", re.S | re.I)
+_TAG_RE = re.compile(r"""\{%\s*(include|extends)\s+["']([^"']+)["'][^%]*%\}""")
+#: A form that carries the version: the hidden input, or the dashboards' own
+#: ``opened`` merge (a field left as it was opened keeps what's stored now).
+_CARRIES = ("row_version_input", 'name="opened"')
+
+
+def _expanded(name: str, depth: int = 0) -> str:
+    """The template's source with its literal includes and parents inlined."""
+    from django.template.loader import get_template
+
+    source = get_template(name).template.source
+    if depth > 6:
+        return source
+
+    def inline(match):
+        try:
+            return _expanded(match.group(2), depth + 1)
+        except Exception:  # a dynamic or missing name: leave the tag as is
+            return match.group(0)
+
+    return _TAG_RE.sub(inline, source)
+
+
+def _posts_to_itself(attrs: str) -> bool:
+    if not re.search(r"""method\s*=\s*["']?post""", attrs, re.I):
+        return False
+    action = re.search(r"""\baction\s*=\s*["']([^"']*)["']""", attrs, re.I)
+    return action is None or action.group(1) == ""
+
+
+def _edit_views():
+    from django.urls import URLPattern, URLResolver, get_resolver
+
+    from apps.smallstack.crud import _CRUDUpdateBase
+
+    def walk(patterns):
+        for p in patterns:
+            if isinstance(p, URLResolver):
+                yield from walk(p.url_patterns)
+            elif isinstance(p, URLPattern):
+                view_class = getattr(p.callback, "view_class", None)
+                if view_class and issubclass(view_class, _CRUDUpdateBase):
+                    yield view_class
+
+    seen = {}
+    for view_class in walk(get_resolver().url_patterns):
+        seen.setdefault(view_class.crud_config, view_class)
+    return seen
+
+
+def _edit_templates(config) -> list[str]:
+    from django.template.loader import select_template
+
+    names = [select_template(config._get_template_names("edit")).template.name]
+    names += [d.template_name for d in config._get_form_displays("edit") if getattr(d, "template_name", None)]
+    return names
+
+
+def test_every_crud_edit_form_carries_the_row_version():
+    views = _edit_views()
+    assert len(views) > 15, f"only {len(views)} edit views found: the walk is broken"
+    offenders = []
+    for config in views:
+        for name in _edit_templates(config):
+            forms = [body for attrs, body in _FORM_RE.findall(_expanded(name)) if _posts_to_itself(attrs)]
+            if forms and not any(marker in body for body in forms for marker in _CARRIES):
+                offenders.append(f"{config.__module__}.{config.__name__}: {name}")
+    assert not offenders, (
+        "These edit forms post without the row version, so a save quietly undoes a change made "
+        'meanwhile. Add {% if row_version %}<input type="hidden" name="{{ row_version_input }}" '
+        'value="{{ row_version }}">{% endif %} inside the form:\n' + "\n".join(sorted(set(offenders)))
+    )
+
+
+class _FormFields(HTMLParser):
+    """The fields the page's own edit form would post, as a browser sends them."""
+
+    def __init__(self):
+        super().__init__()
+        self.forms, self._form, self._select, self._textarea = [], None, None, None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "form":
+            self._form = {"attrs": a, "fields": []}
+            self.forms.append(self._form)
+        if self._form is None:
+            return
+        kind = a.get("type", "text")
+        if tag == "input" and a.get("name") and kind not in ("submit", "button", "file"):
+            if kind not in ("checkbox", "radio") or "checked" in a:
+                self._form["fields"].append([a["name"], a.get("value", "on" if kind == "checkbox" else "")])
+        elif tag == "textarea" and a.get("name"):
+            self._textarea = [a["name"], ""]
+            self._form["fields"].append(self._textarea)
+        elif tag == "select" and a.get("name"):
+            self._select = a["name"]
+        elif tag == "option" and self._select and "selected" in a:
+            self._form["fields"].append([self._select, a.get("value", "")])
+
+    def handle_data(self, data):
+        if self._textarea is not None:
+            self._textarea[1] += data
+
+    def handle_endtag(self, tag):
+        if tag == "textarea":
+            self._textarea = None
+        elif tag == "select":
+            self._select = None
+        elif tag == "form":
+            self._form = None
+
+
+def _the_edit_form(html: str) -> dict[str, list[str]]:
+    parser = _FormFields()
+    parser.feed(html)
+    form = next(f for f in parser.forms if any(n == "_row_version" for n, _ in f["fields"]))
+    data: dict[str, list[str]] = {}
+    for name, value in form["fields"]:
+        data.setdefault(name, []).append(value)
+    return data
+
+
+def _playlist(admin):
+    from apps.dashboards.models import Playlist
+
+    return Playlist.objects.create(name="rv list", slug="rv-list", created_by=admin)
+
+
+def _metric(admin):
+    from apps.dashboards.models import Metric
+
+    return Metric.objects.create(name="rv metric", key="rv_metric", dataset="smallstack_requests", created_by=admin)
+
+
+def _job(admin):
+    from apps.scheduler.models import ScheduledJob
+
+    return ScheduledJob.objects.create(
+        name="rv job", task_path="apps.tasks.tasks.noop", schedule_type="interval", interval_spec="1d"
+    )
+
+
+@pytest.mark.parametrize(
+    "make, url_name, mine, theirs",
+    [
+        (
+            lambda admin: User.objects.create_user("rv-person", password="pw-123456"),
+            "manage/users-update",
+            ("last_name", "Mine"),
+            ("first_name", "Agent"),
+        ),
+        (_playlist, "dashboards/playlists-update", ("name", "Mine"), ("description", "Agent")),
+        (_metric, "dashboards/metrics-update", ("name", "Mine"), ("description", "Agent")),
+        (_job, "scheduler/jobs-update", ("interval_spec", "2d"), ("description", "Agent")),
+    ],
+    ids=["user", "playlist", "metric", "scheduled-job"],
+)
+def test_a_custom_edit_form_does_not_undo_an_agents_edit(client, make, url_name, mine, theirs):
+    """T3-1: the page is opened, an agent saves a field, then the person saves the
+    page as loaded with another field changed. The agent's edit stays."""
+    admin = User.objects.create_superuser("rv-admin", "rv-admin@example.com", "pw-123456")
+    client.force_login(admin)
+    obj = make(admin)
+    url = reverse(url_name, kwargs={"pk": obj.pk})
+    data = _the_edit_form(client.get(url).content.decode())
+    type(obj)._base_manager.filter(pk=obj.pk).update(**{theirs[0]: theirs[1]})  # the agent, meanwhile
+    data[mine[0]] = [mine[1]]
+    resp = client.post(url, data)
+    assert resp.status_code == 200, resp.get("Location")
+    assert "Someone saved this since you opened it" in resp.content.decode(), resp.context["form"].errors
+    obj.refresh_from_db()
+    assert getattr(obj, theirs[0]) == theirs[1]
+    assert getattr(obj, mine[0]) != mine[1]

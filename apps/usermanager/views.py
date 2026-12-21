@@ -295,7 +295,19 @@ class UserCRUDView(CRUDView):
                         context["profile_form"] = profile_form
                         return self.render_to_response(context)
 
+                    from apps.smallstack import row_versions
+                    from apps.smallstack.crud import ROW_VERSION_INPUT, add_stale_version_error
+
                     with transaction.atomic():
+                        # The row as the page was opened (row_versions.py): a
+                        # save over an agent's edit made meanwhile is refused.
+                        try:
+                            row_versions.check(self.object, request.POST.get(ROW_VERSION_INPUT) or None)
+                        except row_versions.VersionMismatch as exc:
+                            add_stale_version_error(form, request, exc)
+                            context = self.get_context_data(form=form)
+                            context["profile_form"] = profile_form
+                            return self.render_to_response(context)
                         # Save profile fields directly to avoid the
                         # User post_save signal overwriting our changes.
                         # (signals.save_user_profile calls profile.save()

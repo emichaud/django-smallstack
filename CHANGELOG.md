@@ -19,6 +19,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **Markdown lists** (`apps.smallstack.transforms.ListsExtension`: `sane_lists` plus a preprocessor), as above. SmallStack's own docs had ~70 pages of "Label:\n- item" lists rendering as one paragraph full of dashes. Reported from a downstream project.
 - **The light-mode screenshot recipe** (`screenshot-workflow.md`, `cli-reference.md`) waits out the theme's 0.15s fade (`; new Promise(r => setTimeout(r, 400))`), which made light screenshots half-dark and look like palette bugs; the skill also gives the reliable route, the profile's `theme_preference`. Reported from a downstream project.
 - **`datasets.md`** documents looking a row up by its primary key and warns against naming an annotation after a foreign key (`hospital=F("hospital__name")` breaks later lookups through `hospital`).
+- **Every edit form carries the row version.** The User, Playlist, Metric and ScheduledJob edit pages (templates of their own) left out the hidden `_row_version`, so saving one opened before an agent's REST or MCP edit undid that edit without a word; they now say "Someone saved this since you opened it" and save nothing. The User page's own `post()` checks it too. A test walks every routed edit view and fails for a form without it (`crud-views.md` → *Template Resolution*).
 
 ## [0.39.0] - 2026-12-20
 

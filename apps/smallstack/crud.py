@@ -1157,6 +1157,26 @@ class _CRUDCreateBase(_CRUDFormDisplayMixin, _CRUDContextMixin, CreateView):
 ROW_VERSION_INPUT = "_row_version"
 
 
+def add_stale_version_error(form, request, exc) -> None:
+    """Say on ``form`` that the row moved on since the page was opened
+    (``exc`` a ``row_versions.VersionMismatch``), with the way to reload it.
+    For an edit view that saves on its own path rather than ``form_valid``."""
+    from django.utils.html import format_html
+
+    if exc.current:
+        message = "Someone saved this since you opened it, so your changes weren't saved."
+    else:
+        message = "This was deleted since you opened it, so your changes weren't saved."
+    form.add_error(
+        None,
+        format_html(
+            '{} <a href="{}">Reload this page</a> to see it as it is now (copy anything you typed first).',
+            message,
+            request.path,
+        ),
+    )
+
+
 class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDContextMixin, UpdateView):
     _form_action = "edit"
     _model_permission = "change"
@@ -1190,7 +1210,6 @@ class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDCo
 
     def form_valid(self, form):
         from django.db import transaction
-        from django.utils.html import format_html
 
         from . import row_versions
 
@@ -1201,19 +1220,7 @@ class _CRUDUpdateBase(_CRUDObjectPermissionMixin, _CRUDFormDisplayMixin, _CRUDCo
             try:
                 row_versions.check(self.object, expected)
             except row_versions.VersionMismatch as exc:
-                if exc.current:
-                    message = "Someone saved this since you opened it, so your changes weren't saved."
-                else:
-                    message = "This was deleted since you opened it, so your changes weren't saved."
-                form.add_error(
-                    None,
-                    format_html(
-                        '{} <a href="{}">Reload this page</a> to see it as it is now '
-                        "(copy anything you typed first).",
-                        message,
-                        self.request.path,
-                    ),
-                )
+                add_stale_version_error(form, self.request, exc)
                 return self.form_invalid(form)
             return self._save(form)
 
