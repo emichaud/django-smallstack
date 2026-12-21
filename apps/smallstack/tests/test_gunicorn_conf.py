@@ -50,3 +50,23 @@ def test_the_server_header_can_be_kept() -> None:
     import os
 
     assert "Server" in _default_headers({**os.environ, "GUNICORN_SERVER_HEADER": "1"})
+
+
+def _workers(env: dict[str, str]) -> int:
+    import os
+
+    probe = "import json, runpy, sys; print(json.dumps(runpy.run_path(sys.argv[1])['workers']))"
+    full = {k: v for k, v in os.environ.items() if k != "WEB_CONCURRENCY"} | env
+    result = subprocess.run(
+        [sys.executable, "-c", probe, str(CONF)], capture_output=True, text=True, timeout=60, env=full
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def test_one_worker_unless_web_concurrency_says_otherwise() -> None:
+    """Not hard-coded: a deploy sets WEB_CONCURRENCY (gunicorn's own name) in
+    its env and gets that many workers without editing gunicorn.conf."""
+    assert _workers({}) == 1
+    assert _workers({"WEB_CONCURRENCY": "3"}) == 3
+    assert _workers({"WEB_CONCURRENCY": "0"}) == 1

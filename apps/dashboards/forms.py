@@ -1013,7 +1013,7 @@ def builder_payload(user: Any, owner_id: Any) -> dict[str, Any]:
     (shared ones and the owner's) with their datasets' capabilities and their
     definitions (a chart can start from a metric's filter), and — for staff —
     the published widgets."""
-    from apps.datasets.capabilities import REASONS, capabilities
+    from apps.datasets.capabilities import REASONS
     from apps.datasets.core import get_dataset
 
     from .boards import definition_unreadable
@@ -1029,7 +1029,7 @@ def builder_payload(user: Any, owner_id: Any) -> dict[str, Any]:
         if key not in caps:
             ds = get_dataset(key)
             try:
-                caps[key] = sorted(capabilities(ds.schema())) if ds is not None else []
+                caps[key] = sorted(ds.capabilities()) if ds is not None else []
             except Exception:  # noqa: BLE001 — a broken dataset greys its cards out, it doesn't break the page
                 caps[key] = []
         return caps[key]

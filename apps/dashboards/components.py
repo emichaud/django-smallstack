@@ -1297,7 +1297,7 @@ def _unknown_option_problems(ct: ComponentType, options: dict[str, Any]) -> list
 def _missing_caps(ct: ComponentType, metric: "Metric") -> list[str]:
     if not ct.requires:
         return []
-    from apps.datasets.capabilities import DATE, REASONS, capabilities, missing_for
+    from apps.datasets.capabilities import DATE, REASONS, missing_for
 
     if metric.is_rate or metric.is_manual:
         if ct.requires == {DATE}:
@@ -1310,7 +1310,7 @@ def _missing_caps(ct: ComponentType, metric: "Metric") -> list[str]:
     if ds is None:
         return ["needs an available dataset"]
     try:
-        caps = capabilities(ds.schema())
+        caps = ds.capabilities()  # columns only: schema() would count every filter's values
     except Exception:  # noqa: BLE001
         return []
     out = [REASONS.get(m, m) for m in sorted(missing_for(ct.requires, caps))]
