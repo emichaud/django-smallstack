@@ -33,7 +33,9 @@ from .models import APIToken, BackupRecord
         "expires_at",
         "revoked_at",
     ],
-    filterable=["token_type", "access_level", "user", "is_active", "created_at", "last_used_at", "expires_at"],
+    # Free text (evaluation 55 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=["token_type", "access_level", "user", "is_active", "created_at", "last_used_at", "expires_at", "name"],
+    free_text=["name"],
 )
 def api_tokens() -> QuerySet[APIToken]:
     return APIToken.objects.select_related("user")

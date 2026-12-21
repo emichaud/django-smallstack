@@ -41,6 +41,7 @@ from .components import (
     is_inline,
     link_warnings,
     listened_narrow,
+    mismatch_warnings,
     more_link,
     sent_channel,
     source_rows_url,
@@ -1308,11 +1309,13 @@ def readable_ids(dashboard: Dashboard, user: Any) -> set[str]:
 
 def board_warnings(dashboard: Dashboard, user: Any = None) -> dict[str, Any]:
     """``{"warnings": [...]}`` (or ``{}``): the dashboard's one-ended channels
-    (``components.link_warnings``), naming only cards *user* may read — a
+    (``components.link_warnings``) and listeners whose data can't take what
+    they're sent (``components.mismatch_warnings``), naming only cards *user* may read — a
     card whose definition is hidden from them is still an end, never named
     (T2-7). Without *user* (an in-process caller), every card is named."""
     shown = readable_ids(dashboard, user) if user is not None else None
-    found = link_warnings(dashboard.layout, shown=shown)
+    # ...and a listener whose data has no column for what it's sent (T2-10).
+    found = link_warnings(dashboard.layout, shown=shown) + mismatch_warnings(dashboard.layout, shown=shown)
     return {"warnings": found} if found else {}
 
 

@@ -34,6 +34,7 @@ from .models import Delivery, Issue, Post, Subscription
         "created_at",
         "updated_at",
     ],
+    # Free text (evaluation 55 T3-9): a "contains…" box and is-empty, never probed for choices.
     filterable=[
         "blog",
         "author",
@@ -43,7 +44,9 @@ from .models import Delivery, Issue, Post, Subscription
         "is_featured",
         "allow_newsletter",
         "created_at",
+        "title",
     ],
+    free_text=["title"],
 )
 def blog_posts() -> QuerySet[Post]:
     return Post.objects.select_related("blog", "author")
@@ -85,7 +88,9 @@ def blog_subscriptions() -> QuerySet[Subscription]:
         "created_by",
         "created_at",
     ],
-    filterable=["blog", "status", "scheduled_for", "started_at", "finished_at", "created_by", "created_at"],
+    # Free text (evaluation 55 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=["blog", "status", "scheduled_for", "started_at", "finished_at", "created_by", "created_at", "subject"],
+    free_text=["subject"],
     measures=[
         ("sent_pct", "sent_count", "recipient_count", "percent"),
         ("failed_pct", "failed_count", "recipient_count", "percent"),

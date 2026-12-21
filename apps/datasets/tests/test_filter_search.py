@@ -311,3 +311,30 @@ def test_decoration_is_judged_among_the_rows_already_matched(client, db):
     assert find("v3") == [str(other.pk)]
     # Never a field the label doesn't show.
     assert find("quixotic") == [] and find("Guide hidden") == []
+
+
+def test_the_shipped_requests_browse_bar_never_holds_only_all(client, db):
+    """Evaluation 55 round 2 (T2-9 carried): a link to more than 30 rows had a
+    browse dropdown holding only "All". On the shipped requests dataset: 40
+    people is a dropdown of their names; 130 is the type-to-find box, by name,
+    whose search finds the 125th."""
+    import re
+
+    admin = User.objects.create_superuser("t29-admin", "t29@example.com", "pw")
+    people = [User.objects.create_user(f"t29p{i:03d}", password="pw") for i in range(130)]
+    for person in people[:40]:
+        _log(person)
+    client.force_login(admin)
+    url = reverse("datasets:browse", args=["smallstack_requests"])
+    html = client.get(url).content.decode()
+    box = html[html.find('id="f-user"') : html.find("</select>", html.find('id="f-user"'))]
+    assert box.startswith('id="f-user"') and "<select" in html[html.find('id="f-user"') - 30 : html.find('id="f-user"')]
+    assert "t29p039" in box and len(re.findall(r"<option", box)) >= 41
+    for person in people[40:]:
+        _log(person)
+    html = client.get(url).content.decode()
+    tag = re.search(r'<input id="f-user"[^>]*>', html)
+    assert tag and 'data-fk-search-by="name"' in tag.group(0)
+    search = re.search(r'data-fk-search="([^"]+)"', tag.group(0)).group(1)
+    answer = client.get(search, {"q": "t29p124"}).json()
+    assert [r["label"] for r in answer["results"]] == ["t29p124"] and answer["partial"] is False

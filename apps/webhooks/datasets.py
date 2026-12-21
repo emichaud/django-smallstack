@@ -34,6 +34,7 @@ from .models import WebhookDelivery, WebhookEndpoint, WebhookReceipt, WebhookRec
         "created_at",
         "updated_at",
     ],
+    # Free text (evaluation 55 T3-9): a "contains…" box and is-empty, never probed for choices.
     filterable=[
         "enabled",
         "is_paired",
@@ -43,7 +44,9 @@ from .models import WebhookDelivery, WebhookEndpoint, WebhookReceipt, WebhookRec
         "last_status",
         "last_delivery_at",
         "created_at",
+        "name",
     ],
+    free_text=["name"],
 )
 def webhook_endpoints() -> QuerySet[WebhookEndpoint]:
     return WebhookEndpoint.objects.select_related("owner")
@@ -107,6 +110,7 @@ def webhook_deliveries() -> QuerySet[WebhookDelivery]:
         "created_at",
         "updated_at",
     ],
+    # Free text (evaluation 55 T3-9): a "contains…" box and is-empty, never probed for choices.
     filterable=[
         "handler",
         "require_signature",
@@ -116,7 +120,9 @@ def webhook_deliveries() -> QuerySet[WebhookDelivery]:
         "owner",
         "last_received_at",
         "created_at",
+        "name",
     ],
+    free_text=["name"],
 )
 def webhook_receivers() -> QuerySet[WebhookReceiver]:
     return WebhookReceiver.objects.select_related("owner")

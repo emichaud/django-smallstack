@@ -150,7 +150,9 @@ class SnapshotResult(TypedDict):
     period: str | None
     cells: Annotated[list[dict[str, Any]], "Every card: placement, type, title, options, source and what it shows."]
     links: NotRequired[Annotated[list[Any], "One entry per linked-card channel: senders and listeners."]]
-    warnings: NotRequired[Annotated[list[Any], "Channels with only one end."]]
+    warnings: NotRequired[
+        Annotated[list[Any], "Channels with only one end; listeners whose data has no column for what they're sent."]
+    ]
 
 
 class CardResult(TypedDict):
@@ -1190,7 +1192,8 @@ def register_dashboard_tools() -> int:
             "by a column: label, value, display), series (a trend's buckets), columns + rows + total (a table's "
             "first page), events (a calendar card's window), goals, markdown; or restricted / error. links: one "
             "entry per linked-card channel, its senders (cell id, name, the column a click filters) and "
-            "listeners (cell id, name, map); warnings: a channel with one end. Optional "
+            "listeners (cell id, name, map); warnings: a channel with one end, or a listener whose data has no "
+            "column for what it's sent (match it with listen.map). Optional "
             "period (default: the dashboard's own).",
             {
                 "type": obj,
@@ -1224,7 +1227,8 @@ def register_dashboard_tools() -> int:
             "Any card may link to a page at its foot: "
             'options.more: {"url": "/…" or "https://…", "label"?: "More", "new_tab"?: true}. '
             "An option the type doesn't take is refused; a "
-            "channel with only one end comes back in warnings.",
+            "channel with only one end, or a listener whose data has no column for what it's sent (add "
+            'listen.map: {"their_column": "my_column"}), comes back in warnings.',
             {
                 "type": obj,
                 "properties": {

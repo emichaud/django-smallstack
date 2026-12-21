@@ -821,6 +821,78 @@ def link_warnings(layout: Any, *, shown: Optional[set[str]] = None) -> list[str]
     return out
 
 
+def link_mismatches(layout: Any, *, shown: Optional[set[str]] = None) -> list[dict[str, Any]]:
+    """Listening cards whose data can't take what is sent to them (T2-10):
+    ``[{"id", "name", "channel", "columns", "senders", "narrowable"}]``, *columns*
+    the sent columns that (after its ``listen.map``) aren't a filter of its
+    dataset, or ``narrowable`` False for a card no slice can narrow (a rate, a
+    metric entered by hand). Saved as is, like a one-ended channel, but said:
+    otherwise the click is the first sign ("Can't show this card: ... unknown
+    field"). *shown* as for :func:`link_gaps`: only cards a reader can read are
+    named, and only their columns count."""
+    from apps.datasets.core import get_dataset
+
+    from .models import Metric
+
+    cells = [c for c in layout or [] if isinstance(c, dict) and (shown is None or str(c.get("id")) in shown)]
+    channels = {ch["channel"]: ch for ch in channel_directory((card_name(c), c, True) for c in cells)}
+    keys = {c.get("metric") for c in cells if isinstance(c.get("metric"), str) and c.get("metric")}
+    metrics = {m.key: m for m in Metric.objects.filter(key__in=keys)} if keys else {}
+    out = []
+    for cell in cells:
+        channel = heard_channel(cell)
+        senders = channels.get(channel, {}).get("senders", [])
+        sent = {c for row in senders for c in (row["column"], *row.get("also", [])) if c}
+        ct = get_component_type(str(cell.get("type", "")))
+        if not sent or ct is None or not ct.needs_metric:
+            continue
+        source = cell_source(cell, metrics=metrics)
+        if source is None:
+            continue  # no data at all: the card says so itself
+        row = {
+            "id": str(cell_key(cell)),
+            "name": card_name(cell),
+            "channel": channel,
+            "senders": [r["name"] for r in senders],
+        }
+        ds = get_dataset(source.dataset) if source.dataset else None
+        if source.is_rate or source.is_manual or ds is None:
+            out.append({**row, "columns": [], "narrowable": False})
+            continue
+        listen = (cell.get("options") or {}).get("listen")
+        found = listen.get("map") if isinstance(listen, dict) else None
+        mapping: dict[str, Any] = found if isinstance(found, dict) else {}
+        filters = set(ds.filter_column_types())
+        missing = []
+        for column in sorted(sent):
+            if column == "date" and "date" not in mapping and "date" not in ds.column_names() and source.period_field:
+                continue  # a day lands on its period column (listened_narrow)
+            if mapping.get(column, column) not in filters:
+                missing.append(column)
+        if missing:
+            out.append({**row, "columns": missing, "narrowable": True})
+    return out
+
+
+def mismatch_warnings(layout: Any, *, shown: Optional[set[str]] = None) -> list[str]:
+    """:func:`link_mismatches` in words, as :func:`link_warnings` says a one-ended channel."""
+    out = []
+    for m in link_mismatches(layout, shown=shown):
+        if not m["narrowable"]:
+            out.append(
+                f"{m['name']} listens to {m['channel']!r}, but its data can't be narrowed by another card "
+                "(a rate or a metric entered by hand), so a click there can't show it anything"
+            )
+            continue
+        columns = ", ".join(repr(c) for c in m["columns"])
+        noun = "column" if len(m["columns"]) == 1 else "columns"
+        out.append(
+            f"{m['name']} listens to {m['channel']!r}, but its data has no {noun} {columns} to narrow by "
+            f"(sent by {', '.join(m['senders'])}): match it to one of its own columns with listen.map"
+        )
+    return out
+
+
 def sent_channel(cell: Any) -> str:
     """The channel *cell*'s clicks are sent to: its ``options.publish``, when
     its type can send (:func:`can_publish`). A publish stored on a card that

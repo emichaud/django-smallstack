@@ -317,7 +317,9 @@ tokens, scheduled jobs) are declared in `apps/datasets/labels.py`. Without
 label fields the search reads up to 5,000 labels. Past that, names can't be
 searched for that column: the schema says `search_by: "id"`, and the box says so
 and takes the row's id. The condition builder and the browse box use it as a
-type-to-find combobox; the stored value stays the row's id.
+type-to-find combobox; the stored value stays the row's id. Declare only fields
+the label shows: a hidden one (an email) never matches, but with more than 5,000
+rows holding the typed text in it, the answer's `partial` would say so.
 
 **Periods** (`apps/datasets/dateranges.py`) resolve *at query time*, so a saved
 "Month to date" stays current: `today`, `yesterday`, `wtd`, `pwtd`, `mtd`,
@@ -669,6 +671,7 @@ Every framework module that creates data ships a lightweight, read-only dataset 
 
 - **Namespaced keys** — every key is `smallstack_<thing>` (the registry is first-wins, so a bare `notifications` key would shadow yours; the prefix is reserved for the framework).
 - **Explicit column allow-lists** — rows project onto the declared columns, so credential hashes, webhook secrets, OAuth codes, raw payloads/bodies, post bodies and task kwargs are never columns.
+- **Free text filters as text** — the names, titles, notes and descriptions they show (a job's name and description, a post's title, a profile's location, a log message) are `free_text` filters: a "contains…" box with is-empty, never probed for a dropdown, so "which jobs have no description?" has an answer (`description` isnull). An event's description filters without being a column (rows stay short).
 - **Uniform exposure** — REST is always on (staff-gated, `?format=csv` works); MCP tools follow `SMALLSTACK_FRAMEWORK_DATASETS_MCP` (default **off** — two dozen `query_dataset_*` tools crowd an agent's list). `SMALLSTACK_FRAMEWORK_DATASETS_ENABLED=False` registers none of them.
 - **Model permissions apply** — a dataset over a model that checks Django model permissions (accounts, API tokens and the other access models always do; any model whose CRUDView sets `model_permissions`) needs that model's `view` permission on every surface (browse page, index, REST, MCP, metrics and dashboards), staff included, so `smallstack_users` and `smallstack_api_tokens` need `accounts.view_user` / `smallstack.view_apitoken`. Over REST such a dataset answers 404, as if absent. `apps.datasets.registry.user_may_view_model(dfn, user)` is the check.
 - **Backups are superuser-only** — `smallstack_backups` (and its calendar) carries `required_permission` = a superuser check, like the Backups pages: a backup is the whole database, so even its list is not for staff. `framework_dataset(..., required_permission=…)` passes the gate through to `@dataset`.

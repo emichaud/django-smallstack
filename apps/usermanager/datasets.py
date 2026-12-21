@@ -27,7 +27,19 @@ from apps.datasets.framework import framework_dataset
         "date_joined",
         "last_login",
     ],
-    filterable=["username", "email", "is_staff", "is_superuser", "is_active", "date_joined", "last_login"],
+    # Free text (evaluation 55 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=[
+        "username",
+        "email",
+        "is_staff",
+        "is_superuser",
+        "is_active",
+        "date_joined",
+        "last_login",
+        "first_name",
+        "last_name",
+    ],
+    free_text=["first_name", "last_name"],
 )
 def users() -> QuerySet[Model]:
     return get_user_model()._default_manager.all()

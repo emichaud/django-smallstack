@@ -25,7 +25,9 @@ from .registry import register_calendar
         "Every saved calendar view: owner, name, which calendars it shows and whether it is that user's default."
     ),
     columns=["owner", "name", "datasets", "is_default", "created_at", "updated_at"],
-    filterable=["owner", "is_default", "created_at", "updated_at"],
+    # Free text (evaluation 55 T3-9): a "contains…" box and is-empty, never probed for choices.
+    filterable=["owner", "is_default", "created_at", "updated_at", "name"],
+    free_text=["name"],
 )
 def calendar_views() -> QuerySet[SavedCalendarView]:
     return SavedCalendarView.objects.select_related("owner")

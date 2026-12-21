@@ -365,7 +365,7 @@ wins). `dashboard_snapshot` and `GET dashboards/api/boards/<slug>/values/` carry
 (`boards.board_links`): per channel, its senders (`id`, `name`, `column`, `also`?) and
 listeners (`id`, `name`, `map`?), so an agent reads back who is wired to whom.
 
-A channel with only one end on the dashboard (published and never heard, or heard and never published) is saved, and named in `warnings` on `dashboard_add_card`, `dashboard_update_card`, `dashboard_snapshot` and `GET dashboards/api/boards/<slug>/values/`: a typo in a channel name otherwise breaks the click with no sign. The warnings name only cards the caller may read (`boards.board_warnings`): a card whose data they can't open still counts as an end, but its title and channel aren't said.
+A channel with only one end on the dashboard (published and never heard, or heard and never published) is saved, and named in `warnings` on `dashboard_add_card`, `dashboard_update_card`, `dashboard_snapshot` and `GET dashboards/api/boards/<slug>/values/`: a typo in a channel name otherwise breaks the click with no sign. The warnings name only cards the caller may read (`boards.board_warnings`): a card whose data they can't open still counts as an end, but its title and channel aren't said. So is a listener whose data has no column for what it's sent, after its `listen.map` (`components.mismatch_warnings`: a pie over users sending `is_staff` to a card over requests), or that no slice can narrow (a rate, a metric entered by hand): saved, but the click would only say "Can't show this card".
 
 ```json
 [{"id": "by", "type": "pie", "dataset": "smallstack_requests", "agg": "count", "options": {"dimension": "method", "publish": "verb"}},
@@ -456,7 +456,8 @@ A channel with only one end on the dashboard (published and never heard, or hear
   back brings it back. In
   the Edit card dialog, the dashboard's own cards are the ones that count. While
   arranging, the dashboard lists every channel with only one end on it
-  (`components.link_gaps`, the data behind `link_warnings`).
+  (`components.link_gaps`, the data behind `link_warnings`), and every listener
+  whose data can't take what it's sent (`components.link_mismatches`).
 - **Your own card type** publishes and listens for free if its clickable things
   are rows links built with `rows_url(ctx, narrow=…)`, and its numbers come
   from `ctx.metric` (already narrowed). `ctx.narrow` is the slice, if you need it.

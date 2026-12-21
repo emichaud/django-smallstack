@@ -14,11 +14,12 @@ from .models import ScheduledJob, ScheduledJobRun
     "smallstack_scheduled_jobs",
     label="Scheduled jobs",
     description=(
-        "Every recurring job: what it runs, its cadence, whether it is enabled, and its last/next run "
-        "bookkeeping. Task kwargs are left out."
+        "Every recurring job: its name and description, what it runs, its cadence, whether it is enabled, "
+        "and its last/next run bookkeeping. Task kwargs are left out."
     ),
     columns=[
         "name",
+        "description",
         "job_kind",
         "task_path",
         "queue_name",
@@ -37,6 +38,7 @@ from .models import ScheduledJob, ScheduledJobRun
         "created_at",
         "updated_at",
     ],
+    # Free text (evaluation 55 T3-9): a "contains…" box and is-empty, never probed for choices.
     filterable=[
         "job_kind",
         "queue_name",
@@ -48,7 +50,11 @@ from .models import ScheduledJob, ScheduledJobRun
         "next_run_at",
         "last_enqueued_at",
         "created_at",
+        "name",
+        "task_path",
+        "description",
     ],
+    free_text=["name", "task_path", "description"],
 )
 def scheduled_jobs() -> QuerySet[ScheduledJob]:
     return ScheduledJob.objects.all()

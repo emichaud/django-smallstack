@@ -145,3 +145,59 @@ def test_captured_hand_entered_values_follow_the_metrics_own_sharing():
     assert '"value": 91' in hers  # a shared hand-entered metric's history is still hers to read
     # Z1-8: she can open "All entries", so she isn't told she can't; it's captured as someone else.
     assert "Captured as someone else" in hers and "a metric you can't open" not in hers
+
+
+def test_the_history_page_keeps_a_private_hand_entered_value_from_a_shared_lists_readers():
+    """Evaluation 55 round 2 (Y1-3, Z1-8), on the page the original repro read:
+    the goal list's history grid and one capture's detail. Alice and bob may
+    open "All entries" (admin's shared sum over the entries dataset), captured
+    as admin over bob's private metric too: neither sees that capture's number,
+    neither is told they can't open the metric, and the shared CSAT stays."""
+    import html as html_lib
+    from datetime import date, timedelta
+
+    from apps.dashboards.models import MetricEntry
+
+    admin = User.objects.create_user("y13p-admin", password="x", is_staff=True, is_superuser=True)
+    bob = User.objects.create_user("y13p-bob", password="x")
+    alice = User.objects.create_user("y13p-alice", password="x")
+    private = Metric(key="y13p-bob", name="Bob's spend", source="manual", agg="sum", owner=bob, created_by=bob)
+    private.save()
+    for n, value in enumerate((1000, 2000, 1000, 6)):
+        MetricEntry.objects.create(metric=private, date=date.today() - timedelta(days=n), value=value)
+    csat = Metric(key="y13p-csat", name="CSAT", source="manual", agg="latest", created_by=admin)
+    csat.save()
+    MetricEntry.objects.create(metric=csat, date=date.today(), value=91)
+    total = Metric.objects.create(
+        key="y13p-total", name="All entries", dataset="metric_entries", agg="sum", measure="value", created_by=admin
+    )
+    GoalList.objects.create(
+        name="Y13 page",
+        slug="y13p-goals",
+        created_by=admin,
+        sections=[
+            {
+                "title": "S",
+                "goals": [
+                    {"id": "g1", "metric": total.key, "target": {"op": ">=", "value": 1}},
+                    {"id": "g2", "metric": csat.key, "target": {"op": ">=", "value": 90}},
+                ],
+            }
+        ],
+    )
+    period = current_period(DAILY)
+    capture(GoalList.objects.get(slug="y13p-goals"), period, by=admin)
+
+    def page(user, extra=""):
+        client = Client()
+        client.force_login(user)
+        resp = client.get(f"/smallstack/dashboards/g/y13p-goals/history/?cadence=daily{extra}")
+        assert resp.status_code == 200
+        return html_lib.unescape(resp.content.decode())
+
+    assert "4,097" in page(admin)  # the maker's own capture: 4,006 + 91
+    for reader in (alice, bob):
+        for shown in (page(reader), page(reader, f"&at={period.key}")):
+            assert "4,097" not in shown and "4,006" not in shown, reader
+            assert "91" in shown
+            assert "Captured as someone else" in shown and "a metric you can't open" not in shown

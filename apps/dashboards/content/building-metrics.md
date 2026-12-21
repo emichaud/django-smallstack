@@ -22,7 +22,9 @@ When you create a metric, choose where its number comes from:
 
 Save the metric, then enter values on its page: a date, a value and an optional note. Each date
 holds one value, so entering a date again replaces it. **Edit** and **Remove** are beside each
-value. Anyone who can edit the metric can enter values, and anyone who can see it sees them.
+value. Editing a value and changing its date saves it on the new date, unless that date already
+has a value: you're told, nothing is saved, and you correct that one from its own row instead.
+Anyone who can edit the metric can enter values, and anyone who can see it sees them.
 
 The date decides which period and week a value counts in. **Aggregation** says how several values
 in one period combine: use **Latest value** for a reading like CSAT or headcount, and **Sum** for
