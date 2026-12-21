@@ -173,6 +173,8 @@ SMALLSTACK_LOGIN_TOKEN_MAX_HOURS = config("SMALLSTACK_LOGIN_TOKEN_MAX_HOURS", de
 ### SQLite Performance Tuning (base.py)
 
 ```python
+from ._sqlite import SQLiteConnection  # elsewhere: from config.settings._sqlite import SQLiteConnection
+
 SQLITE_OPTIONS = {
     "transaction_mode": "IMMEDIATE",
     "timeout": 5,

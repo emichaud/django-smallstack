@@ -11,8 +11,8 @@ listed, no downstream migration is required.
 ## Unreleased — dataset filter keys are checked, markdown lists render as written, MCP refusals and argument types, gunicorn workers
 
 The CHANGELOG's *[Unreleased] → Upgrading* says the same in brief, one entry here for each of its
-lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations, settings or
-`INSTALLED_APPS` changes.
+lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations or `INSTALLED_APPS`
+changes; one settings line for a project with its own `SQLITE_OPTIONS` (the last entry).
 
 **A dataset's Python API refuses a filter key it doesn't take.**
 - *Who is affected:* code calling `rows()` / `series()` / `scalar()` / `count()` / `queryset()` with
@@ -154,6 +154,34 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations
       by_key[group_name_key(g.name)].append(g.name)
   print([names for names in by_key.values() if len(names) > 1])
   ```
+
+**A project with its own copy of `SQLITE_OPTIONS` adds the connection class.**
+- *Who is affected:* a project whose `DATABASES["default"]["OPTIONS"]` is its own dict (copied from
+  an older `base.py`, or written in `production.py`) rather than `base.SQLITE_OPTIONS`. A project that
+  uses `SQLITE_OPTIONS` as shipped gets the fix with the merge and does nothing.
+- On a brand-new database file, the first connection's `PRAGMA journal_mode=WAL` and the log
+  writer thread's connection can refuse each other, so `make setup` (the first `migrate`) failed
+  now and then with "database is locked" (OPS48). `SQLITE_OPTIONS` now sets
+  `"factory": SQLiteConnection`, which retries only that one-time switch, within the same 5-second
+  budget as `timeout`. Without it the race stays.
+- *Migration:* merge `config/settings/_sqlite.py`, then add the import and the key to your options:
+
+  ```python
+  from config.settings._sqlite import SQLiteConnection  # in config/settings/*.py: from ._sqlite import ...
+
+  DATABASES = {
+      "default": {
+          "ENGINE": "django.db.backends.sqlite3",
+          "NAME": DATABASE_PATH,
+          "OPTIONS": {
+              # ...your transaction_mode, timeout and init_command as before...
+              "factory": SQLiteConnection,
+          },
+      }
+  }
+  ```
+
+  Postgres and other databases: nothing to do (the key is SQLite's).
 
 ---
 
