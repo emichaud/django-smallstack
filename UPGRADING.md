@@ -132,6 +132,29 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations
   without it the call reads every record, as an internal caller. To restrict an app's own logger the
   same way: `restrict_logger("apps.myapp", may_read)` in its `ready()`.
 
+**A group name in another alphabet that reads as an existing one is taken.**
+- *Who is affected:* a project with group names written wholly in Cyrillic, Greek, Armenian,
+  Cherokee or Coptic letters that look like a Latin name (`ТОР` and `TOP`), and one that declares in
+  `groups.py` a name an existing group only looks like.
+- A word mixing alphabets was refused already. Through v0.39.0 a name written wholly in one of them
+  was a different name from its Latin look-alike; now `group_name_key` reads each letter drawn like a
+  Latin one as that letter, so creating or renaming to it is refused (400 on REST, the form's error
+  on the page, admin and Explorer, `CommandError` from the CLI). Two such groups made before keep
+  their names and work as before; renaming either to anything else is fine.
+- *Migration:* none for most projects. Run the check below to find look-alike pairs; a declared
+  group's look-alike is adopted and renamed to the declared spelling on the next `migrate`, so
+  rename an undeclared look-alike first if it should stay separate:
+
+  ```python
+  from collections import defaultdict
+  from django.contrib.auth.models import Group
+  from apps.access.services import group_name_key
+  by_key = defaultdict(list)
+  for g in Group.objects.all():
+      by_key[group_name_key(g.name)].append(g.name)
+  print([names for names in by_key.values() if len(names) > 1])
+  ```
+
 ---
 
 ## v0.39.0 — stale approvals, row versions, API rate limits, migration_doctor, gunicorn workers

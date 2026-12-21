@@ -645,12 +645,52 @@ def normalize_group_name(name: str) -> str:
     return " ".join(text.split())
 
 
-def group_name_key(name: str) -> str:
-    """What two group names must not share: the stored form, compatibility-
-    folded (fullwidth letters, decomposed accents) and casefolded (G9-7, G11-3)."""
+def _folded_name(name: str) -> str:
+    """The stored form, compatibility-folded and casefolded (G9-7, G11-3)."""
     import unicodedata
 
     return unicodedata.normalize("NFKC", normalize_group_name(name)).casefold()
+
+
+#: Letters of the alphabets drawn like Latin (the ones mixed_script_word knows)
+#: that read as one Latin letter: UTS #39's confusables for them, single letter
+#: to single letter, hand-picked so nothing heavier than this table is needed
+#: (T3-10/c1077). Mapped before NFKC (which reads the lunate sigma Ϲ as Σ),
+#: capitals before casefolding (Cyrillic В is B, but в is no b), and again
+#: after it for Cherokee (whose casefold gives capitals). Not covered: one
+#: letter for two (rn/m), digits (0/O, 1/l, З/3), Latin's own lookalikes
+#: (ı, ɑ, ɡ), and other scripts (mathematical and fullwidth letters are
+#: folded by NFKC already).
+_CONFUSABLE_LATIN = str.maketrans(
+    {
+        # Cyrillic
+        **dict(zip("АВСЕНІЈКМОРЅТХУҮԚԜӀ", "ABCEHIJKMOPSTXYYQWl")),
+        **dict(zip("асеһіјорѕхуүԁԛԝӏ", "acehijopsxyydqwl")),
+        # Greek: the letters _GREEK_LOOKALIKES names, the lunate sigma and yot
+        **dict(zip("ΑΒΕΖΗΙΚΜΝΟΡΤΥΧϹͿ", "ABEZHIKMNOPTYXCJ")),
+        **dict(zip("αγικνορυχϲϳ", "ayikvopuxcj")),
+        # Armenian
+        **dict(zip("ՕՏՍԼ", "OSUL")),
+        **dict(zip("օսհոզց", "ouhnqg")),
+        # Cherokee
+        **dict(zip("ᎠᎡᎢᎥᎩᎪᎫᎬᎳᎷᎻᎽᏀᏂᏃᏏᏒᏔᏕᏙᏚᏞᏟᏢᏦᏴ", "DRTiYAJEWMHYGhZbRWSVSLCPKB")),
+        # Coptic
+        **dict(zip("ⲀⲂⲈⲌⲎⲒⲔⲘⲚⲞⲢⲤⲦⲨⲬ", "ABEZHIKMNOPCTYX")),
+        **dict(zip("ⲟⲣⲥ", "opc")),
+    }
+)
+
+
+def group_name_key(name: str) -> str:
+    """What two group names must not share: the stored form, compatibility-
+    folded (fullwidth letters, decomposed accents), casefolded (G9-7, G11-3),
+    and with each letter of another alphabet drawn like a Latin one read as
+    that letter, so ``сор`` in Cyrillic is ``cop`` (:data:`_CONFUSABLE_LATIN`)."""
+    import unicodedata
+
+    text = normalize_group_name(name).translate(_CONFUSABLE_LATIN)
+    text = unicodedata.normalize("NFKC", text).translate(_CONFUSABLE_LATIN)
+    return text.casefold().translate(_CONFUSABLE_LATIN).casefold()
 
 
 #: Scripts with letters drawn like Latin ones (UTS #39's confusables are
@@ -728,8 +768,15 @@ def group_name_refusal(name: str, *, group: Group | None = None) -> str:
     others = Group.objects.exclude(pk=group.pk) if group is not None else Group.objects.all()
     taken = next((g for g in others.only("pk", "name") if group_name_key(g.name) == key), None)
     if taken is not None:
-        same = taken.name == name
-        return f"A group named {taken.name!r} already exists." + ("" if same else " Names are matched ignoring case.")
+        if taken.name == name:
+            return f"A group named {taken.name!r} already exists."
+        if _folded_name(taken.name) != _folded_name(name):
+            # Same key only once look-alike letters are read as Latin (T3-10/c1077).
+            return (
+                f"{name!r} looks like the existing group {taken.name!r} (letters of another alphabet drawn "
+                "like Latin ones), so the two can't be told apart; choose another name."
+            )
+        return f"A group named {taken.name!r} already exists. Names are matched ignoring case."
     return ""
 
 

@@ -142,7 +142,10 @@ def _check_name_unique(name: str) -> None:
     key = group_name_key(name)
     for other in _groups:
         if other != name and group_name_key(other) == key:
-            raise ValueError(f"Group {name!r} differs from the declared group {other!r} only by case or spacing.")
+            raise ValueError(
+                f"Group {name!r} differs from the declared group {other!r} only by case, spacing or look-alike "
+                "letters of another alphabet."
+            )
 
 
 def register_group(
@@ -319,8 +322,9 @@ def sync_groups(*, source: str = "migrate") -> dict[str, Any]:
 
 def _declared_group(name: str) -> tuple[Group, bool]:
     """The group a declaration names: by exact name, else one whose name
-    differs only by case or spacing (renamed to the declared spelling, so two
-    groups never differ only by case; G9-3), else a new one."""
+    differs only by case, spacing or look-alike letters (renamed to the
+    declared spelling, so two groups never differ only by those; G9-3,
+    T3-10/c1077), else a new one."""
     from .services import group_name_key
 
     group = Group.objects.filter(name=name).first()

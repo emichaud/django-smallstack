@@ -299,11 +299,18 @@ may mix Latin, Cyrillic, Greek or another script drawn alike
 with a Cyrillic *с* is refused, and so is *t3_с𝐲𝐫* with math-bold letters;
 *Ops Москва* is fine). Greek letters that look like no Latin one (μ, Ω, Δ, λ,
 π, Σ, ...) are symbols, so *μService* and *Ωmega* are fine; *Αdmins* with a
-Greek capital alpha is refused, and the message names the odd letter. Role keys a
+Greek capital alpha is refused, and the message names the odd letter. A name
+written wholly in one of those alphabets that reads as an existing one is the
+same name: `group_name_key` reads each letter drawn like a Latin one as that
+letter (a hand-picked table of UTS #39's single-letter confusables for Cyrillic,
+Greek, Armenian, Cherokee and Coptic), so Cyrillic *сор* is refused beside
+*cop*, and Greek *ΤΑΧΙ* beside *taxi* ("looks like the existing group"); *мир*
+and *Москва* are fine. Not covered: one letter for two (*rn* / *m*), digits
+(*0* / *O*), and Latin's own lookalikes (*ı*). Role keys a
 page sets are unique ignoring case too, and `register_group` refuses a name or
 role key that differs from another declaration's only by case (a `ValueError`
-at import). A declaration naming a group that exists under another case or
-spacing adopts it and renames it to the declared spelling. A group
+at import). A declaration naming a group that exists under another case,
+spacing or look-alike letters adopts it and renames it to the declared spelling. A group
 **declared in code** can't be renamed or deleted on the page (the sync would
 make it again; change `groups.py`), though its permissions can, shown as
 drift. Group names are unique ignoring case, at most 150 characters and
@@ -552,8 +559,8 @@ the pages that make them show the members and grants, and REST and the CLI ask t
 | `GET users/{user}/check/?perm=app.codename` | `has_perm` with the reasons |
 | `PUT` / `DELETE users/{user}/groups/{group}/` | add / remove; **auth-level token, a staff owner holding `accounts.view_user` and `accounts.change_user`** (and, to add, every permission the group grants); idempotent (`changed`) |
 | `DELETE users/{user}/permissions/{perm}/` | take a direct permission off (no PUT: grant through a group); auth-level token, `accounts.view_user` and `accounts.change_user`, only a superuser for a superuser's |
-| `POST groups/` | `{"name": …}` → 201; auth-level token, `accounts.view_user` and `auth.add_group`; 400 for an empty, taken (ignoring case), all-digit or over-150-character name |
-| `PATCH groups/{group}/` | `{"name": …}` renames (`accounts.view_user` and `auth.change_group`, not a declared group); `{"directory_role": "Blog.Editors", "staff": false}` marks it directory-managed (plus `accounts.change_user` and every permission the group grants), `""` makes it local (`accounts.change_user`); all or nothing |
+| `POST groups/` | `{"name": …}` → 201; auth-level token, `accounts.view_user` and `auth.add_group`; 400 for an empty, taken (ignoring case and look-alike letters), all-digit or over-150-character name, or any key but `name` |
+| `PATCH groups/{group}/` | `{"name": …}` renames (`accounts.view_user` and `auth.change_group`, not a declared group); `{"directory_role": "Blog.Editors", "staff": false}` marks it directory-managed (plus `accounts.change_user` and every permission the group grants), `""` makes it local (`accounts.change_user`); all or nothing; any other key is a 400 |
 | `DELETE groups/{group}/` | `accounts.view_user` and `auth.delete_group`; not a declared group, nor a directory-managed one with members (make it local first) |
 | `PUT` / `DELETE groups/{group}/permissions/{perm}/` | grant / take away `app_label.codename`; `accounts.view_user`, `auth.change_group` and holding the permission; idempotent |
 | `GET groups/`, `GET groups/{group}/` | permissions, members, drift against the declaration |
