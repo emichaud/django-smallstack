@@ -192,3 +192,37 @@ def test_rest_answers_409_and_mcp_conflict(client, requester, staff, sample_kind
     finally:
         reset_context(token)
     assert out["error"]["code"] == "conflict" and "changed after" in out["error"]["message"]
+
+
+def test_the_check_and_the_approval_it_lets_through_share_one_locked_transaction(
+    requester, staff, sample_kind, group, monkeypatch
+):
+    """T3-6: the target is re-read and compared inside the transaction that runs
+    the callback, with its row locked, so a save of the target can't land
+    between the check and what the approval applies."""
+    from django.db import connection
+
+    from apps.approvals import fingerprint
+
+    req = _file(requester, group)
+    depth = len(connection.atomic_blocks)  # the test's own transaction
+    seen: dict = {}
+    real_change, real_callback = fingerprint.target_change, services._run_callback
+
+    def change(r):
+        seen["check"] = connection.atomic_blocks[depth] if len(connection.atomic_blocks) > depth else None
+        return real_change(r)
+
+    def callback(r):
+        seen["apply"] = connection.atomic_blocks[depth] if len(connection.atomic_blocks) > depth else None
+        return real_callback(r)
+
+    monkeypatch.setattr(fingerprint, "target_change", change)
+    monkeypatch.setattr(services, "_run_callback", callback)
+    locked = []
+    real_lock = getattr(services, "_lock_target", lambda r: None)
+    monkeypatch.setattr(services, "_lock_target", lambda r: locked.append(r.pk) or real_lock(r), raising=False)
+    services.approve(req, actor=staff)
+    assert req.status == "approved"
+    assert seen["check"] is not None and seen["check"] is seen["apply"]
+    assert locked == [req.pk]

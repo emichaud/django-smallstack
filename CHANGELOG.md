@@ -21,6 +21,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **`datasets.md`** documents looking a row up by its primary key and warns against naming an annotation after a foreign key (`hospital=F("hospital__name")` breaks later lookups through `hospital`).
 - **Every edit form carries the row version.** The User, Playlist, Metric and ScheduledJob edit pages (templates of their own) left out the hidden `_row_version`, so saving one opened before an agent's REST or MCP edit undid that edit without a word; they now say "Someone saved this since you opened it" and save nothing. The User page's own `post()` checks it too. A test walks every routed edit view and fails for a form without it (`crud-views.md` → *Template Resolution*).
 - **`If-Match: ""` no longer turns the version check off.** A header naming no version (an empty tag, or only commas) was dropped and the write went through unchecked; it now never matches, so the write is refused with `412` / `conflict`, as RFC 9110 has it.
+- **An approval applies what was checked.** The target's fingerprint is compared, and the approval it lets through applied, in one transaction with the target's row locked until the kind's callback has run; before, a save of the target between the check and the callback applied a state nobody reviewed. The callback runs in a savepoint.
 
 ## [0.39.0] - 2026-12-20
 

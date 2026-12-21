@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
-from typing import Any, Sequence
+from typing import Any, NoReturn, Sequence
 
 from django.conf import settings
 from django.db import models, transaction
@@ -213,7 +213,10 @@ def _run_callback(req: ApprovalRequest) -> None:
     if callback is None:
         return
     try:
-        callback(req)
+        # A savepoint: a callback whose query fails rolls back its own writes
+        # only, and the error can still be stored (decide runs it in a transaction).
+        with transaction.atomic():
+            callback(req)
     except Exception as exc:  # noqa: BLE001 — the decision stands regardless
         # The traceback goes to the log; the row (shown on the request page and
         # returned to the requester by REST and MCP) gets one line, never the
@@ -282,35 +285,62 @@ def decide(
     refusal = permissions.decide_refusal(actor, req)
     if refusal:
         raise NotEligible(refusal)
-    if approved:
-        _refuse_if_stale(req)
-        refusal = _approve_refusal(actor, req)
-        if refusal:
-            raise ApprovalRefused(refusal)
+    if not approved:
+        _claim(
+            req,
+            status=ApprovalRequest.Status.REJECTED,
+            decided_by=actor,
+            decided_at=timezone.now(),
+            decision_note=note,
+        )
+        return _finish(req, actor=actor, source=source)
 
-    _claim(
-        req,
-        status=(
-            ApprovalRequest.Status.APPROVED if approved else ApprovalRequest.Status.REJECTED
-        ),
-        decided_by=actor,
-        decided_at=timezone.now(),
-        decision_note=note,
-    )
-    return _finish(req, actor=actor, source=source)
+    from .fingerprint import target_change
+
+    # The target is checked and the approval applied in one transaction, with
+    # the target's row locked from the check until the callback has run: a save
+    # of the target in between waits, so what is applied is what was checked
+    # (T3-6). A stale target is recorded after the transaction, not rolled back.
+    with transaction.atomic():
+        _lock_target(req)
+        change = target_change(req)
+        if not change:
+            refusal = _approve_refusal(actor, req)
+            if refusal:
+                raise ApprovalRefused(refusal)
+            _claim(
+                req,
+                status=ApprovalRequest.Status.APPROVED,
+                decided_by=actor,
+                decided_at=timezone.now(),
+                decision_note=note,
+            )
+            return _finish(req, actor=actor, source=source)
+    _refuse_stale(req, change)
 
 
-def _refuse_if_stale(req: ApprovalRequest) -> None:
-    """Make ``req`` stale and raise :class:`TargetChanged` when its target
-    changed (or vanished) since it was filed; return quietly otherwise.
+def _lock_target(req: ApprovalRequest) -> None:
+    """Lock ``req``'s target row for the rest of the transaction (Postgres
+    ``SELECT … FOR UPDATE``; SQLite's IMMEDIATE transaction already holds the
+    write lock). Nothing to lock without a target or a recorded fingerprint."""
+    ct = req.target_content_type
+    model = ct.model_class() if ct is not None else None
+    if model is None or not req.target_object_id or not req.target_fingerprint:
+        return
+    try:
+        list(model._base_manager.select_for_update().filter(pk=req.target_object_id).values_list("pk"))
+    except (ValueError, TypeError):  # a pk this model can't take: target_change finds it gone
+        return
+
+
+def _refuse_stale(req: ApprovalRequest, change: str) -> NoReturn:
+    """Make ``req`` stale and raise :class:`TargetChanged` (its target changed,
+    or vanished, since it was filed).
 
     Stale is terminal, like expiry: the approver didn't decide anything, so it
     is recorded with no actor, and the reason is the request's note."""
-    from .fingerprint import change_message, target_change
+    from .fingerprint import change_message
 
-    change = target_change(req)
-    if not change:
-        return
     message = change_message(req, change)
     _claim(req, status=ApprovalRequest.Status.STALE, decided_at=timezone.now(), decision_note=message)
     _finish(req, actor=None, source="stale")
