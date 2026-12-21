@@ -21,6 +21,8 @@ from django.views import View
 from django.views.generic import CreateView, DetailView, ListView, TemplateView, UpdateView
 from django.views.generic.edit import FormView
 
+from apps.smallstack.row_versions import RowVersionMixin
+
 from . import permissions, service, subscriptions
 from .forms import (
     DocumentCreateFromScratchForm,
@@ -153,7 +155,7 @@ class RunbookCreateView(LoginRequiredMixin, CreateView):
         return self.object.get_absolute_url()
 
 
-class RunbookUpdateView(LoginRequiredMixin, UpdateView):
+class RunbookUpdateView(LoginRequiredMixin, RowVersionMixin, UpdateView):
     model = Runbook
     form_class = RunbookForm
     template_name = "runbook/runbook_form.html"
@@ -379,7 +381,7 @@ class SectionCreateView(LoginRequiredMixin, CreateView):
         return self.object.get_absolute_url()
 
 
-class SectionUpdateView(LoginRequiredMixin, UpdateView):
+class SectionUpdateView(LoginRequiredMixin, RowVersionMixin, UpdateView):
     model = Section
     form_class = SectionForm
     template_name = "runbook/section_form.html"
@@ -670,7 +672,7 @@ class DocumentMakeTemplateView(LoginRequiredMixin, View):
         return redirect(doc.get_absolute_url())
 
 
-class DocumentUpdateView(LoginRequiredMixin, UpdateView):
+class DocumentUpdateView(LoginRequiredMixin, RowVersionMixin, UpdateView):
     model = Document
     form_class = DocumentForm
     template_name = "runbook/document_form.html"

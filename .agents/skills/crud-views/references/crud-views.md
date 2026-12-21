@@ -257,13 +257,17 @@ def _get_template_names(cls, suffix):
 **An edit template (or a `FormDisplay`) of your own** carries the row version, or a
 save over an agent's edit made meanwhile undoes it without a word: put
 `{% if row_version %}<input type="hidden" name="{{ row_version_input }}" value="{{ row_version }}">{% endif %}`
-right after `{% csrf_token %}` and show `form.non_field_errors`, where the "someone saved
-this since you opened it" message goes (`api.md` → *Edits that don't overwrite each other*).
-`apps/smallstack/tests/test_row_versions.py::test_every_crud_edit_form_carries_the_row_version`
-walks every routed edit view and fails for a form that leaves it out; it covers your
-CRUDViews too. An edit view that saves in its own `post()` calls
-`row_versions.check(obj, request.POST.get(ROW_VERSION_INPUT) or None)` in the save's
-`transaction.atomic()` and, on `VersionMismatch`, `crud.add_stale_version_error(form, request, exc)`.
+right after `{% csrf_token %}`, and `{% include "smallstack/includes/form_errors.html" %}` where the
+form's errors go (the shared "someone saved this since you opened it" message, `role="alert"`, with
+a visible reload link; `api.md` → *Edits that don't overwrite each other*).
+**An edit page that isn't a CRUDView's** does the same: a Django `UpdateView` takes
+`row_versions.RowVersionMixin`; any other view that saves a form over an existing row puts
+`{% row_version_input obj %}` (`crud_tags`) in the form and calls
+`row_versions.refuse_if_stale(form, request, obj)` inside the save's `transaction.atomic()`
+(`apps/blog/studio_views.py` is the example). Three tests in
+`apps/smallstack/tests/test_row_versions.py` walk the CRUD edit views, the routed `UpdateView`s and
+every view binding `request.POST` to a form with `instance=`, and fail for one that leaves it out;
+they cover your apps too.
 
 ## Overriding View Behavior
 

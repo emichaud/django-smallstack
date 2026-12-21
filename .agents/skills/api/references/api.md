@@ -721,6 +721,9 @@ Success: 200 with serialized object
 ```
 
 PATCH merges incoming data with the existing object's values. PUT requires all fields.
+A key the write didn't take (unknown, read-only, or a field the form locks, such as a
+code-defined schedule's `description`) is named in the answer's `"ignored": [...]`, so a
+200 is never read as "everything I sent was applied".
 
 ### Edits that don't overwrite each other (`ETag` / `If-Match`)
 
@@ -732,7 +735,8 @@ and the write is made only while the row is still at that version; if someone
 and you get **`412`** with `"code": "conflict"` and the row's current `ETag`.
 Read it again, re-apply your change, send the new ETag. Without `If-Match` a
 write works as before (last write wins); `If-Match: *` only requires that the
-row still exists; an `If-Match` naming no version (`""`) never matches (`412`).
+row still exists; an `If-Match` that is blank or names no version (`""`), a quoted
+`"*"` and `W/*` never match (`412`): only a bare `*` is the wildcard.
 
 ```
 GET api/manage/widgets/1/          → ETag: "5e00bc88…"
