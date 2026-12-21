@@ -8,6 +8,45 @@ listed, no downstream migration is required.
 
 ---
 
+## Unreleased — dataset filter keys are checked, markdown lists render as written
+
+The CHANGELOG's *[Unreleased] → Upgrading* says the same in brief. No migrations, settings or
+`INSTALLED_APPS` changes.
+
+**A dataset's Python API refuses a filter key it doesn't take.**
+- *Who is affected:* code calling `rows()` / `series()` / `scalar()` / `count()` / `queryset()` with
+  a dict it didn't build key by key: a whole `request.GET`, a form's `cleaned_data`, a dict carrying
+  paging or display options.
+- A non-blank key that isn't a filter, or a lookup its column doesn't take (`notes__isnull`), raises
+  `ValueError` naming it and listing the filters. Through v0.39.0 it was ignored, so the call returned
+  every row. A blank value (`""`, `None`) is still treated as absent.
+- *Migration:* keep only the keys the dataset filters on. `ds.filter_column_types()` names them; a
+  key is a filter's name or `<name>__<lookup>`:
+
+  ```python
+  names = ds.filter_column_types()
+  filters = {k: v for k, v in request.GET.items() if k.partition("__")[0] in names}
+  rows = ds.rows(request=request, filters=filters)
+  ```
+
+  A lookup on a real column that the column doesn't take still raises; catch `ValueError` where the
+  keys come from a person. A primary-key lookup (`{"id": 5}`) is refused unless the dataset's
+  `filterable=` names `"id"`. REST and MCP callers were already refused, and REST drops a browser's
+  key that names no column (`utm_source`).
+
+**Markdown lists render as written.**
+- *Who is affected:* content rendered by `render_markdown` (runbook pages, blog posts and their
+  preview, CRUD markdown previews, markdown cards) and your own help pages.
+- A list straight after a paragraph is a list; a bulleted list followed by a numbered one, with or
+  without a blank line, is two lists; a list nested 2 or 3 spaces nests; a numbered list keeps its
+  starting number; a code fence indented inside a list item is a code block in that item.
+- *Migration:* content that relied on the old rendering, a `- ` line meant to stay inside a paragraph,
+  now shows a list: escape the marker (`\- `) or join it to the line above. Blog posts keep the HTML
+  stored when they were saved; to re-render them all, run
+  `uv run python manage.py blog_rerender --all` (`--dry-run` first says how many).
+
+---
+
 ## v0.39.0 — stale approvals, row versions, API rate limits, migration_doctor, gunicorn workers
 
 The CHANGELOG's *Upgrading from 0.38.2* says the same in brief.
