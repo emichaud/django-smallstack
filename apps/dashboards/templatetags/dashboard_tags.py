@@ -450,16 +450,31 @@ def component_media(cells: Any = None) -> Any:
     return format_html("{}\n{}", css, js)
 
 
+#: The card editor's own files (the component builder and the filter-tree editor it
+#: draws a dataset's filter with), in load order: a dashboard needs them only once
+#: the Edit card dialog opens. Loaded with the page they cost a phone ~45 KB of
+#: transfer before its first paint (page-experience PX-4).
+EDITOR_MEDIA = {
+    "css": ["datasets/css/filter-tree.css"],
+    "js": ["datasets/js/filter-tree.js", "dashboards/js/component-builder.js"],
+}
+
+
 @register.simple_tag
-def component_media_urls() -> dict[str, list[str]]:
+def component_media_urls(editor: bool = False) -> dict[str, list[str]]:
     """``{% component_media_urls as media %}`` — every card type's and widget's
     files as URLs, for a page that wrote only its own cells' (``{% component_media
-    cells %}``) to load the rest when its editor opens."""
+    cells %}``) to load the rest when its editor opens. ``editor=True`` puts the
+    card editor's own files (``EDITOR_MEDIA``) first, for a page that doesn't
+    link them itself (the dashboard)."""
     from django.templatetags.static import static
 
     from ..components import component_media as media
 
-    return {kind: [static(p) for p in paths] for kind, paths in media().items()}
+    files = media()
+    if editor:
+        files = {kind: [*EDITOR_MEDIA.get(kind, []), *files.get(kind, [])] for kind in ("css", "js")}
+    return {kind: [static(p) for p in paths] for kind, paths in files.items()}
 
 
 @register.simple_tag(takes_context=True)

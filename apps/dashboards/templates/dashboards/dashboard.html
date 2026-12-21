@@ -10,7 +10,6 @@
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'dashboards/vendor/gridstack/gridstack.min.css' %}">
 <link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
-{% if can_edit %}<link rel="stylesheet" href="{% static 'datasets/css/filter-tree.css' %}">{% endif %}
 {% component_media cells %}
 {% endblock %}
 
@@ -182,7 +181,8 @@
     <div class="dash-card-dialog-body" id="dash-card-dialog-body"></div>
 </dialog>
 {{ editor|json_script:"dash-editor-data" }}
-{% component_media_urls as card_media %}{{ card_media|json_script:"dash-card-media" }}
+{% comment %}The card editor's own files (component builder, filter tree) and every card type's: dashboard.js loads them when the editor or a card's Edit card dialog first opens, not with the page (PX-4).{% endcomment %}
+{% component_media_urls editor=True as card_media %}{{ card_media|json_script:"dash-card-media" }}
 <dialog class="dash-dialog" id="dash-add-dialog" aria-labelledby="dash-add-title">
     <form method="dialog" id="dash-add-form">
         <h2 id="dash-add-title">Add a card</h2>
@@ -223,5 +223,4 @@
 <script src="{% static 'dashboards/vendor/gridstack/gridstack-all.min.js' %}" defer></script>
 <script src="{% static 'dashboards/js/dashboard.js' %}" defer></script>
 <script src="{% static 'dashboards/js/about-info.js' %}" defer></script>
-{% if can_edit %}<script src="{% static 'datasets/js/filter-tree.js' %}" defer></script><script src="{% static 'dashboards/js/component-builder.js' %}" defer></script>{% endif %}
 {% endblock %}

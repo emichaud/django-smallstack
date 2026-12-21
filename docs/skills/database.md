@@ -36,6 +36,7 @@ In development, the database file lives at `db.sqlite3` in the project root. In 
 SQLITE_OPTIONS = {
     "transaction_mode": "IMMEDIATE",
     "timeout": 5,
+    "factory": SQLiteConnection,  # config/settings/_sqlite.py: retries the first switch to WAL
     "init_command": (
         "PRAGMA journal_mode=WAL;"
         "PRAGMA synchronous=NORMAL;"

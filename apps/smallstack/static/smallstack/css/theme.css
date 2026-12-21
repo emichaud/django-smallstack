@@ -1884,7 +1884,7 @@ body.sidebar-closed .site-footer {
    ============================================ */
 
 .terms-notice {
-    font-size: 0.82rem;
+    font-size: 0.86rem;
     color: var(--text-muted);
     text-align: center;
     margin: 12px 0 16px;
@@ -2473,7 +2473,7 @@ a.button.button-secondary:hover {
 
 .auth-form label {
     display: block;
-    font-size: 0.85rem;
+    font-size: 0.86rem;
     font-weight: 600;
     color: var(--body-fg);
     margin-bottom: 6px;
@@ -2503,7 +2503,7 @@ a.button.button-secondary:hover {
 
 .auth-form .helptext {
     display: block;
-    font-size: 0.78rem;
+    font-size: 0.86rem;
     color: var(--text-muted);
     margin-top: 6px;
     line-height: 1.4;

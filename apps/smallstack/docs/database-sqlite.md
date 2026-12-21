@@ -136,6 +136,7 @@ For manual or ad-hoc backups outside the built-in tool:
 SQLITE_OPTIONS = {
     "transaction_mode": "IMMEDIATE",
     "timeout": 5,
+    "factory": SQLiteConnection,  # config/settings/_sqlite.py: retries the first switch to WAL
     "init_command": (
         "PRAGMA journal_mode=WAL;"
         "PRAGMA synchronous=NORMAL;"
@@ -153,6 +154,7 @@ SQLITE_OPTIONS = {
 | `synchronous=NORMAL` | Safe with WAL; reduces fsync overhead |
 | `transaction_mode=IMMEDIATE` | Acquires write lock upfront, preventing "database is locked" errors from lock upgrades |
 | `timeout=5` | Waits up to 5 seconds for the write lock instead of failing immediately |
+| `factory=SQLiteConnection` | Retries the one-time switch to WAL when two connections open a brand-new database file at once (the first `migrate`, with the log writer's own connection), which SQLite refuses at once whatever the timeout |
 | `temp_store=MEMORY` | Keeps temporary tables in memory |
 | `mmap_size=128MB` | Memory-maps the database file for faster reads |
 | `journal_size_limit` | Prevents the WAL file from growing unbounded |

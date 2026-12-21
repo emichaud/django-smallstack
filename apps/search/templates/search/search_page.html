@@ -226,7 +226,7 @@
                   {% if source.access %}
                   <div class="ssearch-source-section">
                     <div class="section-label">Security · who can find these</div>
-                    <div style="display: flex; align-items: center; gap: 0.6rem; font-family: var(--font-monospace); font-size: 0.75rem; color: var(--body-fg); line-height: 1.5;">
+                    <div style="display: flex; align-items: center; gap: 0.6rem; font-family: var(--font-monospace); font-size: 0.86rem; color: var(--body-fg); line-height: 1.5;">
                       <span class="ssearch-source-access" data-access="{{ source.access }}">{{ source.access }}</span>
                       <span style="color: var(--body-quiet-color);">
                         {% if source.access == "staff" %}
@@ -239,7 +239,7 @@
                       </span>
                     </div>
                     {% if source.visibility %}
-                      <div style="margin-top: 0.45rem; font-family: var(--font-monospace); font-size: 0.7rem; color: var(--body-quiet-color); line-height: 1.45;">
+                      <div style="margin-top: 0.45rem; font-family: var(--font-monospace); font-size: 0.86rem; color: var(--body-quiet-color); line-height: 1.45;">
                         <span style="color: var(--primary);">visibility</span> = <code style="color: var(--body-fg);">{{ source.visibility }}</code>
                         <span style="display: block; margin-top: 0.25rem; font-style: italic;">Per-user row filter — runs after the FTS hits, before they ship.</span>
                       </div>

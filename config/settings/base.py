@@ -8,6 +8,8 @@ from pathlib import Path
 import decouple
 from decouple import Config, RepositoryEmpty, RepositoryEnv
 
+from ._sqlite import SQLiteConnection
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -225,10 +227,13 @@ MEDIA_ROOT = config("MEDIA_ROOT", default=str(BASE_DIR / "media"))
 # Applied to all SQLite connections in dev and production.
 # WAL mode enables concurrent reads during writes.
 # IMMEDIATE transactions prevent "database is locked" errors.
+# The factory retries the one-time switch to WAL when two connections open a
+# brand-new database file at once (see _sqlite.py).
 # See: https://blog.pecar.me/sqlite-django-config
 SQLITE_OPTIONS = {
     "transaction_mode": "IMMEDIATE",
     "timeout": 5,
+    "factory": SQLiteConnection,
     "init_command": (
         "PRAGMA journal_mode=WAL;"
         "PRAGMA synchronous=NORMAL;"
