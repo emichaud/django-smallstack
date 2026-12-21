@@ -86,6 +86,33 @@ class ToolError(TypedDict):
     error: ToolErrorDetail
 
 
+#: Every ``code`` a refusal may carry (docs/skills/mcp/write-a-custom-tool.md).
+#: Closed: a test fails for a shipped tool that sends any other.
+REFUSAL_CODES = frozenset(
+    {
+        # general, for any tool
+        "invalid_argument",
+        "not_found",
+        "not_permitted",
+        "validation_error",
+        "conflict",
+        "unsupported",
+        "rate_limited",
+        # the approval tools' outcomes an agent acts on differently
+        "not_eligible",
+        "too_many_pending",
+        "disabled",
+        "unknown_kind",
+        "bad_target",
+        "bad_assignees",
+        "bad_permission",
+        "reason_required",
+        "directory_managed",
+        "unchanged",
+    }
+)
+
+
 def tool_error(code: str, message: str, *, fields: Any = None) -> ToolError:
     """Build a ``ToolError``. ``code`` is what an agent branches on."""
     detail: ToolErrorDetail = {"code": code, "message": message}

@@ -30,6 +30,7 @@
 {{ editor|json_script:"plf-data" }}
 <form method="POST" class="crud-form" id="plf-form" novalidate data-creating="{% if object %}0{% else %}1{% endif %}">
     {% csrf_token %}
+    {% if row_version %}<input type="hidden" name="{{ row_version_input }}" value="{{ row_version }}">{% endif %}
     {% if form.non_field_errors %}<div class="crud-form-errors" role="alert">{% for e in form.non_field_errors %}<p class="crud-error">{{ e }}</p>{% endfor %}</div>{% endif %}
     <div class="mb-grid">
         <div>

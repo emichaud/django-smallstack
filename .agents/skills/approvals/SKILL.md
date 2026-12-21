@@ -383,7 +383,11 @@ File a new request"), and the approver gets `TargetChanged` (a `NotPending`:
 409 on REST, `conflict` over MCP, a message on the page). Stale is recorded with
 no actor, like expiry. **Rejecting** a changed target still rejects (it changes
 nothing). The request page and `{% approval_card %}` warn *before* anyone
-decides ("Changed since it was filed").
+decides ("Changed since it was filed"). The comparison and the approval it lets
+through run in one transaction with the target's row locked until the callback
+has run, so a save of the target can't land between the check and what is
+applied; the callback itself runs in a savepoint (a failing query in it rolls
+back its own writes and is stored as `callback_error`).
 
 What counts as a change, per kind (`fingerprint=` on `@approval_kind` /
 `ApprovalKind`):

@@ -92,10 +92,12 @@ def mismatch_message(current: str) -> str:
 def check(obj: models.Model, expected: str | list[str] | None) -> None:
     """Raise :class:`VersionMismatch` unless ``obj``'s row is at ``expected``.
 
-    ``None`` (or an empty value) checks nothing; ``"*"`` only that the row still
-    exists. Locks the row, so call it inside the write's ``transaction.atomic()``
-    and make the write in the same block."""
-    if expected is None or expected == "" or expected == []:
+    ``None`` (or ``""``) checks nothing; ``"*"`` only that the row still
+    exists. An empty *list* is a version that was sent but names none (an
+    ``If-Match: ""``): it never matches, so the write is refused rather than
+    made unchecked. Locks the row, so call it inside the write's
+    ``transaction.atomic()`` and make the write in the same block."""
+    if expected is None or expected == "":
         return
     wanted = [expected] if isinstance(expected, str) else list(expected)
     current = stored_version(type(obj), obj.pk, lock=True) or ""
@@ -107,6 +109,8 @@ def check(obj: models.Model, expected: str | list[str] | None) -> None:
 def parse_if_match(header: str) -> list[str] | None:
     """The entity tags of an ``If-Match`` header; None when it's absent.
 
+    A header that is present but names no tag (``""``, ``,``) gives ``[]``,
+    which :func:`check` refuses: an empty entity tag never matches (RFC 9110).
     Weak tags (``W/"…"``) are taken as strong ones: a row version has no weak
     form, and a proxy that weakened it shouldn't make every write fail."""
     header = (header or "").strip()

@@ -35,8 +35,8 @@
     {% comment %}A stale version is refused on the hidden field: say so where it's seen, with the way on (Z1-2).{% endcomment %}
     {% if form.version.errors %}<div class="crud-form-errors" role="alert">{% for e in form.version.errors %}<p class="crud-error">{{ e }} <a href="{{ request.path }}">Reload this page</a> to see it as it is now.</p>{% endfor %}</div>{% endif %}
     {% if form.non_field_errors %}<div class="crud-form-errors" role="alert">{% for e in form.non_field_errors %}<p class="crud-error">{{ e }}</p>{% endfor %}</div>{% endif %}
-    {% comment %}The layout is a hidden field on create (a duplicate's cards): what it was refused for is said here, or nowhere (G1-2).{% endcomment %}
-    {% if not object and form.layout.errors %}<div class="crud-form-errors" role="alert" id="id_layout_error"><p class="crud-error">The copied cards can't be saved as they are:</p><ul>{% for e in form.layout.errors %}<li class="crud-error">{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+    {% comment %}The layout is never a visible field here (a duplicate's cards on create; on an existing board only a hand-built post sends one): what it was refused for is said here, or nowhere (G1-2, Z1-2).{% endcomment %}
+    {% if form.layout.errors %}<div class="crud-form-errors" role="alert" id="id_layout_error"><p class="crud-error">{% if object %}The layout sent with this save can't be saved as it is, so nothing was saved (cards are arranged on the dashboard itself):{% else %}The copied cards can't be saved as they are:{% endif %}</p><ul>{% for e in form.layout.errors %}<li class="crud-error">{{ e }}</li>{% endfor %}</ul></div>{% endif %}
     <div class="mb-grid">
         <div>
             {# ── Identity ──────────────────────────────────────── #}

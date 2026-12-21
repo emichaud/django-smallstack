@@ -11,8 +11,8 @@ The rules and their reasons are in ``apps/smallstack/migration_checks.py``.
     manage.py migration_doctor --strict --json  # CI: exit 1 on warnings too
 
 Exits 1 when there's an error (``--strict``: a warning too), else 0. Mark a
-migration you've reviewed with a ``# migration_doctor: reviewed`` comment and its
-findings drop to info.
+migration you've reviewed with a ``# migration_doctor: reviewed`` comment line and its
+warnings drop to info; an error stays an error (it fails whatever the table).
 """
 
 from __future__ import annotations

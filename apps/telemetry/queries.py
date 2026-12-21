@@ -533,10 +533,13 @@ def open_capture(
         note=text[:200],
     )
 
-    if actor is not None:
-        from apps.smallstack.audit import ADDITION, log_action
+    from apps.smallstack.audit import ADDITION, log_action, log_system_write
 
+    if actor is not None:
         log_action(actor, window, ADDITION, f"Opened {window.level} log capture")
+    else:  # the CLI: no account, so the system user, naming who ran it (V3-5)
+        who = window.started_by or "unknown"
+        log_system_write(window, ADDITION, f"the CLI ({who}): opened {window.level} log capture")
 
     # Report the clamp rather than silently running a different duration than
     # was asked for: a caller that requested 8 hours would otherwise stop
@@ -553,9 +556,12 @@ def close_capture(*, actor=None) -> CloseCaptureResult:
     window = capture.active_window()
     closed = capture.stop()
 
-    if closed and window is not None and actor is not None:
-        from apps.smallstack.audit import CHANGE, log_action
+    if closed and window is not None:
+        from apps.smallstack.audit import CHANGE, log_action, log_system_write
 
-        log_action(actor, window, CHANGE, "Closed log capture early")
+        if actor is not None:
+            log_action(actor, window, CHANGE, "Closed log capture early")
+        else:  # the CLI (V3-5)
+            log_system_write(window, CHANGE, "the CLI: closed log capture early")
 
     return {"open": False, "closed": closed}

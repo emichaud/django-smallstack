@@ -563,3 +563,67 @@ def test_a_readonly_token_still_cannot_write_whatever_its_derived_level(django_u
     staffer = django_user_model.objects.create_user("f26-s4", password="p", is_staff=True)
     token, _ = APIToken.create_token(user=staffer, name="ro", access_level="readonly")
     assert check_tool_access(token, _tool("w", write=True)) == "readonly_blocked"
+
+
+@pytest.mark.parametrize(
+    "exc, code",
+    [
+        ("http404", "not_found"),
+        ("does_not_exist", "not_found"),
+        ("permission_denied", "not_permitted"),
+    ],
+)
+def test_a_lookup_a_tool_leaves_uncaught_is_a_refusal_not_an_internal_error(readonly_token, exc, code):
+    """T3-4: a tool that lets Http404 / DoesNotExist / PermissionDenied escape is
+    answered in the one refusal shape, never -32603 naming the exception class."""
+    from django.contrib.auth.models import Group
+    from django.core.exceptions import PermissionDenied
+    from django.http import Http404
+
+    @tool("raises_probe", "Raises", input_schema={"type": "object", "properties": {}})
+    def raises_probe(args):
+        if exc == "http404":
+            raise Http404("No runbook with slug 'x'.")
+        if exc == "does_not_exist":
+            Group.objects.get(name="no such group")
+        raise PermissionDenied
+
+    _, raw = readonly_token
+    resp = _post(
+        Client(),
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "raises_probe", "arguments": {}}},
+        HTTP_AUTHORIZATION=f"Bearer {raw}",
+    )
+    body = resp.json()
+    assert "error" not in body, body
+    assert body["result"]["isError"] is True
+    refusal = json.loads(body["result"]["content"][0]["text"])["error"]
+    assert refusal["code"] == code and "raised" not in refusal["message"]
+
+
+def test_every_shipped_refusal_code_is_in_the_vocabulary():
+    """T3-3: the refusal codes are a closed vocabulary (server.REFUSAL_CODES, listed
+    in write-a-custom-tool.md). A code literal in any shipped tool module that isn't
+    in it fails here, so the docs and the tools can't drift apart again."""
+    import re
+    from pathlib import Path
+
+    from apps.mcp.server import REFUSAL_CODES
+
+    root = Path(__file__).resolve().parents[3]
+    pattern = re.compile(
+        r"""(?:tool_error|_err)\(\s*["']([a-z_]+)["']|["']code["']\s*:\s*["']([a-z_]+)["']|\bcode\s*=\s*["']([a-z_]+)["']"""
+    )
+    sources = [p for p in (root / "apps").rglob("*.py") if "tests" not in p.parts]
+    sources = [p for p in sources if p.name == "mcp_tools.py" or p.parent.name == "mcp"]
+    assert len(sources) > 10, sources
+    found = {}
+    for path in sources:
+        for match in pattern.finditer(path.read_text()):
+            code = next(g for g in match.groups() if g)
+            found.setdefault(code, path.relative_to(root))
+    unknown = {code: str(path) for code, path in found.items() if code not in REFUSAL_CODES}
+    assert not unknown, f"refusal codes outside server.REFUSAL_CODES: {unknown}"
+    doc = (root / "docs/skills/mcp/write-a-custom-tool.md").read_text()
+    undocumented = sorted(code for code in REFUSAL_CODES if f"`{code}`" not in doc)
+    assert not undocumented, f"in REFUSAL_CODES but not in write-a-custom-tool.md: {undocumented}"

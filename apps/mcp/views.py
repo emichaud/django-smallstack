@@ -22,7 +22,8 @@ from typing import Any
 
 from asgiref.sync import async_to_sync
 from django.conf import settings
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
+from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
@@ -36,6 +37,7 @@ from .server import (
     reset_context,
     resource_providers,
     set_context,
+    tool_error,
 )
 
 logger = logging.getLogger(__name__)
@@ -43,6 +45,9 @@ logger = logging.getLogger(__name__)
 # -32xxx error codes per JSON-RPC 2.0
 _RPC_PARSE_ERROR = -32700
 _RPC_INVALID_REQUEST = -32600
+#: Server-defined (-32000..-32099): the token is over its rate limit (a
+#: resources/read; a tools/call refuses as a tool result, code rate_limited).
+_RPC_RATE_LIMITED = -32029
 _RPC_METHOD_NOT_FOUND = -32601
 _RPC_INTERNAL_ERROR = -32603
 
@@ -250,6 +255,16 @@ class McpHttpView(View):
         ctx_token = set_context(ToolContext(user=user, token=token, request=request))
         try:
             if method == "resources/read":
+                # Counted as a read against the token's rate limit, like a read tool.
+                from apps.smallstack import rate_limits
+
+                decision = rate_limits.hit(token, write=False)
+                rate_limits.remember(request, decision)
+                if not decision.allowed:
+                    logger.warning("MCP RESOURCE rate_limited token=%s", getattr(token, "pk", None))
+                    limited = _rpc_error(rpc_id, _RPC_RATE_LIMITED, decision.message, status=429)
+                    limited["Retry-After"] = str(decision.retry_after)
+                    return limited
                 uri = str(params.get("uri") or "")
                 for provider in resource_providers():
                     try:
@@ -352,6 +367,7 @@ class McpHttpView(View):
                 from apps.smallstack import rate_limits
 
                 decision = rate_limits.hit(token, write=bool(tdef.write))
+                rate_limits.remember(request, decision)
                 if not decision.allowed:
                     logger.warning("MCP TOOL rate_limited tool=%s token=%s", name, getattr(token, "pk", None))
                     refusal = {"error": {"code": "rate_limited", "message": decision.message}}
@@ -381,6 +397,15 @@ class McpHttpView(View):
                         result_value = async_to_sync(handler)(tool_args)
                     else:
                         result_value = handler(tool_args)
+                except (Http404, ObjectDoesNotExist, PermissionDenied) as exc:
+                    # A lookup or a permission check the tool didn't turn into a
+                    # refusal itself: the one refusal shape an agent branches on,
+                    # not a -32603 naming the exception class (T3-4).
+                    logger.warning("MCP TOOL unhandled refusal tool=%s exc=%s", name, exc.__class__.__name__)
+                    if isinstance(exc, PermissionDenied):
+                        result_value = tool_error("not_permitted", str(exc) or "You can't do that.")
+                    else:
+                        result_value = tool_error("not_found", str(exc) or "Not found.")
                 except Exception as exc:
                     logger.exception("MCP TOOL exception tool=%s", name)
                     return _rpc_error(

@@ -386,6 +386,7 @@ def _rate_limited(request: HttpRequest, token: Any) -> JsonResponse | None:
     from . import rate_limits
 
     decision = rate_limits.hit(token, write=request.method not in ("GET", "HEAD", "OPTIONS"))
+    rate_limits.remember(request, decision)  # its X-RateLimit-* headers go on whatever the view answers
     if decision.allowed:
         return None
     response = _error(decision.message, 429, code="rate_limited")

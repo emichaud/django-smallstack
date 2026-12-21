@@ -68,6 +68,10 @@ class TestMcpDelegates:
     def test_get_missing_returns_error(self, rb):
         assert "error" in mcp_tools.do_get(runbook="ops", key="nope")
 
+    def test_get_from_an_unknown_runbook_is_not_found(self, rb):
+        """T3-4: a refusal, not an exception the dispatcher turns into -32603."""
+        assert mcp_tools.do_get(runbook="t3rb", key="doc1")["error"]["code"] == "not_found"
+
     def test_append(self, staff, rb):
         mcp_tools.do_put(staff, runbook="ops", key="log", body="a", title="L")
         r = mcp_tools.do_append(staff, runbook="ops", key="log", body="b")

@@ -277,8 +277,9 @@ superuser's.
 
 **Groups themselves** (`services.create_group` / `rename_group` /
 `set_group_permission` / `delete_group`, what Django admin's group form did):
-a staff account holding `auth.add_group`, `auth.change_group` or
-`auth.delete_group` respectively (`services.group_refusal`), and to **give a
+a staff account holding `accounts.view_user` (the read bar: the group pages
+show members and grants, and REST and the CLI ask the same) and `auth.add_group`,
+`auth.change_group` or `auth.delete_group` respectively (`services.group_refusal`), and to **give a
 group a permission or take one off it**, the actor must hold it themselves —
 the same subset rule as adding a member, so nobody changes what a group grants
 beyond what they have (the picker only offers what the viewer holds; a
@@ -535,7 +536,9 @@ services.resolve_user("alice")         # username, email or id; LookupError on a
 ```
 
 **REST** (`/smallstack/api/access/`, tag *Access* in `/api/docs/`; reads need a
-staff account holding `accounts.view_user`, any token tier; 403 says so otherwise):
+staff account holding `accounts.view_user`, any token tier; 403 says so otherwise.
+Every write below needs `accounts.view_user` too, on top of what its row names:
+the pages that make them show the members and grants, and REST and the CLI ask the same):
 
 | | |
 |---|---|
@@ -543,18 +546,18 @@ staff account holding `accounts.view_user`, any token tier; 403 says so otherwis
 | `GET users/{user}/` | one account: groups (since, by whom), every permission with sources, changes |
 | `GET users/{user}/check/?perm=app.codename` | `has_perm` with the reasons |
 | `PUT` / `DELETE users/{user}/groups/{group}/` | add / remove; **auth-level token, a staff owner holding `accounts.view_user` and `accounts.change_user`** (and, to add, every permission the group grants); idempotent (`changed`) |
-| `DELETE users/{user}/permissions/{perm}/` | take a direct permission off (no PUT: grant through a group); auth-level token, `accounts.change_user`, only a superuser for a superuser's |
-| `POST groups/` | `{"name": …}` → 201; auth-level token, `auth.add_group`; 400 for an empty, taken (ignoring case), all-digit or over-150-character name |
-| `PATCH groups/{group}/` | `{"name": …}` renames (`auth.change_group`, not a declared group); `{"directory_role": "Blog.Editors", "staff": false}` marks it directory-managed (plus `accounts.change_user` and every permission the group grants), `""` makes it local (`accounts.change_user`); all or nothing |
-| `DELETE groups/{group}/` | `auth.delete_group`; not a declared group, nor a directory-managed one with members (make it local first) |
-| `PUT` / `DELETE groups/{group}/permissions/{perm}/` | grant / take away `app_label.codename`; `auth.change_group` and holding the permission; idempotent |
+| `DELETE users/{user}/permissions/{perm}/` | take a direct permission off (no PUT: grant through a group); auth-level token, `accounts.view_user` and `accounts.change_user`, only a superuser for a superuser's |
+| `POST groups/` | `{"name": …}` → 201; auth-level token, `accounts.view_user` and `auth.add_group`; 400 for an empty, taken (ignoring case), all-digit or over-150-character name |
+| `PATCH groups/{group}/` | `{"name": …}` renames (`accounts.view_user` and `auth.change_group`, not a declared group); `{"directory_role": "Blog.Editors", "staff": false}` marks it directory-managed (plus `accounts.change_user` and every permission the group grants), `""` makes it local (`accounts.change_user`); all or nothing |
+| `DELETE groups/{group}/` | `accounts.view_user` and `auth.delete_group`; not a declared group, nor a directory-managed one with members (make it local first) |
+| `PUT` / `DELETE groups/{group}/permissions/{perm}/` | grant / take away `app_label.codename`; `accounts.view_user`, `auth.change_group` and holding the permission; idempotent |
 | `GET groups/`, `GET groups/{group}/` | permissions, members, drift against the declaration |
 | `GET findings/` | the review, with `worst` |
 | `GET events/?who=&kind=&limit=` | the change log |
 
 **MCP.** Three read tools, at any token tier as the REST reads, for staff
 callers holding `accounts.view_user` (hidden from, and refusing with
-`forbidden`, anyone else),
+`not_permitted`, anyone else),
 `access_explain_user`, `access_check_permission`, `access_findings`, and one write tool that only
 *proposes*: `access_request_membership(username, group, member, reason)` files
 an `access.membership` approval (`apps/access/approvals.py`). The request

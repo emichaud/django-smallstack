@@ -140,11 +140,13 @@ Lockout is configured in `config/settings/smallstack.py`:
 ### Rate limits per token
 
 Every API token has a budget a minute, counted separately for **reads**
-(`GET`/`HEAD`, read-only MCP tools) and **writes** (everything else, write MCP
-tools). Over it, the call is refused before anything runs: REST answers **`429`**
-with `"code": "rate_limited"`, `Retry-After` (seconds to the next minute) and
-`X-RateLimit-Limit` / `-Remaining` / `-Reset`; MCP refuses with the `rate_limited`
-code. **Browser sessions are never limited**, so the site's own pages and
+(`GET`/`HEAD`, read-only MCP tools, MCP `resources/read`) and **writes**
+(everything else, write MCP tools). Every answer to a limited token's call
+carries `X-RateLimit-Limit` / `-Remaining` / `-Reset` (the minute's end, Unix
+time), so a client can pace itself. Over it, the call is refused before anything
+runs: REST answers **`429`** with `"code": "rate_limited"` and `Retry-After`
+(seconds to the next minute); an MCP tool refuses with the `rate_limited` code,
+and `resources/read` with HTTP `429` and JSON-RPC error `-32029`. **Browser sessions are never limited**, so the site's own pages and
 dashboards aren't affected; only callers using an API token are.
 
 | Where the numbers come from (first wins) | How to change it |
@@ -730,7 +732,7 @@ and the write is made only while the row is still at that version; if someone
 and you get **`412`** with `"code": "conflict"` and the row's current `ETag`.
 Read it again, re-apply your change, send the new ETag. Without `If-Match` a
 write works as before (last write wins); `If-Match: *` only requires that the
-row still exists.
+row still exists; an `If-Match` naming no version (`""`) never matches (`412`).
 
 ```
 GET api/manage/widgets/1/          → ETag: "5e00bc88…"
