@@ -123,6 +123,17 @@ def test_rest_if_match_star_needs_only_the_row(client, event):
     assert _patch(client, event, {"title": "Mine"}, HTTP_IF_MATCH="*").status_code == 200
 
 
+def test_rest_if_match_naming_no_version_fails_closed(client, event):
+    """T3-5: an empty entity tag never matches; it mustn't turn the check off."""
+    assert row_versions.parse_if_match('""') == [] and row_versions.parse_if_match(" , ") == []
+    for header in ('""', ",", '"", ""'):
+        resp = _patch(client, event, {"title": "Mine"}, HTTP_IF_MATCH=header)
+        assert resp.status_code == 412 and resp.json()["code"] == "conflict", header
+        assert client.delete(f"{API}{event.pk}/", HTTP_IF_MATCH=header).status_code == 412
+    event.refresh_from_db()
+    assert event.title == "Release"
+
+
 def test_rest_delete_checks_it_too(client, event):
     etag = client.get(f"{API}{event.pk}/")["ETag"]
     _someone_else_edits(event)
