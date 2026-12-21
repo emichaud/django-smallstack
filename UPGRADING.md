@@ -155,6 +155,18 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations
   print([names for names in by_key.values() if len(names) > 1])
   ```
 
+**A declaration that several existing groups match equally well adopts none of them.**
+- *Who is affected:* a project whose database holds two or more groups that a name in `groups.py`
+  matches the same way: differing from it only by case or spacing (`ops` and `OPS`, made before
+  names were unique ignoring case), or both only look like it.
+- The sync prefers a group of the exact name, then a case or spacing variant, then a look-alike, and
+  adopts the one it finds. With more than one at the best of those it now renames none and grants
+  nothing: the declared group doesn't exist until a person settles it. `migrate` prints it, the log
+  has a warning, `sync_groups()` lists it under `ambiguous`, and `manage.py check` warns
+  `access.W003`.
+- *Migration:* if `access.W003` appears, rename all but the group the declaration means (the Access
+  page, or `manage.py access group rename <group> <name>`), then run `manage.py migrate`.
+
 ---
 
 ## v0.39.0 — stale approvals, row versions, API rate limits, migration_doctor, gunicorn workers

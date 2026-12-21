@@ -655,11 +655,10 @@ def _folded_name(name: str) -> str:
 #: Letters of the alphabets drawn like Latin (the ones mixed_script_word knows)
 #: that read as one Latin letter: UTS #39's confusables for them, single letter
 #: to single letter, hand-picked so nothing heavier than this table is needed
-#: (T3-10/c1077). Mapped before NFKC (which reads the lunate sigma Ϲ as Σ),
-#: capitals before casefolding (Cyrillic В is B, but в is no b), and again
-#: after it for Cherokee (whose casefold gives capitals). Not covered: one
-#: letter for two (rn/m), digits (0/O, 1/l, З/3), Latin's own lookalikes
-#: (ı, ɑ, ɡ), and other scripts (mathematical and fullwidth letters are
+#: (T3-10/c1077). Capitals and small letters are listed apart, because a pair
+#: can differ by case: Cyrillic В is B, but в is no b; Greek ν is v, but Ν is N.
+#: Not covered: one letter for two (rn/m), digits (0/O, 1/l, З/3), Latin's own
+#: lookalikes (ɑ, ɡ), and other scripts (mathematical and fullwidth letters are
 #: folded by NFKC already).
 _CONFUSABLE_LATIN = str.maketrans(
     {
@@ -680,17 +679,48 @@ _CONFUSABLE_LATIN = str.maketrans(
     }
 )
 
+#: The two letters of the table NFKC changes (it reads the lunate sigmas Ϲ, ϲ
+#: as Σ, ς): read as Latin before it.
+_BEFORE_NFKC = str.maketrans({"Ϲ": "C", "ϲ": "c"})
 
-def group_name_key(name: str) -> str:
-    """What two group names must not share: the stored form, compatibility-
-    folded (fullwidth letters, decomposed accents), casefolded (G9-7, G11-3),
-    and with each letter of another alphabet drawn like a Latin one read as
-    that letter, so ``сор`` in Cyrillic is ``cop`` (:data:`_CONFUSABLE_LATIN`)."""
+
+def group_name_keys(name: str) -> frozenset[str]:
+    """What two group names must not share any of (G1-1): the stored form,
+    compatibility-folded (fullwidth letters, decomposed accents) and casefolded
+    (G9-7, G11-3); that form with each small letter of another alphabet drawn
+    like a Latin one read as it (Cyrillic ``сор`` is ``cop``); and the same
+    with each letter written as its capital first (``тор`` is ``ТОР``, so
+    ``top``). Every key is a function of the casefolded form, so case variants
+    in any alphabet share all three (``ТОР`` / ``тор``, ``ΝΑ`` / ``να``), and a
+    look-alike in either case shares one (:data:`_CONFUSABLE_LATIN`)."""
     import unicodedata
 
-    text = normalize_group_name(name).translate(_CONFUSABLE_LATIN)
-    text = unicodedata.normalize("NFKC", text).translate(_CONFUSABLE_LATIN)
-    return text.casefold().translate(_CONFUSABLE_LATIN).casefold()
+    folded = unicodedata.normalize("NFKC", normalize_group_name(name).translate(_BEFORE_NFKC)).casefold()
+    as_written = folded.translate(_CONFUSABLE_LATIN).casefold()  # Cherokee casefolds to capitals
+    as_capitals = folded.upper().translate(_CONFUSABLE_LATIN).casefold()
+    return frozenset((folded, as_written, as_capitals))
+
+
+def group_name_key(name: str) -> str:
+    """One key of :func:`group_name_keys`, the same for every case of a name and
+    for its look-alikes written in capitals (``ТОР``, ``тор`` and ``top`` are
+    all ``top``). Uniqueness compares every key: use :func:`group_name_match`."""
+    import unicodedata
+
+    folded = unicodedata.normalize("NFKC", normalize_group_name(name).translate(_BEFORE_NFKC)).casefold()
+    return folded.upper().translate(_CONFUSABLE_LATIN).casefold()
+
+
+def group_name_match(name: str, other: str) -> str:
+    """How ``other`` matches ``name``: ``"exact"``, ``"case"`` (the same once
+    case, spacing and compatibility forms are folded), ``"lookalike"`` (the
+    same once letters of another alphabet drawn like Latin ones are read as
+    those), or "" when the two are different names."""
+    if name == other:
+        return "exact"
+    if _folded_name(name) == _folded_name(other):
+        return "case"
+    return "lookalike" if group_name_keys(name) & group_name_keys(other) else ""
 
 
 #: Scripts with letters drawn like Latin ones (UTS #39's confusables are
@@ -764,20 +794,22 @@ def group_name_refusal(name: str, *, group: Group | None = None) -> str:
         return mixed
     # Compared in Python: SQLite's iexact folds ASCII only, and lookalikes
     # (non-breaking or doubled spaces, Unicode case) must collide too (G9-7).
-    key = group_name_key(name)
+    # A case match is named before a look-alike one (G1-1).
     others = Group.objects.exclude(pk=group.pk) if group is not None else Group.objects.all()
-    taken = next((g for g in others.only("pk", "name") if group_name_key(g.name) == key), None)
-    if taken is not None:
-        if taken.name == name:
-            return f"A group named {taken.name!r} already exists."
-        if _folded_name(taken.name) != _folded_name(name):
-            # Same key only once look-alike letters are read as Latin (T3-10/c1077).
-            return (
-                f"{name!r} looks like the existing group {taken.name!r} (letters of another alphabet drawn "
-                "like Latin ones), so the two can't be told apart; choose another name."
-            )
-        return f"A group named {taken.name!r} already exists. Names are matched ignoring case."
-    return ""
+    order = {"exact": 0, "case": 1, "lookalike": 2}
+    matches = [(how, g) for g in others.only("pk", "name") if (how := group_name_match(name, g.name))]
+    if not matches:
+        return ""
+    how, taken = min(matches, key=lambda m: (order[m[0]], m[1].pk))
+    if how == "exact":
+        return f"A group named {taken.name!r} already exists."
+    if how == "lookalike":
+        # The same only once look-alike letters are read as Latin (T3-10/c1077).
+        return (
+            f"{name!r} looks like the existing group {taken.name!r} (letters of another alphabet drawn "
+            "like Latin ones), so the two can't be told apart; choose another name."
+        )
+    return f"A group named {taken.name!r} already exists. Names are matched ignoring case."
 
 
 def create_group(name: str, *, actor: Any, source: str) -> Group:

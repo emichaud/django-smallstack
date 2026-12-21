@@ -111,6 +111,12 @@ def _sync_groups_after_migrate(sender: Any, **kwargs: Any) -> None:
             print(f"  Access: group {name!r} gave directory role {role!r} to a declaration; it is local again.")
         for name in summary["adopted"]:
             print(f"  Access: the declaration of {name!r} took over the existing group of that name.")
+        for name, names in summary["ambiguous"].items():
+            print(
+                f"  Access: group {name!r} is declared, but {len(names)} existing groups match it "
+                f"({', '.join(repr(n) for n in names)}); none was adopted until a person renames all but one "
+                "(access.W003)."
+            )
         for name, other in summary["role_clashes"].items():
             print(
                 f"  Access: group {name!r} declares a directory role that group {other!r} carries (set on the Access "
