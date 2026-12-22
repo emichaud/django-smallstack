@@ -17,7 +17,7 @@ class ExplorerIndexView(StaffRequiredMixin, TemplateView):
         # Only the models this user may view (all of them unless Explorer
         # checks Django model permissions).
         visible = explorer.get_models_for(self.request.user)
-        flat = [info.with_counts() for info in visible]
+        flat = [info.with_counts(self.request) for info in visible]
         context["models"] = flat
         context["models_az"] = sorted(flat, key=lambda m: m.verbose_name_plural.lower())
 
@@ -84,7 +84,7 @@ class ExplorerClassicIndexView(StaffRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        flat = [info.with_counts() for info in explorer.get_models_for(self.request.user)]
+        flat = [info.with_counts(self.request) for info in explorer.get_models_for(self.request.user)]
         context["models"] = flat
 
         ordering = self.request.GET.get("ordering", "model").strip()

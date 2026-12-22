@@ -111,9 +111,15 @@ class ExplorerCRUDView(CRUDView):
         hides from the same person (a restricted logger's records, G1-2). The
         detail, edit, delete, REST and filter choices are scoped by this too."""
         qs = super().get_list_queryset(qs, request)
-        if cls._explorer_admin is not None and _declared(cls.admin_class, "get_queryset"):
+        if cls.admin_narrows_rows():
             qs = qs.filter(pk__in=cls._explorer_admin.get_queryset(request).values("pk"))
         return qs
+
+    @classmethod
+    def admin_narrows_rows(cls) -> bool:
+        """Whether the ModelAdmin declares ``get_queryset``, so the rows (and the
+        counts on Explorer's cards, G3-4) depend on who is asking."""
+        return cls._explorer_admin is not None and _declared(cls.admin_class, "get_queryset")
 
     @classmethod
     def view_gate(cls) -> type[CRUDView] | None:
@@ -181,6 +187,9 @@ class ModelInfo:
     readonly: bool
     group: str
     namespace: str | None = None
+    #: The Explorer CRUDView over the model: a card counts, and a model page
+    #: lists, through its list queryset for the viewer (G3-4).
+    crud_class: Any = dataclasses.field(default=None, repr=False, compare=False)
 
     def _reverse(self, url_name: str, **kwargs) -> str:
         """Reverse a URL name, prepending namespace if set."""
@@ -188,8 +197,21 @@ class ModelInfo:
             return reverse(f"{self.namespace}:{url_name}", **kwargs)
         return reverse(url_name, **kwargs)
 
-    def with_counts(self) -> ModelCardInfo:
-        """Return a ModelCardInfo with live count and resolved list URL."""
+    def rows_for(self, viewer: Any = None, qs: Any = None) -> Any:
+        """The model's rows ``viewer`` (a user or a request) sees on its Explorer
+        list: all of them, unless the ModelAdmin declares ``get_queryset``
+        (the log's access events need ``accounts.view_user``; G3-4). Without a
+        viewer, every row (an internal caller). ``qs`` narrows the default
+        manager's rows (the CRUDView's ``queryset``, say)."""
+        qs = self.model_class._default_manager.all() if qs is None else qs
+        crud = self.crud_class
+        if viewer is None or crud is None or not getattr(crud, "admin_narrows_rows", lambda: False)():
+            return qs
+        return crud.get_list_queryset(qs, _viewer_request(viewer))
+
+    def with_counts(self, viewer: Any = None) -> ModelCardInfo:
+        """Return a ModelCardInfo with live count and resolved list URL: the
+        rows ``viewer`` (a user or a request) sees, given one (G3-4)."""
         return ModelCardInfo(
             app_label=self.app_label,
             model_name=self.model_name,
@@ -200,7 +222,8 @@ class ModelInfo:
             readonly=self.readonly,
             group=self.group,
             namespace=self.namespace,
-            count=self.model_class._default_manager.count(),
+            crud_class=self.crud_class,
+            count=self.rows_for(viewer).count(),
             list_url=self._reverse(f"{self.url_base}-list"),
         )
 
@@ -267,6 +290,8 @@ class ModelContext:
     # Legacy — kept for backward compat with custom templates
     field_formatters: dict = dataclasses.field(default_factory=dict)
     preview_fields: list[str] = dataclasses.field(default_factory=list)
+    #: The rows the page lists: the viewer's, as on the model's Explorer list (G3-4).
+    object_list: Any = None
 
     def as_context(self) -> dict:
         """Return a dict ready for context.update().
@@ -288,13 +313,26 @@ class ModelContext:
             "preview_fields": self.preview_fields,
             "create_view_url": self.create_view_url,
             "model_info": self.info,
-            "object_list": self.crud_class._get_queryset(),
+            "object_list": self.object_list,
         }
 
 
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+
+def _viewer_request(viewer: Any) -> Any:
+    """``viewer`` as the request a ModelAdmin's ``get_queryset`` takes: a
+    request as it is, a user wrapped in a bare one (as ``sc --user`` does)."""
+    if hasattr(viewer, "META") and hasattr(viewer, "user"):
+        return viewer
+    from django.http import HttpRequest
+
+    request = HttpRequest()
+    request.user = viewer
+    return request
+
 
 
 def _auto_detect_fields(model):
@@ -791,6 +829,7 @@ class ExplorerSite:
                 readonly=readonly,
                 group=group_key,
                 namespace=namespace,
+                crud_class=crud_cls,
             )
         )
 
@@ -888,7 +927,9 @@ class ExplorerSite:
         if not matched:
             return None
 
-        models = [info.with_counts() for info in grouped[matched] if user is None or self.user_may_view(info, user)]
+        models = [
+            info.with_counts(user) for info in grouped[matched] if user is None or self.user_may_view(info, user)
+        ]
         all_groups = sorted(grouped.keys())
         if user is not None:
             all_groups = sorted({i.group for i in self.get_models_for(user)})
@@ -921,12 +962,14 @@ class ExplorerSite:
         return AppContext(
             app_label=app_label,
             app_verbose_name=app_label.replace("_", " ").title(),
-            models=[info.with_counts() for info in models],
+            models=[info.with_counts(user) for info in models],
             all_apps=all_apps,
         )
 
-    def get_model_context(self, app_label: str, model_name: str) -> ModelContext | None:
+    def get_model_context(self, app_label: str, model_name: str, user=None) -> ModelContext | None:
         """Return everything a single-model page template needs, or None if not found.
+        Given ``user``, the count and rows are the ones that user sees on the
+        model's Explorer list.
 
         Usage in a view:
             ctx = explorer.get_model_context("heartbeat", "heartbeat")
@@ -957,8 +1000,9 @@ class ExplorerSite:
         model = crud_cls.model
         assert model is not None  # a registered CRUDView always declares a model
         return ModelContext(
-            info=info.with_counts(),
+            info=info.with_counts(user),
             crud_class=crud_cls,
+            object_list=info.rows_for(user, crud_cls._get_queryset()),
             object_verbose_name=str(model._meta.verbose_name).capitalize(),
             object_verbose_name_plural=str(model._meta.verbose_name_plural).capitalize(),
             url_base=url_base,

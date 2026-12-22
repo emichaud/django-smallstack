@@ -193,7 +193,7 @@ class DashboardView(TemplateView):
 |--------|---------|-------------|
 | `explorer.get_group_context("Monitoring")` | `GroupContext` | `group_name`, `models`, `all_groups` |
 | `explorer.get_app_context("heartbeat")` | `AppContext` | `app_label`, `app_verbose_name`, `models`, `all_apps` |
-| `explorer.get_model_context("heartbeat", "heartbeat")` | `ModelContext` | `object_list`, `list_fields`, `url_base`, `crud_actions`, etc. |
+| `explorer.get_model_context("heartbeat", "heartbeat", user=request.user)` | `ModelContext` | `object_list`, `list_fields`, `url_base`, `crud_actions`, etc. (given `user`, the rows and count that user sees on the model's Explorer list) |
 
 All return `None` if the group/app/model isn't registered.
 
