@@ -116,3 +116,51 @@ def test_a_failed_load_says_so_and_the_next_open_retries(live_server, monkeypatc
             quiet.settle()
             context.close()
             browser.close()
+
+
+def test_a_failed_editor_load_isnt_called_a_failed_save(live_server, monkeypatch):
+    """G4-5: Edit layout fetches the editor's data; when that failed the box said
+    "The layout wasn't saved:", though nothing was being saved."""
+    monkeypatch.setitem(os.environ, "DJANGO_ALLOW_ASYNC_UNSAFE", "true")
+    client = Client()
+    client.force_login(get_user_model().objects.create_user("lazy-head-ui", password="x", is_staff=True))
+    session = client.cookies["sessionid"].value
+    Dashboard(name="Lazy", slug="lazy-head-ui", layout=[CARD]).save()
+    with sync_api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        context.add_init_script(COUNT_REQUESTS)
+        context.add_cookies([{"name": "sessionid", "value": session, "url": live_server.url}])
+        page = context.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        failed = {"n": 0}
+
+        def once(route):
+            if failed["n"] == 0:
+                failed["n"] += 1
+                route.abort()
+            else:
+                route.continue_()
+
+        page.route("**/d/lazy-head-ui/editor/", once)
+        page.goto(f"{live_server.url}/smallstack/dashboards/d/lazy-head-ui/")
+        quiet = Quiet(page, busy=".dash-cell-loading")
+        quiet.settle()
+        try:
+            page.click("#dash-edit")
+            page.wait_for_selector("#dash-errors.open")
+            heading = page.inner_text("#dash-errors strong")
+            said = page.inner_text("#dash-errors")
+            assert "saved" not in heading and "didn't open" in heading, heading
+            assert "couldn't load" in said and "try again" in said, said
+            quiet.settle()
+            page.click("#dash-edit")  # the next try fetches again and arranges
+            page.wait_for_selector("#dash-page.dash-editing")
+            assert failed["n"] == 1
+            assert not page.is_visible("#dash-errors.open")
+            assert errors == []
+        finally:
+            quiet.settle()
+            context.close()
+            browser.close()

@@ -237,8 +237,18 @@ beside the title, only when filled in; the `description` stays the visible subti
 12-column grid (gridstack.js, vendored); `w` 1–12, `h` 1–12 rows of 70px;
 `x + w ≤ 12`. `id`, `w`, `h`, `x`, `y` may be omitted (the size from the type's
 default; a cell with neither `x` nor `y` goes after the cards so far). Cells may not overlap. `use_period: false` pins a cell to all-time regardless of the
-period bar. Cells load lazily over htmx (`hx-trigger="load[, every Ns]"`), so
-one slow card doesn't block the page and `refresh_seconds` is free.
+period bar. Cells load lazily over htmx (`hx-trigger="dash-start, dash-refresh[, every Ns]"`),
+so one slow card doesn't block the page and `refresh_seconds` is free. `dashboard.js`
+fires `dash-start` once the page has painted; a script that puts a card's body in the
+page itself (a clone, a redraw) starts it with `SmallStackDashboards.startCell(body)`,
+since `htmx.process` alone leaves it waiting. (An embed, `{% dashboard %}`, still loads
+on `load`.)
+
+**Arranging on a phone.** Below 700 px the grid is one column, a list, and its places
+there aren't the layout's. So in one column Edit layout adds and removes cards but
+doesn't move or resize them (a note says so), and Save layout and Add card send each
+card's 12-column place: as stored, or as last moved while the grid had 12 columns.
+A save from a phone never squeezes the desktop layout.
 
 ### Card types
 

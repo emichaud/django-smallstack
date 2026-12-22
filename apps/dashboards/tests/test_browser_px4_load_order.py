@@ -78,3 +78,50 @@ def test_the_cards_load_after_the_first_paint_and_the_omnibar_opens_styled(live_
             quiet.stop()
             context.close()
             browser.close()
+
+
+def test_an_omnibar_dismissed_before_its_sheet_arrives_stays_closed(live_server, monkeypatch):
+    """G4-4: the overlay waits for omnibar.css; opened (Ctrl+K) and dismissed
+    (Escape) while the sheet was still on its way, it opened anyway when the sheet
+    landed, and took the focus."""
+    monkeypatch.setitem(os.environ, "DJANGO_ALLOW_ASYNC_UNSAFE", "true")
+    client = Client()
+    client.force_login(get_user_model().objects.create_user("px4-omni-ui", password="x", is_staff=True))
+    session = client.cookies["sessionid"].value
+    with sync_api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        context.add_init_script(COUNT_REQUESTS)
+        context.add_cookies([{"name": "sessionid", "value": session, "url": live_server.url}])
+        page = context.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        held: list = []
+        page.route("**/search/css/omnibar*.css", lambda route: held.append(route))
+        quiet = Quiet(page)
+        try:
+            with page.expect_request("**/search/css/omnibar*.css"):
+                page.goto(f"{live_server.url}/smallstack/api/")
+            page.wait_for_load_state("load")
+            page.keyboard.press("Control+k")
+            page.keyboard.press("Escape")
+            assert held, "the sheet's request wasn't held"
+            held[0].continue_()
+            page.wait_for_function(
+                "() => [...document.styleSheets].some(s => /omnibar/.test(s.href || ''))"
+            )
+            page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+            state = page.evaluate(
+                "() => [document.getElementById('search-omnibar').hidden, document.activeElement.id]"
+            )
+            assert state[0] is True and state[1] != "omnibar-input", state
+            # Dismissed once, it still opens the next time.
+            page.keyboard.press("Control+k")
+            page.wait_for_selector("#search-omnibar:not([hidden])")
+            page.keyboard.press("Escape")
+            quiet.settle()
+            assert errors == []
+        finally:
+            quiet.stop()
+            context.close()
+            browser.close()

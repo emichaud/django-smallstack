@@ -11,7 +11,7 @@ out of band so it reads right when the dialog closes.
     <form method="post" action="{{ share_url }}" class="shd-everyone" hx-post="{{ share_url }}" hx-trigger="change" hx-target="#share-dialog" hx-swap="outerHTML">
         {% csrf_token %}
         <input type="hidden" name="everyone_sent" value="1">
-        <label class="plf-check"><input type="checkbox" name="everyone" value="1"{% if share.everyone %} checked{% endif %}> <span><strong>Everyone who can sign in.</strong> It appears under <em>Shared with you</em> on their Dashboards page.</span></label>
+        <label class="shd-check"><input type="checkbox" name="everyone" value="1"{% if share.everyone %} checked{% endif %}> <span><strong>Everyone who can sign in.</strong> It appears under <em>Shared with you</em> on their Dashboards page.</span></label>
         <noscript><button type="submit" class="btn-outline btn-sm">Apply</button></noscript>
     </form>
 
@@ -26,7 +26,7 @@ out of band so it reads right when the dialog closes.
         {% endfor %}
     </ul>
     {% else %}
-    <p class="mb-help">Not shared with anyone by name yet.</p>
+    <p class="shd-note">Not shared with anyone by name yet.</p>
     {% endif %}
 
     <label class="shd-search">
@@ -45,7 +45,7 @@ out of band so it reads right when the dialog closes.
             {% endfor %}
         </ul>
         {% else %}
-        <p class="mb-help">{% if request.user.is_staff %}Nobody matches “{{ q }}”.{% else %}No one has the username “{{ q }}”.{% endif %}</p>
+        <p class="shd-note">{% if request.user.is_staff %}Nobody matches “{{ q }}”.{% else %}No one has the username “{{ q }}”.{% endif %}</p>
         {% endif %}
         {% endif %}
     </div>

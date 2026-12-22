@@ -185,3 +185,43 @@ def test_the_active_tab_is_in_view_and_the_bar_shows_it_scrolls(live_server, mon
         context.close()
         browser.close()
         pw.stop()
+
+
+def test_a_keyboard_focused_tab_is_scrolled_clear_of_the_fade(live_server, monkeypatch):
+    """G4-3: the bar scrolls the active tab into view on load; a tab reached with
+    Tab then sat under the start fade (Health, the first stop on /api/limits/ at
+    360) or past the end. Every tab stop is wholly in the bar and clear of a faded
+    edge."""
+    pw, browser, context, _ = _staff_page(live_server, monkeypatch, width=360, mobile=True)
+    page = context.new_page()
+    quiet = Quiet(page)
+    try:
+        page.goto(f"{live_server.url}/smallstack/api/limits/")
+        quiet.settle()
+        count = page.evaluate("() => document.querySelectorAll('.tab-bar .tab-btn').length")
+        for _ in range(80):  # to the first tab stop in the bar
+            page.keyboard.press("Tab")
+            if page.evaluate("() => !!document.activeElement.closest('.tab-bar')"):
+                break
+        seen = []
+        for _ in range(count):
+            got = page.evaluate(
+                """() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+                    const tab = document.activeElement, bar = tab.closest('.tab-bar');
+                    if (!bar) return done(null);
+                    const r = tab.getBoundingClientRect(), b = bar.getBoundingClientRect(), fade = 32;
+                    const start = bar.classList.contains('is-more-start') ? fade : 0;
+                    const end = bar.classList.contains('is-more-end') ? fade : 0;
+                    done({tab: tab.textContent.trim(), left: r.left - b.left, right: b.right - r.right, start, end});
+                })))"""
+            )
+            assert got is not None, f"Tab left the bar after {seen}"
+            seen.append(got["tab"])
+            assert got["left"] >= got["start"] - 1 and got["right"] >= got["end"] - 1, got
+            page.keyboard.press("Tab")
+        assert len(seen) == count, seen
+    finally:
+        quiet.stop()
+        context.close()
+        browser.close()
+        pw.stop()

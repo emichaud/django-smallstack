@@ -63,6 +63,11 @@ def _drawn_on_the_dashboard_page() -> set[str]:
     d = TEMPLATES / "dashboards"
     files = [d / "dashboard.html", d / "admin_home.html", d / "includes/dashboard_controls.html"]
     files += [d / "partials/cell_links.html"]
+    # What a viewer opens in the stat modal without the editor (G4-2): the header
+    # menu's Share, and a card's drill-down. Duplicate and Archive aren't here:
+    # their wrapper links its own sheets (test_confirmations_bring_their_sheets).
+    files += [d / "partials/share_dialog.html"]
+    files += [d / f"partials/drill_{name}.html" for name in ("rows", "rate", "error")]
     files += sorted((d / "cells").glob("*.html"))
     files += [APP / "static/dashboards/js/cards.js", APP / "static/dashboards/js/about-info.js"]
     names: set[str] = set()
@@ -139,3 +144,11 @@ def test_the_viewed_sheet_stays_small() -> None:
     """It is render-blocking on /smallstack/: a budget, so it doesn't grow back."""
     size = (CSS / "dashboards.css").stat().st_size
     assert size < 72_000, f"dashboards.css is {size} bytes"
+
+
+def test_confirmations_bring_their_sheets() -> None:
+    """Duplicate… and Archive… (a viewed dashboard's ⋯ menu) draw their bodies in a
+    wrapper that links the view and pages sheets itself, so they're styled there."""
+    wrapper = next(Path(APP.parent).glob("*/templates/smallstack_dashboards/crud/owned_confirm_modal.html"))
+    text = wrapper.read_text(encoding="utf-8")
+    assert text.index(VIEW) < text.index(PAGES)

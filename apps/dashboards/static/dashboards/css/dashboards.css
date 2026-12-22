@@ -1149,3 +1149,24 @@ body.dash-wall.is-idle .dash-wall-exit { opacity: 0; }
 .dash-embed-cell .dash-cell-about { right: 6px; }
 .dash-embed-cell.has-about { --dash-top-room: 2.5rem; }
 body.dash-wall .dash-cell-about { opacity: 0.6; }
+
+/* The Share dialog (partials/share_dialog.html): the dashboard's ⋯ menu opens it
+   in the stat modal on a viewed dashboard, which links only this sheet (G4-2). Its
+   note and tick are its own classes, not the builder's .mb-help and .plf-check,
+   which live in dashboards-editor.css. */
+.shd { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.25rem 0; }
+.shd-lede { margin: 0; font-size: 0.9rem; color: var(--body-quiet-color); }
+.shd-lede strong { color: var(--body-fg); }
+.shd-everyone { padding: 0.6rem 0.75rem; border: 1px solid var(--card-border); border-radius: 8px; background: var(--card-header-bg); }
+.shd-h3 { margin: 0.25rem 0 0; font-size: 0.85rem; font-weight: 600; color: var(--body-quiet-color); }
+.shd-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.shd-people li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.35rem 0.6rem; border: 1px solid var(--card-border); border-radius: 6px; }
+.shd-people form { margin: 0; }
+.shd-person { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shd-search { display: block; }
+.shd-matches:empty { display: none; }
+.shd-link { margin: 0.25rem 0 0; font-size: 0.8rem; display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
+.shd-link code { overflow-wrap: anywhere; }
+.shd-check { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0.6rem 0; font-size: 0.88rem; line-height: 1.4; color: var(--body-quiet-color); }
+.shd-check input { margin-top: 0.2rem; }
+.shd-note { font-size: 0.75rem; color: var(--text-muted); margin: 0; }
