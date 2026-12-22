@@ -204,5 +204,8 @@ def test_one_kind_of_widget_needs_no_headings(monkeypatch):
 
 def test_the_add_card_dialog_gets_grouped_widgets(client, staff, widgets):
     widgets.append(ProjectWidget())
-    html = client.get("/smallstack/").content.decode()
+    page = client.get("/smallstack/").content.decode()
+    # Edit mode's data is fetched when arranging opens (data-editor-url), not inlined (PX-4).
+    url = page.split('data-editor-url="', 1)[1].split('"', 1)[0]
+    html = client.get(url).content.decode()
     assert APP_WIDGETS in html and SYSTEM_WIDGETS in html

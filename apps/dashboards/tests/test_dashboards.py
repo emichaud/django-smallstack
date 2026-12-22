@@ -807,7 +807,7 @@ def test_dashboard_page_chrome_and_quiet_labels(client, staff, board):
     page = client.get("/smallstack/dashboards/d/board/").content.decode()
     assert 'href="?period=last_30" class="md-period" aria-current="true"' in page
     assert "dash-edit-band" in page and 'id="dash-refresh"' in page
-    assert "load, dash-refresh" in page  # Refresh re-fires every cell's own trigger
+    assert "dash-start, dash-refresh" in page  # Refresh re-fires every cell's own trigger
     assert "dash-cell--text" in page
     a = client.get("/smallstack/dashboards/d/board/cells/a/").content.decode()
     # The period bar says it once; the card's label doesn't repeat it (the
