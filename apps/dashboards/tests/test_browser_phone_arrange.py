@@ -164,3 +164,27 @@ def test_a_move_made_wide_survives_narrowing_before_save(opened):
     assert stored["b1"] == (4, 2, 2, 2), stored
     assert {cid: stored[cid] for cid in ("d1", "t1", "w1")} == {cid: DESKTOP[cid] for cid in ("d1", "t1", "w1")}
     assert errors == []
+
+
+def test_remove_in_one_column_then_widen_keeps_the_others_places(opened):
+    """A card removed in one column, then the window widened past the breakpoint
+    (a tablet rotated) before Save (G5-2): gridstack rebuilt the 12-column grid
+    from the list's order without the card, and the save stored that. The
+    others keep their stored places, on the page and in the save."""
+    page, quiet, errors = opened(360)
+    _arrange(page, quiet)
+    page.click('[data-remove="t1"]')
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_function("() => document.querySelector('#dash-grid.gs-12')")
+    page.wait_for_function("() => document.getElementById('dash-edit-narrow').hidden")  # fitEditing ran
+    shown = page.evaluate(
+        "() => Object.fromEntries(document.getElementById('dash-grid').gridstack.engine.nodes"
+        ".map(n => [n.id, [n.x, n.y, n.w, n.h]]))"
+    )
+    kept = {cid: place for cid, place in DESKTOP.items() if cid != "t1"}
+    assert {cid: tuple(p) for cid, p in shown.items()} == kept
+    with page.expect_navigation():
+        page.click("#dash-save")
+    quiet.settle()
+    assert _stored() == kept
+    assert errors == []

@@ -250,10 +250,30 @@
         layout.forEach(function (cell) {
             wide[cell.id] = { x: cell.x || 0, y: cell.y || 0, w: cell.w || 1, h: cell.h || 1 };
         });
-        grid.on("change", function () { if (!narrow()) wide = readNodes(); });
+        // Back to 12 columns (a window widened, a tablet rotated), gridstack lays
+        // the cards out from its own memory of the wide grid; after a removal in
+        // one column that is the list's order, and a save stored it (G5-2). So the
+        // cards go back to their 12-column places, and that re-layout isn't a move.
+        var cols = grid.getColumn();
+        function widened() {
+            if (narrow()) { cols = grid.getColumn(); return false; }
+            if (cols === WIDE) return false;
+            cols = WIDE;
+            return true;
+        }
+        function restoreWide() {
+            grid.load(grid.engine.nodes.filter(function (n) { return wide[n.id]; }).map(function (n) {
+                return Object.assign({ id: n.id }, wide[n.id]);
+            }), false);
+        }
+        grid.on("change", function () {
+            if (widened()) { setTimeout(restoreWide, 0); return; }
+            if (!narrow()) wide = readNodes();
+        });
         var narrowNote = document.getElementById("dash-edit-narrow");
         var editing = false;
         function fitEditing() {
+            if (widened()) restoreWide();
             grid.setStatic(!editing || narrow());
             if (narrowNote) narrowNote.hidden = !(editing && narrow());
         }
