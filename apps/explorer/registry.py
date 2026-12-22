@@ -105,6 +105,17 @@ class ExplorerCRUDView(CRUDView):
         return explorer_uses_model_permissions(cls.admin_class, cls.model)
 
     @classmethod
+    def get_list_queryset(cls, qs: Any, request: Any) -> Any:
+        """The rows the ModelAdmin's own ``get_queryset(request)`` keeps, when it
+        declares one: Explorer never shows a row Django admin's changelist
+        hides from the same person (a restricted logger's records, G1-2). The
+        detail, edit, delete, REST and filter choices are scoped by this too."""
+        qs = super().get_list_queryset(qs, request)
+        if cls._explorer_admin is not None and _declared(cls.admin_class, "get_queryset"):
+            qs = qs.filter(pk__in=cls._explorer_admin.get_queryset(request).values("pk"))
+        return qs
+
+    @classmethod
     def view_gate(cls) -> type[CRUDView] | None:
         """The app's own CRUDView for this model, when it gates access: the
         gate Explorer asks too, so Explorer never serves what the app's pages,

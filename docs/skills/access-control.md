@@ -301,16 +301,27 @@ with a Cyrillic *с* is refused, and so is *t3_с𝐲𝐫* with math-bold letter
 π, Σ, ...) are symbols, so *μService* and *Ωmega* are fine; *Αdmins* with a
 Greek capital alpha is refused, and the message names the odd letter. A name
 written wholly in one of those alphabets that reads as an existing one is the
-same name: `group_name_key` reads each letter drawn like a Latin one as that
+same name: `group_name_keys` reads each letter drawn like a Latin one as that
 letter (a hand-picked table of UTS #39's single-letter confusables for Cyrillic,
 Greek, Armenian, Cherokee and Coptic), so Cyrillic *сор* is refused beside
 *cop*, and Greek *ΤΑΧΙ* beside *taxi* ("looks like the existing group"); *мир*
-and *Москва* are fine. Not covered: one letter for two (*rn* / *m*), digits
+and *Москва* are fine. A name is taken when any of its keys matches another's:
+the casefolded form (so *ТОР* and *тор*, *ΝΑ* and *να* are one name, as any
+case variant is), the look-alike reading of the small letters, or of the
+capitals (*тор* is *ТОР*, which reads as *TOP*). `services.group_name_match(a, b)`
+says how two names match: `exact`, `case` or `lookalike`; `services.colliding_group_names()` lists
+existing groups that match each other (pairs made before a rule refused them). Not covered: one letter for two (*rn* / *m*), digits
 (*0* / *O*), and Latin's own lookalikes (*ı*). Role keys a
 page sets are unique ignoring case too, and `register_group` refuses a name or
 role key that differs from another declaration's only by case (a `ValueError`
 at import). A declaration naming a group that exists under another case,
-spacing or look-alike letters adopts it and renames it to the declared spelling. A group
+spacing or look-alike letters adopts it and renames it to the declared spelling,
+preferring the exact name, then a case or spacing variant, then a look-alike
+(`registry.declared_group_candidates`). When several groups match equally well
+(*ops* and *OPS* made before names were unique ignoring case), none is adopted:
+the sync skips that declaration, logs it, lists it under `ambiguous` and
+`migrate` prints it, and `manage.py check` warns (`access.W003`) until all but
+the group it means are renamed. A group
 **declared in code** can't be renamed or deleted on the page (the sync would
 make it again; change `groups.py`), though its permissions can, shown as
 drift. Group names are unique ignoring case, at most 150 characters and
@@ -564,6 +575,9 @@ the pages that make them show the members and grants, and REST and the CLI ask t
 | `DELETE groups/{group}/` | `accounts.view_user` and `auth.delete_group`; not a declared group, nor a directory-managed one with members (make it local first) |
 | `PUT` / `DELETE groups/{group}/permissions/{perm}/` | grant / take away `app_label.codename`; `accounts.view_user`, `auth.change_group` and holding the permission; idempotent |
 | `GET groups/`, `GET groups/{group}/` | permissions, members, drift against the declaration |
+
+The membership and permission `PUT` / `DELETE` take no body: the path names everything, and a
+body with any key (`{"expires": …}`) is a 400 naming it, with nothing changed. `{}` or no body is fine.
 | `GET findings/` | the review, with `worst` |
 | `GET events/?who=&kind=&limit=` | the change log |
 

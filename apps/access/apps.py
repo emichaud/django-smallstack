@@ -33,6 +33,17 @@ class AccessConfig(AppConfig):
             from apps.telemetry.queries import restrict_logger
 
             restrict_logger("apps.access", _can_read_access)
+        # The request log records paths for every staff account to read; the
+        # access API's name the user, the group and the permission, so those
+        # segments are redacted as it records them (G1-4): the access events
+        # above keep who and what.
+        # The same paths in log lines (Django's "Not Found: …", the access log)
+        # are redacted from the routes themselves (C4-7).
+        from apps.smallstack.redaction import redact_route_params
+
+        from .api_urls import urlpatterns as api_routes
+
+        redact_route_params("/api/access/", ("user", "group", "perm"), [str(p.pattern) for p in api_routes])
 
         nav.register(
             section="admin",
@@ -111,6 +122,12 @@ def _sync_groups_after_migrate(sender: Any, **kwargs: Any) -> None:
             print(f"  Access: group {name!r} gave directory role {role!r} to a declaration; it is local again.")
         for name in summary["adopted"]:
             print(f"  Access: the declaration of {name!r} took over the existing group of that name.")
+        for name, names in summary["ambiguous"].items():
+            print(
+                f"  Access: group {name!r} is declared, but {len(names)} existing groups match it "
+                f"({', '.join(repr(n) for n in names)}); none was adopted until a person renames all but one "
+                "(access.W003)."
+            )
         for name, other in summary["role_clashes"].items():
             print(
                 f"  Access: group {name!r} declares a directory role that group {other!r} carries (set on the Access "

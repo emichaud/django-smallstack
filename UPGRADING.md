@@ -11,7 +11,8 @@ listed, no downstream migration is required.
 ## Unreleased — dataset filter keys are checked, markdown lists render as written, MCP refusals and argument types, gunicorn workers
 
 The CHANGELOG's *[Unreleased] → Upgrading* says the same in brief, one entry here for each of its
-lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations, settings or
+lines (`test_upgrading_covers_the_changelog.py` holds them to it). One data migration,
+`activity 0007` (it redacts the access API's paths in the request log); no settings or
 `INSTALLED_APPS` changes.
 
 **A dataset's Python API refuses a filter key it doesn't take.**
@@ -146,14 +147,55 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). No migrations
   rename an undeclared look-alike first if it should stay separate:
 
   ```python
-  from collections import defaultdict
-  from django.contrib.auth.models import Group
-  from apps.access.services import group_name_key
-  by_key = defaultdict(list)
-  for g in Group.objects.all():
-      by_key[group_name_key(g.name)].append(g.name)
-  print([names for names in by_key.values() if len(names) > 1])
+  from apps.access.services import colliding_group_names
+  print(colliding_group_names())  # e.g. [['TOP', 'ТОР'], ['va', 'να']]
   ```
+
+  It applies the same rule a create or rename does (`group_name_match`: case, spacing, look-alike
+  letters in either case), so it lists case pairs made before names were unique ignoring case too.
+
+**A declaration that several existing groups match equally well adopts none of them.**
+- *Who is affected:* a project whose database holds two or more groups that a name in `groups.py`
+  matches the same way: differing from it only by case or spacing (`ops` and `OPS`, made before
+  names were unique ignoring case), or both only look like it.
+- The sync prefers a group of the exact name, then a case or spacing variant, then a look-alike, and
+  adopts the one it finds. With more than one at the best of those it now renames none and grants
+  nothing: the declared group doesn't exist until a person settles it. `migrate` prints it, the log
+  has a warning, `sync_groups()` lists it under `ambiguous`, and `manage.py check` warns
+  `access.W003`.
+- *Migration:* if `access.W003` appears, rename all but the group the declaration means (the Access
+  page, or `manage.py access group rename <group> <name>`), then run `manage.py migrate`.
+
+**Explorer shows only the rows a ModelAdmin's own `get_queryset(request)` keeps.**
+- *Who is affected:* a project with a ModelAdmin that declares `get_queryset` for a model Explorer
+  lists (registered with `explorer.register`, `explorer_enabled`, or `EXPLORER_DISCOVER_ALL`).
+- Through v0.39.0 Explorer read every row of the model and only the admin changelist applied it.
+  Explorer now keeps only the rows that `get_queryset(request)` returns for the same person, on
+  every Explorer surface for that model. A `get_queryset` that only annotates or orders changes
+  nothing. `LogRecordAdmin` declares one: the access events need `accounts.view_user` there too.
+- *Migration:* none, unless the admin's `get_queryset` narrows rows on purpose for the changelist
+  alone; then give Explorer a ModelAdmin of its own (`explorer.register(Model, OtherAdmin)`).
+
+**The request log records the access API's paths without the user, group or permission.**
+- *Who is affected:* anyone who reads, searches or groups the request log (the Activity pages, the
+  `smallstack_requests` dataset, the API doctor, Explorer) for access API calls by user or group.
+- The middleware now stores `/smallstack/api/access/users/***/groups/***/` for a membership change
+  (and `***` for the user, group and permission on every `/api/access/` route), since every staff
+  account reads the request log. `migrate` runs `activity 0007`, which rewrites the rows already
+  stored; it can't be undone.
+- *Migration:* none. Find who changed what in the access events (`/smallstack/access/events/`, or
+  `GET /smallstack/api/access/events/`), which a holder of `accounts.view_user` reads; the request
+  id joins a row to its events and log lines.
+
+**REST access writes that take no body refuse one.**
+- *Who is affected:* a script or agent that sends a JSON body with the membership or permission
+  `PUT` / `DELETE` under `/smallstack/api/access/` (`users/{user}/groups/{group}/`,
+  `groups/{group}/permissions/{perm}/`, `users/{user}/permissions/{perm}/`).
+- Through v0.39.0 the body was ignored, so a key the endpoint doesn't have (an expiry, a reason)
+  answered 200 as if applied. A non-empty body is now a 400 naming its keys, and nothing changes.
+- *Migration:* send no body, or `{}`. The other REST writes are unchanged: CRUD writes still answer
+  2xx naming what they didn't take under `ignored`, and the group create and patch refuse an unknown
+  key.
 
 ---
 

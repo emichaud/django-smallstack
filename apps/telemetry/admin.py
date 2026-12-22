@@ -26,6 +26,12 @@ class LogRecordAdmin(admin.ModelAdmin):
     def short_message(self, obj: LogRecord) -> str:
         return obj.message[:120]
 
+    def get_queryset(self, request):
+        # A restricted logger's records (the access events) only for a viewer
+        # who may read them, as on the log viewer; Explorer's Log records page
+        # follows this changelist (G1-2).
+        return super().get_queryset(request).visible_to(request.user)
+
     def has_add_permission(self, request):
         return False
 
