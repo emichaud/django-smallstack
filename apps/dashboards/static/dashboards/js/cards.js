@@ -109,8 +109,13 @@
         if (!body || !url || !window.htmx) return;
         if (slice) url.searchParams.set("narrow", slice.narrow); else url.searchParams.delete("narrow");
         var next = url.pathname + url.search;
-        if (body.hasAttribute("hx-get")) body.setAttribute("hx-get", next);   // refreshes and period changes keep it
-        else cell.setAttribute("data-cell-url", next);
+        if (body.hasAttribute("hx-get")) {
+            body.setAttribute("hx-get", next);   // refreshes and period changes keep it
+            // htmx keeps the URL a body had when it was processed: process it again, or
+            // Refresh and the auto-refresh ask for the old slice and the guard below
+            // drops the answer, leaving the card as of the click (G6-1).
+            window.htmx.process(body);
+        } else cell.setAttribute("data-cell-url", next);
         if (slice) cell.dataset.sliceLabel = slice.label || ""; else delete cell.dataset.sliceLabel;
         chip(cell, slice);
         window.htmx.ajax("GET", next, { target: body, swap: "innerHTML" });
