@@ -71,7 +71,8 @@ segments those URL parameters capture on every route containing the fragment; `r
 patterns, `[str(p.pattern) for p in urlpatterns]`) redacts the same paths wherever they appear in text:
 Django's `Not Found: …` line in the log viewer and the console, gunicorn's access log, and
 runserver's request lines (development sends `django.server` through the redacting console handler).
-Migration `activity.0007` redacts rows recorded before.
+Migration `activity.0007` redacts request log rows recorded before, and `telemetry.0003` the log
+records captured before (message, traceback and `extra`), with the same redactors.
 
 ## Configuration
 
