@@ -582,7 +582,8 @@ the pages that make them show the members and grants, and REST and the CLI ask t
 | `GET groups/`, `GET groups/{group}/` | permissions, members, drift against the declaration |
 
 The membership and permission `PUT` / `DELETE` take no body: the path names everything, and a
-body with any key (`{"expires": …}`) is a 400 naming it, with nothing changed. `{}` or no body is fine.
+body with any key (`{"expires": …}`, or `expires=…` form-encoded or multipart) is a 400 naming it,
+with nothing changed. `{}`, an empty form or no body is fine.
 | `GET findings/` | the review, with `worst` |
 | `GET events/?who=&kind=&limit=` | the change log |
 

@@ -203,12 +203,14 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). One data migr
   id joins a row to its events and log lines.
 
 **REST access writes that take no body refuse one.**
-- *Who is affected:* a script or agent that sends a JSON body with the membership or permission
+- *Who is affected:* a script or agent that sends a body (JSON, form-encoded or multipart) with the
+  membership or permission
   `PUT` / `DELETE` under `/smallstack/api/access/` (`users/{user}/groups/{group}/`,
   `groups/{group}/permissions/{perm}/`, `users/{user}/permissions/{perm}/`).
 - Through v0.39.0 the body was ignored, so a key the endpoint doesn't have (an expiry, a reason)
-  answered 200 as if applied. A non-empty body is now a 400 naming its keys, and nothing changes.
-- *Migration:* send no body, or `{}`. The other REST writes are unchanged: CRUD writes still answer
+  answered 200 as if applied. A non-empty body, JSON or form, is now a 400 naming its keys, and
+  nothing changes.
+- *Migration:* send no body, `{}`, or an empty form. The other REST writes are unchanged: CRUD writes still answer
   2xx naming what they didn't take under `ignored`, and the group create and patch refuse an unknown
   key.
 
