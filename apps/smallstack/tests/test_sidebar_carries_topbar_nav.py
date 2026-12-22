@@ -91,3 +91,17 @@ def test_a_registered_topbar_section_is_in_the_sidebar_too(monkeypatch) -> None:
         assert not _check(html), role
         # The copies are marked, so the CSS shows them only while the topbar nav is hidden.
         assert re.search(r'<li class="nav-item nav-topbar-item">\s*<a href="/status/"', html), role
+
+
+def test_a_parents_own_page_is_highlighted_once() -> None:
+    """On /smallstack/activity/ the submenu's Activity link is the current page;
+    the Activity toggle above it used to be highlighted as well."""
+    sidebar = element(_page("super", "/smallstack/activity/"), "aside", "sidebar")
+    chunks = sidebar.split('<li class="nav-group')[1:]
+    groups = [g for g in chunks if "<span>Activity</span>" in g.split("</button>")[0]]
+    assert len(groups) == 1, "no Activity group in the sidebar"
+    group = groups[0]
+    assert group.split('"')[0].split() == ["open"]
+    toggle = re.search(r'<button class="([^"]*)"', group).group(1).split()
+    assert "nav-parent" in toggle and "active" not in toggle
+    assert re.findall(r'<a href="([^"]*)" class="nav-link nav-child active"', group) == ["/smallstack/activity/"]

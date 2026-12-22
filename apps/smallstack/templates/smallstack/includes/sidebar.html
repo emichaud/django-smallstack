@@ -47,7 +47,8 @@
             {% for item in group.items %}
                 {% if item.children %}
                 <li class="nav-group {% if item.has_active_child or item.active %}open{% endif %}" data-submenu>
-                    <button class="nav-link nav-parent {% if item.active and not item.has_active_child %}active{% endif %}" type="button">
+                    {# On the parent's own page its submenu link carries the highlight, so the toggle doesn't too #}
+                    <button class="nav-link nav-parent {% if item.active and not item.has_active_child and not item.own_page %}active{% endif %}" type="button">
                         {{ item.icon_svg|safe }}
                         <span>{{ item.label }}</span>
                         <svg aria-hidden="true" class="nav-chevron" viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
