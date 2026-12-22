@@ -229,6 +229,21 @@
         if (ch && ch.last) redraw(cell, ch.last);
     });
 
+    // The latest slice wins (G5-1). A listener's own request (its first load, a
+    // period switch, a refresh tick) can still be on its way when a slice redraws
+    // it; landing after, it put every row under "Showing <slice>". Its ?narrow=
+    // isn't the one the card asks for now, so it is dropped: the redraw has it.
+    document.addEventListener("htmx:beforeSwap", function (ev) {
+        var body = ev.detail && ev.detail.target;
+        var cell = body && body.matches && body.matches(".dash-cell-body") && body.closest(".dash-cell[data-listen]");
+        var asked = ev.detail.pathInfo && ev.detail.pathInfo.requestPath;
+        var now = cell && asked && cellUrl(cell, body);
+        if (!now) return;
+        if (new URL(asked, location.href).searchParams.get("narrow") !== now.searchParams.get("narrow")) {
+            ev.detail.shouldSwap = false;
+        }
+    });
+
     window.SmallStackDashboards = window.SmallStackDashboards || {};
     window.SmallStackDashboards.cardDrawn = drawn;
     window.SmallStackDashboards.choiceWidget = choiceWidget;
