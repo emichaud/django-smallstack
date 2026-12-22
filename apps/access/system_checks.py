@@ -31,9 +31,10 @@ def check_directory_role_overlays(app_configs: Any = None, **kwargs: Any) -> lis
 @register(Tags.compatibility)
 def check_declared_group_matches(app_configs: Any = None, **kwargs: Any) -> list[Warning]:
     """A declared group no group carries exactly, which several existing groups
-    match equally well (G1-3): the sync adopts none of them, so the declared
-    permissions reach nobody until a person renames all but the one it means.
-    Skipped before the tables exist."""
+    match equally well (G1-3, ``access.W003``), or which existing groups only
+    look like (G3-1, ``access.W004``): the sync adopts none of them and makes
+    no group, so the declared permissions reach nobody until a person renames
+    one. Skipped before the tables exist."""
     from django.db import DatabaseError
 
     from .registry import declared_group_candidates, declared_groups
@@ -42,12 +43,25 @@ def check_declared_group_matches(app_configs: Any = None, **kwargs: Any) -> list
     try:
         for spec in declared_groups():
             how, candidates = declared_group_candidates(spec.name)
-            if len(candidates) > 1:
-                names = ", ".join(repr(g.name) for g in candidates)
+            names = ", ".join(repr(g.name) for g in candidates)
+            if how == "lookalike":
+                out.append(
+                    Warning(
+                        f"Group {spec.name!r} is declared, but existing group{'s' if len(candidates) > 1 else ''} "
+                        f"{names} only look{'' if len(candidates) > 1 else 's'} like it (other letters drawn "
+                        "alike). The group sync adopts none of them and doesn't make the declared group, whose "
+                        "name would collide.",
+                        hint="Rename the existing group (on the Access pages or with `manage.py access group "
+                        "rename`), or the declaration in groups.py, then run `manage.py migrate`. To keep the "
+                        "existing group as the declared one, rename it to the declared name first.",
+                        id="access.W004",
+                    )
+                )
+            elif len(candidates) > 1:
                 out.append(
                     Warning(
                         f"Group {spec.name!r} is declared, but {len(candidates)} existing groups match it "
-                        f"({'ignoring case' if how == 'case' else 'look-alike letters'}): {names}. "
+                        f"(ignoring case): {names}. "
                         "The group sync adopts none of them.",
                         hint="Rename all but the group the declaration means (on the Access pages or with "
                         "`manage.py access group rename`), then run `manage.py migrate`.",
