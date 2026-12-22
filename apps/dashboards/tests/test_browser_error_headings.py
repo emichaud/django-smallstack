@@ -151,3 +151,28 @@ def test_a_failed_copy_says_the_card_wasnt_copied(opened):
     assert heading == "The card wasn't copied:", heading
     assert said == "Not that one."
     assert errors == []
+
+
+def test_an_add_lost_on_the_network_says_the_card_wasnt_added(opened):
+    """G6-2: the add's own catch still fell back to "The layout wasn't saved:"."""
+
+    def drop_post(route):
+        if route.request.method == "POST":
+            route.abort()
+        else:
+            route.continue_()
+
+    page, quiet, errors = opened(("**/api/boards/*/cells/", drop_post))
+    page.click("#dash-edit")
+    page.wait_for_selector("#dash-page.dash-editing")
+    quiet.settle()
+    page.click("#dash-add")
+    page.select_option("#dash-add-type", "text")
+    page.fill('#dash-add-form textarea[name="markdown"]', "lost")
+    page.click('#dash-add-form button[type="submit"]')
+    heading, said = _said(page)
+    assert heading == "The card wasn't added:", heading
+    assert said == "Network error — try again."
+    quiet.settle()
+    assert len(Dashboard.objects.get(slug=SLUG).layout) == 3  # nothing added
+    assert errors == []
