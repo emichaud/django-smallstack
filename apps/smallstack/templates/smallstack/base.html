@@ -26,7 +26,7 @@
 
     <!-- Django Admin CSS as foundation -->
     <link rel="stylesheet" href="{% static 'admin/css/base.css' %}">
-    <link rel="stylesheet" href="{% static 'admin/css/forms.css' %}">
+    {% block admin_forms_css %}<link rel="stylesheet" href="{% static 'admin/css/forms.css' %}">{% endblock %}
 
     <!-- Custom theme CSS -->
     {# theme.css @imports core.css; preloading it fetches both at once instead of one after the other. #}

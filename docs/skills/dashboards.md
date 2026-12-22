@@ -854,7 +854,9 @@ it styles is drawn:
 `test_dashboards_css_split.py` fails on a rule in the other two sheets that styles only
 markup the dashboard page draws. Edit mode's data (`DashboardPageView.editor`) isn't in
 the page either: `dashboard.js` fetches it from `dashboards/d/<slug>/editor/` (editors
-only; anyone else gets a 403) when arranging first opens.
+only; anyone else gets a 403) when arranging first opens, and the page leaves out Django admin's
+`forms.css` (`{% block admin_forms_css %}`), which the editor loads back right after
+`admin/css/base.css` (`EDITOR_MEDIA["base_css"]`).
 
 `/starter/dashboard/` (`apps/showcase/templates/showcase/starter/dashboard.html`) is a working page using every
 tag, and drawing the same numbers in markup of its own with the data tags.

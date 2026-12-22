@@ -7,6 +7,8 @@
 {% comment %}?kiosk=1 opens the wall screen (for a TV): the page without the site's menus, the cards filling the screen. Full screen (the ⛶ beside Refresh, or F) is the same view on this device, in the browser's full screen; dashboard.js (wallScreen) adds body.dash-wall then.{% endcomment %}
 {% block body_class %}{% if wall %}dash-wall dash-wall--kiosk{% endif %}{% endblock %}
 {% block sidebar_state %}{% if wall %}disabled{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% comment %}A viewed dashboard draws no form: Django admin's form styles aren't render-blocking here (PX-4). dashboard.js loads them with the card editor (EDITOR_MEDIA "base_css").{% endcomment %}
+{% block admin_forms_css %}{% endblock %}
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'dashboards/vendor/gridstack/gridstack.min.css' %}">
 <link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">

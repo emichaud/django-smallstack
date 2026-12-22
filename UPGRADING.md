@@ -170,7 +170,9 @@ changes; one settings line for a project with its own `SQLITE_OPTIONS` (the last
   view). `dashboard.js` fetches it from `dashboards/d/<slug>/editor/` (`dashboards_editor`;
   editors only, a 403 for anyone else) when arranging first opens, and `#dash-page` carries
   `data-editor-url` and `data-layout-version` instead. Its cards' requests start after the first
-  paint (`hx-trigger="dash-start, …"`, which `dashboard.js` fires), not at load.
+  paint (`hx-trigger="dash-start, …"`, which `dashboard.js` fires), not at load. And it leaves
+  out Django admin's `forms.css` (base.html's new `{% block admin_forms_css %}`): a viewed
+  dashboard draws no form, and the card editor loads it back in its place (`EDITOR_MEDIA["base_css"]`).
 - *Migration:* add the pages sheet after the first link wherever your templates link
   `dashboards.css` for anything but a dashboard's cards, and the editor sheet, between the two,
   where they draw the builder or the app's forms:

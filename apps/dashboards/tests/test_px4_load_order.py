@@ -43,3 +43,18 @@ def test_the_blocking_sheet_holds_only_the_trigger() -> None:
     for overlay_rule in (".omnibar-modal", ".omnibar-results", ".omnibar-row", "@keyframes"):
         assert overlay_rule not in blocking, overlay_rule
     assert ".omnibar-modal" in (SEARCH_CSS / "omnibar.css").read_text(encoding="utf-8")
+
+
+def test_the_dashboard_page_leaves_out_the_admin_form_styles(admin_client) -> None:
+    """A viewed dashboard draws no form; the card editor brings them back (EDITOR_MEDIA "base_css")."""
+    import json
+    import re
+
+    html = admin_client.get("/smallstack/", SERVER_NAME="localhost").content.decode()
+    assert "admin/css/forms.css" not in html.split("</head>", 1)[0]
+    media = json.loads(
+        re.search(r'<script id="dash-card-media" type="application/json">(.*?)</script>', html, re.S).group(1)
+    )
+    assert media["base_css"] == ["/static/admin/css/forms.css"]
+    other = admin_client.get("/smallstack/dashboards/", SERVER_NAME="localhost").content.decode()
+    assert 'href="/static/admin/css/forms.css"' in other.split("</head>", 1)[0]  # every other page keeps them

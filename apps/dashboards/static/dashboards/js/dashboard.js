@@ -108,6 +108,20 @@
             }));
             document.head.appendChild(node);
         }
+        // Stylesheets base.html links ahead of the theme's, which the dashboard page
+        // leaves out (admin/css/forms.css): back in that place in the cascade.
+        var after = document.querySelector('link[rel="stylesheet"][href*="admin/css/base"]');
+        (files.base_css || []).forEach(function (href) {
+            if (have[href]) return;
+            var link = document.createElement("link");
+            link.rel = "stylesheet";
+            link.href = href;
+            waits.push(new Promise(function (done, fail) {
+                link.onload = done;
+                link.onerror = function () { link.remove(); fail(new Error("media")); };
+            }));
+            if (after) { after.after(link); after = link; } else document.head.insertBefore(link, document.head.querySelector('link[rel="stylesheet"]'));
+        });
         (files.css || []).forEach(function (href) {
             if (have[href]) return;
             var link = document.createElement("link");

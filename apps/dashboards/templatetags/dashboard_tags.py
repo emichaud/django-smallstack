@@ -458,6 +458,10 @@ def component_media(cells: Any = None) -> Any:
 EDITOR_MEDIA = {
     "css": ["dashboards/css/dashboards-editor.css", "datasets/css/filter-tree.css"],
     "js": ["datasets/js/filter-tree.js", "dashboards/js/component-builder.js"],
+    # Django admin's form styles: the dashboard page leaves them out (a viewed
+    # dashboard draws no form; PX-4), and dashboard.js puts them back where
+    # base.html has them, right after admin/css/base.css, so the cascade is the same.
+    "base_css": ["admin/css/forms.css"],
 }
 
 
@@ -474,7 +478,7 @@ def component_media_urls(editor: bool = False) -> dict[str, list[str]]:
 
     files = media()
     if editor:
-        files = {kind: [*EDITOR_MEDIA.get(kind, []), *files.get(kind, [])] for kind in ("css", "js")}
+        files = {kind: [*EDITOR_MEDIA.get(kind, []), *files.get(kind, [])] for kind in ("css", "js", "base_css")}
     return {kind: [static(p) for p in paths] for kind, paths in files.items()}
 
 
