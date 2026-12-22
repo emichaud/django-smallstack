@@ -1016,14 +1016,22 @@
                 bar.classList.toggle('is-more-start', more > 1 && bar.scrollLeft > 1);
                 bar.classList.toggle('is-more-end', more > 1 && bar.scrollLeft < more - 1);
             }
-            if (active && bar.scrollWidth > bar.clientWidth) {
-                // Clear of the faded edge (2rem) too.
-                var box = bar.getBoundingClientRect(), tab = active.getBoundingClientRect(), room = 32;
-                if (tab.right > box.right - room) bar.scrollLeft += tab.right - box.right + room;
-                else if (tab.left < box.left + room) bar.scrollLeft -= box.left - tab.left + room;
+            // A tab wholly in the bar's view, clear of the faded edge (2rem) too: the
+            // active one on load, and whichever takes the keyboard focus, which the
+            // browser leaves under the fade as long as a pixel of it shows (G4-3).
+            function reveal(tab) {
+                if (!tab || bar.scrollWidth <= bar.clientWidth) return;
+                var box = bar.getBoundingClientRect(), r = tab.getBoundingClientRect(), room = 32;
+                if (r.right > box.right - room) bar.scrollLeft += r.right - box.right + room;
+                else if (r.left < box.left + room) bar.scrollLeft -= box.left - r.left + room;
             }
+            reveal(active);
             edges();
             bar.addEventListener('scroll', edges, { passive: true });
+            bar.addEventListener('focusin', function(ev) {
+                var tab = ev.target.closest && ev.target.closest('.tab-btn');
+                if (tab && bar.contains(tab)) reveal(tab);
+            });
             window.addEventListener('resize', edges);
         });
     }
