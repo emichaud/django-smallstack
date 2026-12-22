@@ -227,8 +227,9 @@
         var layout = JSON.parse(JSON.stringify(editor.layout || []));
         var removed = {};
 
-        // A phone: below the breakpoint (columnOpts) the grid is one column, a
-        // list. Its nodes' places are the list's (x 0, w 1), and saving them stored
+        // A phone: below the breakpoint (columnOpts, on the grid's own width: so a
+        // tablet with the sidebar open too) the grid is one column, a list. Its
+        // nodes' places are the list's (x 0, w 1), and saving them stored
         // every card 1/12 wide on a desktop (G4-9). So there, arranging is adding
         // and removing only: the cards don't move or resize, a note says so, and a
         // save sends each card's place from the 12-column grid, as stored or as last
@@ -271,11 +272,13 @@
             if (!narrow()) wide = readNodes();
         });
         var narrowNote = document.getElementById("dash-edit-narrow");
+        var dragHint = document.getElementById("dash-edit-drag");   // only the text that applies (G5-3)
         var editing = false;
         function fitEditing() {
             if (widened()) restoreWide();
             grid.setStatic(!editing || narrow());
             if (narrowNote) narrowNote.hidden = !(editing && narrow());
+            if (dragHint) dragHint.hidden = editing && narrow();
         }
         window.addEventListener("resize", function () {
             // After gridstack has changed its columns for the new width.

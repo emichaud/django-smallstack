@@ -188,3 +188,15 @@ def test_remove_in_one_column_then_widen_keeps_the_others_places(opened):
     quiet.settle()
     assert _stored() == kept
     assert errors == []
+
+
+@pytest.mark.parametrize("width, narrow", [(360, True), (1280, False)])
+def test_the_edit_band_says_only_what_applies_at_that_width(opened, width, narrow):
+    """In one column the band doesn't also say "Drag a card to move it" above
+    the note that says moving isn't possible there (G5-3); wide, no note."""
+    page, quiet, errors = opened(width)
+    _arrange(page, quiet)
+    assert page.is_visible("#dash-edit-narrow") is narrow
+    band = page.inner_text(".dash-edit-band")
+    assert ("Drag a card" in band) is not narrow, band
+    assert errors == []

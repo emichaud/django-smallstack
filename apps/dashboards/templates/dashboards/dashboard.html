@@ -72,9 +72,9 @@
     {% if can_edit %}
     <div class="dash-edit-band" role="region" aria-label="Arranging cards">
         <div class="dash-edit-note">
-            <p><strong>Arranging cards.</strong> Drag a card to move it, drag its corner to resize. Changes apply when you save; adding a card saves the layout so far.</p>
-            {% comment %}Shown by dashboard.js while the grid is one column (a phone): there the cards are a list, and saving their places would squeeze every card on a desktop (G4-9).{% endcomment %}
-            <p class="dash-edit-narrow" id="dash-edit-narrow" hidden><strong>One column on a screen this narrow.</strong> Add and remove cards here; move and resize them on a wider screen, so the layout there stays as it is.</p>
+            {% comment %}dashboard.js hides the drag sentence and shows #dash-edit-narrow while the grid is one column: narrower than its 700px breakpoint (a phone, or a tablet with the sidebar open). There the cards are a list, and saving their places would squeeze every card on a desktop (G4-9, G5-3).{% endcomment %}
+            <p><strong>Arranging cards.</strong> <span id="dash-edit-drag">Drag a card to move it, drag its corner to resize. </span>Changes apply when you save; adding a card saves the layout so far.</p>
+            <p class="dash-edit-narrow" id="dash-edit-narrow" hidden><strong>One column at this width.</strong> Add and remove cards here; move and resize them where the dashboard is wider, so the layout there stays as it is.</p>
             {% if links %}
             {% comment %}Every channel on the board: who sends on it and who listens. Hovering a card's link badge lights up the cards at the other end (dashboard.js).{% endcomment %}
             <details class="dash-links-panel">
