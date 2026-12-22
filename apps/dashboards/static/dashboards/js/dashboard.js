@@ -1405,13 +1405,22 @@
         function show() { reason.focus({ preventScroll: true }); reason.scrollIntoView({ block: "start" }); }
         if (document.readyState === "complete") show();
         else window.addEventListener("load", function () { requestAnimationFrame(show); });
+        // What htmx draws above the form after load (the chart) pushes it down: keep
+        // the reason in view until the person scrolls, types or taps themselves.
+        var theirs = false;
+        ["wheel", "touchstart", "keydown", "pointerdown"].forEach(function (name) {
+            window.addEventListener(name, function () { theirs = true; }, { once: true, passive: true });
+        });
+        document.addEventListener("htmx:afterSettle", function () {
+            if (!theirs) requestAnimationFrame(show);
+        });
     }
 
     // Each card's HTML is its own request (hx-trigger "dash-start"), started once the
-    // page has painted its first frame. Started with the page (hx-trigger "load"),
-    // seventeen of them on /smallstack/ were in flight before its heading painted,
-    // and a phone's LCP waited on them (PX-4). A hidden tab gets no animation frames:
-    // the timer starts them there.
+    // page's first contentful paint is on screen. Started with the page (hx-trigger
+    // "load"), seventeen of them on /smallstack/ were in flight before its heading
+    // painted, and a phone's LCP waited on them (PX-4). A browser without paint
+    // timing, or a hidden tab (no paint), starts them on the timer.
     function startCards() {
         var bodies = document.querySelectorAll("#dash-grid .dash-cell-body[hx-trigger^='dash-start']");
         if (!bodies.length) return;
@@ -1421,8 +1430,20 @@
             started = true;
             bodies.forEach(function (body) { window.htmx.trigger(body, "dash-start"); });
         }
-        requestAnimationFrame(function () { setTimeout(go, 0); });
-        setTimeout(go, 1000);
+        function painted() { return performance.getEntriesByName("first-contentful-paint").length > 0; }
+        if (window.PerformanceObserver && performance.getEntriesByName) {
+            if (painted()) setTimeout(go, 0);
+            else {
+                try {
+                    new PerformanceObserver(function (list, observer) {
+                        if (!painted()) return;
+                        observer.disconnect();
+                        setTimeout(go, 0);
+                    }).observe({ type: "paint", buffered: true });
+                } catch (e) { requestAnimationFrame(function () { setTimeout(go, 0); }); }
+            }
+        } else requestAnimationFrame(function () { setTimeout(go, 0); });
+        setTimeout(go, 1500);
     }
 
     onReady(function () {

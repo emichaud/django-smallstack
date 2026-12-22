@@ -57,6 +57,13 @@ def test_the_reason_is_in_view_and_focused_at_360(live_server, monkeypatch):
                 page.click(".me-form [type=submit]")
             quiet.settle()
             page.wait_for_function("() => document.activeElement && document.activeElement.id === 'me-refused'")
+            # The page scrolls smoothly: wait (bounded) for the reason to arrive below the topbar.
+            page.wait_for_function(
+                "() => { const r = document.getElementById('me-refused').getBoundingClientRect();"
+                " const bar = document.querySelector('.topbar').getBoundingClientRect();"
+                " return r.top >= bar.bottom - 1 && r.bottom <= innerHeight; }",
+                timeout=5000,
+            )
             got = page.evaluate(
                 """() => {
                     const r = document.getElementById('me-refused');
