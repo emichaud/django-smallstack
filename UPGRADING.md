@@ -212,7 +212,7 @@ the captured log records); no `INSTALLED_APPS` changes; one settings line for a 
 - Through v0.39.0 the body was ignored, so a key the endpoint doesn't have (an expiry, a reason)
   answered 200 as if applied. A non-empty body, JSON or form, is now a 400 naming its keys, and
   nothing changes.
-- *Migration:* send no body, `{}`, or an empty form. The other REST writes are unchanged: CRUD writes still answer
+- *Migration:* send no body, `{}`, or a form with no fields (an empty `FormData` is fine). The other REST writes are unchanged: CRUD writes still answer
   2xx naming what they didn't take under `ignored`, and the group create and patch refuse an unknown
   key.
 

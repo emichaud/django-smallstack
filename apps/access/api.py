@@ -215,7 +215,7 @@ def _body_refused(request: HttpRequest) -> JsonResponse | None:
     """400 for a body on a write that takes none (membership and permission
     PUT/DELETE: the path says it all), so a key such as ``{"expires": ...}``
     isn't dropped silently and read as applied (G1-6, as T1-4 for group
-    writes). An empty object, or no body, is fine. A form-encoded or
+    writes). No body, or one with no keys (``{}``, an empty form), is fine. A form-encoded or
     multipart body is refused too (G3-2): ``api_view`` leaves those to Django,
     so ``request.json`` is unset for them."""
     body = getattr(request, "json", None)
@@ -229,10 +229,11 @@ def _body_refused(request: HttpRequest) -> JsonResponse | None:
 
 
 def _form_body_keys(request: HttpRequest) -> set[str] | bool:
-    """The keys of a non-empty form-encoded or multipart body (``True`` when
-    it has some but they can't be read), or an empty set. Django parses such
-    a body into ``request.POST`` only for POST, so these PUT and DELETE writes
-    read it here."""
+    """The keys of a form-encoded or multipart body (``True`` when it can't
+    be read), or an empty set. A body that parses to no keys (an empty
+    multipart form, as ``new FormData()`` sends, or a bare ``&``) is empty,
+    like ``{}`` (G4-6). Django parses such a body into ``request.POST`` only
+    for POST, so these PUT and DELETE writes read it here."""
     import io
 
     from django.http import QueryDict
@@ -244,8 +245,8 @@ def _form_body_keys(request: HttpRequest) -> set[str] | bool:
     try:
         if content_type.startswith("multipart/"):
             data, files = MultiPartParser(request.META, io.BytesIO(request.body), request.upload_handlers).parse()
-            return set(data) | set(files) or True
-        return set(QueryDict(request.body, encoding=request.encoding)) or True
+            return set(data) | set(files)
+        return set(QueryDict(request.body, encoding=request.encoding))
     except (MultiPartParserError, ValueError):
         return True
 
