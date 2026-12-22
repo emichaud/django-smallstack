@@ -59,43 +59,45 @@
     </span>
   </div>
   <div class="card-body" style="padding: 0;">
-    <table class="table-plain" style="width: 100%; border-collapse: collapse;">
-      <thead>
-        <tr>
-          <th style="text-align: left; padding: 10px 16px;">Model</th>
-          <th style="text-align: left; padding: 10px 16px;">List endpoint</th>
-          <th style="text-align: left; padding: 10px 16px;">Methods</th>
-          <th style="text-align: right; padding: 10px 16px; width: 80px;">Filters</th>
-          <th style="text-align: right; padding: 10px 16px; width: 80px;">Search</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for r in resources %}
-        <tr>
-          <td style="padding: 12px 16px; vertical-align: top;">
-            <div style="font-weight: 600; color: var(--body-fg);">{{ r.verbose_name }}</div>
-            <code style="font-size: 0.75rem; color: var(--body-quiet-color);">{{ r.model }}</code>
-          </td>
-          <td style="padding: 12px 16px; vertical-align: top;">
-            <a href="{{ r.list_url }}" target="_blank" rel="noopener"
-               style="font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.8rem; color: var(--link-color, var(--primary));">{{ r.list_url }}</a>
-          </td>
-          <td style="padding: 12px 16px; vertical-align: top;">
-            {% for m in r.methods %}<span class="badge badge-info" style="margin: 0 4px 4px 0;">{{ m }}</span>{% endfor %}
-          </td>
-          <td style="padding: 12px 16px; vertical-align: top; text-align: right; color: var(--body-quiet-color);">{{ r.filter_count }}</td>
-          <td style="padding: 12px 16px; vertical-align: top; text-align: right; color: var(--body-quiet-color);">{{ r.search_count }}</td>
-        </tr>
-        {% empty %}
-        <tr>
-          <td colspan="5" style="padding: 24px 16px; text-align: center; color: var(--body-quiet-color);">
-            No CRUDViews have <code>enable_api = True</code> — the API surface is empty and Swagger will show no resources.<br>
-            Add <code>enable_api = True</code> to a CRUDView subclass to expose its model here.
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    <div class="crud-table-wrap">{# scrolls on a phone instead of widening the page #}
+      <table class="table-plain" style="width: 100%; border-collapse: collapse;">
+        <thead>
+          <tr>
+            <th style="text-align: left; padding: 10px 16px;">Model</th>
+            <th style="text-align: left; padding: 10px 16px;">List endpoint</th>
+            <th style="text-align: left; padding: 10px 16px;">Methods</th>
+            <th style="text-align: right; padding: 10px 16px; width: 80px;">Filters</th>
+            <th style="text-align: right; padding: 10px 16px; width: 80px;">Search</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in resources %}
+          <tr>
+            <td style="padding: 12px 16px; vertical-align: top;">
+              <div style="font-weight: 600; color: var(--body-fg);">{{ r.verbose_name }}</div>
+              <code style="font-size: 0.75rem; color: var(--body-quiet-color);">{{ r.model }}</code>
+            </td>
+            <td style="padding: 12px 16px; vertical-align: top;">
+              <a href="{{ r.list_url }}" target="_blank" rel="noopener"
+                 style="font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.8rem; color: var(--link-color, var(--primary));">{{ r.list_url }}</a>
+            </td>
+            <td style="padding: 12px 16px; vertical-align: top;">
+              {% for m in r.methods %}<span class="badge badge-info" style="margin: 0 4px 4px 0;">{{ m }}</span>{% endfor %}
+            </td>
+            <td style="padding: 12px 16px; vertical-align: top; text-align: right; color: var(--body-quiet-color);">{{ r.filter_count }}</td>
+            <td style="padding: 12px 16px; vertical-align: top; text-align: right; color: var(--body-quiet-color);">{{ r.search_count }}</td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="5" style="padding: 24px 16px; text-align: center; color: var(--body-quiet-color);">
+              No CRUDViews have <code>enable_api = True</code> — the API surface is empty and Swagger will show no resources.<br>
+              Add <code>enable_api = True</code> to a CRUDView subclass to expose its model here.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 {% endblock %}

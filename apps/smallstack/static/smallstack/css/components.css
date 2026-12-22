@@ -1351,6 +1351,22 @@ ul.pagination li.active span {
     white-space: nowrap;
     margin-bottom: 0;
 }
+/* The keyboard ring inside the tab: the scroll box clips anything drawn past
+   its own edge, so the usual 2px offset left only one side showing (G2-1). */
+.tab-bar > .tab-btn:focus-visible {
+    outline-offset: -2px;
+}
+/* An edge with more tabs past it fades out, so a bar that scrolls says so
+   (theme.js sets the classes, and scrolls the active tab into view). */
+.tab-bar.is-more-end {
+    mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+}
+.tab-bar.is-more-start {
+    mask-image: linear-gradient(to left, #000 calc(100% - 2rem), transparent);
+}
+.tab-bar.is-more-start.is-more-end {
+    mask-image: linear-gradient(to right, transparent, #000 2rem, #000 calc(100% - 2rem), transparent);
+}
 
 .tab-btn {
     display: inline-flex;
