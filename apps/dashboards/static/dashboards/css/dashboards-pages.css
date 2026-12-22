@@ -1095,20 +1095,6 @@ a.ix-board:hover .board-cover .bc-fill,
 .my-shared-name:hover { color: var(--primary); }
 .my-shared-meta { font-size: 0.78rem; color: var(--body-quiet-color); }
 
-/* the Share dialog (partials/share_dialog.html) */
-.shd { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.25rem 0; }
-.shd-lede { margin: 0; font-size: 0.9rem; color: var(--body-quiet-color); }
-.shd-lede strong { color: var(--body-fg); }
-.shd-everyone { padding: 0.6rem 0.75rem; border: 1px solid var(--card-border); border-radius: 8px; background: var(--card-header-bg); }
-.shd-h3 { margin: 0.25rem 0 0; font-size: 0.85rem; font-weight: 600; color: var(--body-quiet-color); }
-.shd-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
-.shd-people li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.35rem 0.6rem; border: 1px solid var(--card-border); border-radius: 6px; }
-.shd-people form { margin: 0; }
-.shd-person { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shd-search { display: block; }
-.shd-matches:empty { display: none; }
-.shd-link { margin: 0.25rem 0 0; font-size: 0.8rem; display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
-.shd-link code { overflow-wrap: anywhere; }
 .my-board--new { border-style: dashed; background: transparent; }
 .my-board--new a,
 .my-board--new a:link,
