@@ -856,7 +856,11 @@
                     showErrors(r.data.problems || [r.data.error || "Unknown error"], false, "The card wasn't added:");
                     return false;
                 });
-            }).catch(function () { showErrors(["Network error — try again."]); return false; });
+            }).catch(function () {
+                // Lost on the way, the moves' save or the add: either way, no card (G6-2).
+                showErrors(["Network error — try again."], false, "The card wasn't added:");
+                return false;
+            });
         }
 
         // The moves made so far, saved as the layout with its version: {ok} or
