@@ -156,7 +156,9 @@ account. `LogRecordAdmin` uses it to leave out the access events for a viewer
 without `accounts.view_user` (`LogRecord.objects.visible_to(user)`). The
 record counts on Explorer's cards (index, group and app pages) and the
 composability helpers (`get_group_context`, `get_app_context`,
-`get_model_context`, given `user=`) count and list the same rows.
+`get_model_context`, given `user=`) count and list the same rows. Pass
+`user=request.user` on a page: without it they list every model, and narrow
+such rows as for a signed-out viewer.
 
 **A ModelAdmin's own `has_*_permission` methods apply either way.** When the
 ModelAdmin declares one, Explorer asks it (fail closed: a method that raises

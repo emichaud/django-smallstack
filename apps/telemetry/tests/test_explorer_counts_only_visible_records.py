@@ -70,8 +70,8 @@ def test_group_app_and_model_contexts_count_the_same(records, explorer_site):
     assert [m.count for m in explorer_site.get_group_context("Telemetry", user=plain).models] == [2]
     assert [m.count for m in explorer_site.get_app_context("telemetry", user=plain).models] == [2]
     assert explorer_site.get_model_context("telemetry", "logrecord", user=plain).info.count == 2
-    # No viewer: an internal caller, every row.
-    assert explorer_site.get_model_context("telemetry", "logrecord").info.count == 5
+    # No viewer: narrowed as for a signed-out one, not every row (G4-8).
+    assert explorer_site.get_model_context("telemetry", "logrecord").info.count == 2
 
 
 def test_the_example_model_page_lists_and_counts_only_visible_records(records, explorer_site, monkeypatch):

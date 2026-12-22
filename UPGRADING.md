@@ -191,6 +191,9 @@ the captured log records); no `INSTALLED_APPS` changes; one settings line for a 
   nothing. `LogRecordAdmin` declares one: the access events need `accounts.view_user` there too.
 - *Migration:* none, unless the admin's `get_queryset` narrows rows on purpose for the changelist
   alone; then give Explorer a ModelAdmin of its own (`explorer.register(Model, OtherAdmin)`).
+- The context helpers (`explorer.get_group_context()`, `get_app_context()`, `get_model_context()`)
+  apply it too. Pass `user=request.user` on a page; called without `user` they narrow those rows
+  as for a signed-out viewer, not every row. Code that wants every row queries the model's manager.
 
 **The request log records the access API's paths without the user, group or permission.**
 - *Who is affected:* anyone who reads, searches or groups the request log (the Activity pages, the

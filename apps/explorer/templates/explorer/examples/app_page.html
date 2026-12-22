@@ -98,8 +98,8 @@ from .views import AppDashboardView
 #
 # &lt;str:app_label&gt; captures the Django app label from the URL.
 # The mixin reads it via self.kwargs["app_label"] and passes
-# it to explorer_registry.get_app_context(app_label),
-# which returns all models belonging to that app.
+# it to explorer_registry.get_app_context(app_label, user=...),
+# which returns the models of that app the viewer may see.
 #
 # The app_label comes from the model's Meta class:
 #   class Meta:
@@ -170,7 +170,7 @@ class AppDashboardView(StaffRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        ctx = explorer_registry.get_app_context(self.kwargs["app_label"])
+        ctx = explorer_registry.get_app_context(self.kwargs["app_label"], user=self.request.user)
         if not ctx:
             raise Http404("App not found.")
         context.update(ctx.as_context())

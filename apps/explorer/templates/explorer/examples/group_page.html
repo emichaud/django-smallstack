@@ -99,8 +99,8 @@ from .views import GroupDashboardView
 #
 # &lt;str:group&gt; captures the group name from the URL.
 # The mixin reads it via self.kwargs["group"] and passes
-# it to explorer_registry.get_group_context(group_name),
-# which returns all models assigned to that group.
+# it to explorer_registry.get_group_context(group_name, user=...),
+# which returns the models in that group the viewer may see.
 #
 # The group name comes from explorer_group on ModelAdmin:
 #   explorer_group = "Monitoring"  &rarr;  /dashboard/Monitoring/
@@ -170,7 +170,7 @@ class GroupDashboardView(StaffRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        ctx = explorer_registry.get_group_context(self.kwargs["group"])
+        ctx = explorer_registry.get_group_context(self.kwargs["group"], user=self.request.user)
         if not ctx:
             raise Http404("Group not found.")
         context.update(ctx.as_context())

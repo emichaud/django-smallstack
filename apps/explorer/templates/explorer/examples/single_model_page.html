@@ -108,7 +108,7 @@ from .views import ModelPageView
 # internally: Model._meta.app_label, Model._meta.model_name.
 #
 # The mixin reads them via self.kwargs and passes them to
-# explorer_registry.get_model_context(app_label, model_name),
+# explorer_registry.get_model_context(app_label, model_name, user=...),
 # which returns everything needed to render the CRUD table.
 #
 # Example: /models/heartbeat/heartbeat/ returns:
@@ -178,7 +178,7 @@ class HeartbeatPageView(StaffRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        ctx = explorer_registry.get_model_context("heartbeat", "heartbeat")
+        ctx = explorer_registry.get_model_context("heartbeat", "heartbeat", user=self.request.user)
         if not ctx:
             raise Http404("Model not found.")
         context.update(ctx.as_context())
