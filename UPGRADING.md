@@ -8,9 +8,9 @@ listed, no downstream migration is required.
 
 ---
 
-## Unreleased — dataset filter keys are checked, markdown lists render as written, MCP refusals and argument types, gunicorn workers
+## v0.40.0 — dataset filter keys are checked, markdown lists render as written, MCP refusals and argument types, gunicorn workers
 
-The CHANGELOG's *[Unreleased] → Upgrading* says the same in brief, one entry here for each of its
+The CHANGELOG's *Upgrading from 0.39.0* says the same in brief, one entry here for each of its
 lines (`test_upgrading_covers_the_changelog.py` holds them to it). Two data migrations,
 `activity 0007` and `telemetry 0003` (they redact the access API's paths in the request log and in
 the captured log records); no `INSTALLED_APPS` changes; one settings line for a project with its own
