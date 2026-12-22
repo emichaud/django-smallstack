@@ -227,8 +227,44 @@
         var layout = JSON.parse(JSON.stringify(editor.layout || []));
         var removed = {};
 
+        // A phone: below the breakpoint (columnOpts) the grid is one column, a
+        // list. Its nodes' places are the list's (x 0, w 1), and saving them stored
+        // every card 1/12 wide on a desktop (G4-9). So there, arranging is adding
+        // and removing only: the cards don't move or resize, a note says so, and a
+        // save sends each card's place from the 12-column grid, as stored or as last
+        // moved there (wide, kept on each change while the grid has 12 columns).
+        var WIDE = 12;
+        function narrow() { return grid.getColumn() !== WIDE; }
+        // Each card's place from its own node, not grid.save(): that strips a
+        // width or height of 1 as "the default", and the server then fills in
+        // the design's default size, so a note squeezed to one row posted as
+        // two and "overlapped" the card below it.
+        function readNodes() {
+            var pos = {};
+            grid.engine.nodes.forEach(function (n) {
+                if (n.id) pos[n.id] = { x: n.x || 0, y: n.y || 0, w: n.w || 1, h: n.h || 1 };
+            });
+            return pos;
+        }
+        var wide = {};
+        layout.forEach(function (cell) {
+            wide[cell.id] = { x: cell.x || 0, y: cell.y || 0, w: cell.w || 1, h: cell.h || 1 };
+        });
+        grid.on("change", function () { if (!narrow()) wide = readNodes(); });
+        var narrowNote = document.getElementById("dash-edit-narrow");
+        var editing = false;
+        function fitEditing() {
+            grid.setStatic(!editing || narrow());
+            if (narrowNote) narrowNote.hidden = !(editing && narrow());
+        }
+        window.addEventListener("resize", function () {
+            // After gridstack has changed its columns for the new width.
+            if (editing) setTimeout(fitEditing, 200);
+        });
+
         function setEditing(on) {
-            grid.setStatic(!on);
+            editing = on;
+            fitEditing();
             page.classList.toggle("dash-editing", on);
             document.body.classList.toggle("dash-editing-page", on);
         }
@@ -250,16 +286,9 @@
             });
         });
 
-        // Each card's place from its own node, not grid.save(): that strips a
-        // width or height of 1 as "the default", and the server then fills in
-        // the design's default size, so a note squeezed to one row posted as
-        // two and "overlapped" the card below it.
+        // One column (a phone): the 12-column places, never the list's (G4-9).
         function positions() {
-            var pos = {};
-            grid.engine.nodes.forEach(function (n) {
-                if (n.id) pos[n.id] = { x: n.x || 0, y: n.y || 0, w: n.w || 1, h: n.h || 1 };
-            });
-            return pos;
+            return narrow() ? Object.assign({}, wide) : readNodes();
         }
 
         function collect(extra) {
