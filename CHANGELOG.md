@@ -9,7 +9,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
-### Upgrading
+## [0.40.0] - 2026-12-22
+
+### Upgrading from 0.39.0
 - **A dataset's Python API refuses a filter key it doesn't take.** `rows()` / `series()` / `scalar()` / `count()` / `queryset()` raise `ValueError` naming a non-blank flat key that isn't a filter, or a lookup its column doesn't take, instead of ignoring it and returning every row. Code that passed a whole `request.GET`, or a dict with extra keys, removes them first (`ds.filter_column_types()` names the filters); a blank value is still absent. A primary-key lookup (`{"id": 5}`) is refused too unless the dataset's `filterable=` names `"id"` (a hidden filter: no column, no `F("id")` alias needed). REST answers a browser as before for a key naming no column (dropped) but refuses a bad lookup on a real one (400); API and MCP callers were already refused.
 - **Markdown lists render as written**, in `render_markdown` (runbook, blog, previews, markdown cards) and the help pages: a list straight after a paragraph is a list, a bulleted list followed by a numbered one is two lists, a nested list indented 2 or 3 spaces nests, and a numbered list keeps its starting number. Content that relied on the old rendering (a "- " line meant to stay inside a paragraph) now shows a list.
 - **MCP: the access read tools refuse with `not_permitted`**, not `forbidden` (`access_explain_user`, `access_check_permission`, `access_findings` for a caller without `accounts.view_user`): the one code every other tool sends for it. An agent or test that matched `forbidden` matches `not_permitted`.
@@ -4241,7 +4243,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.39.0...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.40.0...HEAD
+[0.40.0]: https://github.com/emichaud/django-smallstack/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/emichaud/django-smallstack/compare/v0.38.2...v0.39.0
 [0.38.2]: https://github.com/emichaud/django-smallstack/compare/v0.38.1...v0.38.2
 [0.38.1]: https://github.com/emichaud/django-smallstack/compare/v0.38.0...v0.38.1
