@@ -244,11 +244,15 @@ page itself (a clone, a redraw) starts it with `SmallStackDashboards.startCell(b
 since `htmx.process` alone leaves it waiting. (An embed, `{% dashboard %}`, still loads
 on `load`.)
 
-**Arranging on a phone.** Below 700 px the grid is one column, a list, and its places
-there aren't the layout's. So in one column Edit layout adds and removes cards but
-doesn't move or resize them (a note says so), and Save layout and Add card send each
+**Arranging on a phone.** When the grid itself is narrower than 700 px (gridstack's
+`columnOpts` breakpoint is the grid's width, not the window's: a phone, but also a
+tablet at 820-1000 px with the sidebar open, while 768 px with the sidebar collapsed
+has 12 columns) it is one column, a list, and its places there aren't the layout's.
+So in one column Edit layout adds and removes cards but doesn't move or resize them
+(a note says so in place of the drag hint), and Save layout and Add card send each
 card's 12-column place: as stored, or as last moved while the grid had 12 columns.
-A save from a phone never squeezes the desktop layout.
+Widened back to 12 columns, the cards return to those places, a removal made in one
+column included. A save from a phone never squeezes the desktop layout.
 
 ### Card types
 

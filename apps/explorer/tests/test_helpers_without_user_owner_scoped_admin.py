@@ -2,8 +2,9 @@
 Explorer context helpers narrow a ModelAdmin-scoped model's rows as for a
 signed-out viewer. An admin whose ``get_queryset`` compares an owner field to
 ``request.user`` can't take an ``AnonymousUser`` (``TypeError``); that call
-gives no rows and one warning naming the model, not an exception. Given
-``user=``, the helpers give that user's rows."""
+gives no rows and one warning naming the model, not an exception: one per
+helper call, though ``get_model_context`` asks the admin for its count and its
+rows (G5-4). Given ``user=``, the helpers give that user's rows."""
 
 from __future__ import annotations
 
@@ -49,7 +50,7 @@ def test_without_user_no_rows_one_warning_no_error(owned, caplog):
         ctx = site.get_model_context("smallstack_calendar", "savedcalendarview")
     assert ctx.info.count == 0 and list(ctx.object_list) == []
     warnings = [r.getMessage() for r in caplog.records if r.name == "apps.explorer.registry"]
-    assert len(warnings) == 2  # one per call: the count, then the rows
+    assert len(warnings) == 1  # one per call, though the count and the rows each ask the admin (G5-4)
     assert all("smallstack_calendar.savedcalendarview" in w and "user=" in w for w in warnings)
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger="apps.explorer.registry"):
