@@ -204,7 +204,9 @@ sees on Explorer (a ModelAdmin's own `get_queryset(request)` applies: Log
 records leave out the access events for a viewer without
 `accounts.view_user`). Without `user`, every registered model is listed, and
 the rows a ModelAdmin narrows by viewer are the ones a signed-out viewer sees
-(so a page that forgets it hides rows rather than showing them). For every row,
+(so a page that forgets it hides rows rather than showing them). A `get_queryset`
+that can't take a signed-out viewer (`filter(owner=request.user)`) gives no rows
+for that model and logs a warning naming it, rather than raising. For every row,
 query the model's manager directly.
 
 ## Building Custom Display Classes

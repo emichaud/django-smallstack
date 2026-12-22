@@ -105,14 +105,16 @@ class ExplorerCRUDView(CRUDView):
         return explorer_uses_model_permissions(cls.admin_class, cls.model)
 
     @classmethod
-    def get_list_queryset(cls, qs: Any, request: Any) -> Any:
+    def get_list_queryset(cls, qs: Any, request: Any, *, kept: Any = None) -> Any:
         """The rows the ModelAdmin's own ``get_queryset(request)`` keeps, when it
         declares one: Explorer never shows a row Django admin's changelist
         hides from the same person (a restricted logger's records, G1-2). The
-        detail, edit, delete, REST and filter choices are scoped by this too."""
+        detail, edit, delete, REST and filter choices are scoped by this too.
+        ``kept`` is that ``get_queryset(request)``, when the caller already has it."""
         qs = super().get_list_queryset(qs, request)
         if cls.admin_narrows_rows():
-            qs = qs.filter(pk__in=cls._explorer_admin.get_queryset(request).values("pk"))
+            kept = cls._explorer_admin.get_queryset(request) if kept is None else kept
+            qs = qs.filter(pk__in=kept.values("pk"))
         return qs
 
     @classmethod
@@ -202,18 +204,33 @@ class ModelInfo:
         list: all of them, unless the ModelAdmin declares ``get_queryset``
         (the log's access events need ``accounts.view_user``; G3-4). Without a
         viewer, those rows are narrowed as for a signed-out one: a page that
-        forgot ``user=`` fails closed (G4-8). For every row, use the model's
-        manager. ``qs`` narrows the default manager's rows (the CRUDView's
-        ``queryset``, say)."""
+        forgot ``user=`` fails closed (G4-8). A ``get_queryset`` that can't
+        take a signed-out viewer (``filter(owner=request.user)``) gives no rows
+        and one warning, not an error. For every row, use the model's manager.
+        ``qs`` narrows the default manager's rows (the CRUDView's ``queryset``,
+        say)."""
         qs = self.model_class._default_manager.all() if qs is None else qs
         crud = self.crud_class
         if crud is None or not getattr(crud, "admin_narrows_rows", lambda: False)():
             return qs
-        if viewer is None:
-            from django.contrib.auth.models import AnonymousUser
+        if viewer is not None:
+            return crud.get_list_queryset(qs, _viewer_request(viewer))
+        from django.contrib.auth.models import AnonymousUser
 
-            viewer = AnonymousUser()
-        return crud.get_list_queryset(qs, _viewer_request(viewer))
+        request = _viewer_request(AnonymousUser())
+        try:  # only the admin's own hook: an error anywhere else still raises
+            kept = crud._explorer_admin.get_queryset(request)
+        except Exception as exc:
+            logger.warning(
+                "explorer: %s.%s's ModelAdmin get_queryset can't run without a viewer (%s: %s); no rows shown. "
+                "Pass user= to the Explorer context helper",
+                self.app_label,
+                self.model_name,
+                type(exc).__name__,
+                exc,
+            )
+            return qs.none()
+        return crud.get_list_queryset(qs, request, kept=kept)
 
     def with_counts(self, viewer: Any = None) -> ModelCardInfo:
         """Return a ModelCardInfo with live count and resolved list URL: the

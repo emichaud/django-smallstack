@@ -198,7 +198,9 @@ the captured log records); no `INSTALLED_APPS` changes; one settings line for a 
   (Log records, in SmallStack).
 - Through v0.39.0 these counted and listed every row; the composability doc's example called them
   that way, so a page built from it showed the access events to any staff account. Without `user`
-  they now narrow those rows as for a signed-out viewer. Models are still all listed.
+  they now narrow those rows as for a signed-out viewer. Models are still all listed. An admin
+  `get_queryset` that can't take a signed-out viewer (`filter(owner=request.user)`) gives no rows
+  for that model and a warning naming it (`apps.explorer.registry`), not an error.
 - *Migration:* pass `user=request.user` on a page. Code that wants every row queries the model's
   manager.
 
