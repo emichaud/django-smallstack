@@ -191,9 +191,16 @@ the captured log records); no `INSTALLED_APPS` changes; one settings line for a 
   nothing. `LogRecordAdmin` declares one: the access events need `accounts.view_user` there too.
 - *Migration:* none, unless the admin's `get_queryset` narrows rows on purpose for the changelist
   alone; then give Explorer a ModelAdmin of its own (`explorer.register(Model, OtherAdmin)`).
-- The context helpers (`explorer.get_group_context()`, `get_app_context()`, `get_model_context()`)
-  apply it too. Pass `user=request.user` on a page; called without `user` they narrow those rows
-  as for a signed-out viewer, not every row. Code that wants every row queries the model's manager.
+
+**Explorer's context helpers without `user=` hide the rows a ModelAdmin narrows.**
+- *Who is affected:* code that calls `explorer.get_group_context()`, `get_app_context()` or
+  `get_model_context()` without `user=` for a model whose ModelAdmin declares `get_queryset`
+  (Log records, in SmallStack).
+- Through v0.39.0 these counted and listed every row; the composability doc's example called them
+  that way, so a page built from it showed the access events to any staff account. Without `user`
+  they now narrow those rows as for a signed-out viewer. Models are still all listed.
+- *Migration:* pass `user=request.user` on a page. Code that wants every row queries the model's
+  manager.
 
 **The request log records the access API's paths without the user, group or permission.**
 - *Who is affected:* anyone who reads, searches or groups the request log (the Activity pages, the
