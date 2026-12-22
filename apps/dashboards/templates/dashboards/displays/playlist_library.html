@@ -5,7 +5,7 @@ dashboards, how it plays, Play. Name, seconds and updated sort (the CRUD
 list's ?ordering=, {% sortable_th %}); every column resizes with the
 framework's table-resize.js (crud-table + data-table-key + th[data-field]).
 {% endcomment %}
-<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
+<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}"><link rel="stylesheet" href="{% static 'dashboards/css/dashboards-pages.css' %}">
 {% if rows %}
 <div class="crud-table-wrap pll-wrap">
 <table class="crud-table pll-table" data-table-key="dashboards/playlists:dashboards,name,round,seconds,updated_at">

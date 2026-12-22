@@ -20,7 +20,33 @@
 
     let releaseTrap = null;
 
+    // The overlay's stylesheet (omnibar.css) isn't render-blocking: it loads once the
+    // page has, or when the overlay first opens if that's sooner, and the overlay shows
+    // once it's there (PX-4). A failed load is asked again on the next open.
+    let cssReady = null;
+    function loadCss() {
+      if (cssReady) return cssReady;
+      const href = overlay.dataset.css;
+      if (!href || document.querySelector('link[href="' + href + '"]')) return (cssReady = Promise.resolve());
+      cssReady = new Promise((done) => {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = href;
+        link.onload = done;
+        link.onerror = () => { link.remove(); cssReady = null; done(); };
+        document.head.appendChild(link);
+      });
+      return cssReady;
+    }
+    if (document.readyState === "complete") loadCss();
+    else window.addEventListener("load", loadCss);
+
     function open() {
+      loadCss().then(show);
+    }
+
+    function show() {
+      if (!overlay.hidden) return;
       overlay.hidden = false;
       requestAnimationFrame(() => input.focus());
       // If the input is empty, show the discoverability panel.

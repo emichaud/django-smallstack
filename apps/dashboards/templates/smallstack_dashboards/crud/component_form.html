@@ -12,7 +12,7 @@ number of dashboards; an edit reaches all of them.
 
 {% block title %}{% if object %}{{ object.name }} — card{% else %}Component builder{% endif %}{% endblock %}
 {% block breadcrumbs %}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}"><link rel="stylesheet" href="{% static 'datasets/css/filter-tree.css' %}">{% component_media %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}"><link rel="stylesheet" href="{% static 'dashboards/css/dashboards-editor.css' %}"><link rel="stylesheet" href="{% static 'dashboards/css/dashboards-pages.css' %}"><link rel="stylesheet" href="{% static 'datasets/css/filter-tree.css' %}">{% component_media %}{% endblock %}
 
 {% block page_header %}
 <div class="page-header-bleed page-header-with-actions">

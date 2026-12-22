@@ -338,7 +338,8 @@ def board(staff):
 def test_dashboard_page_and_cells_render(client, staff, board):
     client.force_login(staff)
     page = client.get("/smallstack/dashboards/d/board/")
-    assert page.status_code == 200 and b'gs-id="a"' in page.content and b"dash-editor-data" in page.content
+    assert page.status_code == 200 and b'gs-id="a"' in page.content
+    assert b'data-editor-url="/smallstack/dashboards/d/board/editor/"' in page.content
     a = client.get("/smallstack/dashboards/d/board/cells/a/").content.decode()
     assert "stat-card" in a and ">5<" in a.replace(" ", "")
     b = client.get("/smallstack/dashboards/d/board/cells/b/").content.decode()
@@ -806,7 +807,7 @@ def test_dashboard_page_chrome_and_quiet_labels(client, staff, board):
     page = client.get("/smallstack/dashboards/d/board/").content.decode()
     assert 'href="?period=last_30" class="md-period" aria-current="true"' in page
     assert "dash-edit-band" in page and 'id="dash-refresh"' in page
-    assert "load, dash-refresh" in page  # Refresh re-fires every cell's own trigger
+    assert "dash-start, dash-refresh" in page  # Refresh re-fires every cell's own trigger
     assert "dash-cell--text" in page
     a = client.get("/smallstack/dashboards/d/board/cells/a/").content.decode()
     # The period bar says it once; the card's label doesn't repeat it (the

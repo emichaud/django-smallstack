@@ -6,7 +6,7 @@ drives every one on a page. Without JavaScript it still works: prev, next and
 the steps are links to ?slide=N, and the current slide is rendered here.
 {% endcomment %}
 {% if slides %}
-<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
+<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}"><link rel="stylesheet" href="{% static 'dashboards/css/dashboards-pages.css' %}">
 <script src="{% static 'dashboards/js/playlist.js' %}" defer></script>
 <section class="pl-player{% if not options.play %} is-paused{% endif %}" data-playlist="{{ playlist.slug }}"
          data-slide-url="{{ slide_url }}" data-count="{{ slides|length }}" data-start="{{ options.start }}"

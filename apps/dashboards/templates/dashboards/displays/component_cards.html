@@ -4,7 +4,7 @@ ComponentCardsDisplay: saved cards as a gallery. Each preview is the real card
 (ComponentPreviewView), loaded as it scrolls into view. Previews are inert, so a
 number inside one doesn't open its rows; the card's name goes to the builder.
 {% endcomment %}
-<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
+<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}"><link rel="stylesheet" href="{% static 'dashboards/css/dashboards-pages.css' %}">
 {% include "dashboards/partials/component_scope.html" %}
 {% if rows %}
 <ul class="cc-grid">

@@ -46,28 +46,30 @@
   </div>
   <div class="card-body" style="padding: 0;">
     {% if per_endpoint %}
-    <table class="table-plain" style="width: 100%; border-collapse: collapse;">
-      <thead>
-        <tr>
-          <th style="text-align: left; padding: 10px 16px;">Path</th>
-          <th style="text-align: right; padding: 10px 16px; width: 90px;">Hits</th>
-          <th style="text-align: right; padding: 10px 16px; width: 100px;">Avg ms</th>
-          <th style="text-align: right; padding: 10px 16px; width: 90px;">Errors</th>
-          <th style="text-align: right; padding: 10px 16px; width: 110px;">Error rate</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in per_endpoint %}
-        <tr>
-          <td style="padding: 10px 16px; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.85rem;">{{ row.path }}</td>
-          <td style="padding: 10px 16px; text-align: right;">{{ row.hits }}</td>
-          <td style="padding: 10px 16px; text-align: right;">{{ row.avg_ms }}</td>
-          <td style="padding: 10px 16px; text-align: right; {% if row.errors %}color: var(--error-fg);{% endif %}">{{ row.errors }}</td>
-          <td style="padding: 10px 16px; text-align: right; {% if row.error_rate >= 10 %}color: var(--error-fg); font-weight: 600;{% elif row.error_rate >= 1 %}color: var(--message-warning-bg, orange);{% endif %}">{{ row.error_rate|floatformat:1 }}%</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    <div class="crud-table-wrap">{# scrolls on a phone instead of widening the page #}
+      <table class="table-plain" style="width: 100%; border-collapse: collapse;">
+        <thead>
+          <tr>
+            <th style="text-align: left; padding: 10px 16px;">Path</th>
+            <th style="text-align: right; padding: 10px 16px; width: 90px;">Hits</th>
+            <th style="text-align: right; padding: 10px 16px; width: 100px;">Avg ms</th>
+            <th style="text-align: right; padding: 10px 16px; width: 90px;">Errors</th>
+            <th style="text-align: right; padding: 10px 16px; width: 110px;">Error rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in per_endpoint %}
+          <tr>
+            <td style="padding: 10px 16px; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.85rem;">{{ row.path }}</td>
+            <td style="padding: 10px 16px; text-align: right;">{{ row.hits }}</td>
+            <td style="padding: 10px 16px; text-align: right;">{{ row.avg_ms }}</td>
+            <td style="padding: 10px 16px; text-align: right; {% if row.errors %}color: var(--error-fg);{% endif %}">{{ row.errors }}</td>
+            <td style="padding: 10px 16px; text-align: right; {% if row.error_rate >= 10 %}color: var(--error-fg); font-weight: 600;{% elif row.error_rate >= 1 %}color: var(--message-warning-bg, orange);{% endif %}">{{ row.error_rate|floatformat:1 }}%</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
     {% else %}
     <div style="padding: 20px; color: var(--body-quiet-color);">No /api requests in the selected window.</div>
     {% endif %}
@@ -84,54 +86,56 @@
   </div>
   <div class="card-body" style="padding: 0;">
     {% if threats %}
-      <table class="table-plain" style="width: 100%; border-collapse: collapse;">
-        <thead>
-          <tr>
-            <th style="text-align: left; padding: 10px 16px; width: 90px;">Severity</th>
-            <th style="text-align: left; padding: 10px 16px;">Signal</th>
-            <th style="text-align: left; padding: 10px 16px; width: 150px;">IP</th>
-            <th style="text-align: left; padding: 10px 16px;">Sample paths</th>
-            <th style="text-align: left; padding: 10px 16px; width: 140px;">Last seen</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for signal in threats %}
-          <tr>
-            <td style="padding: 10px 16px; vertical-align: top;">
-              {% if signal.severity == "high" %}
-                <span style="display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; background: color-mix(in srgb, var(--delete-button-bg, red) 15%, var(--card-bg)); color: var(--error-fg);">HIGH</span>
-              {% elif signal.severity == "medium" %}
-                <span style="display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; background: color-mix(in srgb, var(--message-warning-bg, orange) 18%, var(--card-bg)); color: var(--message-warning-bg, orange);">MEDIUM</span>
-              {% else %}
-                <span style="display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; background: color-mix(in srgb, var(--body-fg) 12%, var(--card-bg)); color: var(--body-quiet-color);">LOW</span>
-              {% endif %}
-            </td>
-            <td style="padding: 10px 16px; vertical-align: top;">
-              <div>{{ signal.label }}</div>
-              {% if signal.extra.user_agent %}
-                <div style="font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.75rem; color: var(--body-quiet-color); margin-top: 4px;">{{ signal.extra.user_agent }}</div>
-              {% endif %}
-              {% if signal.extra.token %}
-                <div style="font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.75rem; color: var(--body-quiet-color); margin-top: 4px;">token: {{ signal.extra.token }}</div>
-              {% endif %}
-            </td>
-            <td style="padding: 10px 16px; vertical-align: top;">
-              {% if signal.ip %}
-                <a href="?ip={{ signal.ip }}" style="font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.85rem;">{{ signal.ip }}</a>
-              {% else %}
-                <span style="color: var(--body-quiet-color);">—</span>
-              {% endif %}
-            </td>
-            <td style="padding: 10px 16px; vertical-align: top; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.8rem;">
-              {% for p in signal.sample_paths %}{{ p }}{% if not forloop.last %}<br>{% endif %}{% endfor %}
-            </td>
-            <td style="padding: 10px 16px; vertical-align: top; font-size: 0.8rem; color: var(--body-quiet-color);">
-              {% if signal.last_seen %}{{ signal.last_seen|date:"M j, H:i" }}{% endif %}
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      <div class="crud-table-wrap">{# scrolls on a phone instead of widening the page #}
+        <table class="table-plain" style="width: 100%; border-collapse: collapse;">
+          <thead>
+            <tr>
+              <th style="text-align: left; padding: 10px 16px; width: 90px;">Severity</th>
+              <th style="text-align: left; padding: 10px 16px;">Signal</th>
+              <th style="text-align: left; padding: 10px 16px; width: 150px;">IP</th>
+              <th style="text-align: left; padding: 10px 16px;">Sample paths</th>
+              <th style="text-align: left; padding: 10px 16px; width: 140px;">Last seen</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for signal in threats %}
+            <tr>
+              <td style="padding: 10px 16px; vertical-align: top;">
+                {% if signal.severity == "high" %}
+                  <span style="display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; background: color-mix(in srgb, var(--delete-button-bg, red) 15%, var(--card-bg)); color: var(--error-fg);">HIGH</span>
+                {% elif signal.severity == "medium" %}
+                  <span style="display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; background: color-mix(in srgb, var(--message-warning-bg, orange) 18%, var(--card-bg)); color: var(--message-warning-bg, orange);">MEDIUM</span>
+                {% else %}
+                  <span style="display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; background: color-mix(in srgb, var(--body-fg) 12%, var(--card-bg)); color: var(--body-quiet-color);">LOW</span>
+                {% endif %}
+              </td>
+              <td style="padding: 10px 16px; vertical-align: top;">
+                <div>{{ signal.label }}</div>
+                {% if signal.extra.user_agent %}
+                  <div style="font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.75rem; color: var(--body-quiet-color); margin-top: 4px;">{{ signal.extra.user_agent }}</div>
+                {% endif %}
+                {% if signal.extra.token %}
+                  <div style="font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.75rem; color: var(--body-quiet-color); margin-top: 4px;">token: {{ signal.extra.token }}</div>
+                {% endif %}
+              </td>
+              <td style="padding: 10px 16px; vertical-align: top;">
+                {% if signal.ip %}
+                  <a href="?ip={{ signal.ip }}" style="font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.85rem;">{{ signal.ip }}</a>
+                {% else %}
+                  <span style="color: var(--body-quiet-color);">—</span>
+                {% endif %}
+              </td>
+              <td style="padding: 10px 16px; vertical-align: top; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.8rem;">
+                {% for p in signal.sample_paths %}{{ p }}{% if not forloop.last %}<br>{% endif %}{% endfor %}
+              </td>
+              <td style="padding: 10px 16px; vertical-align: top; font-size: 0.8rem; color: var(--body-quiet-color);">
+                {% if signal.last_seen %}{{ signal.last_seen|date:"M j, H:i" }}{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     {% else %}
       <div style="padding: 20px; color: var(--body-quiet-color);">
         ✓ No threat signals in the last 24h.
@@ -152,7 +156,7 @@
     </span>
   </div>
   <div class="card-body" style="padding: 0;">
-    <form method="get" style="padding: 12px 16px; display: grid; grid-template-columns: repeat(6, auto); gap: 8px; align-items: end; border-bottom: 1px solid color-mix(in srgb, var(--body-fg) 8%, transparent);">
+    <form method="get" style="padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: end; border-bottom: 1px solid color-mix(in srgb, var(--body-fg) 8%, transparent);">
       <label style="font-size: 0.8rem;">
         <span style="color: var(--body-quiet-color); display: block; margin-bottom: 4px;">Since</span>
         <select name="since">{% for v, l in filters_since %}<option value="{{ v }}"{% if v == current.since %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
@@ -177,38 +181,40 @@
         <input type="checkbox" name="scanner_only"{% if current.scanner_only %} checked{% endif %}>
         Scanner UA only
       </label>
-      <button type="submit" class="btn-primary btn-sm" style="grid-column: 1 / -1; justify-self: start;">Apply</button>
+      <div style="flex-basis: 100%;"><button type="submit" class="btn-primary btn-sm">Apply</button></div>
     </form>
     {% if entries %}
-    <table class="table-plain" style="width: 100%; border-collapse: collapse;">
-      <thead>
-        <tr>
-          <th style="text-align: left; padding: 10px 16px; width: 140px;">Time</th>
-          <th style="text-align: left; padding: 10px 16px; width: 60px;">Method</th>
-          <th style="text-align: left; padding: 10px 16px;">Path</th>
-          <th style="text-align: left; padding: 10px 16px; width: 70px;">Status</th>
-          <th style="text-align: left; padding: 10px 16px; width: 80px;">ms</th>
-          <th style="text-align: left; padding: 10px 16px; width: 130px;">IP</th>
-          <th style="text-align: left; padding: 10px 16px;">User / token</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for entry in entries %}
-        <tr>
-          <td style="padding: 8px 16px; font-size: 0.8rem; color: var(--body-quiet-color);">{{ entry.timestamp|date:"M j, H:i:s" }}</td>
-          <td style="padding: 8px 16px; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.8rem;">{{ entry.method }}</td>
-          <td style="padding: 8px 16px; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.8rem;">{{ entry.path }}</td>
-          <td style="padding: 8px 16px; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.8rem; {% if entry.status_code >= 500 %}color: var(--error-fg);{% elif entry.status_code >= 400 %}color: var(--message-warning-bg, orange);{% endif %}">{{ entry.status_code }}</td>
-          <td style="padding: 8px 16px; font-size: 0.8rem;">{{ entry.response_time_ms }}</td>
-          <td style="padding: 8px 16px; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.8rem;">{{ entry.ip_address|default:"—" }}</td>
-          <td style="padding: 8px 16px; font-size: 0.8rem;">
-            {% if entry.user %}{{ entry.user.username }}{% endif %}
-            {% if entry.api_token %}<span style="color: var(--body-quiet-color); font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.75rem;">{{ entry.api_token.prefix }}</span>{% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    <div class="crud-table-wrap">{# scrolls on a phone instead of widening the page #}
+      <table class="table-plain" style="width: 100%; border-collapse: collapse;">
+        <thead>
+          <tr>
+            <th style="text-align: left; padding: 10px 16px; width: 140px;">Time</th>
+            <th style="text-align: left; padding: 10px 16px; width: 60px;">Method</th>
+            <th style="text-align: left; padding: 10px 16px;">Path</th>
+            <th style="text-align: left; padding: 10px 16px; width: 70px;">Status</th>
+            <th style="text-align: left; padding: 10px 16px; width: 80px;">ms</th>
+            <th style="text-align: left; padding: 10px 16px; width: 130px;">IP</th>
+            <th style="text-align: left; padding: 10px 16px;">User / token</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for entry in entries %}
+          <tr>
+            <td style="padding: 8px 16px; font-size: 0.8rem; color: var(--body-quiet-color);">{{ entry.timestamp|date:"M j, H:i:s" }}</td>
+            <td style="padding: 8px 16px; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.8rem;">{{ entry.method }}</td>
+            <td style="padding: 8px 16px; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.8rem;">{{ entry.path }}</td>
+            <td style="padding: 8px 16px; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.8rem; {% if entry.status_code >= 500 %}color: var(--error-fg);{% elif entry.status_code >= 400 %}color: var(--message-warning-bg, orange);{% endif %}">{{ entry.status_code }}</td>
+            <td style="padding: 8px 16px; font-size: 0.8rem;">{{ entry.response_time_ms }}</td>
+            <td style="padding: 8px 16px; font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.8rem;">{{ entry.ip_address|default:"—" }}</td>
+            <td style="padding: 8px 16px; font-size: 0.8rem;">
+              {% if entry.user %}{{ entry.user.username }}{% endif %}
+              {% if entry.api_token %}<span style="color: var(--body-quiet-color); font-family: var(--font-monospace, ui-monospace, Menlo, monospace); font-size: 0.75rem;">{{ entry.api_token.prefix }}</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
     {% if paginator.num_pages > 1 %}
     <div style="padding: 12px 16px; display: flex; gap: 12px; align-items: center; border-top: 1px solid color-mix(in srgb, var(--body-fg) 8%, transparent); font-size: 0.85rem;">
       <span style="color: var(--body-quiet-color);">Page {{ page_obj.number }} of {{ paginator.num_pages }}</span>

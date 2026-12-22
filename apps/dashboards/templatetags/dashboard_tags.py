@@ -450,13 +450,18 @@ def component_media(cells: Any = None) -> Any:
     return format_html("{}\n{}", css, js)
 
 
-#: The card editor's own files (the component builder and the filter-tree editor it
-#: draws a dataset's filter with), in load order: a dashboard needs them only once
-#: the Edit card dialog opens. Loaded with the page they cost a phone ~45 KB of
-#: transfer before its first paint (page-experience PX-4).
+#: The card editor's own files (the component builder, its stylesheet with edit
+#: mode's, and the filter-tree editor it draws a dataset's filter with), in load
+#: order: a dashboard needs them only once arranging, Add card or the Edit card
+#: dialog opens. Loaded with the page they cost a phone ~50 KB of transfer before
+#: its first paint (page-experience PX-4).
 EDITOR_MEDIA = {
-    "css": ["datasets/css/filter-tree.css"],
+    "css": ["dashboards/css/dashboards-editor.css", "datasets/css/filter-tree.css"],
     "js": ["datasets/js/filter-tree.js", "dashboards/js/component-builder.js"],
+    # Django admin's form styles: the dashboard page leaves them out (a viewed
+    # dashboard draws no form; PX-4), and dashboard.js puts them back where
+    # base.html has them, right after admin/css/base.css, so the cascade is the same.
+    "base_css": ["admin/css/forms.css"],
 }
 
 
@@ -473,7 +478,7 @@ def component_media_urls(editor: bool = False) -> dict[str, list[str]]:
 
     files = media()
     if editor:
-        files = {kind: [*EDITOR_MEDIA.get(kind, []), *files.get(kind, [])] for kind in ("css", "js")}
+        files = {kind: [*EDITOR_MEDIA.get(kind, []), *files.get(kind, [])] for kind in ("css", "js", "base_css")}
     return {kind: [static(p) for p in paths] for kind, paths in files.items()}
 
 
@@ -609,17 +614,18 @@ def _period(period: Optional[str]) -> Optional[str]:
 
 @register.simple_tag
 def dashboards_assets() -> Any:
-    """``{% dashboards_assets %}`` — the stylesheet and scripts a page needs to
-    draw its own markup with the dashboards' classes: ``dashboards.css``, every
-    card type's media (``{% component_media %}``) and the hover descriptions
-    (``data-about``). The whole-piece tags bring their own; a page that uses only
-    the data tags adds this once."""
+    """``{% dashboards_assets %}`` — the stylesheets and scripts a page needs to
+    draw its own markup with the dashboards' classes: ``dashboards.css`` and
+    ``dashboards-pages.css``, every card type's media (``{% component_media %}``)
+    and the hover descriptions (``data-about``). The whole-piece tags bring their
+    own; a page that uses only the data tags adds this once."""
     from django.templatetags.static import static
     from django.utils.html import format_html
 
     return format_html(
-        '<link rel="stylesheet" href="{}">\n{}\n<script src="{}" defer></script>',
+        '<link rel="stylesheet" href="{}"><link rel="stylesheet" href="{}">\n{}\n<script src="{}" defer></script>',
         static("dashboards/css/dashboards.css"),
+        static("dashboards/css/dashboards-pages.css"),
         component_media(),
         static("dashboards/js/about-info.js"),
     )

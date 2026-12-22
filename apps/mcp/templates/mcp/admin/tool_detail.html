@@ -7,7 +7,8 @@
 
 {% block page_header %}
 <div class="page-header-bleed page-header-with-actions">
-  <div class="page-header-content">
+  {# A long tool name (in the title and the breadcrumb) breaks on a phone instead of widening the page. #}
+  <div class="page-header-content" style="overflow-wrap: anywhere;">
     <h1 style="font-family: var(--font-monospace, ui-monospace, Menlo, monospace);">{{ tool.name }}</h1>
     <p class="page-subtitle">{% if tool.description %}{{ tool.description|truncatechars:120 }}{% else %}One registered MCP tool.{% endif %}</p>
     <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
@@ -60,7 +61,8 @@
   {% endif %}
 </div>
 
-<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px;">
+{# Side by side where both fit, stacked on a phone; the schema scrolls in its own box (contain) instead of widening the page. #}
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 24px; margin-bottom: 24px;">
   <div class="card">
     <div class="card-header"><h2>Description</h2></div>
     <div class="card-body" style="white-space: pre-wrap; line-height: 1.55; color: var(--body-fg);">{{ tool.description }}</div>
@@ -77,6 +79,7 @@
         font-size: 0.8rem;
         line-height: 1.5;
         overflow-x: auto;
+        contain: inline-size;
       ">{{ schema_json }}</pre>
     </div>
   </div>
@@ -99,6 +102,7 @@
       font-size: 0.8rem;
       line-height: 1.55;
       overflow-x: auto;
+      contain: inline-size;
     ">curl -s -X POST http://&lt;HOST&gt;/mcp \
   -H "Authorization: Bearer &lt;TOKEN&gt;" \
   -H "Content-Type: application/json" \

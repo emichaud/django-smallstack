@@ -51,3 +51,137 @@ def test_the_admin_page_fits_a_phone(live_server, monkeypatch, path):
             quiet.settle()
             context.close()
             browser.close()
+
+
+def _staff_page(live_server, monkeypatch, *, width: int, mobile: bool):
+    """A superuser's page at ``width`` (yields the page; closes it all after)."""
+    monkeypatch.setitem(os.environ, "DJANGO_ALLOW_ASYNC_UNSAFE", "true")
+    client = Client()
+    user = get_user_model().objects.create_superuser("fit-ui-tabs", password="x")
+    client.force_login(user)
+    session = client.cookies["sessionid"].value
+    pw = sync_api.sync_playwright().start()
+    browser = pw.chromium.launch()
+    context = browser.new_context(
+        viewport={"width": width, "height": 740},
+        is_mobile=mobile,
+        has_touch=mobile,
+        device_scale_factor=2 if mobile else 1,
+    )
+    context.add_init_script(COUNT_REQUESTS)
+    context.add_cookies([{"name": "sessionid", "value": session, "url": live_server.url}])
+    return pw, browser, context, user
+
+
+#: Every API and MCP admin page (G2-4: endpoints 754px, activity 584–950px,
+#: limits 489px and a tool's page 542px wide at 360, from their tables, the
+#: activity filter row and the tool page's two-column grid).
+ADMIN_PAGES = [
+    "/smallstack/api/",
+    "/smallstack/api/endpoints/",
+    "/smallstack/api/activity/",
+    "/smallstack/api/limits/",
+    "/smallstack/mcp/",
+    "/smallstack/mcp/tools/",
+    "/smallstack/mcp/activity/",
+    "/smallstack/mcp/tools/access_check_permission/",
+]
+
+
+def test_every_api_and_mcp_admin_page_fits_a_phone(live_server, monkeypatch):
+    from apps.activity.models import RequestLog
+    from apps.smallstack.models import APIToken
+
+    pw, browser, context, user = _staff_page(live_server, monkeypatch, width=360, mobile=True)
+    # Data that makes the tables wide: long request paths, a token of its own limit.
+    token, _ = APIToken.create_token(user, name="a token with a rather long name for its column")
+    token.rate_limit = 30
+    token.save(update_fields=["rate_limit"])
+    for i in range(3):
+        RequestLog.objects.create(
+            path=f"/api/datasets/smallstack_log_records/rows/?logger=apps.access&period=last_30_days&n={i}",
+            method="GET",
+            status_code=404,
+            user=user,
+            api_token=token,
+            ip_address="198.51.100.77",
+            user_agent="sqlmap/1.7 (https://sqlmap.org)",
+            response_time_ms=12,
+        )
+    page = context.new_page()
+    quiet = Quiet(page)
+    try:
+        wide = {}
+        for path in ADMIN_PAGES:
+            page.goto(f"{live_server.url}{path}")
+            quiet.settle()
+            width = page.evaluate("() => Math.max(document.scrollingElement.scrollWidth, window.innerWidth)")
+            if width > 360:
+                wide[path] = width
+        assert not wide, f"wider than a 360px phone: {wide}"
+    finally:
+        quiet.stop()
+        context.close()
+        browser.close()
+        pw.stop()
+
+
+def test_a_tab_bar_doesnt_clip_the_keyboard_focus_ring(live_server, monkeypatch):
+    """G2-1: the bar scrolls (overflow-x), which clips anything drawn past its
+    box; the ring sat 2px outside the tab, so only one edge of it showed."""
+    pw, browser, context, _ = _staff_page(live_server, monkeypatch, width=1280, mobile=False)
+    page = context.new_page()
+    quiet = Quiet(page)
+    try:
+        page.goto(f"{live_server.url}/smallstack/api/endpoints/")
+        quiet.settle()
+        for _ in range(60):
+            page.keyboard.press("Tab")
+            if page.evaluate("() => !!document.activeElement.closest('.tab-bar')"):
+                break
+        ring = page.evaluate(
+            """() => {
+                const tab = document.activeElement, bar = tab.closest('.tab-bar');
+                const s = getComputedStyle(tab), r = tab.getBoundingClientRect(), b = bar.getBoundingClientRect();
+                const out = parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth);
+                return {style: s.outlineStyle, width: parseFloat(s.outlineWidth),
+                        inside: r.top - out >= b.top - 0.5 && r.bottom + out <= b.bottom + 0.5
+                             && r.left - out >= b.left - 0.5 && r.right + out <= b.right + 0.5};
+            }"""
+        )
+        assert ring["style"] != "none" and ring["width"] >= 2, ring
+        assert ring["inside"], f"the focus ring reaches past the tab bar's scroll box: {ring}"
+    finally:
+        quiet.stop()
+        context.close()
+        browser.close()
+        pw.stop()
+
+
+def test_the_active_tab_is_in_view_and_the_bar_shows_it_scrolls(live_server, monkeypatch):
+    """G2-2: at 360 the Limits tab sat past the bar's right edge, with no cue."""
+    pw, browser, context, _ = _staff_page(live_server, monkeypatch, width=360, mobile=True)
+    page = context.new_page()
+    quiet = Quiet(page)
+    try:
+        page.goto(f"{live_server.url}/smallstack/api/limits/")
+        quiet.settle()
+        got = page.evaluate(
+            """() => {
+                const bar = document.querySelector('.tab-bar'), tab = bar.querySelector('.tab-btn.active');
+                const r = tab.getBoundingClientRect(), b = bar.getBoundingClientRect();
+                return {scrolls: bar.scrollWidth > bar.clientWidth,
+                        inView: r.left >= b.left - 0.5 && r.right <= b.right + 0.5,
+                        cue: bar.classList.contains('is-more-start') || bar.classList.contains('is-more-end'),
+                        mask: getComputedStyle(bar).maskImage, current: tab.getAttribute('aria-current')};
+            }"""
+        )
+        assert got["scrolls"], got  # the case in question: four tabs don't fit 360
+        assert got["inView"], f"the active tab is scrolled out of the bar: {got}"
+        assert got["cue"] and got["mask"] != "none", f"nothing shows the bar scrolls: {got}"
+        assert got["current"] == "page"
+    finally:
+        quiet.stop()
+        context.close()
+        browser.close()
+        pw.stop()

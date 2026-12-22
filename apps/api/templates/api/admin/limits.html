@@ -77,20 +77,22 @@
   <div class="card">
     <div class="card-header"><h2>Tokens with their own limit</h2></div>
     <div class="card-body" style="padding: 0;">
-      <table class="table-plain limits-table">
-        <thead><tr><th>Token</th><th>Owner</th><th class="num">A minute</th></tr></thead>
-        <tbody>
-          {% for t in custom_tokens %}
-          <tr>
-            <td><a href="{% url 'tokenmgr:tokens-detail' t.pk %}">{{ t.name }}</a> <code class="limits-prefix">{{ t.prefix }}…</code></td>
-            <td>{{ t.user.get_username }}</td>
-            <td class="num">{% if t.rate_limit %}{{ t.rate_limit }}{% else %}No limit{% endif %}</td>
-          </tr>
-          {% empty %}
-          <tr><td colspan="3" class="limits-empty">None: every token uses the site limits. Set one on a token's page.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      <div class="crud-table-wrap">{# scrolls on a phone instead of widening the page #}
+        <table class="table-plain limits-table">
+          <thead><tr><th>Token</th><th>Owner</th><th class="num">A minute</th></tr></thead>
+          <tbody>
+            {% for t in custom_tokens %}
+            <tr>
+              <td><a href="{% url 'tokenmgr:tokens-detail' t.pk %}">{{ t.name }}</a> <code class="limits-prefix">{{ t.prefix }}…</code></td>
+              <td>{{ t.user.get_username }}</td>
+              <td class="num">{% if t.rate_limit %}{{ t.rate_limit }}{% else %}No limit{% endif %}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="3" class="limits-empty">None: every token uses the site limits. Set one on a token's page.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </div>
@@ -102,23 +104,25 @@
     <span class="limits-source">Busiest tokens, those held back first</span>
   </div>
   <div class="card-body" style="padding: 0;">
-    <table class="table-plain limits-table">
-      <thead><tr><th>Token</th><th>Owner</th><th class="num">Reads</th><th class="num">Writes</th><th class="num">Refused</th><th class="num">Limit (reads / writes)</th></tr></thead>
-      <tbody>
-        {% for u in usage %}
-        <tr>
-          <td><a href="{% url 'tokenmgr:tokens-detail' u.token.pk %}">{{ u.token.name }}</a> <code class="limits-prefix">{{ u.token.prefix }}…</code></td>
-          <td>{{ u.token.user.get_username }}</td>
-          <td class="num">{{ u.reads }}</td>
-          <td class="num">{{ u.writes }}</td>
-          <td class="num{% if u.refused %} limits-refused{% endif %}">{{ u.refused }}</td>
-          <td class="num">{% if u.read_limit %}{{ u.read_limit }}{% else %}—{% endif %} / {% if u.write_limit %}{{ u.write_limit }}{% else %}—{% endif %}</td>
-        </tr>
-        {% empty %}
-        <tr><td colspan="6" class="limits-empty">No token has called the API in the last hour{% if not limits.enabled %} (limits are off, so nothing is counted){% endif %}.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    <div class="crud-table-wrap">{# scrolls on a phone instead of widening the page #}
+      <table class="table-plain limits-table">
+        <thead><tr><th>Token</th><th>Owner</th><th class="num">Reads</th><th class="num">Writes</th><th class="num">Refused</th><th class="num">Limit (reads / writes)</th></tr></thead>
+        <tbody>
+          {% for u in usage %}
+          <tr>
+            <td><a href="{% url 'tokenmgr:tokens-detail' u.token.pk %}">{{ u.token.name }}</a> <code class="limits-prefix">{{ u.token.prefix }}…</code></td>
+            <td>{{ u.token.user.get_username }}</td>
+            <td class="num">{{ u.reads }}</td>
+            <td class="num">{{ u.writes }}</td>
+            <td class="num{% if u.refused %} limits-refused{% endif %}">{{ u.refused }}</td>
+            <td class="num">{% if u.read_limit %}{{ u.read_limit }}{% else %}—{% endif %} / {% if u.write_limit %}{{ u.write_limit }}{% else %}—{% endif %}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="6" class="limits-empty">No token has called the API in the last hour{% if not limits.enabled %} (limits are off, so nothing is counted){% endif %}.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 {% endblock %}

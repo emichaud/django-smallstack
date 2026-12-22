@@ -9,6 +9,8 @@
         {% csrf_token %}
         {% comment %}Correcting a value carries the version it was opened at: a value an agent recorded for that date meanwhile isn't put back (G3-4).{% endcomment %}
         {% if editing %}{% if typed.version %}<input type="hidden" name="_row_version" value="{{ typed.version }}">{% else %}{% row_version_input editing %}{% endif %}<input type="hidden" name="opened_date" value="{{ editing.date|date:'Y-m-d' }}">{% endif %}
+        {% comment %}A refused correction comes back to this form (#me-value), and on a phone the page's message at the top is far out of view: its reason is said here too, and takes focus (dashboard.js) (G2-6).{% endcomment %}
+        {% if editing and typed %}<div class="me-refused" id="me-refused" role="alert" tabindex="-1">{% for m in messages %}{% if m.level_tag == "error" %}<p>{{ m }}</p>{% endif %}{% endfor %}</div>{% endif %}
         <div class="me-field">
             <label for="me-date">Date</label>
             <input id="me-date" type="date" name="date" value="{% if typed.date %}{{ typed.date }}{% else %}{{ entry_date|date:'Y-m-d' }}{% endif %}" max="{{ entry_max_date|date:'Y-m-d' }}" required>

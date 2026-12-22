@@ -836,11 +836,27 @@ something the viewer may not open:
 | `{% report_values "slug" as r %}` | `reports.present_report`: `columns`, `rows` (`cells`, `delta`, `span`), `lede` |
 | `{% dashboard_values "slug" period= as b %}` | `boards.board_values`: every card evaluated |
 
-`{% dashboards_assets %}` writes the stylesheet and scripts such markup needs
-(`dashboards.css`, every card type's media, the `data-about` hover script); the
-whole-piece tags bring their own. Use the classes the pages use (`.rp-value
-.rp-value--<state>`, `.ix-compare`, `.gl-pill`) and theme variables, never colours of
-your own.
+`{% dashboards_assets %}` writes the stylesheets and scripts such markup needs
+(`dashboards.css` and `dashboards-pages.css`, every card type's media, the `data-about`
+hover script); the whole-piece tags bring their own. Use the classes the pages use
+(`.rp-value .rp-value--<state>`, `.ix-compare`, `.gl-pill`) and theme variables, never
+colours of your own.
+
+**The app's three stylesheets** (`static/dashboards/css/`). A rule goes where the markup
+it styles is drawn:
+
+| Sheet | What it styles | Who links it |
+|---|---|---|
+| `dashboards.css` | a viewed dashboard: grid, cards, card menu, period bar, link badges, the rows modal, the wall screen, `{% dashboard %}` / `{% card %}` | every dashboards page; the dashboard page links only this one (it is render-blocking on `/smallstack/`) |
+| `dashboards-pages.css` | the other pages: index, metrics, reports, goals, playlists, settings, lists, confirmations | each of those pages, after `dashboards.css` (and after `dashboards-editor.css` where a page links that too) |
+| `dashboards-editor.css` | the component builder and the form pieces it shares with the app's forms (`.mb-field`, `.df-choice`), edit mode (`.dash-editing`), the Add card dialog | the builder and form pages, between the other two; on a dashboard, `dashboard.js` loads it with the card editor's files (`EDITOR_MEDIA`) when arranging or Edit card first opens |
+
+`test_dashboards_css_split.py` fails on a rule in the other two sheets that styles only
+markup the dashboard page draws. Edit mode's data (`DashboardPageView.editor`) isn't in
+the page either: `dashboard.js` fetches it from `dashboards/d/<slug>/editor/` (editors
+only; anyone else gets a 403) when arranging first opens, and the page leaves out Django admin's
+`forms.css` (`{% block admin_forms_css %}`), which the editor loads back right after
+`admin/css/base.css` (`EDITOR_MEDIA["base_css"]`).
 
 `/starter/dashboard/` (`apps/showcase/templates/showcase/starter/dashboard.html`) is a working page using every
 tag, and drawing the same numbers in markup of its own with the data tags.

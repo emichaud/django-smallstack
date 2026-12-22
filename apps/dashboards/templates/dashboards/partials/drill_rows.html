@@ -3,7 +3,7 @@ The rows behind a metric card, swapped into the global stat modal. Scoped
 under .dm so the modal's accent-tinted table defaults (the primary-striped
 rows the theme guide warns against) don't apply here.
 {% endcomment %}{% load static %}
-<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
+<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}"><link rel="stylesheet" href="{% static 'dashboards/css/dashboards-pages.css' %}">
 {% if modal_title %}<span id="stat-modal-title" hx-swap-oob="innerHTML">{{ modal_title }}</span>{% endif %}
 <div class="dm">
     <div class="dm-summary">

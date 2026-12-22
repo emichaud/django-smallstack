@@ -13,7 +13,8 @@ listed, no downstream migration is required.
 The CHANGELOG's *[Unreleased] → Upgrading* says the same in brief, one entry here for each of its
 lines (`test_upgrading_covers_the_changelog.py` holds them to it). Two data migrations,
 `activity 0007` and `telemetry 0003` (they redact the access API's paths in the request log and in
-the captured log records); no settings or `INSTALLED_APPS` changes.
+the captured log records); no `INSTALLED_APPS` changes; one settings line for a project with its own
+`SQLITE_OPTIONS` (the last entry).
 
 **A dataset's Python API refuses a filter key it doesn't take.**
 - *Who is affected:* code calling `rows()` / `series()` / `scalar()` / `count()` / `queryset()` with
@@ -214,6 +215,68 @@ the captured log records); no settings or `INSTALLED_APPS` changes.
 - *Migration:* send no body, `{}`, or an empty form. The other REST writes are unchanged: CRUD writes still answer
   2xx naming what they didn't take under `ignored`, and the group create and patch refuse an unknown
   key.
+
+**The dashboards stylesheet is three sheets, and edit mode's data is fetched.**
+- *Who is affected:* a project template that links `dashboards/css/dashboards.css` to draw
+  the dashboards app's own pages or classes (a copy of the index, a metric or report page, a
+  goals or playlist view, the builder); a project that overrides `dashboards/dashboard.html`;
+  and code or tests that read `#dash-editor-data` from a dashboard page or
+  `response.context["editor"]`.
+- `dashboards.css` now holds only what a viewed dashboard draws (it was 195 KB,
+  render-blocking on `/smallstack/`, and 97% of it unused there: page-experience PX-4). The
+  other pages' rules moved to `dashboards-pages.css`, and the component builder's, edit mode's
+  and the Add card dialog's to `dashboards-editor.css`. Every SmallStack template links what it
+  uses, and `{% dashboards_assets %}` brings both of the first two.
+- The dashboard page no longer writes edit mode's data into the page (18 KB of JSON on every
+  view). `dashboard.js` fetches it from `dashboards/d/<slug>/editor/` (`dashboards_editor`;
+  editors only, a 403 for anyone else) when arranging first opens, and `#dash-page` carries
+  `data-editor-url` and `data-layout-version` instead. Its cards' requests start after the first
+  paint (`hx-trigger="dash-start, …"`, which `dashboard.js` fires), not at load. And it leaves
+  out Django admin's `forms.css` (base.html's new `{% block admin_forms_css %}`): a viewed
+  dashboard draws no form, and the card editor loads it back in its place (`EDITOR_MEDIA["base_css"]`).
+- *Migration:* add the pages sheet after the first link wherever your templates link
+  `dashboards.css` for anything but a dashboard's cards, and the editor sheet, between the two,
+  where they draw the builder or the app's forms:
+
+  ```django
+  <link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
+  {# the builder, or the app's form pieces (.mb-field, .df-choice): #}
+  <link rel="stylesheet" href="{% static 'dashboards/css/dashboards-editor.css' %}">
+  <link rel="stylesheet" href="{% static 'dashboards/css/dashboards-pages.css' %}">
+  ```
+
+  An overridden `dashboard.html` takes the new `#dash-page` attributes and the cells'
+  `hx-trigger` from the shipped one (or it keeps the old behaviour and the old cost: a page
+  without `data-editor-url` has no edit mode). Read the editor's data in a test with
+  `client.get(reverse("dashboards_editor", kwargs={"slug": slug})).json()`.
+
+**A project with its own copy of `SQLITE_OPTIONS` adds the connection class.**
+- *Who is affected:* a project whose `DATABASES["default"]["OPTIONS"]` is its own dict (copied from
+  an older `base.py`, or written in `production.py`) rather than `base.SQLITE_OPTIONS`. A project that
+  uses `SQLITE_OPTIONS` as shipped gets the fix with the merge and does nothing.
+- On a brand-new database file, the first connection's `PRAGMA journal_mode=WAL` and the log
+  writer thread's connection can refuse each other, so `make setup` (the first `migrate`) failed
+  now and then with "database is locked" (OPS48). `SQLITE_OPTIONS` now sets
+  `"factory": SQLiteConnection`, which retries only that one-time switch, within the same 5-second
+  budget as `timeout`. Without it the race stays.
+- *Migration:* merge `config/settings/_sqlite.py`, then add the import and the key to your options:
+
+  ```python
+  from config.settings._sqlite import SQLiteConnection  # in config/settings/*.py: from ._sqlite import ...
+
+  DATABASES = {
+      "default": {
+          "ENGINE": "django.db.backends.sqlite3",
+          "NAME": DATABASE_PATH,
+          "OPTIONS": {
+              # ...your transaction_mode, timeout and init_command as before...
+              "factory": SQLiteConnection,
+          },
+      }
+  }
+  ```
+
+  Postgres and other databases: nothing to do (the key is SQLite's).
 
 ---
 

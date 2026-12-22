@@ -1,0 +1,410 @@
+/* Dashboards — the card editor: the component builder (component_form.html,
+   component-builder.js), edit mode while arranging, and the Add card dialog.
+
+   Not on a viewed dashboard's load: dashboard.js loads it with the card editor's
+   other files (EDITOR_MEDIA) the first time arranging, Add card or Edit card opens.
+   Builder pages link it after dashboards.css and dashboards-pages.css.
+   Split out of dashboards.css for page-experience PX-4. Theme variables only. */
+
+.dash-editing .dash-cell-more { display: none; }
+.cb-in-dialog .mb-preview { top: 0; }
+
+/* ── edit mode ───────────────────────────────────────────────────────── */
+.dash-editing .dash-cell {
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--primary) 45%, var(--card-border));
+    cursor: move;
+}
+/* The card just added: a solid accent edge for a moment, so it's found. */
+.dash-editing .dash-just-added .dash-cell {
+    border-style: solid;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 35%, transparent);
+    transition: border-color 0.6s, box-shadow 0.6s;
+}
+@media (prefers-reduced-motion: reduce) {
+    .dash-editing .dash-just-added .dash-cell { transition: none; }
+}
+.dash-editing .dash-cell-tools { display: inline-flex; }
+/* While arranging, the cards are handles, not buttons. */
+.dash-editing .dash-cell-body { pointer-events: none; }
+.dash-editing-page .dash-edit-bar { display: inline-flex; }
+.dash-editing-page .dash-view-only { display: none; }
+
+/* ── metric builder ──────────────────────────────────────────────────── */
+.mb-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 16px;
+    align-items: start;
+}
+@media (max-width: 900px) { .mb-grid { grid-template-columns: minmax(0, 1fr); } }
+.mb-section { margin-bottom: 16px; }
+.mb-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: start; }
+.mb-field { display: grid; gap: 0.3rem; align-content: start; margin-bottom: 0.9rem; }
+.mb-field textarea:not(.dash-json) { min-height: 3.5rem; height: 3.5rem; }
+.mb-field > label { font-size: 0.82rem; color: var(--body-quiet-color); font-weight: 500; }
+.mb-field .crud-error { margin: 0; }
+.mb-help { font-size: 0.75rem; color: var(--text-muted); margin: 0; }
+/* The filter tree (ALL/ANY groups, conditions) is the shared editor's: datasets/css/filter-tree.css. */
+.mb-icon-btn {
+    border: 1px solid var(--card-border);
+    background: var(--card-bg);
+    color: var(--body-quiet-color);
+    border-radius: 6px;
+    padding: 2px 8px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.78rem;
+}
+.mb-icon-btn:hover, .mb-icon-btn:focus-visible { color: var(--primary); border-color: var(--primary); }
+.mb-preview { position: sticky; top: 1rem; }
+.mb-preview .stat-card { margin-bottom: 0.75rem; }
+.df-chip input:focus-visible + span,
+.df-choice input:focus-visible + .df-choice-body {
+    outline: 2px solid var(--input-focus-border);
+    outline-offset: 2px;
+}
+
+.df-choice-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 0.75rem; }
+.df-choice { cursor: pointer; display: block; }
+.df-choice-body {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 0.7rem;
+    row-gap: 0.15rem;
+    align-items: center;
+    height: 100%;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-md, 10px);
+    background: color-mix(in srgb, var(--body-fg) 2%, var(--card-bg));
+    color: var(--body-quiet-color);
+    transition: border-color 0.12s, background 0.12s;
+}
+.df-choice-body svg { grid-row: span 2; color: var(--body-quiet-color); }
+.df-choice-title { font-weight: 600; color: var(--body-fg); }
+.df-choice-text { font-size: 0.78rem; grid-column: 2; }
+.df-choice:hover .df-choice-body { border-color: color-mix(in srgb, var(--primary) 50%, var(--card-border)); }
+.df-choice input:checked + .df-choice-body {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 10%, var(--card-bg));
+    box-shadow: inset 0 0 0 1px var(--primary);
+}
+.df-choice input:checked + .df-choice-body svg { color: var(--primary); }
+.df-choice--disabled { cursor: not-allowed; opacity: 0.55; }
+.df-choice--disabled:hover .df-choice-body { border-color: var(--card-border); }
+/* stacked, tighter tiles for a narrow column (the component builder's Name it) */
+.df-choice-cards--stack { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 0; }
+.df-choice-cards--stack .df-choice-body { padding: 0.6rem 0.85rem; }
+
+/* the component builder's Name it: the fields beside who can see it */
+.cb-name-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1.25rem; align-items: start; }
+.cb-name-fields .mb-row { margin-bottom: 0.25rem; }
+.cb-name-fields .mb-row .mb-field { margin-bottom: 0; }
+.cb-name-fields > .mb-help { margin: 0 0 0.75rem; }
+.cb-name-label { display: block; margin-bottom: 0.35rem; font-size: 0.82rem; font-weight: 500; color: var(--body-quiet-color); }  /* as .mb-field > label */
+@media (max-width: 760px) { .cb-name-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ── metric form ─────────────────────────────────────────────────────── */
+.mf-step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-right: 0.55rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--primary) 16%, var(--card-bg));
+    color: var(--primary);
+    font-size: 0.78rem;
+    font-weight: 700;
+    vertical-align: 0.1em;
+}
+.mf-label { font-size: 0.82rem; color: var(--body-quiet-color); font-weight: 500; }
+.mb-field[hidden] { display: none; }
+.dash-editing .dash-cell-linkbadges { display: inline-flex; }
+/* Hovering a badge or a panel chip: the cards on that channel, outlined. */
+.dash-editing .dash-cell.is-link-lit { border-style: solid; border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 35%, transparent); }
+.dash-editing-page .dash-edit-band { display: flex; }
+.dash-editing .dash-cell--text { border-color: color-mix(in srgb, var(--primary) 45%, var(--card-border)); }
+.dash-editing .dash-cell-total { visibility: hidden; }
+.dash-editing-page .dash-toolbar { display: none; }
+.plf-undo { padding: 0; border: 0; background: none; font: inherit; color: var(--link-color); text-decoration: underline; cursor: pointer; }
+.plf-item-tools { display: inline-flex; gap: 2px; }
+.plf-check { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0.6rem 0; font-size: 0.88rem; line-height: 1.4; }
+.plf-check input { margin-top: 0.2rem; }
+.plf-h3 { margin: 0 0 0.35rem; font-size: 0.86rem; color: var(--body-fg); }
+
+/* ── the component builder (component_form.html + component-builder.js) ── */
+.cb-palette { display: grid; gap: 1rem; }
+.cb-design-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.cb-design-head h2 { margin: 0; }
+.cb-palette-view .cb-seg-item { padding: 0.2rem 0.55rem; font-size: 0.76rem; }
+/* the compact view: a group is one line, each design a chip; the description is its tooltip */
+.cb-palette--mini { gap: 0.4rem; }
+.cb-palette--mini .cb-group { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem 0.5rem; }
+.cb-palette--mini .cb-group-name { margin: 0 0.35rem 0 0; min-width: 3.5rem; }
+.cb-palette--mini .cb-tiles { display: contents; }
+.cb-palette--mini .cb-tile { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.6rem 0.3rem 0.45rem; border-radius: 999px; }
+.cb-palette--mini .cb-tile-icon { width: 1.3rem; height: 1.3rem; border-radius: 50%; }
+.cb-palette--mini .cb-tile-icon svg { width: 0.85rem; height: 0.85rem; }
+.cb-palette--mini .cb-tile-label { font-size: 0.8rem; font-weight: 600; }
+.cb-palette--mini .cb-tile-desc { display: none; }
+.cb-palette--mini .cb-tile-why { display: none; }
+.cb-palette--mini .cb-tile.is-unavailable { opacity: 0.55; }
+.cb-group-name { margin: 0 0 0.45rem; font-size: 0.8rem; font-weight: 600; color: var(--body-quiet-color); }
+.cb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 8px; }
+.cb-tile {
+    position: relative;
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 0.6rem;
+    row-gap: 0.15rem;
+    padding: 0.65rem 0.7rem;
+    border: 1px solid var(--card-border);
+    border-radius: 8px;
+    background: var(--card-bg);
+    cursor: pointer;
+}
+.cb-tile:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--card-border)); }
+.cb-tile:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.cb-tile:has(input:checked) { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.cb-tile-icon {
+    grid-row: 1 / span 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 6px;
+    background: var(--accent-band-bg);
+    color: var(--primary);
+}
+.cb-tile-icon svg { width: 1.15rem; height: 1.15rem; fill: currentColor; }
+.cb-tile-label { font-weight: 650; font-size: 0.88rem; }
+.cb-tile-desc { font-size: 0.74rem; line-height: 1.35; color: var(--body-quiet-color); }
+.cb-tile-why { grid-column: 2; font-size: 0.72rem; color: var(--warning-fg); }
+.cb-tile-why:empty { display: none; }
+.cb-tile.is-unavailable .cb-tile-label,
+.cb-tile.is-unavailable .cb-tile-desc,
+.cb-tile.is-unavailable .cb-tile-icon { opacity: 0.45; }
+/* The options step: small settings (a choice, a number, a tick) sit side by side; a
+   text box, a tick-list or the links editor takes the whole row (cb-opt--wide). */
+/* The options and Style steps: each setting as wide as its control, flowing left to right
+   and wrapping; a wide control (a text box, a tick-list, the links editor) takes a row. */
+.cb-options, .cb-style { display: flex; flex-wrap: wrap; gap: 0.7rem 1.1rem; align-items: flex-start; }
+.cb-options .mb-field, .cb-style .mb-field { margin-bottom: 0; flex: 0 1 auto; max-width: 100%; }
+.cb-options .cb-opt--wide { flex: 1 1 100%; }
+.cb-options .mb-help { margin: 0; font-size: 0.76rem; max-width: 15rem; }
+.cb-options .cb-opt--wide .mb-help { max-width: none; }
+.cb-options .mb-field:has(> input[type=number]) { max-width: 13rem; }
+.cb-options textarea.cb-markdown { height: 6.5rem; min-height: 4rem; resize: vertical; }
+.cb-options .mb-field:has(> select, > input[type=number], > input[type=text]) { min-width: 11rem; flex-grow: 1; max-width: 22rem; }
+
+/* the Style step: the same grid as the options step; format and unit get room to read */
+.cb-style .cb-opt--wide-ish { min-width: 13rem; flex-grow: 1; max-width: 22rem; }
+.cb-style .mb-help, .cb-style .cb-override { margin: 0; font-size: 0.76rem; }
+/* the number colour "from the thresholds": the three states in one dot */
+.cb-swatch--color-state { background: conic-gradient(var(--success-fg) 0 33%, var(--warning-fg) 33% 66%, var(--error-fg) 66% 100%); }
+.cb-swatch--color-muted { background: var(--body-quiet-color); }
+.cb-swatch--title_color-quiet { background: var(--body-quiet-color); }
+.cb-swatch--title_color-plain { background: var(--body-fg); }
+.cb-swatch--title_color-accent { background: var(--primary); }
+.cb-rule .cb-swatches { padding: 0; }
+/* the note's text colours */
+.cb-swatch--color-plain { background: var(--body-fg); }
+.cb-swatch--color-quiet { background: var(--body-quiet-color); }
+.cb-swatch--color-accent { background: var(--primary); }
+.cb-swatch--color-success { background: var(--success-fg); }
+.cb-swatch--color-warning { background: var(--warning-fg); }
+.cb-swatch--color-danger { background: var(--error-fg); }
+/* the note's backgrounds; "none" is a slashed empty dot */
+.cb-swatch--background-none { background: linear-gradient(135deg, transparent 46%, var(--error-fg) 46%, var(--error-fg) 54%, transparent 54%); border-style: dashed; }
+.cb-swatch--background-band { background: color-mix(in srgb, var(--primary) 12%, var(--card-bg)); }
+.cb-swatch--background-raised { background: var(--card-header-bg); }
+.cb-swatch--background-success { background: var(--success-bg); }
+.cb-swatch--background-warning { background: var(--warning-bg); }
+.cb-swatch--background-danger { background: var(--error-bg); }
+.cb-swatch--background-info { background: var(--info-bg); }
+.cb-options .mb-field:has(> .plf-check) { align-self: end; padding-bottom: 0.65rem; }  /* a tick sits level with the fields beside it */
+.cb-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.cb-period { width: auto; height: 1.9rem; padding: 0 0.4rem; font-size: 0.78rem; }
+/* The frame is a dashboard cell at the type's default size: 70px rows, 12px gaps. */
+.cb-frame {
+    width: min(100%, calc(var(--cb-w, 3) * 6.6rem));
+    height: calc(var(--cb-h, 2) * 70px + (var(--cb-h, 2) - 1) * 12px);
+}
+.cb-frame > .dash-cell { height: 100%; }
+.cb-problems { margin: 0.75rem 0 0; padding-left: 1.1rem; font-size: 0.8rem; color: var(--error-fg); }
+.cb-problems:empty { display: none; }
+.cb-used { margin: 0 0 0.5rem; padding-left: 1.1rem; font-size: 0.84rem; }
+
+/* the builder's Style it step: its grid is with the other choice widgets, above */
+.cb-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-bottom: 0.4rem; }
+.cb-rule .vTextField { width: auto; height: 2rem; padding: 0 0.45rem; font-size: 0.82rem; }
+.cb-rule input.vTextField { width: 6.5rem; }
+.cb-rule-arrow { color: var(--text-muted); }
+.cb-multi-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0 1rem; padding: 0.35rem 0.75rem; border: 1px solid var(--card-border); border-radius: 8px; }
+.cb-multi-note { font-size: 0.72rem; color: var(--text-muted); }
+.cb-multi .mb-help { margin-top: 0.4rem; }
+
+/* the builder's Drill-down step: the design in short (its columns as chips, in
+   order), made in the dialog below */
+/* sort column (room for a long name), the order switch, the row count; wrapping when narrow */
+.cb-drill-opts { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 0.9rem; margin-top: 0.9rem; }
+.cb-drill-opts > .mb-field { flex: 1 1 14rem; min-width: 0; }
+.cb-drill-opts > .cb-drill-dir-field { flex: 0 0 auto; }
+.cb-drill-opts > #cb-drill-limit-field { flex: 0 0 7rem; }
+.cb-drill-dir { min-height: var(--control-height, 36px); }
+.cb-drill-dir .cb-seg-item { gap: 0.35rem; padding: 0.35rem 0.75rem; white-space: nowrap; }
+.cbd-summary { margin-left: 1.7rem; }
+.cbd-summary .mb-help { margin: 0 0 0.7rem; }
+.cbd-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 0.5rem; padding: 0; list-style: none; counter-reset: cbd-chip; }
+.cbd-chips[hidden] { display: none; }
+.cbd-chip { counter-increment: cbd-chip; display: inline-flex; align-items: baseline; gap: 0.4rem; padding: 0.2rem 0.55rem; font-size: 0.82rem; border: 1px solid var(--card-border); border-radius: 6px; background: var(--card-header-bg); }
+.cbd-chip::before { content: counter(cbd-chip); font-size: 0.7rem; color: var(--text-muted); font-feature-settings: "tnum"; }
+.cbd-chip-format { font-size: 0.72rem; color: var(--body-quiet-color); }
+
+/* the drill-down designer: every column in one list, beside the rows it opens */
+.cbd {
+    margin: auto;
+    padding: 0;
+    width: min(78rem, calc(100% - 32px));
+    height: min(52rem, calc(100% - 32px));  /* %, not vh: the viewport as it is (see .dash-card-dialog) */
+    max-height: calc(100% - 32px);
+    overflow: hidden;
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    background: var(--card-bg);
+    color: var(--body-fg);
+}
+.cbd[open] { display: flex; flex-direction: column; }
+.cbd::backdrop { background: color-mix(in srgb, var(--body-bg) 70%, transparent); }
+.cbd [hidden] { display: none !important; }
+.cbd-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 1rem 1.25rem 0.85rem; border-bottom: 1px solid var(--card-border); }
+.cbd-head h2 { margin: 0; font-size: 1.05rem; }
+.cbd-sub { margin: 0.2rem 0 0; font-size: 0.84rem; color: var(--body-quiet-color); }
+.cbd-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 40rem) minmax(0, 1fr); }
+.cbd-pick, .cbd-rows { min-width: 0; min-height: 0; overflow: auto; padding: 0.9rem 1.25rem 1rem; }
+.cbd-pick { border-right: 1px solid var(--card-border); }
+.cbd-rows { display: flex; flex-direction: column; background: var(--body-bg); }
+.cbd-bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 0.75rem; margin: 0 0 0.5rem; }
+.cbd-bar h3, .cbd-bar h4 { margin: 0; font-size: 0.86rem; color: var(--body-fg); }
+.cbd-bar--rest { align-items: center; margin-top: 1rem; }
+.cbd-bar--rest h4 { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+.cbd-count { margin-left: 0.4rem; font-size: 0.78rem; font-weight: 400; color: var(--text-muted); font-feature-settings: "tnum"; }
+.cbd-quick { display: inline-flex; gap: 0.9rem; font-size: 0.8rem; }
+.cbd-quick .plf-undo:disabled { color: var(--text-muted); text-decoration: none; cursor: default; }
+.cbd-find { box-sizing: border-box; width: 12rem; height: 1.9rem; margin: 0; padding: 0 0.5rem; font-size: 0.8rem; }
+.cbd-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--card-border); border-radius: 8px; }
+.cbd-list:empty { display: none; }
+.cbd-row { position: relative; display: grid; grid-template-columns: 0.9rem 1rem minmax(0, 1fr); align-items: center; gap: 0.5rem; min-height: 2.3rem; padding: 0.15rem 0.6rem; font-size: 0.85rem; }
+.cbd-row + .cbd-row { border-top: 1px solid color-mix(in srgb, var(--body-fg) 7%, transparent); }
+.cbd-row--on { grid-template-columns: 0.9rem 1rem minmax(7rem, 1fr) minmax(0, 9rem) minmax(0, 8.5rem) auto; background: var(--card-header-bg); }
+.cbd-row input[type="checkbox"] { margin: 0; }
+.cbd-row .vTextField { box-sizing: border-box; width: 100%; min-width: 0; height: 1.9rem; margin: 0; padding: 0 0.45rem; font-size: 0.8rem; }
+.cbd-name { display: flex; align-items: baseline; gap: 0.45rem; min-width: 0; padding: 0.3rem 0; cursor: pointer; }
+.cbd-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cbd-row--on .cbd-name { font-weight: 600; }
+.cbd-kind { flex: none; font-size: 0.7rem; font-weight: 400; color: var(--text-muted); }
+.cbd-row input:disabled + .cbd-name { color: var(--text-muted); cursor: default; }
+.cbd-grip { color: var(--text-muted); font-size: 0.9rem; line-height: 1; text-align: center; user-select: none; }
+.cbd-row--on .cbd-grip { cursor: grab; }
+.cbd-row--on .cbd-grip:hover { color: var(--body-fg); }
+.cbd-row.is-dragging { opacity: 0.45; }
+.cbd-row.is-drop-before::after, .cbd-row.is-drop-after::after { content: ""; position: absolute; left: 0; right: 0; height: 2px; background: var(--primary); pointer-events: none; }
+.cbd-row.is-drop-before::after { top: -1px; }
+.cbd-row.is-drop-after::after { bottom: -1px; }
+.cbd-hint { margin: 0.5rem 0 0; font-size: 0.82rem; color: var(--body-quiet-color); }
+.cbd-scroll { flex: 1; min-height: 8rem; overflow: auto; border: 1px solid var(--card-border); border-radius: 8px; background: var(--card-bg); }
+.cbd-scroll > .cbd-hint { margin: 0; padding: 1.5rem 1rem; text-align: center; }
+.cbd-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.cbd-table thead th { position: sticky; top: 0; z-index: 1; padding: 0.5rem 0.75rem; text-align: left; font-size: 0.72rem; font-weight: 600; white-space: nowrap; color: var(--text-muted); background: var(--card-header-bg); box-shadow: inset 0 -1px 0 var(--card-border); }
+.cbd-table tbody td { max-width: 18rem; padding: 0.4rem 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cbd-table tbody tr + tr td { border-top: 1px solid color-mix(in srgb, var(--body-fg) 7%, transparent); }
+.cbd-foot { min-height: 1.2rem; margin: 0.5rem 0 0; font-size: 0.78rem; color: var(--text-muted); font-feature-settings: "tnum"; }
+.cbd-actions { display: flex; justify-content: flex-end; gap: 0.5rem; padding: 0.75rem 1.25rem; border-top: 1px solid var(--card-border); }
+@media (max-width: 900px) {
+    .cbd { height: auto; max-height: calc(100% - 32px); }
+    .cbd-body { display: block; overflow: auto; }
+    .cbd-pick, .cbd-rows { overflow: visible; }
+    .cbd-pick { border-right: 0; border-bottom: 1px solid var(--card-border); }
+    .cbd-scroll { max-height: 20rem; }
+}
+@media (max-width: 560px) {
+    .cbd-row--on { grid-template-columns: 0.9rem 1rem minmax(0, 1fr) auto; }
+    .cbd-row--on [data-role="heading"] { grid-column: 3; grid-row: 2; }
+    .cbd-row--on [data-role="format"] { grid-column: 4; grid-row: 2; width: 8rem; }
+    .cbd-row--on { padding-bottom: 0.4rem; }
+}
+
+/* the component builder: what a card takes from its metric, and what it overrides */
+.cb-inherit { margin: 0 0 0.9rem; padding: 0.6rem 0.8rem; font-size: 0.82rem; color: var(--body-quiet-color); background: var(--accent-band-bg); border-radius: 8px; }
+.cb-inherit strong { color: var(--body-fg); }
+.cb-override { margin: 0.3rem 0 0; font-size: 0.75rem; color: var(--primary); text-align: left; }
+.cb-reset { padding: 0; border: 0; background: none; font: inherit; color: var(--link-color); text-decoration: underline; cursor: pointer; }
+.cb-reset:hover { text-decoration: underline; }
+
+/* the builder's source step: a dataset filtered here, or a saved metric */
+/* two choice tiles side by side, tight (df-choice-cards), stacking on a narrow screen */
+.cb-source-pick { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 8px; margin-bottom: 1rem; }
+.cb-source-pick .df-choice-body { padding: 0.6rem 0.85rem; }
+.cb-source-switched, .cb-cleared { margin: 0 0 0.9rem; padding: 0.55rem 0.8rem; font-size: 0.82rem; border-radius: 8px; background: var(--accent-band-bg); color: var(--body-fg); }
+.cb-cleared { background: color-mix(in srgb, var(--warning-fg) 12%, var(--card-bg)); }
+.cb-cleared:last-child, .cb-source-switched:last-child { margin-bottom: 0; }
+/* the dataset beside the "start from a metric's filter" shortcut; one column when narrow */
+.cb-ds-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0 1rem; align-items: start; }
+.cb-start-from-pick { display: flex; gap: 0.5rem; align-items: center; }
+.cb-start-from-pick select { flex: 1 1 auto; min-width: 0; }
+.cb-start-from-pick .btn-sm { flex: none; white-space: nowrap; }
+/* the roll-up, its column and the period column on one row */
+.cb-rollup { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: flex-start; }
+.cb-rollup .mb-field { flex: 1 1 11rem; max-width: 20rem; margin-bottom: 0.5rem; }
+.cb-rollup .mb-help { max-width: none; }
+.cc-drawn, .cc-drawn > .dash-cell-body { height: 100%; }
+
+/* the builder's Linked cards block (component-builder.js renderLinks) */
+.cb-links-block { flex: 1 1 100%; padding-top: 0.6rem; border-top: 1px dashed var(--card-border); }
+.cb-links-block > summary { display: list-item; cursor: pointer; width: fit-content; }  /* list-item keeps the disclosure arrow .cb-opt-label's block drops */
+.cb-links-block > summary:hover { color: var(--body-fg); }
+.cb-links-state { margin-left: 0.35rem; font-weight: 400; color: var(--body-quiet-color); }
+.cb-links-state::before { content: "· "; }
+.cb-links-block[open] > summary { margin-bottom: 0.25rem; }
+.cb-links-grid { display: flex; flex-wrap: wrap; gap: 0.6rem 1.1rem; margin-top: 0.35rem; }
+.cb-links-grid .mb-field { flex: 1 1 12rem; max-width: 18rem; margin-bottom: 0; }
+.cb-link-to-label { margin-top: 0.35rem; font-size: 0.82rem; color: var(--body-quiet-color); }
+/* What a channel name reaches, under its field; a name nothing answers is a warning. */
+.cb-link-status { margin-top: 0.3rem; }
+.cb-link-status.is-warning { color: var(--warning-fg); }
+/* Send clicks: the switch beside its label, the name under the help. */
+.cb-link-send { display: grid; grid-template-columns: auto 1fr; column-gap: 0.5rem; align-items: center; }
+.cb-link-send > label { grid-column: 2; grid-row: 1; margin: 0; }
+.cb-link-send > input[type="checkbox"] { grid-column: 1; grid-row: 1; margin: 0; }
+.cb-link-send > :not(label):not(input[type="checkbox"]) { grid-column: 1 / -1; }
+.cb-links-block select + input, .cb-link-send .mb-help + input { margin-top: 0.35rem; }
+.cb-link-map-body { display: flex; flex-direction: column; gap: 0.3rem; }
+.cb-link-map-body[hidden], .cb-link-map-toggle[hidden], .cb-links-block [hidden] { display: none; }
+.cb-link-map-toggle {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--primary);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+.cb-link-map-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* the builder's links editor (a "links" option: the menu card) */
+.cb-links-label { display: block; margin-bottom: 0.35rem; font-weight: 500; }
+.cb-links-rows { list-style: none; margin: 0 0 0.5rem; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.cb-links-row { display: grid; grid-template-columns: minmax(6rem, 1fr) minmax(8rem, 1.6fr) auto auto; gap: 0.4rem; align-items: center; }
+.cb-links-row .vTextField { min-width: 0; }
+.cb-links-win { white-space: nowrap; font-size: 0.82rem; }
+.cb-links-tools { display: inline-flex; gap: 0.15rem; }
+@media (max-width: 640px) { .cb-links-row { grid-template-columns: 1fr 1fr; } }
+.dash-editing .dash-cell-about { display: none; }

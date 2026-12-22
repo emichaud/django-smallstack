@@ -571,7 +571,7 @@ function switchTab(e, tabId) {
 
 | Class | Purpose |
 |-------|---------|
-| `.tab-bar` | Flex container with bottom border |
+| `.tab-bar` | Flex container with bottom border. Scrolls sideways when its tabs don't fit (a phone): `theme.js` scrolls the active tab into view on load, marks a link tab `aria-current="page"`, and fades an edge with more tabs past it (`.is-more-start` / `.is-more-end`); the keyboard ring is drawn inside each tab so the scroll box can't clip it |
 | `.tab-btn` | Individual tab with underline on active |
 | `.tab-btn.active` | Primary color + bottom border |
 | `.tab-count` | Pill-shaped count badge next to tab label |

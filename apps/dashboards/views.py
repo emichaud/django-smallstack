@@ -764,7 +764,12 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
             }
         )
         if can_edit:
-            context["editor"] = self.editor(dashboard, user)
+            # What edit mode offers (self.editor) isn't written into the page: dashboard.js
+            # fetches it from here when arranging or Add card first opens (PX-4: 18 KB of
+            # JSON on every view). The page keeps the layout's version as it was drawn,
+            # which the save sends back (V3-1).
+            context["editor_url"] = reverse("dashboards_editor", kwargs={"slug": dashboard.slug})
+            context["layout_version"] = layout_version(dashboard.layout)
             # Said while arranging: a channel name with one end here is a broken click.
             shown = readable_ids(dashboard, user)
             context["link_gaps"] = link_gaps(dashboard.layout, shown=shown)
@@ -816,6 +821,20 @@ class DashboardPageView(LoginRequiredMixin, TemplateView):
             # Cards that could send but don't yet: Listen to offers them, and switches them on.
             "idle_senders": idle_senders(dashboard.layout, shown=readable_ids(dashboard, user)),
         }
+
+
+class DashboardEditorView(LoginRequiredMixin, View):
+    """What edit mode offers on a dashboard page (``DashboardPageView.editor``),
+    as JSON, for someone who may edit it: ``dashboard.js`` fetches it when
+    arranging or Add card first opens, instead of the page carrying it on every
+    view (page-experience PX-4). Anyone else gets a 403 (404 for a dashboard
+    they can't see)."""
+
+    def get(self, request: HttpRequest, slug: str) -> JsonResponse:
+        dashboard = visible_or_404(Dashboard.objects.all(), request, slug=slug)
+        if not dashboard.can_edit(request.user):
+            return JsonResponse({"errors": ["You may not edit this dashboard."]}, status=403)
+        return JsonResponse(DashboardPageView.editor(dashboard, request.user))
 
 
 class AdminHomeView(DashboardPageView):

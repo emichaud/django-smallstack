@@ -1,7 +1,7 @@
 {% comment %}One playlist slide (PlaylistSlideView, and the player's first slide): a dashboard laid out as {% dashboard %} lays it out, or a goal list: judged now, last week, or week over week.{% endcomment %}
 <div class="pl-slide" data-position="{{ slide.position }}">
     {% if slide.kind == "goals" %}
-    {% load static %}<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
+    {% load static %}<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}"><link rel="stylesheet" href="{% static 'dashboards/css/dashboards-pages.css' %}">
     <section class="gl-slide" aria-label="{{ slide.name }}">
         {% if embed.show == "week" %}{% with w=embed.week %}
         <p class="gl-slide-when">Week of {{ w.label }}{% if w.snapshot %}, <span class="gw-saved">Saved</span>{% else %}, worked out now{% endif %}</p>

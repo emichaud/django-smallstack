@@ -11,7 +11,7 @@ PlaylistPlayerView: a playlist, playing. ?kiosk=1 drops the site's chrome
 {% block sidebar_state %}{% if options.kiosk %}disabled{% else %}{{ block.super }}{% endif %}{% endblock %}
 {% block topbar %}{% if not options.kiosk %}{{ block.super }}{% endif %}{% endblock %}
 {% block breadcrumbs %}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}"><link rel="stylesheet" href="{% static 'dashboards/css/dashboards-pages.css' %}">{% endblock %}
 
 {% block page_header %}{% if not options.kiosk %}
 <div class="page-header-bleed page-header-with-actions">

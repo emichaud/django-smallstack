@@ -33,6 +33,8 @@ In development, the database file lives at `db.sqlite3` in the project root. In 
 
 ```python
 # config/settings/base.py — shared SQLite tuning
+from ._sqlite import SQLiteConnection  # elsewhere: from config.settings._sqlite import SQLiteConnection
+
 SQLITE_OPTIONS = {
     "transaction_mode": "IMMEDIATE",
     "timeout": 5,

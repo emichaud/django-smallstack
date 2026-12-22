@@ -291,8 +291,7 @@ def test_the_edit_card_dialog_offers_the_cards_that_could_send(client, staff):
     html = client.get("/smallstack/dashboards/d/linked/cards/t/edit/").content.decode()
     data = json.loads(html.split('id="cb-data" type="application/json">')[1].split("</script>")[0])
     assert [c["id"] for c in data["idle_senders"]] == ["st"]  # not the trend being edited
-    page = client.get("/smallstack/dashboards/d/linked/").content.decode()
-    editor = json.loads(page.split('id="dash-editor-data" type="application/json">')[1].split("</script>")[0])
+    editor = client.get("/smallstack/dashboards/d/linked/editor/").json()
     assert {c["id"] for c in editor["idle_senders"]} == {"st", "t"}
 
 
