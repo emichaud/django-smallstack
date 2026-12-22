@@ -161,7 +161,7 @@ class ExplorerModelMixin(_ExplorerSiteMixin):
         app_label = self.get_explorer_app_label()
         model_name = self.get_explorer_model_name()
         site = self._get_site()
-        ctx = site.get_model_context(app_label, model_name)
+        ctx = site.get_model_context(app_label, model_name, user=self._viewer())
         if not ctx:
             raise Http404(f"Model '{app_label}.{model_name}' not found in Explorer registry.")
         # The same check as the model's own Explorer list page.

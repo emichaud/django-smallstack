@@ -11,9 +11,9 @@ listed, no downstream migration is required.
 ## Unreleased — dataset filter keys are checked, markdown lists render as written, MCP refusals and argument types, gunicorn workers
 
 The CHANGELOG's *[Unreleased] → Upgrading* says the same in brief, one entry here for each of its
-lines (`test_upgrading_covers_the_changelog.py` holds them to it). One data migration,
-`activity 0007` (it redacts the access API's paths in the request log); no settings or
-`INSTALLED_APPS` changes.
+lines (`test_upgrading_covers_the_changelog.py` holds them to it). Two data migrations,
+`activity 0007` and `telemetry 0003` (they redact the access API's paths in the request log and in
+the captured log records); no settings or `INSTALLED_APPS` changes.
 
 **A dataset's Python API refuses a filter key it doesn't take.**
 - *Who is affected:* code calling `rows()` / `series()` / `scalar()` / `count()` / `queryset()` with
@@ -142,9 +142,8 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). One data migr
   Latin one as that letter, so creating or renaming to it is refused (400 on REST, the form's error
   on the page, admin and Explorer, `CommandError` from the CLI). Two such groups made before keep
   their names and work as before; renaming either to anything else is fine.
-- *Migration:* none for most projects. Run the check below to find look-alike pairs; a declared
-  group's look-alike is adopted and renamed to the declared spelling on the next `migrate`, so
-  rename an undeclared look-alike first if it should stay separate:
+- *Migration:* none for most projects. Run the check below to find look-alike pairs (a declared
+  name's look-alike is not adopted; see the next entry but one):
 
   ```python
   from apps.access.services import colliding_group_names
@@ -157,14 +156,30 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). One data migr
 **A declaration that several existing groups match equally well adopts none of them.**
 - *Who is affected:* a project whose database holds two or more groups that a name in `groups.py`
   matches the same way: differing from it only by case or spacing (`ops` and `OPS`, made before
-  names were unique ignoring case), or both only look like it.
-- The sync prefers a group of the exact name, then a case or spacing variant, then a look-alike, and
-  adopts the one it finds. With more than one at the best of those it now renames none and grants
-  nothing: the declared group doesn't exist until a person settles it. `migrate` prints it, the log
+  names were unique ignoring case).
+- The sync prefers a group of the exact name, then a case or spacing variant, and adopts the one it
+  finds (a look-alike is never adopted; see above). With more than one case or spacing variant it
+  now renames none and grants nothing: the declared group doesn't exist until a person settles it. `migrate` prints it, the log
   has a warning, `sync_groups()` lists it under `ambiguous`, and `manage.py check` warns
   `access.W003`.
 - *Migration:* if `access.W003` appears, rename all but the group the declaration means (the Access
   page, or `manage.py access group rename <group> <name>`), then run `manage.py migrate`.
+
+**A declaration never adopts a group that only looks like its name.**
+- *Who is affected:* a project that declares in `groups.py` a name an existing group matches only
+  through look-alike letters: Cyrillic `тор2` beside a declared `TOP2` (read in capitals), Turkish
+  `fıles` beside `files`, Cyrillic `ТОР` beside `TOP`.
+- Through v0.39.0 the sync made the declared group beside it, a different name then. The two names
+  now collide (see the look-alike entry above), and adopting the existing group would rename it and
+  give the declared permissions to whoever is in a group someone else named. So only the exact name
+  or a case or spacing variant is adopted; a look-alike-only match adopts nothing and makes nothing,
+  and the declaration is skipped until a person renames one. `migrate` prints it, the log has a warning,
+  `sync_groups()` lists it under `lookalike`, and `manage.py check` warns `access.W004`.
+- *Migration:* if `access.W004` appears, decide whether the existing group is the one the
+  declaration means. If it is, rename it to the declared name (the Access page, or
+  `manage.py access group rename <group> <name>`); its members get the declared permissions on the
+  next `manage.py migrate`. If not, rename it (or the declaration) to a name that doesn't collide,
+  then run `manage.py migrate`.
 
 **Explorer shows only the rows a ModelAdmin's own `get_queryset(request)` keeps.**
 - *Who is affected:* a project with a ModelAdmin that declares `get_queryset` for a model Explorer
@@ -182,18 +197,21 @@ lines (`test_upgrading_covers_the_changelog.py` holds them to it). One data migr
 - The middleware now stores `/smallstack/api/access/users/***/groups/***/` for a membership change
   (and `***` for the user, group and permission on every `/api/access/` route), since every staff
   account reads the request log. `migrate` runs `activity 0007`, which rewrites the rows already
-  stored; it can't be undone.
+  stored, and `telemetry 0003`, which does the same for the log records captured before (a `Not
+  Found:` or `Method Not Allowed:` line naming the path, in the log viewer); neither can be undone.
 - *Migration:* none. Find who changed what in the access events (`/smallstack/access/events/`, or
   `GET /smallstack/api/access/events/`), which a holder of `accounts.view_user` reads; the request
   id joins a row to its events and log lines.
 
 **REST access writes that take no body refuse one.**
-- *Who is affected:* a script or agent that sends a JSON body with the membership or permission
+- *Who is affected:* a script or agent that sends a body (JSON, form-encoded or multipart) with the
+  membership or permission
   `PUT` / `DELETE` under `/smallstack/api/access/` (`users/{user}/groups/{group}/`,
   `groups/{group}/permissions/{perm}/`, `users/{user}/permissions/{perm}/`).
 - Through v0.39.0 the body was ignored, so a key the endpoint doesn't have (an expiry, a reason)
-  answered 200 as if applied. A non-empty body is now a 400 naming its keys, and nothing changes.
-- *Migration:* send no body, or `{}`. The other REST writes are unchanged: CRUD writes still answer
+  answered 200 as if applied. A non-empty body, JSON or form, is now a 400 naming its keys, and
+  nothing changes.
+- *Migration:* send no body, `{}`, or an empty form. The other REST writes are unchanged: CRUD writes still answer
   2xx naming what they didn't take under `ignored`, and the group create and patch refuse an unknown
   key.
 

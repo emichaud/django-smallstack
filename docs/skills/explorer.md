@@ -153,7 +153,10 @@ declares one, Explorer shows only the rows it keeps for that person, on the
 list, its filter choices, detail, edit, delete, bulk actions and Explorer's
 REST: Explorer never shows a row Django admin's changelist hides from the same
 account. `LogRecordAdmin` uses it to leave out the access events for a viewer
-without `accounts.view_user` (`LogRecord.objects.visible_to(user)`).
+without `accounts.view_user` (`LogRecord.objects.visible_to(user)`). The
+record counts on Explorer's cards (index, group and app pages) and the
+composability helpers (`get_group_context`, `get_app_context`,
+`get_model_context`, given `user=`) count and list the same rows.
 
 **A ModelAdmin's own `has_*_permission` methods apply either way.** When the
 ModelAdmin declares one, Explorer asks it (fail closed: a method that raises

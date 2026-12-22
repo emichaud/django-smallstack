@@ -128,6 +128,11 @@ def _sync_groups_after_migrate(sender: Any, **kwargs: Any) -> None:
                 f"({', '.join(repr(n) for n in names)}); none was adopted until a person renames all but one "
                 "(access.W003)."
             )
+        for name, names in summary["lookalike"].items():
+            print(
+                f"  Access: group {name!r} is declared, but {', '.join(repr(n) for n in names)} only look like it; "
+                "none was adopted and the declared group was not made until a person renames one (access.W004)."
+            )
         for name, other in summary["role_clashes"].items():
             print(
                 f"  Access: group {name!r} declares a directory role that group {other!r} carries (set on the Access "

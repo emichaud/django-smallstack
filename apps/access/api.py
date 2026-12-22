@@ -215,13 +215,39 @@ def _body_refused(request: HttpRequest) -> JsonResponse | None:
     """400 for a body on a write that takes none (membership and permission
     PUT/DELETE: the path says it all), so a key such as ``{"expires": ...}``
     isn't dropped silently and read as applied (G1-6, as T1-4 for group
-    writes). An empty object, or no body, is fine."""
+    writes). An empty object, or no body, is fine. A form-encoded or
+    multipart body is refused too (G3-2): ``api_view`` leaves those to Django,
+    so ``request.json`` is unset for them."""
     body = getattr(request, "json", None)
+    if body is None:
+        body = _form_body_keys(request)
     if not body:
         return None
-    keys = sorted(body) if isinstance(body, dict) else []
+    keys = sorted(body) if isinstance(body, (dict, set)) else []
     what = f"key(s) {keys}" if keys else "a body"
     return api_error(f"This write takes no body (got {what}); the path names everything. Nothing was changed.", 400)
+
+
+def _form_body_keys(request: HttpRequest) -> set[str] | bool:
+    """The keys of a non-empty form-encoded or multipart body (``True`` when
+    it has some but they can't be read), or an empty set. Django parses such
+    a body into ``request.POST`` only for POST, so these PUT and DELETE writes
+    read it here."""
+    import io
+
+    from django.http import QueryDict
+    from django.http.multipartparser import MultiPartParser, MultiPartParserError
+
+    content_type = (request.content_type or "").lower()
+    if not content_type.startswith(("multipart/form-data", "application/x-www-form-urlencoded")) or not request.body:
+        return set()
+    try:
+        if content_type.startswith("multipart/"):
+            data, files = MultiPartParser(request.META, io.BytesIO(request.body), request.upload_handlers).parse()
+            return set(data) | set(files) or True
+        return set(QueryDict(request.body, encoding=request.encoding)) or True
+    except (MultiPartParserError, ValueError):
+        return True
 
 
 def _posted_name(request: HttpRequest) -> str:

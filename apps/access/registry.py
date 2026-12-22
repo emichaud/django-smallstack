@@ -268,11 +268,14 @@ def sync_groups(*, source: str = "migrate") -> dict[str, Any]:
     under ``role_clashes``. Neither aborts the sync.
 
     A declared name no group carries exactly is adopted from the one group that
-    differs only by case or spacing, else the one that only looks like it
-    (renamed to the declared spelling). When several match equally well
-    (G1-3), none is adopted: the declaration is skipped, logged, listed under
-    ``ambiguous`` and reported by ``access.W003`` until a person renames all
-    but the one it means.
+    differs only by case or spacing (renamed to the declared spelling). When
+    several match equally well (G1-3), none is adopted: the declaration is
+    skipped, logged, listed under ``ambiguous`` and reported by ``access.W003``
+    until a person renames all but the one it means. A group that only looks
+    like the declared name (other letters drawn alike) is never adopted, and the
+    declared group isn't made beside it either (the names would collide; G3-1):
+    the declaration is skipped, logged, listed under ``lookalike`` and reported
+    by ``access.W004`` until a person renames one.
     """
     from .context import acting_as
     from .models import ManagedGroup
@@ -286,6 +289,7 @@ def sync_groups(*, source: str = "migrate") -> dict[str, Any]:
         "role_clashes": {},
         "adopted": [],
         "ambiguous": {},
+        "lookalike": {},
     }
     for name in summary["unmatched_overlays"]:
         logger.warning("access: map_directory_role(%r, …) names a group no declaration matches", name)
@@ -293,7 +297,7 @@ def sync_groups(*, source: str = "migrate") -> dict[str, Any]:
         for spec in declared_groups():
             group, created = _declared_group(spec.name)
             if group is None:
-                _report_ambiguous(spec.name, summary)
+                _report_unadopted(spec.name, summary)
                 continue
             managed, new_row = ManagedGroup.objects.get_or_create(group=group)
             adopted_role = None
@@ -358,13 +362,15 @@ def declared_group_candidates(name: str) -> tuple[str, list[Group]]:
 
 def _declared_group(name: str) -> tuple[Group | None, bool]:
     """The group a declaration names: by exact name, else the one whose name
-    differs only by case or spacing, else the one whose name only looks like
-    it (renamed to the declared spelling, so two groups never differ only by
-    those; G9-3, T3-10/c1077), else a new one. ``(None, False)`` when several
-    groups match equally well (G1-3): which one the code means is a person's
-    call, so none is renamed or given the declared permissions."""
+    differs only by case or spacing (renamed to the declared spelling, so two
+    groups never differ only by those; G9-3), else a new one. ``(None, False)``
+    when several groups match equally well (G1-3), or when the only matches
+    look like the name in other letters (G3-1): adopting one would rename a
+    group someone else named and give its members the declared permissions,
+    and making the declared group beside it would break the name rule, so
+    which it should be is a person's call."""
     how, candidates = declared_group_candidates(name)
-    if len(candidates) > 1:
+    if len(candidates) > 1 or how == "lookalike":
         return None, False
     if not candidates:
         return Group.objects.create(name=name), True
@@ -395,19 +401,32 @@ def _adopt(group: Group, managed: Any, summary: dict[str, Any]) -> tuple[str, bo
     return managed.directory_role or "", managed.grants_staff
 
 
-def _report_ambiguous(name: str, summary: dict[str, Any]) -> None:
-    """A declaration that several existing groups match equally well (G1-3):
-    logged and listed under ``ambiguous``; ``access.W003`` says it again on
-    ``migrate`` and ``check`` until a person renames all but one."""
+def _report_unadopted(name: str, summary: dict[str, Any]) -> None:
+    """A declaration the sync skipped. Existing groups that only look like it
+    (G3-1): logged and listed under ``lookalike``; ``access.W004`` says it again
+    on ``migrate`` and ``check`` until a person renames one. Several that match
+    it equally well (G1-3): logged and listed under ``ambiguous``;
+    ``access.W003`` says it again until a person renames all but one."""
     how, candidates = declared_group_candidates(name)
     names = [g.name for g in candidates]
+    if how == "lookalike":
+        summary["lookalike"][name] = names
+        logger.warning(
+            "access: group %r is declared, but existing group%s %s only look%s like it (other letters drawn "
+            "alike); none was adopted and the declared group was not made. Rename one of them (access.W004)",
+            name,
+            "s" if len(names) > 1 else "",
+            ", ".join(repr(n) for n in names),
+            "" if len(names) > 1 else "s",
+        )
+        return
     summary["ambiguous"][name] = names
     logger.warning(
         "access: group %r is declared, but %d existing groups match it (%s): %s; none was adopted. "
         "Rename all but the one it means (access.W003)",
         name,
         len(names),
-        "ignoring case" if how == "case" else "look-alike letters",
+        "ignoring case",
         ", ".join(repr(n) for n in names),
     )
 

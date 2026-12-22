@@ -314,14 +314,19 @@ existing groups that match each other (pairs made before a rule refused them). N
 (*0* / *O*), and Latin's own lookalikes (*ı*). Role keys a
 page sets are unique ignoring case too, and `register_group` refuses a name or
 role key that differs from another declaration's only by case (a `ValueError`
-at import). A declaration naming a group that exists under another case,
-spacing or look-alike letters adopts it and renames it to the declared spelling,
-preferring the exact name, then a case or spacing variant, then a look-alike
-(`registry.declared_group_candidates`). When several groups match equally well
-(*ops* and *OPS* made before names were unique ignoring case), none is adopted:
-the sync skips that declaration, logs it, lists it under `ambiguous` and
-`migrate` prints it, and `manage.py check` warns (`access.W003`) until all but
-the group it means are renamed. A group
+at import). A declaration naming a group that exists under another case or
+spacing adopts it and renames it to the declared spelling, preferring the exact
+name (`registry.declared_group_candidates`). When several groups match equally
+well (*ops* and *OPS* made before names were unique ignoring case), none is
+adopted: the sync skips that declaration, logs it, lists it under `ambiguous`
+and `migrate` prints it, and `manage.py check` warns (`access.W003`) until all
+but the group it means are renamed. A group that only *looks like* the declared
+name (Cyrillic *тор2* beside a declared *TOP2*, Turkish *fıles* beside *files*)
+is never adopted, since that would give the declared permissions to whoever is
+in a group someone else named; the declared group isn't made beside it either
+(the names collide). The sync skips it, logs it, lists it under `lookalike`,
+`migrate` prints it, and `manage.py check` warns (`access.W004`) until one of
+the two is renamed. A group
 **declared in code** can't be renamed or deleted on the page (the sync would
 make it again; change `groups.py`), though its permissions can, shown as
 drift. Group names are unique ignoring case, at most 150 characters and
@@ -577,7 +582,8 @@ the pages that make them show the members and grants, and REST and the CLI ask t
 | `GET groups/`, `GET groups/{group}/` | permissions, members, drift against the declaration |
 
 The membership and permission `PUT` / `DELETE` take no body: the path names everything, and a
-body with any key (`{"expires": …}`) is a 400 naming it, with nothing changed. `{}` or no body is fine.
+body with any key (`{"expires": …}`, or `expires=…` form-encoded or multipart) is a 400 naming it,
+with nothing changed. `{}`, an empty form or no body is fine.
 | `GET findings/` | the review, with `worst` |
 | `GET events/?who=&kind=&limit=` | the change log |
 

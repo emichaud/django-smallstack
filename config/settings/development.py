@@ -164,11 +164,11 @@ if TELEMETRY_LOG_CAPTURE_ENABLED:  # noqa: F405
     for logger_config in LOGGING["loggers"].values():
         logger_config["handlers"].append("db")
 
-# runserver's request lines ("GET /path/ 404"). Django's default logging gives
-# django.server a handler of its own that prints the path as-is; through the
-# console handler it is redacted like every other line (one-time tokens, the
-# access API's user and group; C4-7). Console only: the log capture already
-# has django.request's line for a 4xx/5xx.
+# runserver's request lines ("GET /path/ 404"). Without an entry of its own,
+# django.server propagates to the django logger, whose console handler already
+# redacts them (one-time tokens, the access API's user and group; C4-7), but
+# whose db handler also captured a 4xx/5xx line that django.request has
+# captured already. Console only (G3-5).
 LOGGING["loggers"]["django.server"] = {"handlers": ["console"], "level": "INFO", "propagate": False}
 
 # Auto-allow localhost CORS in development when no explicit origins are set
