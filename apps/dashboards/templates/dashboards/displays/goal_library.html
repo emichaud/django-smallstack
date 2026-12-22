@@ -5,7 +5,7 @@ doing (a summary line loaded per row as it scrolls into view), the period it
 judges over. Name, period and updated sort (the CRUD list's ?ordering=);
 every column resizes with table-resize.js.
 {% endcomment %}
-<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
+<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}"><link rel="stylesheet" href="{% static 'dashboards/css/dashboards-pages.css' %}">
 {% if rows %}
 <div class="crud-table-wrap">
 <table class="crud-table lib-table gll-table" data-table-key="dashboards/goals:name,goals,status,default_period,updated_at">

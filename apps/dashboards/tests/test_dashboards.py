@@ -338,7 +338,8 @@ def board(staff):
 def test_dashboard_page_and_cells_render(client, staff, board):
     client.force_login(staff)
     page = client.get("/smallstack/dashboards/d/board/")
-    assert page.status_code == 200 and b'gs-id="a"' in page.content and b"dash-editor-data" in page.content
+    assert page.status_code == 200 and b'gs-id="a"' in page.content
+    assert b'data-editor-url="/smallstack/dashboards/d/board/editor/"' in page.content
     a = client.get("/smallstack/dashboards/d/board/cells/a/").content.decode()
     assert "stat-card" in a and ">5<" in a.replace(" ", "")
     b = client.get("/smallstack/dashboards/d/board/cells/b/").content.decode()

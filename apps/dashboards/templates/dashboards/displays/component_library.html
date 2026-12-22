@@ -6,7 +6,7 @@ it's shown. Name, type, metric and updated sort (the CRUD list's ?ordering=,
 (crud-table + data-table-key + th[data-field]). Hovering or focusing a row shows the
 card itself (component-list.js).
 {% endcomment %}
-<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
+<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}"><link rel="stylesheet" href="{% static 'dashboards/css/dashboards-pages.css' %}">
 <script src="{% static 'dashboards/js/component-list.js' %}" defer></script>
 {% include "dashboards/partials/component_scope.html" %}
 {% if rows %}

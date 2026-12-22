@@ -24,6 +24,7 @@ urlpatterns = [
         name="dashboards_cell",
     ),
     path("dashboards/d/<slug:slug>/layout/", views.DashboardLayoutView.as_view(), name="dashboards_layout"),
+    path("dashboards/d/<slug:slug>/editor/", views.DashboardEditorView.as_view(), name="dashboards_editor"),
     path(
         "dashboards/d/<slug:slug>/cells/<str:cell_id>/remove/",
         views.DashboardCellRemoveView.as_view(),

@@ -63,3 +63,56 @@ def test_the_edit_card_dialog_loads_the_builder_and_draws_the_filter(live_server
             quiet.settle()
             context.close()
             browser.close()
+
+
+def test_a_failed_load_says_so_and_the_next_open_retries(live_server, monkeypatch):
+    """G2-3: a lazy editor file that failed once (a flaky link, a deploy that
+    renamed it) was cached as loaded: Edit card drew the builder's markup with
+    nothing started, silently, until the page was reloaded."""
+    monkeypatch.setitem(os.environ, "DJANGO_ALLOW_ASYNC_UNSAFE", "true")
+    client = Client()
+    client.force_login(get_user_model().objects.create_user("lazy-fail-ui", password="x", is_staff=True))
+    session = client.cookies["sessionid"].value
+    Dashboard(name="Lazy", slug="lazy-fail-ui", layout=[CARD]).save()
+    with sync_api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        context.add_init_script(COUNT_REQUESTS)
+        context.add_cookies([{"name": "sessionid", "value": session, "url": live_server.url}])
+        page = context.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        failed = {"n": 0}
+
+        def once(route):
+            if failed["n"] == 0:
+                failed["n"] += 1
+                route.abort()
+            else:
+                route.continue_()
+
+        page.route("**/dashboards/js/component-builder.js", once)
+        page.goto(f"{live_server.url}/smallstack/dashboards/d/lazy-fail-ui/")
+        quiet = Quiet(page, busy=".dash-cell-loading")
+        quiet.settle()
+        try:
+            page.click('[data-cell-menu="d1"]')
+            page.click('#dash-card-menu [data-card-action="edit"]')
+            page.wait_for_selector('#dash-card-dialog [role="alert"]')
+            said = page.inner_text("#dash-card-dialog-body")
+            assert "couldn't load" in said and "try again" in said, said
+            assert page.query_selector("#dash-card-dialog #cb-form") is None  # no inert builder
+            quiet.settle()
+            page.click("#dash-card-dialog-x")
+            page.click('[data-cell-menu="d1"]')
+            page.click('#dash-card-menu [data-card-action="edit"]')
+            page.wait_for_selector("#dash-card-dialog #cb-form")
+            page.wait_for_function("() => (document.querySelector('#cb-tree') || {children: []}).children.length > 0")
+            quiet.settle()
+            assert failed["n"] == 1
+            assert page.evaluate("() => typeof (window.SmallStackDashboards || {}).startComponentBuilder") == "function"
+            assert errors == []
+        finally:
+            quiet.settle()
+            context.close()
+            browser.close()

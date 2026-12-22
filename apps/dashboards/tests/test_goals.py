@@ -280,8 +280,7 @@ def test_the_card_offers_your_goal_lists(staff, metrics):
 def test_the_dashboard_editor_offers_your_goal_lists(client, staff, metrics):
     _meeting(metrics)
     Dashboard(name="Ops", slug="ops").save()
-    html = client.get("/smallstack/dashboards/d/ops/").content.decode()
-    editor = json.loads(html.split('id="dash-editor-data" type="application/json">', 1)[1].split("</script>", 1)[0])
+    editor = client.get("/smallstack/dashboards/d/ops/editor/").json()
     spec = {t["type"]: t for t in editor["types"]}["goals"]["options"][0]
     assert spec["choices"] == [["ops-review", "Ops review"]]
 

@@ -155,6 +155,38 @@ changes; one settings line for a project with its own `SQLITE_OPTIONS` (the last
   print([names for names in by_key.values() if len(names) > 1])
   ```
 
+**The dashboards stylesheet is three sheets, and edit mode's data is fetched.**
+- *Who is affected:* a project template that links `dashboards/css/dashboards.css` to draw
+  the dashboards app's own pages or classes (a copy of the index, a metric or report page, a
+  goals or playlist view, the builder); a project that overrides `dashboards/dashboard.html`;
+  and code or tests that read `#dash-editor-data` from a dashboard page or
+  `response.context["editor"]`.
+- `dashboards.css` now holds only what a viewed dashboard draws (it was 195 KB,
+  render-blocking on `/smallstack/`, and 97% of it unused there: page-experience PX-4). The
+  other pages' rules moved to `dashboards-pages.css`, and the component builder's, edit mode's
+  and the Add card dialog's to `dashboards-editor.css`. Every SmallStack template links what it
+  uses, and `{% dashboards_assets %}` brings both of the first two.
+- The dashboard page no longer writes edit mode's data into the page (18 KB of JSON on every
+  view). `dashboard.js` fetches it from `dashboards/d/<slug>/editor/` (`dashboards_editor`;
+  editors only, a 403 for anyone else) when arranging first opens, and `#dash-page` carries
+  `data-editor-url` and `data-layout-version` instead. Its cards' requests start after the first
+  paint (`hx-trigger="dash-start, …"`, which `dashboard.js` fires), not at load.
+- *Migration:* add the pages sheet after the first link wherever your templates link
+  `dashboards.css` for anything but a dashboard's cards, and the editor sheet, between the two,
+  where they draw the builder or the app's forms:
+
+  ```django
+  <link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
+  {# the builder, or the app's form pieces (.mb-field, .df-choice): #}
+  <link rel="stylesheet" href="{% static 'dashboards/css/dashboards-editor.css' %}">
+  <link rel="stylesheet" href="{% static 'dashboards/css/dashboards-pages.css' %}">
+  ```
+
+  An overridden `dashboard.html` takes the new `#dash-page` attributes and the cells'
+  `hx-trigger` from the shipped one (or it keeps the old behaviour and the old cost: a page
+  without `data-editor-url` has no edit mode). Read the editor's data in a test with
+  `client.get(reverse("dashboards_editor", kwargs={"slug": slug})).json()`.
+
 **A project with its own copy of `SQLITE_OPTIONS` adds the connection class.**
 - *Who is affected:* a project whose `DATABASES["default"]["OPTIONS"]` is its own dict (copied from
   an older `base.py`, or written in `production.py`) rather than `base.SQLITE_OPTIONS`. A project that

@@ -3,7 +3,7 @@
 {% comment %}A confirmation here (delete, archive, duplicate) as a page of its own: what a direct visit, or a browser without JavaScript, gets in place of the modal. `body_template` is the kind's body.{% endcomment %}
 {% block title %}{{ action }} {{ object.name }}{% endblock %}
 {% block breadcrumbs %}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}"><link rel="stylesheet" href="{% static 'dashboards/css/dashboards-pages.css' %}">{% endblock %}
 
 {% block page_header %}
 <div class="page-header-bleed page-header-with-actions">

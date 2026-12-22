@@ -87,7 +87,11 @@
     // mode and the card builder can place or preview any type, so the rest come in
     // the first time either opens: stylesheets, then scripts in order, as the
     // page's own deferred ones ran (a type's script registers its option editors).
+    // A file that fails (a flaky link, a deploy that renamed it) rejects the
+    // promise and is taken off the page, so the next open asks for it again
+    // rather than drawing an editor that can't start (G2-3).
     var cardMediaReady = null;
+    var MEDIA_FAILED = "The card editor couldn't load. Check your connection and try again.";
     function loadCardMedia() {
         if (cardMediaReady) return cardMediaReady;
         var el = document.getElementById("dash-card-media");
@@ -98,7 +102,10 @@
         });
         var waits = [];
         function add(node) {
-            waits.push(new Promise(function (done) { node.onload = node.onerror = done; }));
+            waits.push(new Promise(function (done, fail) {
+                node.onload = done;
+                node.onerror = function () { node.remove(); fail(new Error("media")); };
+            }));
             document.head.appendChild(node);
         }
         (files.css || []).forEach(function (href) {
@@ -115,20 +122,95 @@
             script.async = false;
             add(script);
         });
-        cardMediaReady = Promise.all(waits);
+        cardMediaReady = Promise.all(waits).catch(function (err) {
+            cardMediaReady = null;
+            throw err;
+        });
         return cardMediaReady;
     }
 
-    function initEditor(grid) {
-        var dataEl = document.getElementById("dash-editor-data");
+    // Switch a card's sending on (PATCH …/cells/<id>/, options merged): Add card's
+    // "listen to" a card that didn't send yet, and the card editor's save.
+    function wireSender(wire) {
         var page = document.getElementById("dash-page");
-        if (!dataEl || !page || !grid) return;
-        var editor = JSON.parse(dataEl.textContent);
+        if (!wire || !page) return Promise.resolve({ ok: true });
+        return fetch(page.dataset.cardApiUrl.replace("CELL", encodeURIComponent(wire.id)), {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+            body: JSON.stringify({ options: { publish: wire.channel } }),
+            credentials: "same-origin",
+        }).then(function (resp) {
+            return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
+        });
+    }
+
+    // Edit mode, for someone who can edit the dashboard (#dash-page carries
+    // data-editor-url). What it offers (the layout as stored, the card types,
+    // metrics, saved cards, widgets, channels) isn't written into the page: it is
+    // fetched, with the card editor's files, the first time arranging opens (Edit
+    // layout, a card's Move or resize, the way back from Add card). PX-4: 18 KB of
+    // JSON on every view, used by few. A failure says so and the next try fetches again.
+    function initEditor(grid) {
+        var page = document.getElementById("dash-page");
+        var url = page && page.getAttribute("data-editor-url");
+        if (!url || !grid) return;
+        var started = null;
+        function start() {
+            if (started) return started;
+            var data = fetch(url, { credentials: "same-origin", headers: { "Accept": "application/json" } })
+                .then(function (resp) {
+                    if (!resp.ok) throw new Error("editor");
+                    return resp.json();
+                });
+            started = Promise.all([data, loadCardMedia()]).then(function (got) {
+                return startEditor(grid, page, got[0]);
+            }, function (err) {
+                started = null;
+                throw err;
+            });
+            return started;
+        }
+        function arrange() {
+            showErrors([]);
+            return start().then(function (editor) { editor.arrange(); }, function (err) {
+                showErrors([err && err.message === "media" ? MEDIA_FAILED
+                    : "The editor couldn't load. Check your connection and try again."]);
+            });
+        }
+
+        editorApi = {
+            arrange: arrange,
+            // Straight from the menu: take away this one card on the server and
+            // leave the rest as stored now, not as this page loaded them (V3-1).
+            removeNow: function (id) {
+                showErrors([]);
+                var removeUrl = page.dataset.removeUrl.replace("CELL", encodeURIComponent(id));
+                return fetch(removeUrl, {
+                    method: "POST",
+                    headers: { "X-CSRFToken": csrf(), "X-Requested-With": "XMLHttpRequest" },
+                    credentials: "same-origin",
+                }).then(function (resp) {
+                    return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
+                }).then(function (r) {
+                    if (r.ok) { window.location.reload(); return true; }
+                    showErrors(r.data.errors || ["The card wasn't removed."]);
+                    return false;
+                }).catch(function () { showErrors(["Network error — try again."]); return false; });
+            },
+        };
+        if (window.SmallStackDashboards) window.SmallStackDashboards.wireSender = wireSender;
+
+        var editBtn = document.getElementById("dash-edit");
+        if (editBtn) editBtn.addEventListener("click", arrange);
+        // Back from adding a card (?arrange=<id>): arranging again, at the new card.
+        if (new URL(window.location.href).searchParams.has("arrange")) arrange();
+    }
+
+    function startEditor(grid, page, editor) {
         var layout = JSON.parse(JSON.stringify(editor.layout || []));
         var removed = {};
 
         function setEditing(on) {
-            if (on) loadCardMedia();
             grid.setStatic(!on);
             page.classList.toggle("dash-editing", on);
             document.body.classList.toggle("dash-editing-page", on);
@@ -215,7 +297,7 @@
                 method: "POST",
                 headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
                 // The layout's version when the page loaded: a 409 if it changed since (V3-1).
-                body: JSON.stringify({ layout: collect(extra), version: editor.version || "" }),
+                body: JSON.stringify({ layout: collect(extra), version: page.dataset.layoutVersion || "" }),
                 credentials: "same-origin",
             }).then(function (resp) {
                 return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
@@ -243,29 +325,8 @@
             setTimeout(function () { item.classList.remove("dash-just-added"); }, 2400);
         }
 
-        editorApi = {
-            arrange: function () { setEditing(true); },
-            // Straight from the menu: take away this one card on the server and
-            // leave the rest as stored now, not as this page loaded them (V3-1).
-            removeNow: function (id) {
-                showErrors([]);
-                var url = page.dataset.removeUrl.replace("CELL", encodeURIComponent(id));
-                return fetch(url, {
-                    method: "POST",
-                    headers: { "X-CSRFToken": csrf(), "X-Requested-With": "XMLHttpRequest" },
-                    credentials: "same-origin",
-                }).then(function (resp) {
-                    return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
-                }).then(function (r) {
-                    if (r.ok) { window.location.reload(); return true; }
-                    showErrors(r.data.errors || ["The card wasn't removed."]);
-                    return false;
-                }).catch(function () { showErrors(["Network error — try again."]); return false; });
-            },
-        };
+        var api = { arrange: function () { setEditing(true); } };
 
-        var editBtn = document.getElementById("dash-edit");
-        if (editBtn) editBtn.addEventListener("click", function () { setEditing(true); });
         var cancelBtn = document.getElementById("dash-cancel");
         if (cancelBtn) cancelBtn.addEventListener("click", function () { window.location.reload(); });
         var saveBtn = document.getElementById("dash-save");
@@ -287,7 +348,7 @@
         // -- Add card dialog -------------------------------------------------
         var dialog = document.getElementById("dash-add-dialog");
         var form = document.getElementById("dash-add-form");
-        if (!dialog || !form) return;
+        if (!dialog || !form) return api;
         var typeSel = document.getElementById("dash-add-type");
         var metricSel = document.getElementById("dash-add-metric");
         var widgetSel = document.getElementById("dash-add-widget");
@@ -603,19 +664,6 @@
             var idle = (editor.idle_senders || []).filter(function (c) { return c.id === id; })[0];
             return idle ? { channel: idle.channel, wire: { id: idle.id, channel: idle.channel } } : null;
         }
-        // Switch a card's sending on (PATCH …/cells/<id>/, options merged).
-        function wireSender(wire) {
-            if (!wire) return Promise.resolve({ ok: true });
-            return fetch(page.dataset.cardApiUrl.replace("CELL", encodeURIComponent(wire.id)), {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
-                body: JSON.stringify({ options: { publish: wire.channel } }),
-                credentials: "same-origin",
-            }).then(function (resp) {
-                return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
-            });
-        }
-        if (window.SmallStackDashboards) window.SmallStackDashboards.wireSender = wireSender;
         function readOptions(cell) {
             optionsBox.querySelectorAll("[name^='opt:']").forEach(function (input) {
                 var name = input.name.slice(4), kind = input.dataset.optType;
@@ -663,7 +711,7 @@
             loadCardMedia().then(function () {
                 syncType();
                 dialog.showModal();
-            });
+            }, function () { showErrors([MEDIA_FAILED]); });
         });
         document.getElementById("dash-add-cancel").addEventListener("click", function () { dialog.close(); });
 
@@ -745,7 +793,7 @@
             return fetch(page.dataset.layoutUrl, {
                 method: "POST",
                 headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
-                body: JSON.stringify({ layout: collect(null), version: editor.version || "" }),
+                body: JSON.stringify({ layout: collect(null), version: page.dataset.layoutVersion || "" }),
                 credentials: "same-origin",
             }).then(function (resp) {
                 return resp.json().then(function (data) {
@@ -753,6 +801,7 @@
                 });
             });
         }
+        return api;
     }
 
     // -- Edit card: the component builder, for one card, in a dialog ---------
@@ -764,9 +813,10 @@
         var body = document.getElementById("dash-card-dialog-body");
         if (!dialog || !body) return null;
 
-        function note(text) {
+        function note(text, alert) {
             var p = document.createElement("p");
             p.className = "dash-card-dialog-note";
+            if (alert) p.setAttribute("role", "alert");
             p.textContent = text;
             body.replaceChildren(p);
         }
@@ -851,7 +901,9 @@
                 });
             Promise.all([html, loadCardMedia()])
                 .then(function (got) { mount(got[0]); })
-                .catch(function () { note("This card couldn't be opened for editing."); });
+                .catch(function (err) {
+                    note(err && err.message === "media" ? MEDIA_FAILED : "This card couldn't be opened for editing.", true);
+                });
         };
     }
 
@@ -1329,7 +1381,39 @@
         else fn();
     }
 
+    // A refused correction of a hand-entered value lands at its form (#me-value);
+    // the reason, said on the form (metric_entries.html), takes focus, so a phone
+    // shows it and a screen reader reads it (G2-6). After load: the browser's own
+    // jump to #me-value comes first.
+    function refusedCorrection() {
+        var reason = document.getElementById("me-refused");
+        if (!reason) return;
+        function show() { reason.focus({ preventScroll: true }); reason.scrollIntoView({ block: "start" }); }
+        if (document.readyState === "complete") show();
+        else window.addEventListener("load", function () { requestAnimationFrame(show); });
+    }
+
+    // Each card's HTML is its own request (hx-trigger "dash-start"), started once the
+    // page has painted its first frame. Started with the page (hx-trigger "load"),
+    // seventeen of them on /smallstack/ were in flight before its heading painted,
+    // and a phone's LCP waited on them (PX-4). A hidden tab gets no animation frames:
+    // the timer starts them there.
+    function startCards() {
+        var bodies = document.querySelectorAll("#dash-grid .dash-cell-body[hx-trigger^='dash-start']");
+        if (!bodies.length) return;
+        var started = false;
+        function go() {
+            if (started || !window.htmx) return;
+            started = true;
+            bodies.forEach(function (body) { window.htmx.trigger(body, "dash-start"); });
+        }
+        requestAnimationFrame(function () { setTimeout(go, 0); });
+        setTimeout(go, 1000);
+    }
+
     onReady(function () {
+        refusedCorrection();
+        startCards();
         listFilters();
         freshness();
         headerMenu();

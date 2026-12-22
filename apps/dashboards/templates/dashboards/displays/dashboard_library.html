@@ -1,6 +1,6 @@
 {% load static theme_tags dashboard_tags crud_tags %}
 {% comment %}DashboardLibraryDisplay — each dashboard with its picture, what it holds, how it opens and whether it needs attention.{% endcomment %}
-<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}">
+<link rel="stylesheet" href="{% static 'dashboards/css/dashboards.css' %}"><link rel="stylesheet" href="{% static 'dashboards/css/dashboards-pages.css' %}">
 <script src="{% static 'dashboards/js/dashboard.js' %}" defer></script>
 {% if rows %}
 {% comment %}A crud-table: Name and Updated sort (the CRUD list's ?ordering=); every column resizes with table-resize.js.{% endcomment %}

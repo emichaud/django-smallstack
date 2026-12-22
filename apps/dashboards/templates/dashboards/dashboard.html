@@ -49,7 +49,7 @@
     <time class="dash-wall-clock" data-dash-clock></time>
     {% if wall %}<a class="dash-wall-exit" href="{{ request.path }}{% querystring kiosk=None %}">Exit wall screen</a>{% else %}<button type="button" class="dash-wall-exit" data-dash-wall-exit>Exit full screen</button>{% endif %}
 </div>
-<div id="dash-page"{% if dashboard.refresh_seconds %} data-refresh-seconds="{{ dashboard.refresh_seconds }}"{% endif %} data-layout-url="{% url 'dashboards_layout' dashboard.slug %}" data-remove-url="{% url 'dashboards_cell_remove' dashboard.slug 'CELL' %}" data-add-url="{% url 'dashboards_api_board_cells' dashboard.slug %}" data-card-api-url="{% url 'dashboards_api_board_cell' dashboard.slug 'CELL' %}" data-schema-url="{% url 'dashboards_api_dataset_schema' 'DATASET' %}">
+<div id="dash-page"{% if dashboard.refresh_seconds %} data-refresh-seconds="{{ dashboard.refresh_seconds }}"{% endif %} data-layout-url="{% url 'dashboards_layout' dashboard.slug %}" data-remove-url="{% url 'dashboards_cell_remove' dashboard.slug 'CELL' %}" data-add-url="{% url 'dashboards_api_board_cells' dashboard.slug %}" data-card-api-url="{% url 'dashboards_api_board_cell' dashboard.slug 'CELL' %}" data-schema-url="{% url 'dashboards_api_dataset_schema' 'DATASET' %}"{% if can_edit %} data-editor-url="{{ editor_url }}" data-layout-version="{{ layout_version }}"{% endif %}>
     {% csrf_token %}
     {% comment %}Above the cards: only the period they're read over. The dashboard's other controls are in the page header (includes/dashboard_controls.html).{% endcomment %}
     {% if has_period_cells %}{# no card reads a period (widgets, notes): no period bar #}
@@ -125,7 +125,7 @@
                     {% if cell.linked %}<span class="dash-cell-linked" title="A saved card, “{{ cell.saved_name }}”, shown on {{ cell.saved_count }} dashboards. Editing it changes all of them. Its ⋯ menu can make this one a unique copy."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.9 12a3.1 3.1 0 0 1 3.1-3.1h4V7H7a5 5 0 0 0 0 10h4v-1.9H7A3.1 3.1 0 0 1 3.9 12zM8 13h8v-2H8v2zm9-6h-4v1.9h4a3.1 3.1 0 0 1 0 6.2h-4V17h4a5 5 0 0 0 0-10z"/></svg>{{ cell.saved_count }}<span class="sr-only"> dashboards show this saved card</span></span>{% endif %}
                     {% if can_edit %}{% with e=cell.ends %}{% if e.publish or e.listen %}<div class="dash-cell-linkbadges">{% if e.listen %}<span class="dash-link-badge" tabindex="0" data-link-channel="{{ e.listen }}" title="Narrowed by clicks on “{{ e.listen }}”">← {{ e.listen }}<span class="sr-only"> (listens)</span></span>{% endif %}{% if e.publish %}<span class="dash-link-badge dash-link-badge--sends" tabindex="0" data-link-channel="{{ e.publish }}" title="Clicks here are sent on “{{ e.publish }}”">{{ e.publish }} →<span class="sr-only"> (sends)</span></span>{% endif %}</div>{% endif %}{% endwith %}{% endif %}
                     {% if can_edit %}<div class="dash-cell-tools"><button type="button" data-remove="{{ cell.id }}" aria-label="Remove this {{ cell.type_label }} card">Remove</button></div>{% endif %}
-                    <div class="dash-cell-body" hx-get="{% url 'dashboards_cell' dashboard.slug cell.id %}?period={{ period }}" hx-trigger="load, dash-refresh{% if dashboard.refresh_seconds %}, every {{ dashboard.refresh_seconds }}s{% endif %}" hx-swap="innerHTML">
+                    <div class="dash-cell-body" hx-get="{% url 'dashboards_cell' dashboard.slug cell.id %}?period={{ period }}" hx-trigger="dash-start, dash-refresh{% if dashboard.refresh_seconds %}, every {{ dashboard.refresh_seconds }}s{% endif %}" hx-swap="innerHTML">
                         <span class="dash-cell-loading">Loading…</span>
                     </div>
                 </div>
@@ -180,7 +180,6 @@
     </div>
     <div class="dash-card-dialog-body" id="dash-card-dialog-body"></div>
 </dialog>
-{{ editor|json_script:"dash-editor-data" }}
 {% comment %}The card editor's own files (component builder, filter tree) and every card type's: dashboard.js loads them when the editor or a card's Edit card dialog first opens, not with the page (PX-4).{% endcomment %}
 {% component_media_urls editor=True as card_media %}{{ card_media|json_script:"dash-card-media" }}
 <dialog class="dash-dialog" id="dash-add-dialog" aria-labelledby="dash-add-title">

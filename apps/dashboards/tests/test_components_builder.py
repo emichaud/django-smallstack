@@ -332,8 +332,8 @@ def test_the_dashboard_editor_offers_saved_cards(client, staff, metric):
     _card()
     board = Dashboard(name="Ops", slug="ops")
     board.save()
+    editor = client.get("/smallstack/dashboards/d/ops/editor/").json()
     html = client.get("/smallstack/dashboards/d/ops/").content.decode()
-    editor = json.loads(html.split('id="dash-editor-data" type="application/json">', 1)[1].split("</script>", 1)[0])
     assert editor["components"] == [{"key": "requests_by_method", "name": "Requests by method", "type": "metric_group"}]
     assert 'id="dash-add-component"' in html
 

@@ -305,7 +305,7 @@ def test_an_untitled_card_has_one_name_everywhere(page, staff):
     d = Dashboard(name="Names", slug="names", layout=[pie])
     d.save()
     assert link_gaps(d.layout)[0]["names"] == ["Pie chart (p1)"]
-    editor = page.get("/smallstack/dashboards/d/names/").context["editor"]
+    editor = page.get("/smallstack/dashboards/d/names/editor/").json()
     assert editor["channels"][0]["senders"][0]["name"] == "Pie chart (p1)"
     assert _channels_for(staff, None, None, "")[0]["senders"][0]["name"] == "Pie chart (p1)"
 

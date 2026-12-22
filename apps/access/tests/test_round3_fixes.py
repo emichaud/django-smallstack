@@ -589,7 +589,7 @@ def test_an_editor_who_cannot_see_some_cards_can_still_save_the_board(plain_staf
     board = Dashboard.objects.get(system_key=ADMIN_HOME_KEY)
     c = Client()
     c.force_login(plain_staff)
-    editor = c.get("/smallstack/").context["editor"]
+    editor = c.get(f"/smallstack/dashboards/d/{board.slug}/editor/").json()
     visible = [dict(cell) for cell in editor["layout"]]
     assert len(visible) < len(board.layout)
     removed = visible.pop(0)
@@ -830,7 +830,7 @@ def test_a_save_without_changes_leaves_the_hidden_cards_in_place(plain_staff, st
     before = {c["id"]: (c["x"], c["y"]) for c in board.layout}
     c = Client()
     c.force_login(plain_staff)
-    visible = [dict(cell) for cell in c.get("/smallstack/").context["editor"]["layout"]]
+    visible = [dict(cell) for cell in c.get(f"/smallstack/dashboards/d/{board.slug}/editor/").json()["layout"]]
     hidden_ids = set(before) - {cell["id"] for cell in visible}
     # What the grid posts: each visible card floats up as far as it can
     # without touching another (gridstack's compaction), into the hidden slots.
