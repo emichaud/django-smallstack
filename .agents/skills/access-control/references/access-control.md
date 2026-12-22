@@ -583,7 +583,8 @@ the pages that make them show the members and grants, and REST and the CLI ask t
 
 The membership and permission `PUT` / `DELETE` take no body: the path names everything, and a
 body with any key (`{"expires": …}`, or `expires=…` form-encoded or multipart) is a 400 naming it,
-with nothing changed. `{}`, an empty form or no body is fine.
+with nothing changed. No body, `{}`, or a form with no fields (an empty multipart body, as
+`new FormData()` sends, or a bare `&`) is fine.
 | `GET findings/` | the review, with `worst` |
 | `GET events/?who=&kind=&limit=` | the change log |
 

@@ -105,14 +105,16 @@ class ExplorerCRUDView(CRUDView):
         return explorer_uses_model_permissions(cls.admin_class, cls.model)
 
     @classmethod
-    def get_list_queryset(cls, qs: Any, request: Any) -> Any:
+    def get_list_queryset(cls, qs: Any, request: Any, *, kept: Any = None) -> Any:
         """The rows the ModelAdmin's own ``get_queryset(request)`` keeps, when it
         declares one: Explorer never shows a row Django admin's changelist
         hides from the same person (a restricted logger's records, G1-2). The
-        detail, edit, delete, REST and filter choices are scoped by this too."""
+        detail, edit, delete, REST and filter choices are scoped by this too.
+        ``kept`` is that ``get_queryset(request)``, when the caller already has it."""
         qs = super().get_list_queryset(qs, request)
         if cls.admin_narrows_rows():
-            qs = qs.filter(pk__in=cls._explorer_admin.get_queryset(request).values("pk"))
+            kept = cls._explorer_admin.get_queryset(request) if kept is None else kept
+            qs = qs.filter(pk__in=kept.values("pk"))
         return qs
 
     @classmethod
@@ -201,13 +203,34 @@ class ModelInfo:
         """The model's rows ``viewer`` (a user or a request) sees on its Explorer
         list: all of them, unless the ModelAdmin declares ``get_queryset``
         (the log's access events need ``accounts.view_user``; G3-4). Without a
-        viewer, every row (an internal caller). ``qs`` narrows the default
-        manager's rows (the CRUDView's ``queryset``, say)."""
+        viewer, those rows are narrowed as for a signed-out one: a page that
+        forgot ``user=`` fails closed (G4-8). A ``get_queryset`` that can't
+        take a signed-out viewer (``filter(owner=request.user)``) gives no rows
+        and one warning, not an error. For every row, use the model's manager.
+        ``qs`` narrows the default manager's rows (the CRUDView's ``queryset``,
+        say)."""
         qs = self.model_class._default_manager.all() if qs is None else qs
         crud = self.crud_class
-        if viewer is None or crud is None or not getattr(crud, "admin_narrows_rows", lambda: False)():
+        if crud is None or not getattr(crud, "admin_narrows_rows", lambda: False)():
             return qs
-        return crud.get_list_queryset(qs, _viewer_request(viewer))
+        if viewer is not None:
+            return crud.get_list_queryset(qs, _viewer_request(viewer))
+        from django.contrib.auth.models import AnonymousUser
+
+        request = _viewer_request(AnonymousUser())
+        try:  # only the admin's own hook: an error anywhere else still raises
+            kept = crud._explorer_admin.get_queryset(request)
+        except Exception as exc:
+            logger.warning(
+                "explorer: %s.%s's ModelAdmin get_queryset can't run without a viewer (%s: %s); no rows shown. "
+                "Pass user= to the Explorer context helper",
+                self.app_label,
+                self.model_name,
+                type(exc).__name__,
+                exc,
+            )
+            return qs.none()
+        return crud.get_list_queryset(qs, request, kept=kept)
 
     def with_counts(self, viewer: Any = None) -> ModelCardInfo:
         """Return a ModelCardInfo with live count and resolved list URL: the
@@ -911,10 +934,12 @@ class ExplorerSite:
 
     def get_group_context(self, group_name: str, user=None) -> GroupContext | None:
         """Return everything a group page template needs, or None if not found.
-        Given ``user``, only the models that user may view.
+        Given ``user``, only the models that user may view, and the rows it
+        sees; without, every model, with rows a ModelAdmin narrows by viewer
+        counted as for a signed-out one (G4-8). Pass ``user`` on a page.
 
         Usage in a view:
-            ctx = explorer.get_group_context("Monitoring")
+            ctx = explorer.get_group_context("Monitoring", user=self.request.user)
         """
         grouped = self.get_grouped_models()
 
@@ -946,10 +971,11 @@ class ExplorerSite:
 
     def get_app_context(self, app_label: str, user=None) -> AppContext | None:
         """Return everything an app page template needs, or None if not found.
-        Given ``user``, only the models that user may view.
+        Given ``user``, only the models that user may view, and the rows it
+        sees; without, as ``get_group_context``.
 
         Usage in a view:
-            ctx = explorer.get_app_context("heartbeat")
+            ctx = explorer.get_app_context("heartbeat", user=self.request.user)
         """
         models = [info for info in self._model_info if info.app_label == app_label]
         if not models:
@@ -969,10 +995,11 @@ class ExplorerSite:
     def get_model_context(self, app_label: str, model_name: str, user=None) -> ModelContext | None:
         """Return everything a single-model page template needs, or None if not found.
         Given ``user``, the count and rows are the ones that user sees on the
-        model's Explorer list.
+        model's Explorer list; without, rows a ModelAdmin narrows by viewer
+        are the ones a signed-out viewer sees (G4-8).
 
         Usage in a view:
-            ctx = explorer.get_model_context("heartbeat", "heartbeat")
+            ctx = explorer.get_model_context("heartbeat", "heartbeat", user=self.request.user)
         """
         # Find the model info
         info = None

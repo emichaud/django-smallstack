@@ -129,8 +129,10 @@ def _sync_groups_after_migrate(sender: Any, **kwargs: Any) -> None:
                 "(access.W003)."
             )
         for name, names in summary["lookalike"].items():
+            several = len(names) > 1  # the verb agrees, as in the log line and access.W004 (G4-7)
             print(
-                f"  Access: group {name!r} is declared, but {', '.join(repr(n) for n in names)} only look like it; "
+                f"  Access: group {name!r} is declared, but existing group{'s' if several else ''} "
+                f"{', '.join(repr(n) for n in names)} only look{'' if several else 's'} like it; "
                 "none was adopted and the declared group was not made until a person renames one (access.W004)."
             )
         for name, other in summary["role_clashes"].items():

@@ -192,6 +192,18 @@ the captured log records); no `INSTALLED_APPS` changes; one settings line for a 
 - *Migration:* none, unless the admin's `get_queryset` narrows rows on purpose for the changelist
   alone; then give Explorer a ModelAdmin of its own (`explorer.register(Model, OtherAdmin)`).
 
+**Explorer's context helpers without `user=` hide the rows a ModelAdmin narrows.**
+- *Who is affected:* code that calls `explorer.get_group_context()`, `get_app_context()` or
+  `get_model_context()` without `user=` for a model whose ModelAdmin declares `get_queryset`
+  (Log records, in SmallStack).
+- Through v0.39.0 these counted and listed every row; the composability doc's example called them
+  that way, so a page built from it showed the access events to any staff account. Without `user`
+  they now narrow those rows as for a signed-out viewer. Models are still all listed. An admin
+  `get_queryset` that can't take a signed-out viewer (`filter(owner=request.user)`) gives no rows
+  for that model and a warning naming it (`apps.explorer.registry`), not an error.
+- *Migration:* pass `user=request.user` on a page. Code that wants every row queries the model's
+  manager.
+
 **The request log records the access API's paths without the user, group or permission.**
 - *Who is affected:* anyone who reads, searches or groups the request log (the Activity pages, the
   `smallstack_requests` dataset, the API doctor, Explorer) for access API calls by user or group.
@@ -212,7 +224,7 @@ the captured log records); no `INSTALLED_APPS` changes; one settings line for a 
 - Through v0.39.0 the body was ignored, so a key the endpoint doesn't have (an expiry, a reason)
   answered 200 as if applied. A non-empty body, JSON or form, is now a 400 naming its keys, and
   nothing changes.
-- *Migration:* send no body, `{}`, or an empty form. The other REST writes are unchanged: CRUD writes still answer
+- *Migration:* send no body, `{}`, or a form with no fields (an empty `FormData` is fine). The other REST writes are unchanged: CRUD writes still answer
   2xx naming what they didn't take under `ignored`, and the group create and patch refuse an unknown
   key.
 

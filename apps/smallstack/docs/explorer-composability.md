@@ -172,13 +172,14 @@ class DashboardView(TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        # Get all models in "Monitoring" group with live counts
-        group_ctx = explorer.get_group_context("Monitoring")
+        # The models in the "Monitoring" group this viewer may see, with the
+        # counts of the rows they see
+        group_ctx = explorer.get_group_context("Monitoring", user=self.request.user)
         if group_ctx:
             context.update(group_ctx.as_context())
 
-        # Get a specific model's full CRUD context
-        model_ctx = explorer.get_model_context("heartbeat", "heartbeat")
+        # A specific model's full CRUD context: the rows this viewer sees
+        model_ctx = explorer.get_model_context("heartbeat", "heartbeat", user=self.request.user)
         if model_ctx:
             context["heartbeat"] = model_ctx.as_context()
 
@@ -191,11 +192,22 @@ class DashboardView(TemplateView):
 
 | Method | Returns | Context keys |
 |--------|---------|-------------|
-| `explorer.get_group_context("Monitoring")` | `GroupContext` | `group_name`, `models`, `all_groups` |
-| `explorer.get_app_context("heartbeat")` | `AppContext` | `app_label`, `app_verbose_name`, `models`, `all_apps` |
-| `explorer.get_model_context("heartbeat", "heartbeat", user=request.user)` | `ModelContext` | `object_list`, `list_fields`, `url_base`, `crud_actions`, etc. (given `user`, the rows and count that user sees on the model's Explorer list) |
+| `explorer.get_group_context("Monitoring", user=request.user)` | `GroupContext` | `group_name`, `models`, `all_groups` |
+| `explorer.get_app_context("heartbeat", user=request.user)` | `AppContext` | `app_label`, `app_verbose_name`, `models`, `all_apps` |
+| `explorer.get_model_context("heartbeat", "heartbeat", user=request.user)` | `ModelContext` | `object_list`, `list_fields`, `url_base`, `crud_actions`, etc. |
 
 All return `None` if the group/app/model isn't registered.
+
+**Pass `user=` on any page a person sees.** Given `user`, the helpers list
+only the models that user may view, and count and list the rows that user
+sees on Explorer (a ModelAdmin's own `get_queryset(request)` applies: Log
+records leave out the access events for a viewer without
+`accounts.view_user`). Without `user`, every registered model is listed, and
+the rows a ModelAdmin narrows by viewer are the ones a signed-out viewer sees
+(so a page that forgets it hides rows rather than showing them). A `get_queryset`
+that can't take a signed-out viewer (`filter(owner=request.user)`) gives no rows
+for that model and logs a warning naming it, rather than raising. For every row,
+query the model's manager directly.
 
 ## Building Custom Display Classes
 
