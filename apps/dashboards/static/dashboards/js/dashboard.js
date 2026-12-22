@@ -36,7 +36,8 @@
     }
 
     // What went wrong, above the cards. The heading is a save's unless the caller
-    // names what didn't happen: a failed load saved nothing either way (G4-5).
+    // names what didn't happen: a failed load saved nothing either way (G4-5), and
+    // an add, a removal or a copy says so (G5-6).
     function showErrors(list, reload, heading) {
         var box = document.getElementById("dash-errors");
         if (!box) return;
@@ -94,7 +95,9 @@
     // promise and is taken off the page, so the next open asks for it again
     // rather than drawing an editor that can't start (G2-3).
     var cardMediaReady = null;
-    var MEDIA_FAILED = "The card editor couldn't load. Check your connection and try again.";
+    // Said under the editor that didn't open (Edit layout, Add card, Edit card): the
+    // files they share are what failed, not "the card editor" (G5-5).
+    var MEDIA_FAILED = "The editor's styles and scripts couldn't load. Check your connection and try again.";
     function loadCardMedia() {
         if (cardMediaReady) return cardMediaReady;
         var el = document.getElementById("dash-card-media");
@@ -191,7 +194,7 @@
             showErrors([]);
             return start().then(function (editor) { editor.arrange(); }, function (err) {
                 showErrors([err && err.message === "media" ? MEDIA_FAILED
-                    : "The editor couldn't load. Check your connection and try again."], false, "Edit layout didn't open:");
+                    : "The dashboard's layout couldn't load. Check your connection and try again."], false, "Edit layout didn't open:");
             });
         }
 
@@ -210,9 +213,9 @@
                     return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
                 }).then(function (r) {
                     if (r.ok) { window.location.reload(); return true; }
-                    showErrors(r.data.errors || ["The card wasn't removed."]);
+                    showErrors(r.data.errors || ["Unknown error"], false, "The card wasn't removed:");
                     return false;
-                }).catch(function () { showErrors(["Network error — try again."]); return false; });
+                }).catch(function () { showErrors(["Network error — try again."], false, "The card wasn't removed:"); return false; });
             },
         };
         if (window.SmallStackDashboards) window.SmallStackDashboards.wireSender = wireSender;
@@ -839,7 +842,7 @@
                     });
                 }).then(function (r) {
                     if (r.ok) markArrange(r.data.cell && r.data.cell.id);
-                    if (r.wireErrors) { showErrors(["The card was added, but: "].concat(r.wireErrors)); return false; }
+                    if (r.wireErrors) { showErrors(r.wireErrors, false, "The card was added, but:"); return false; }
                     if (moved.conflict) {
                         // The moves were stale; the card isn't lost, and the reload
                         // still lands at it in edit mode.
@@ -850,7 +853,7 @@
                         return false;
                     }
                     if (r.ok) { window.location.reload(); return true; }
-                    showErrors(r.data.problems || [r.data.error || "The card wasn't added."]);
+                    showErrors(r.data.problems || [r.data.error || "Unknown error"], false, "The card wasn't added:");
                     return false;
                 });
             }).catch(function () { showErrors(["Network error — try again."]); return false; });
@@ -1081,8 +1084,8 @@
                 return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
             }).then(function (r) {
                 if (r.ok) window.location.reload();
-                else showErrors(r.data.errors || ["The card wasn't copied."]);
-            }).catch(function () { showErrors(["Network error — try again."]); });
+                else showErrors(r.data.errors || ["Unknown error"], false, "The card wasn't copied:");
+            }).catch(function () { showErrors(["Network error — try again."], false, "The card wasn't copied:"); });
         }
 
         page.addEventListener("click", function (ev) {
