@@ -1167,6 +1167,6 @@ body.dash-wall .dash-cell-about { opacity: 0.6; }
 .shd-matches:empty { display: none; }
 .shd-link { margin: 0.25rem 0 0; font-size: 0.8rem; display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
 .shd-link code { overflow-wrap: anywhere; }
-.shd-check { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0.6rem 0; font-size: 0.88rem; line-height: 1.4; }
+.shd-check { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0.6rem 0; font-size: 0.88rem; line-height: 1.4; color: var(--body-quiet-color); }
 .shd-check input { margin-top: 0.2rem; }
 .shd-note { font-size: 0.75rem; color: var(--text-muted); margin: 0; }
