@@ -2,8 +2,9 @@
  * and the "Edit card" dialog.
  *
  * View mode: gridstack positions the cells (static grid); each cell's body
- * loads itself over htmx (hx-trigger="load[, every Ns]"), so this file has
- * nothing to do with values.
+ * loads itself over htmx (hx-trigger="dash-start, dash-refresh[, every Ns]"):
+ * this file only fires dash-start, once the page has painted (startCards), and
+ * on any body it puts in the page itself (startCell).
  *
  * Edit mode: the grid becomes draggable/resizable; Remove mutates a local
  * copy of the layout; Save posts the WHOLE layout to d/<slug>/layout/, where
@@ -34,13 +35,15 @@
         return el ? el.value : "";
     }
 
-    function showErrors(list, reload) {
+    // What went wrong, above the cards. The heading is a save's unless the caller
+    // names what didn't happen: a failed load saved nothing either way (G4-5).
+    function showErrors(list, reload, heading) {
         var box = document.getElementById("dash-errors");
         if (!box) return;
         box.textContent = "";
         if (!list || !list.length) { box.classList.remove("open"); return; }
         var title = document.createElement("strong");
-        title.textContent = "The layout wasn't saved:";
+        title.textContent = heading || "The layout wasn't saved:";
         var ul = document.createElement("ul");
         list.forEach(function (msg) {
             var li = document.createElement("li");
@@ -188,7 +191,7 @@
             showErrors([]);
             return start().then(function (editor) { editor.arrange(); }, function (err) {
                 showErrors([err && err.message === "media" ? MEDIA_FAILED
-                    : "The editor couldn't load. Check your connection and try again."]);
+                    : "The editor couldn't load. Check your connection and try again."], false, "Edit layout didn't open:");
             });
         }
 
@@ -725,7 +728,7 @@
             loadCardMedia().then(function () {
                 syncType();
                 dialog.showModal();
-            }, function () { showErrors([MEDIA_FAILED]); });
+            }, function () { showErrors([MEDIA_FAILED], false, "Add card didn't open:"); });
         });
         document.getElementById("dash-add-cancel").addEventListener("click", function () { dialog.close(); });
 
@@ -1347,7 +1350,7 @@
                 var fresh = body.cloneNode(true);   // keeps showing the current value
                 fresh.setAttribute("hx-get", url.pathname + url.search);
                 body.replaceWith(fresh);
-                if (window.htmx) window.htmx.process(fresh);   // its "load" trigger fetches the new value
+                startCell(fresh);   // fetches the new period's value (G4-1)
             });
             Object.keys(quick).forEach(function (k) {
                 if (k === key) quick[k].setAttribute("aria-current", "true");
@@ -1421,14 +1424,30 @@
     // "load"), seventeen of them on /smallstack/ were in flight before its heading
     // painted, and a phone's LCP waited on them (PX-4). A browser without paint
     // timing, or a hidden tab (no paint), starts them on the timer.
+    //
+    // Whatever puts a card's body in the page after that (the period bar's clones,
+    // a project's own script) starts it with startCell, the one place that knows
+    // the trigger's name: htmx.process alone leaves it waiting (G4-1).
+    var CELLS = "#dash-grid .dash-cell-body[hx-trigger^='dash-start']";
+    function startCell(body) {
+        if (!window.htmx || !body) return;
+        body.__dashStarted = true;   // a property, so a clone of it isn't marked
+        window.htmx.process(body);
+        window.htmx.trigger(body, "dash-start");
+    }
+    window.SmallStackDashboards = window.SmallStackDashboards || {};
+    window.SmallStackDashboards.startCell = startCell;
+
     function startCards() {
-        var bodies = document.querySelectorAll("#dash-grid .dash-cell-body[hx-trigger^='dash-start']");
-        if (!bodies.length) return;
+        if (!document.querySelector(CELLS)) return;
         var started = false;
         function go() {
             if (started || !window.htmx) return;
             started = true;
-            bodies.forEach(function (body) { window.htmx.trigger(body, "dash-start"); });
+            // The bodies there now: one the period bar replaced before this ran is started already.
+            document.querySelectorAll(CELLS).forEach(function (body) {
+                if (!body.__dashStarted) startCell(body);
+            });
         }
         function painted() { return performance.getEntriesByName("first-contentful-paint").length > 0; }
         if (window.PerformanceObserver && performance.getEntriesByName) {
