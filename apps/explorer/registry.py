@@ -199,7 +199,7 @@ class ModelInfo:
             return reverse(f"{self.namespace}:{url_name}", **kwargs)
         return reverse(url_name, **kwargs)
 
-    def rows_for(self, viewer: Any = None, qs: Any = None) -> Any:
+    def rows_for(self, viewer: Any = None, qs: Any = None, *, quiet: bool = False) -> Any:
         """The model's rows ``viewer`` (a user or a request) sees on its Explorer
         list: all of them, unless the ModelAdmin declares ``get_queryset``
         (the log's access events need ``accounts.view_user``; G3-4). Without a
@@ -208,7 +208,8 @@ class ModelInfo:
         take a signed-out viewer (``filter(owner=request.user)``) gives no rows
         and one warning, not an error. For every row, use the model's manager.
         ``qs`` narrows the default manager's rows (the CRUDView's ``queryset``,
-        say)."""
+        say). ``quiet`` skips the warning, for a caller that asked once already
+        (G5-4)."""
         qs = self.model_class._default_manager.all() if qs is None else qs
         crud = self.crud_class
         if crud is None or not getattr(crud, "admin_narrows_rows", lambda: False)():
@@ -221,6 +222,8 @@ class ModelInfo:
         try:  # only the admin's own hook: an error anywhere else still raises
             kept = crud._explorer_admin.get_queryset(request)
         except Exception as exc:
+            if quiet:
+                return qs.none()
             logger.warning(
                 "explorer: %s.%s's ModelAdmin get_queryset can't run without a viewer (%s: %s); no rows shown. "
                 "Pass user= to the Explorer context helper",
@@ -1029,7 +1032,8 @@ class ExplorerSite:
         return ModelContext(
             info=info.with_counts(user),
             crud_class=crud_cls,
-            object_list=info.rows_for(user, crud_cls._get_queryset()),
+            # The count above warned already, if the admin can't take a signed-out viewer (G5-4).
+            object_list=info.rows_for(user, crud_cls._get_queryset(), quiet=True),
             object_verbose_name=str(model._meta.verbose_name).capitalize(),
             object_verbose_name_plural=str(model._meta.verbose_name_plural).capitalize(),
             url_base=url_base,
