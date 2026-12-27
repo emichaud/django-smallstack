@@ -9,6 +9,8 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-27
+
 ### Upgrading from 0.41.0
 - **A project with its own User model adds `TokenLimitedUserMixin`** as the model's first base. Without it, every group-limited token is refused; ordinary tokens and sessions are unaffected.
 - **`make migrate` adds token groups and ten new groups**: `smallstack.0011` (a token's `group_limited` flag and groups), and the bundled groups (Blog writer, Dashboard viewer, …), which appear under *Groups with no members* until they're used.
@@ -4281,7 +4283,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.41.0...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/emichaud/django-smallstack/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/emichaud/django-smallstack/compare/v0.40.1...v0.41.0
 [0.40.1]: https://github.com/emichaud/django-smallstack/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/emichaud/django-smallstack/compare/v0.39.0...v0.40.0

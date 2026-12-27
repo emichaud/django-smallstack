@@ -8,7 +8,7 @@ listed, no downstream migration is required.
 
 ---
 
-## Unreleased — API tokens limited to groups, a declared measure's decimal places
+## v0.42.0 — API tokens limited to groups, a declared measure's decimal places
 
 The CHANGELOG's *Upgrading from 0.41.0* says the same in brief. No settings or `INSTALLED_APPS`
 changes. Existing tokens keep exactly the access they had; only a token minted "Only what these
