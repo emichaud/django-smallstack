@@ -171,6 +171,64 @@ def test_authorize_get_allows_https_and_loopback_http():
         assert b"Authorization code will be sent to" in resp.content
 
 
+def test_authorize_get_allows_claude_native_scheme():
+    """Claude Desktop / Claude Code register claude://claude.ai/mcp-auth-callback/sdk
+    (RFC 8252 private-use scheme) — the consent page must render for it."""
+    user = User.objects.create_user(username="u_rr_native", password="p")
+    client = Client()
+    client.force_login(user)
+    resp = client.get(
+        "/mcp/oauth/authorize",
+        {
+            "client_id": "mcp_x",
+            "redirect_uri": "claude://claude.ai/mcp-auth-callback/sdk",
+            "code_challenge": "abc",
+            "code_challenge_method": "S256",
+        },
+        HTTP_HOST="localhost",
+    )
+    assert resp.status_code == 200
+    assert b"claude://claude.ai" in resp.content
+    assert "form-action 'self' claude://claude.ai" in resp["Content-Security-Policy"]
+
+
+def test_authorize_post_redirects_to_claude_native_scheme():
+    """Allow + deny both 302 to the claude:// callback (no DisallowedRedirect)."""
+    user = User.objects.create_user(username="u_rr_native2", password="p")
+    client = Client()
+    client.force_login(user)
+    base = {
+        "client_id": "mcp_x",
+        "redirect_uri": "claude://claude.ai/mcp-auth-callback/sdk",
+        "code_challenge": "abc",
+        "code_challenge_method": "S256",
+        "state": "s1",
+        "scope": "read",
+    }
+    resp = client.post("/mcp/oauth/authorize", {**base, "decision": "allow"}, HTTP_HOST="localhost")
+    assert resp.status_code == 302
+    assert resp["Location"].startswith("claude://claude.ai/mcp-auth-callback/sdk?code=")
+    assert OAuthAuthorizationCode.objects.filter(user=user).count() == 1
+
+    resp = client.post("/mcp/oauth/authorize", {**base, "decision": "deny"}, HTTP_HOST="localhost")
+    assert resp.status_code == 302
+    assert resp["Location"].startswith("claude://claude.ai/mcp-auth-callback/sdk?error=access_denied")
+
+
+def test_native_redirect_schemes_setting(settings):
+    """Only listed schemes pass; dangerous schemes are refused even if listed."""
+    from apps.mcp.oauth_views import _is_safe_redirect_uri
+
+    settings.MCP_OAUTH_NATIVE_REDIRECT_SCHEMES = []
+    assert not _is_safe_redirect_uri("claude://claude.ai/mcp-auth-callback/sdk")
+
+    settings.MCP_OAUTH_NATIVE_REDIRECT_SCHEMES = ["com.example.app", "javascript", "data"]
+    assert _is_safe_redirect_uri("com.example.app:/oauth2redirect")
+    assert not _is_safe_redirect_uri("claude://claude.ai/cb")
+    assert not _is_safe_redirect_uri("javascript:alert(1)")
+    assert not _is_safe_redirect_uri("data:text/html,x")
+
+
 def test_authorize_post_rejects_unsafe_redirect_uri_without_minting():
     """A poisoned redirect_uri at POST must 400 and NOT mint a token or 302."""
     user = User.objects.create_user(username="u_rr3", password="p")

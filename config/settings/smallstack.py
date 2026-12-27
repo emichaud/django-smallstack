@@ -473,6 +473,15 @@ MCP_SUPPORTED_PROTOCOL_VERSIONS = [
 # How long an OAuth authorization code is valid (seconds).
 MCP_OAUTH_CODE_TTL_SECONDS = config("MCP_OAUTH_CODE_TTL_SECONDS", default=600, cast=int)
 
+# Private-use URI schemes (RFC 8252 §7.1) accepted as OAuth redirect_uri, in
+# addition to https and loopback http. Claude Desktop / Claude Code use
+# claude://claude.ai/mcp-auth-callback/... Comma-separated in the env.
+MCP_OAUTH_NATIVE_REDIRECT_SCHEMES = config(
+    "MCP_OAUTH_NATIVE_REDIRECT_SCHEMES",
+    default="claude",
+    cast=lambda v: [s.strip().lower() for s in v.split(",") if s.strip()],
+)
+
 # Disable to ship without OAuth (only direct bearer-token MCP calls).
 # Useful for internal-only servers behind a VPN.
 MCP_ENABLE_OAUTH = config("MCP_ENABLE_OAUTH", default=True, cast=bool)
