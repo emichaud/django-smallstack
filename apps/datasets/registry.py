@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Iterator, Optional
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Iterator, Optional, Protocol
 
 if TYPE_CHECKING:
     from apps.smallstack.model_permissions import PermissionGate
@@ -103,6 +103,10 @@ class DatasetDef:
     # narrows the search in the database; a match is always checked against
     # the label itself, so nothing the viewer isn't shown can match.
     search_labels: Optional[dict] = None
+    # Column labels by name, for computed columns whose key isn't a good label.
+    labels: Optional[dict] = None
+    # Whose data this is (apps.smallstack.scopes). Blank = no scope.
+    scope: str = ""
 
     def __post_init__(self) -> None:
         if not self.label:
@@ -155,6 +159,8 @@ def dataset(
     per_user: Optional[bool] = None,
     free_text: Optional[list] = None,
     search_labels: Optional[dict] = None,
+    labels: Optional[dict] = None,
+    scope: str = "",
 ) -> Callable[[Callable], Callable]:
     """Decorator: register a function returning a QuerySet as a named dataset.
 
@@ -257,6 +263,8 @@ def dataset(
                 per_user=per_user,
                 free_text=list(free_text) if free_text else None,
                 search_labels=search_labels,
+                labels=labels,
+                scope=scope,
             )
         )
         return fn
@@ -315,6 +323,11 @@ def user_may_view_model(dfn: "DatasetDef", user: Any) -> bool:
         return True
     from types import SimpleNamespace
 
+    from apps.smallstack.scopes import may_see_scope
+
+    if not may_see_scope(user, dfn.scope):
+        return False
+
     from apps.smallstack.model_permissions import has_model_permission, model_checks_permissions, passes_gate
 
     if not passes_gate(dfn.required_permission, SimpleNamespace(user=user), owner=f"dataset {dfn.key!r}"):
@@ -335,12 +348,44 @@ def user_may_view_model(dfn: "DatasetDef", user: Any) -> bool:
     return has_model_permission(user, model, "view")
 
 
+class DatasetResolver(Protocol):
+    """A source of datasets that aren't declared in code (rows in a table, say)."""
+
+    def get(self, key: str) -> Optional["DatasetDef"]: ...
+
+    def all(self) -> Iterable["DatasetDef"]: ...
+
+
+_resolvers: list[DatasetResolver] = []
+
+
+def add_resolver(resolver: DatasetResolver) -> None:
+    """Consult *resolver* for keys no ``@dataset`` declares. Idempotent."""
+    if resolver not in _resolvers:
+        _resolvers.append(resolver)
+
+
 def get_def(key: str) -> Optional["DatasetDef"]:
-    return _dataset_registry.get(key)
+    from apps.smallstack.scopes import hidden_scopes
+
+    found = _dataset_registry.get(key)
+    if found is None:  # a dataset declared in code always wins
+        found = next((d for r in _resolvers if (d := r.get(key)) is not None), None)
+    if found is not None and found.scope and found.scope in hidden_scopes():
+        return None  # validating a write by someone outside its scope: it looks missing
+    return found
 
 
-def all_defs() -> Iterator["DatasetDef"]:
-    return iter(_dataset_registry.values())
+def all_defs(*, dynamic: bool = True) -> Iterator["DatasetDef"]:
+    yield from list(_dataset_registry.values())
+    if not dynamic:
+        return
+    seen = set(_dataset_registry)
+    for resolver in _resolvers:
+        for dfn in resolver.all():
+            if dfn.key not in seen:
+                seen.add(dfn.key)
+                yield dfn
 
 
 def unregister(key: str) -> None:

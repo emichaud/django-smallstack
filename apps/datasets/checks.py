@@ -162,7 +162,7 @@ def check_datasets_repeat_the_view_gate(app_configs: Any, **kwargs: Any) -> list
     out: list[CheckWarning] = []
     if not gated:
         return out
-    for dfn in sorted(all_defs(), key=lambda d: d.key):
+    for dfn in sorted(all_defs(dynamic=False), key=lambda d: d.key):
         if dfn.required_permission is not None or dfn.wider_than_view:
             continue
         try:
@@ -199,7 +199,7 @@ def check_dataset_column_types(app_configs: Any, **kwargs: Any) -> list[CheckWar
     from .registry import all_defs
 
     out: list[CheckWarning] = []
-    for dfn in sorted(all_defs(), key=lambda d: d.key):
+    for dfn in sorted(all_defs(dynamic=False), key=lambda d: d.key):
         actual: dict[str, str] | None = None
         for col in dfn.columns or []:
             if not isinstance(col, (tuple, list)) or len(col) < 2:

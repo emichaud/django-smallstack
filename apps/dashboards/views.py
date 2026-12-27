@@ -1158,6 +1158,8 @@ class DashboardShareView(LoginRequiredMixin, View):
     def render(self, request: HttpRequest, dashboard: Dashboard) -> HttpResponse:
         from django.contrib.auth import get_user_model
 
+        from apps.smallstack.scopes import may_see_scope
+
         q = (request.POST.get("q") or request.GET.get("q") or "").strip()  # an Add keeps the search
         matches: list[Any] = []
         if q:
@@ -1176,7 +1178,8 @@ class DashboardShareView(LoginRequiredMixin, View):
                 .filter(who)
                 .order_by("username")[: self.MATCHES]
             )
-            matches = [{"username": u.get_username(), "name": u.get_full_name() or u.get_username()} for u in found]
+            inside = [u for u in found if may_see_scope(u, dashboard.scope)]
+            matches = [{"username": u.get_username(), "name": u.get_full_name() or u.get_username()} for u in inside]
         context = {
             "dashboard": dashboard,
             "share": share_payload(dashboard),

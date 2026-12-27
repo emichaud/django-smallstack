@@ -49,6 +49,8 @@ from django.db import models
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.smallstack.scopes import current_scope, hidden_scopes, hiding, may_see_scope, only_scope, scope_q
+
 from .metrics import (
     AGGS_NEEDING_MEASURE,
     ALL_AGGS,
@@ -67,29 +69,29 @@ class OwnedQuerySet(models.QuerySet):
         if user is None or not getattr(user, "is_authenticated", False):
             return self.none()
         if getattr(user, "is_staff", False):
-            return self.all()
-        return self.filter(models.Q(owner__isnull=True) | models.Q(owner=user))
+            return self.filter(scope_q(user))
+        return self.filter(scope_q(user)).filter(models.Q(owner__isnull=True) | models.Q(owner=user))
 
     def owned_by(self, user: Any) -> "OwnedQuerySet":
         """Only *user*'s personal rows — "my dashboards". Staff get no extra
         rows here: a shared row has no owner to be theirs."""
         if user is None or not getattr(user, "is_authenticated", False):
             return self.none()
-        return self.filter(owner=user)
+        return self.filter(scope_q(user)).filter(owner=user)
 
     def mine(self, user: Any) -> "OwnedQuerySet":
         """*user*'s rows: their personal ones plus the shared ones they made
         ("my dashboards" — a staff member's shared dashboards are still theirs)."""
         if user is None or not getattr(user, "is_authenticated", False):
             return self.none()
-        return self.filter(models.Q(owner=user) | models.Q(owner__isnull=True, created_by=user))
+        return self.filter(scope_q(user)).filter(models.Q(owner=user) | models.Q(owner__isnull=True, created_by=user))
 
     def editable_by(self, user: Any) -> "OwnedQuerySet":
         if user is None or not getattr(user, "is_authenticated", False):
             return self.none()
         if getattr(user, "is_staff", False):
-            return self.filter(models.Q(owner__isnull=True) | models.Q(owner=user))
-        return self.filter(owner=user)
+            return self.filter(scope_q(user)).filter(models.Q(owner__isnull=True) | models.Q(owner=user))
+        return self.filter(scope_q(user)).filter(owner=user)
 
     def active(self) -> "OwnedQuerySet":
         """Not archived: what lists and pickers show. Anything that *refers*
@@ -145,6 +147,16 @@ def split_tags(text: Any) -> list[str]:
 
 def join_tags(tags: list[str]) -> str:
     return ", ".join(tags)
+
+
+class OwnedManager(models.Manager.from_queryset(OwnedQuerySet)):  # type: ignore[misc]
+    """Skips rows in the scopes being hidden (``scopes.hiding``), only while a
+    write is validated; otherwise every row, as before."""
+
+    def get_queryset(self) -> OwnedQuerySet:
+        qs = super().get_queryset()
+        hidden = hidden_scopes()
+        return qs.exclude(scope__in=hidden) if hidden else qs
 
 
 class OwnedModel(models.Model):
@@ -217,7 +229,16 @@ class OwnedModel(models.Model):
         help_text="Archived by the defaults sync because its app is turned off; restored when it's back.",
     )
 
-    objects = OwnedQuerySet.as_manager()
+    scope = models.CharField(
+        max_length=60,
+        blank=True,
+        default="",
+        db_index=True,
+        editable=False,
+        help_text="Whose row this is. Blank = everyone's.",
+    )
+
+    objects = OwnedManager()
 
     @property
     def visibility(self) -> str:
@@ -243,14 +264,75 @@ class OwnedModel(models.Model):
     def can_view(self, user: Any) -> bool:
         if user is None or not getattr(user, "is_authenticated", False):
             return False
+        if not may_see_scope(user, self.scope):
+            return False
         return self.owner_id is None or self.owner_id == user.pk or bool(getattr(user, "is_staff", False))
 
     def can_edit(self, user: Any) -> bool:
         if user is None or not getattr(user, "is_authenticated", False):
             return False
+        if not may_see_scope(user, self.scope):
+            return False
         if self.owner_id is not None:
             return bool(self.owner_id == user.pk)
         return bool(getattr(user, "is_staff", False))
+
+    def referenced_scopes(self) -> set[str]:
+        """The scope of everything this row draws on."""
+        return set()
+
+    #: Whether a saved everyone's row takes a scope when an edit first draws on
+    #: scoped data (a dashboard made empty, then given its first card). A metric
+    #: or a saved card is defined by its source, so it gets its scope when made
+    #: and keeps it.
+    takes_scope_on_edit = False
+
+    def may_take_scope(self, scope: str) -> bool:
+        """Whether this blank-scope row may become *scope*'s."""
+        owner = self.owner if self.owner_id else None
+        if owner is not None and not may_see_scope(owner, scope):
+            return False  # it would vanish from its owner's lists
+        if self._state.adding:
+            return True
+        # An app's default stays everyone's, and a row an everyone's row uses
+        # can't become a scope's: that row would then show it to everyone.
+        return self.takes_scope_on_edit and not self.provided_by and not self.used_by_everyones_rows()
+
+    def used_by_everyones_rows(self) -> bool:
+        """Whether a blank-scope row draws on this one."""
+        return False
+
+    #: Set when full_clean gave a saved row its scope, so a partial save writes it.
+    _scope_taken = False
+
+    def full_clean(self, *args: Any, **kwargs: Any) -> None:
+        # Every write path validates (forms, REST, MCP, save), so a row can't
+        # draw on another scope's data whichever surface wrote it.
+        if self._state.adding and not self.scope:
+            self.scope = current_scope() or only_scope(self.owner) or only_scope(self.created_by)
+        used = self.referenced_scopes() - {""}
+        # The writer: a personal row's owner (only they edit it), else its maker.
+        writer = self.owner if self.owner_id else (self.created_by if self.created_by_id else None)
+        unseen = frozenset(s for s in used if writer is not None and not may_see_scope(writer, s))
+        if unseen:
+            # What the writer can't see is refused as missing, by the checks
+            # that report a missing key, so the answer doesn't say it exists.
+            with hiding(unseen):
+                super().full_clean(*args, **kwargs)
+            raise ValidationError("This uses something that doesn't exist.")
+        if len(used) > 1:
+            raise ValidationError("This uses data from more than one scope; one row can use only one.")
+        if used and not self.scope and self.may_take_scope(next(iter(used))):
+            self.scope = used.pop()
+            self._scope_taken = not self._state.adding
+        elif used - {self.scope}:
+            if self.scope:
+                raise ValidationError("This belongs to one scope, so it can't use data from another.")
+            raise ValidationError(
+                "Everyone can see this, so it can't use data that only some people may see. "
+                "Make a new one for that data instead."
+            )
+        super().full_clean(*args, **kwargs)
 
     @property
     def is_shared(self) -> bool:
@@ -298,10 +380,14 @@ class OwnedModel(models.Model):
                     setattr(self, f.attname, current[f.attname])
                 if not set(update_fields) <= BOOKKEEPING_FIELDS:
                     self.full_clean()
+                if self._scope_taken and "scope" not in written:
+                    kwargs["update_fields"] = [*update_fields, "scope"]
+                self._scope_taken = False
                 super().save(*args, **kwargs)
             return
         if update_fields is None or not set(update_fields) <= BOOKKEEPING_FIELDS:
             self.full_clean()
+        self._scope_taken = False
         super().save(*args, **kwargs)
 
 
@@ -508,6 +594,9 @@ class Metric(OwnedModel):
                 "One of these depends on time and the other doesn't, so they can't be compared for a period."
             )
 
+    def referenced_scopes(self) -> set[str]:
+        return _dataset_scopes([self.dataset]) | _scopes(Metric, "key", [self.numerator, self.denominator])
+
     def clean(self) -> None:
         from apps.datasets.core import get_dataset
 
@@ -647,8 +736,8 @@ class DashboardQuerySet(OwnedQuerySet):
         if user is None or not getattr(user, "is_authenticated", False):
             return self.none()
         if getattr(user, "is_staff", False):
-            return self.all()
-        return self.filter(
+            return self.filter(scope_q(user))
+        return self.filter(scope_q(user)).filter(
             models.Q(owner__isnull=True)
             | models.Q(owner=user)
             | models.Q(shared_with_everyone=True)
@@ -662,7 +751,7 @@ class DashboardQuerySet(OwnedQuerySet):
         never the ownerless shared ones (those are everyone's already)."""
         if user is None or not getattr(user, "is_authenticated", False):
             return self.none()
-        return self.filter(
+        return self.filter(scope_q(user)).filter(
             models.Q(shared_with_everyone=True) | models.Q(pk__in=self._shared_by_name(user)),
             owner__isnull=False,
             system_key="",
@@ -692,6 +781,10 @@ def cover_upload_to(instance: "Dashboard", filename: str) -> str:
     """
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     return f"dashboards/covers/{timezone.now():%Y/%m}/{uuid.uuid4().hex}.{ext if ext in COVER_EXTENSIONS else 'bin'}"
+
+
+class DashboardManager(OwnedManager.from_queryset(DashboardQuerySet)):  # type: ignore[misc]
+    pass
 
 
 class Dashboard(OwnedModel):
@@ -772,7 +865,7 @@ class Dashboard(OwnedModel):
         help_text="The people this personal dashboard is shared with by name: they open it, its owner edits it.",
     )
 
-    objects = DashboardQuerySet.as_manager()  # type: ignore[misc]  # narrows OwnedModel.objects
+    objects = DashboardManager()  # type: ignore[misc]  # narrows OwnedModel.objects
 
     class Meta:
         ordering = ["name"]
@@ -862,7 +955,7 @@ class Dashboard(OwnedModel):
             return False
         if super().can_view(user):
             return True
-        return self.shared_with_user(user)
+        return may_see_scope(user, self.scope) and self.shared_with_user(user)
 
     def shared_with_user(self, user: Any) -> bool:
         """Whether *user* may open this personal dashboard because it was
@@ -907,6 +1000,25 @@ class Dashboard(OwnedModel):
     @property
     def is_system(self) -> bool:
         return bool(self.system_key)
+
+    def referenced_scopes(self) -> set[str]:
+        cells = [c for c in self.layout if isinstance(c, dict)] if isinstance(self.layout, list) else []
+        options = [c["options"] for c in cells if isinstance(c.get("options"), dict)]
+        return (
+            _dataset_scopes(c.get("dataset") for c in cells if isinstance(c.get("dataset"), str))
+            | _scopes(Metric, "key", (c.get("metric") for c in cells))
+            | _scopes(Component, "key", (c.get("component") for c in cells))
+            | _scopes(GoalList, "slug", (o.get("goal_list") for o in options))
+        )
+
+    takes_scope_on_edit = True
+
+    def may_take_scope(self, scope: str) -> bool:
+        # A system dashboard is everyone's landing page: it stays everyone's.
+        return (self._state.adding or not self.system_key) and super().may_take_scope(scope)
+
+    def used_by_everyones_rows(self) -> bool:
+        return any(self.slug in p.dashboard_slugs() for p in Playlist.objects.filter(scope="").only("items"))
 
     def clean(self) -> None:
         from apps.datasets.dateranges import is_period
@@ -1148,6 +1260,11 @@ class Component(OwnedModel):
             cell["period_field"] = self.period_field
         return cell
 
+    def referenced_scopes(self) -> set[str]:
+        return _dataset_scopes([self.dataset]) | _scopes(Metric, "key", [self.metric]) | _scopes(
+            GoalList, "slug", [(self.options or {}).get("goal_list")]
+        )
+
     def clean(self) -> None:
         from .components import SOURCE_KEYS, get_component_type, normalize_layout
 
@@ -1234,6 +1351,11 @@ class Playlist(OwnedModel):
     def get_absolute_url(self) -> str:
         return reverse("dashboards_playlist", kwargs={"slug": self.slug})
 
+    def referenced_scopes(self) -> set[str]:
+        return _scopes(Dashboard, "slug", self.dashboard_slugs()) | _scopes(GoalList, "slug", self.goal_list_slugs())
+
+    takes_scope_on_edit = True
+
     def clean(self) -> None:
         from .playlists import normalize_items
 
@@ -1291,6 +1413,23 @@ class GoalList(OwnedModel):
 
     def get_absolute_url(self) -> str:
         return reverse("dashboards_goals", kwargs={"slug": self.slug})
+
+    def referenced_scopes(self) -> set[str]:
+        return _scopes(Metric, "key", self.metric_keys()) | _scopes(Component, "key", self.component_keys())
+
+    takes_scope_on_edit = True
+
+    def used_by_everyones_rows(self) -> bool:
+        slug = self.slug
+        if Component.objects.filter(scope="", options__goal_list=slug).exists():
+            return True
+        if any(slug in p.goal_list_slugs() for p in Playlist.objects.filter(scope="").only("items")):
+            return True
+        for board in Dashboard.objects.filter(scope="").only("layout"):
+            cells = [c for c in board.layout if isinstance(c, dict)] if isinstance(board.layout, list) else []
+            if any(isinstance(c.get("options"), dict) and c["options"].get("goal_list") == slug for c in cells):
+                return True
+        return False
 
     def clean(self) -> None:
         from apps.datasets.dateranges import is_period
@@ -1437,6 +1576,11 @@ class Report(OwnedModel):
 
     def get_absolute_url(self) -> str:
         return reverse("dashboards_report", kwargs={"slug": self.slug})
+
+    def referenced_scopes(self) -> set[str]:
+        return _scopes(Metric, "key", self.metric_keys())
+
+    takes_scope_on_edit = True
 
     def clean(self) -> None:
         from apps.datasets.dateranges import is_period
@@ -1700,3 +1844,14 @@ class RemovedDefault(models.Model):
 
     def __str__(self) -> str:
         return f"{self.app}:{self.kind}:{self.key}"
+
+
+def _scopes(model: Any, field: str, values: Any) -> set[str]:
+    wanted = [v for v in values if isinstance(v, str) and v]
+    return set(model.objects.filter(**{f"{field}__in": wanted}).values_list("scope", flat=True)) if wanted else set()
+
+
+def _dataset_scopes(keys: Any) -> set[str]:
+    from apps.datasets.registry import get_def
+
+    return {dfn.scope for key in keys if key and (dfn := get_def(key)) is not None}

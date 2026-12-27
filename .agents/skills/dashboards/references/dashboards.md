@@ -191,6 +191,67 @@ the viewer, so a staff-only dataset stays "restricted" for a member; `set_sharin
 `dashboard.audience(user)` / `{% dash_audience d %}` word the badge: Personal,
 Shared with everyone, Shared with 3 people, Shared by alice.
 
+### Scopes — rows only some people may know about
+
+For a project whose data belongs to separate groups (customers, sites), every
+owned kind (metric, saved card, dashboard, goal list, report, playlist) has a
+`scope` column (blank = everyone's, not editable on any form). Who may see which
+scope is the project's `set_scope_policy` (see [Scoped datasets](datasets.md#scoped-datasets--scope));
+**without a policy nothing changes.**
+
+- **Hidden everywhere.** `can_view`, `can_edit` and every `visible_to` /
+  `owned_by` / `mine` / `editable_by` / `shared_with_me` queryset leave out
+  another scope's rows, staff included (the policy returns `None` for whoever
+  sees everything). The report builder's metric choices too.
+- **Sharing stays inside.** `set_sharing` skips (and doesn't notify) a person
+  outside the dashboard's scope, and the share dialog doesn't find them.
+- **A row can't mix scopes.** `full_clean` (so every surface: forms, REST, MCP,
+  `save()`) works out the scopes of what the row draws on
+  (`referenced_scopes()`: datasets, metrics, cards, goal lists, dashboards) and
+  refuses with a `ValidationError`:
+
+  | The row… | Refused with |
+  |---|---|
+  | draws on two scopes | "This uses data from more than one scope; one row can use only one." |
+  | is scope A's and draws on scope B | "This belongs to one scope, so it can't use data from another." |
+  | is everyone's and can't take the scope (below) | "Everyone can see this, so it can't use data that only some people may see. Make a new one for that data instead." |
+
+- **Another scope's key reads as missing.** When the writer (a personal row's
+  owner, else its `created_by`) can't see a scope the row draws on, the row is
+  validated with that scope's rows and datasets hidden (`scopes.hiding`, honoured
+  by the models' `objects` manager and by `get_def`). The refusal is then the one a
+  key that doesn't exist gets, word for word ("layout[0].metric: no metric with
+  key 'acme_revenue'"), not a scope message that would confirm the key exists.
+  Code that validates with no writer (a shell, a seed command) gets the scope
+  messages above. **Still visible:** keys and slugs are unique across every scope,
+  so creating a metric with a key another scope already uses says "already
+  exists". Don't put a customer's name in a key if customers mustn't learn of
+  each other.
+
+**Where a new row's scope comes from**, first that applies:
+
+1. `with working_in("acme"):` around the request or job that creates it
+   (`apps.smallstack.scopes.current_scope()`): "the customer being worked on".
+2. The owner's, or else the creator's, scope when they have exactly one.
+3. The scope of what it draws on (a metric over a scoped dataset is that scope's).
+4. Otherwise blank: everyone's.
+
+**An everyone's row takes a scope when an edit first gives it scoped data.**
+A dashboard made empty and then given its first card becomes that card's scope,
+with or without `working_in`, and a partial save (`update_fields=["layout"]`)
+writes the new `scope` too. It's refused instead (the third message above) when:
+
+- it's a **metric or a saved card**: they're defined by their source, so they
+  keep the scope they were made with (`takes_scope_on_edit = False`);
+- it's an **app's default** (`provided_by`) or a **system dashboard** (`system_key`);
+- a **personal row's owner couldn't see** that scope (it would vanish from their lists);
+- an **everyone's row uses it**: a playlist showing the dashboard, or a
+  dashboard, card or playlist showing the goal list. Taking the scope would put
+  it in front of everyone through that row (`used_by_everyones_rows()`).
+
+A scope, once set, never changes. People a personal dashboard was already shared
+with stay on its list but can't open it once it's a scope they're outside.
+
 ## A dashboard layout
 
 ```json
