@@ -31,7 +31,7 @@ The user wants to validate the MCP server from a real client.
    - URL: `http://localhost:8005/mcp` (or your prod URL)
    - Name: anything
 
-3. Claude pops a browser window → consent page → Allow → done.
+3. Claude pops a browser window → consent page → Allow → done. Claude.ai's callback is `https://claude.ai/…`; Claude Desktop and Claude Code use `claude://claude.ai/mcp-auth-callback/…`, which the server accepts through `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES` (default `claude`). A `400 invalid_request` about `redirect_uri` before the consent page means that setting was changed: see [`debug-mcp-failure.md`](debug-mcp-failure.md) step 3.
 
 4. Sanity check by asking Claude: "What tools do you have from this server?"
 

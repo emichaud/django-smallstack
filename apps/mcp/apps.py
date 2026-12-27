@@ -20,6 +20,8 @@ class MCPConfig(AppConfig):
     verbose_name = "Model Context Protocol"
 
     def ready(self):
+        from . import checks  # noqa: F401 — registers mcp_server.W001
+
         # Honor the site-wide MCP switch: with MCP off, register nothing — no
         # tools, autodiscovery, nav, dashboard widget, or status monitor. The
         # /mcp endpoint + OAuth routes are unregistered in config/urls.py too.

@@ -21,20 +21,22 @@ A client (Claude Desktop, Claude.ai, custom) is failing to attach to `/mcp` or a
    - Bad `protocolVersion` on `initialize`. Check `MCP_SUPPORTED_PROTOCOL_VERSIONS` is populated; the dispatcher echoes the client's value if supported, else falls back to the first entry.
    - 401 missing `WWW-Authenticate`. Every 401 must include `Bearer realm="mcp", error="invalid_token", resource_metadata="…"`.
 
-3. **OAuth consent page hangs after Allow** → site-wide CSP `form-action 'self'` blocks the cross-origin redirect to Claude.ai's callback. `AuthorizeView._add_csp_for_redirect` already overrides this per-response — verify no upstream middleware is restoring the stricter header.
+3. **Connecting fails before the consent page: `400 invalid_request`, "redirect_uri must be https, http on a loopback host, or an app scheme this server allows"** → the client's OAuth callback uses a scheme the server doesn't accept. The log line `OAUTH AUTHORIZE reject reason=redirect_uri scheme=<scheme>` names it. Claude Desktop and Claude Code use `claude://`, allowed by default; another native client needs its scheme added to `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES` (`claude,cursor`). If the scheme is listed and still refused, run `manage.py check`: `mcp_server.W001` names entries that are ignored (`http`/`https` can't be listed, nor `javascript`, `file` or a one-letter scheme).
 
-4. **`tools/call` returns -32603 with traceback** → check `apps.mcp.views` ERROR lines. Most often: tool tried to read from `request` (use `current_context()`) or returned a non-JSON-serializable value (call `list(qs)` or serialize manually). Bad arguments never get here: a wrong-typed or unknown argument, a lookup that finds nothing, or a value the database can't take comes back as a refusal in the result.
+4. **OAuth consent page hangs after Allow** → site-wide CSP `form-action 'self'` blocks the cross-origin redirect to Claude.ai's callback. `AuthorizeView._add_csp_for_redirect` already overrides this per-response — verify no upstream middleware is restoring the stricter header.
 
-5. **`tools/call` returns 403 / "Forbidden: readonly_blocked"** → the tool is `write=True` and the token is readonly. Mint a staff token or remove `write=True` if the tool is actually read-only.
+5. **`tools/call` returns -32603 with traceback** → check `apps.mcp.views` ERROR lines. Most often: tool tried to read from `request` (use `current_context()`) or returned a non-JSON-serializable value (call `list(qs)` or serialize manually). Bad arguments never get here: a wrong-typed or unknown argument, a lookup that finds nothing, or a value the database can't take comes back as a refusal in the result.
 
-6. **`tools/call` returns "Forbidden: staff_required"** → CRUDView has `StaffRequiredMixin` and `token.user.is_staff` is False. Wrong user, or token belongs to a non-staff user.
+6. **`tools/call` returns 403 / "Forbidden: readonly_blocked"** → the tool is `write=True` and the token is readonly. Mint a staff token or remove `write=True` if the tool is actually read-only.
 
-7. **`issuer_url` advertises `http://` behind kamal-proxy** → `request.is_secure()` returns False inside the WSGI worker; the proxy isn't forwarding `X-Forwarded-Proto`. Check kamal config.
+7. **`tools/call` returns "Forbidden: staff_required"** → CRUDView has `StaffRequiredMixin` and `token.user.is_staff` is False. Wrong user, or token belongs to a non-staff user.
+
+8. **`issuer_url` advertises `http://` behind kamal-proxy** → `request.is_secure()` returns False inside the WSGI worker; the proxy isn't forwarding `X-Forwarded-Proto`. Check kamal config.
 
 ## Log patterns to grep for
 
 ```bash
-kamal app logs | grep -E "smallstack\.mcp\.(views|oauth|auth|factory)"
+kamal app logs | grep -E "apps\.mcp\.(views|oauth_views|auth|factory)"
 ```
 
 - `MCP REQ method=…` — request arrived
@@ -42,6 +44,7 @@ kamal app logs | grep -E "smallstack\.mcp\.(views|oauth|auth|factory)"
 - `MCP AUTH failed reason=…` — bearer-related rejection
 - `MCP TOOL deny tool=… reason=…` — access check rejected a call
 - `MCP TOOL exception tool=…` — handler raised; traceback follows
+- `OAUTH AUTHORIZE reject reason=redirect_uri scheme=…` — the client's callback scheme isn't allowed (see 3)
 - `OAUTH TOKEN reject reason=pkce_mismatch` — PKCE verification failed (wrong verifier or stale code)
 
 ## Enable verbose logging when stuck

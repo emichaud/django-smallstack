@@ -2,7 +2,7 @@
 class, with an import that works (evaluation 55, G2-5).
 
 OPS48's fix is a new ``"factory"`` key; a downstream copy of the options keeps
-the "database is locked" race until it adds it, so UPGRADING.md's top section
+the "database is locked" race until it adds it, so UPGRADING.md's v0.40.0 section
 carries the step with the full import, and the skills' snippets show where
 ``SQLiteConnection`` comes from.
 """
@@ -19,9 +19,11 @@ IMPORT = "from config.settings._sqlite import SQLiteConnection"
 
 
 def test_upgrading_gives_the_import_and_the_key() -> None:
-    top = re.split(r"^## ", (ROOT / "UPGRADING.md").read_text(encoding="utf-8"), flags=re.M)[1]
-    assert IMPORT in top
-    assert '"factory": SQLiteConnection' in top
+    # The v0.40.0 section, not the top one: a later release's section goes above it.
+    sections = re.split(r"^## ", (ROOT / "UPGRADING.md").read_text(encoding="utf-8"), flags=re.M)[1:]
+    [section] = [s for s in sections if s.startswith("v0.40.0 ")]
+    assert IMPORT in section
+    assert '"factory": SQLiteConnection' in section
 
 
 def test_the_import_it_gives_works() -> None:

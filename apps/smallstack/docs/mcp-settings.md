@@ -91,9 +91,19 @@ How long an OAuth authorization code (`/mcp/oauth/authorize` → 302 → code) i
 
 ### `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES`
 
-Private-use URI schemes ([RFC 8252 §7.1](https://www.rfc-editor.org/rfc/rfc8252#section-7.1)) the authorize endpoint accepts as a `redirect_uri`, on top of `https` (any host) and `http` on a loopback host. The default, `claude`, covers Claude Desktop and Claude Code, which register `claude://claude.ai/mcp-auth-callback/...`. Without it they fail at the consent page with `redirect_uri must be https, or http on a loopback host`.
+Private-use URI schemes ([RFC 8252 §7.1](https://www.rfc-editor.org/rfc/rfc8252#section-7.1)) the authorize endpoint accepts as a `redirect_uri`, on top of the two it always takes: `https` (any host) and `http` on a loopback host (`127.0.0.1`, `::1`, `localhost`). The default, `claude`, covers Claude Desktop and Claude Code, which register `claude://claude.ai/mcp-auth-callback/...`. Without it they're refused at the consent page with `invalid_request`.
 
-**When to change:** Add a scheme when another native MCP client uses its own (`MCP_OAUTH_NATIVE_REDIRECT_SCHEMES=claude,cursor`). Set it to an empty string to allow only https and loopback http. `javascript`, `data`, `file` and similar schemes are always refused, even if listed. PKCE (S256, mandatory here) is what keeps a code delivered to a custom scheme from being redeemed by another app.
+The value is a comma-separated string, in the environment or in a settings file (`"claude,cursor"`); a list works too. `claude:` and `claude://` read as `claude`, and case doesn't matter. An empty value allows only https and loopback http.
+
+Some entries are ignored, and `manage.py check` warns `mcp_server.W001` naming them (`mcp_doctor` shows a WARN too):
+
+- **The web schemes** (`http`, `https`, `ws`, `wss`, `ftp`). They keep their own rules: listing `http` doesn't let `http://any-host` through.
+- **Schemes that run code or read local data** (`javascript`, `vbscript`, `data`, `file`, `blob`, `about`, `filesystem`).
+- **Anything that isn't a scheme of two or more characters** (letters, digits, `+`, `-`, `.`, starting with a letter). A lone letter is a Windows drive (`c:/…`), not an app.
+
+**When to change:** add a scheme when another native MCP client uses its own (`MCP_OAUTH_NATIVE_REDIRECT_SCHEMES=claude,cursor`). The refusal log line names the scheme a client asked for (`OAUTH AUTHORIZE reject reason=redirect_uri scheme=cursor`). Clear it to allow only browser-based clients.
+
+**Why it's safe to allow:** the consent page shows where the code goes (`claude://claude.ai`), PKCE (S256, mandatory here) keeps a code delivered to a custom scheme from being redeemed by any app but the one that started the flow, and `/token` refuses a `redirect_uri` that differs from the one the code was issued for.
 
 ### `MCP_ENABLE_OAUTH`
 

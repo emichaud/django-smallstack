@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import secrets
 from typing import cast
 from urllib.parse import urlencode, urlparse
@@ -125,14 +126,51 @@ def register(request: HttpRequest) -> JsonResponse:
 # ---------------------------------------------------------------------------
 
 
-# Schemes that can run code or read local data in the browser — never a valid
-# OAuth callback, even if someone lists them in MCP_OAUTH_NATIVE_REDIRECT_SCHEMES.
-_NEVER_REDIRECT_SCHEMES = frozenset({"javascript", "data", "file", "vbscript", "blob", "about"})
+# Never a native-app callback, even when listed in MCP_OAUTH_NATIVE_REDIRECT_SCHEMES:
+# schemes that run code or read local data in the browser, and the web schemes,
+# which keep their own rules below (https for any host, http on loopback only).
+# Listing ``http`` there must not lift the loopback rule.
+_NEVER_NATIVE_SCHEMES = frozenset(
+    {
+        "javascript", "vbscript", "data", "file", "blob", "about", "filesystem",
+        "http", "https", "ws", "wss", "ftp",
+    }
+)
+# RFC 3986 scheme syntax, two characters or more: a lone letter is a Windows
+# drive (``c:/Windows``), never an app's scheme.
+_SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]+$")
+
+
+def native_redirect_schemes() -> tuple[frozenset[str], list[str]]:
+    """The private-use schemes accepted as a ``redirect_uri``, and the entries ignored.
+
+    ``MCP_OAUTH_NATIVE_REDIRECT_SCHEMES`` may be a list or a comma-separated
+    string (a bare ``"claude"`` in a settings file is one scheme, not six
+    letters); ``claude:`` and ``claude://`` read as ``claude``. An entry that
+    isn't a valid scheme, or is one of ``_NEVER_NATIVE_SCHEMES``, is ignored and
+    returned so ``mcp_server.W001`` can name it.
+    """
+    raw = getattr(settings, "MCP_OAUTH_NATIVE_REDIRECT_SCHEMES", ("claude",))
+    if raw is None:
+        raw = ()
+    elif isinstance(raw, str):
+        raw = raw.split(",")
+    accepted: set[str] = set()
+    ignored: list[str] = []
+    for item in raw:
+        text = str(item).strip()
+        scheme = text.lower().removesuffix("//").removesuffix(":")
+        if not scheme:
+            continue
+        if scheme in _NEVER_NATIVE_SCHEMES or not _SCHEME_RE.match(scheme):
+            ignored.append(text)
+        else:
+            accepted.add(scheme)
+    return frozenset(accepted), ignored
 
 
 def _native_redirect_schemes() -> frozenset[str]:
-    schemes = getattr(settings, "MCP_OAUTH_NATIVE_REDIRECT_SCHEMES", ["claude"])
-    return frozenset(s.lower() for s in schemes) - _NEVER_REDIRECT_SCHEMES
+    return native_redirect_schemes()[0]
 
 
 def _is_safe_redirect_uri(redirect_uri: str) -> bool:
@@ -188,11 +226,20 @@ def _redirect_host(redirect_uri: str) -> str:
     return f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else f"{parsed.scheme}:"
 
 
-def _invalid_redirect_response() -> JsonResponse:
+def _invalid_redirect_response(redirect_uri: str, client_id: str) -> JsonResponse:
+    try:
+        scheme = urlparse(redirect_uri).scheme.lower()
+    except ValueError:
+        scheme = ""
+    # The scheme, never the whole URI: a refused redirect_uri may carry anything.
+    logger.warning("OAUTH AUTHORIZE reject reason=redirect_uri scheme=%s client_id=%s", scheme or "-", client_id)
     return JsonResponse(
         {
             "error": "invalid_request",
-            "error_description": "redirect_uri must be https, or http on a loopback host",
+            "error_description": (
+                "redirect_uri must be https, http on a loopback host, or an app scheme "
+                "this server allows (MCP_OAUTH_NATIVE_REDIRECT_SCHEMES)"
+            ),
         },
         status=400,
     )
@@ -268,7 +315,7 @@ class AuthorizeView(View):
                 status=400,
             )
         if not _is_safe_redirect_uri(redirect_uri):
-            return _invalid_redirect_response()
+            return _invalid_redirect_response(redirect_uri, client_id)
 
         ctx = {
             "client_id": client_id,
@@ -302,7 +349,7 @@ class AuthorizeView(View):
 
         # Never 302 to an unvalidated redirect_uri — not even the deny path.
         if not _is_safe_redirect_uri(redirect_uri):
-            return _invalid_redirect_response()
+            return _invalid_redirect_response(redirect_uri, client_id)
 
         if decision != "allow":
             qs = urlencode({"error": "access_denied", "state": state})

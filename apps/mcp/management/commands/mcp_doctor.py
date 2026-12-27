@@ -206,6 +206,24 @@ class Command(BaseCommand):
             )
         else:
             report.append({"name": "Settings", "status": "PASS", "detail": kv})
+        self._check_native_redirect_schemes(report)
+
+    def _check_native_redirect_schemes(self, report):
+        """The app schemes OAuth accepts as a redirect_uri (mcp_server.W001's subject)."""
+        from apps.mcp.oauth_views import native_redirect_schemes
+
+        accepted, ignored = native_redirect_schemes()
+        detail = f"https, loopback http, and app schemes: {sorted(accepted) or 'none'}"
+        if ignored:
+            report.append(
+                {
+                    "name": "OAuth redirect schemes",
+                    "status": "WARN",
+                    "detail": f"{detail}; MCP_OAUTH_NATIVE_REDIRECT_SCHEMES entries ignored: {ignored}",
+                }
+            )
+        else:
+            report.append({"name": "OAuth redirect schemes", "status": "PASS", "detail": detail})
 
     def _check_registry(self, report):
         names = sorted(TOOL_REGISTRY.keys())

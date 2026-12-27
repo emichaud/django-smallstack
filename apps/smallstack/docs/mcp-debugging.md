@@ -73,6 +73,7 @@ OAuth:
 ```
 OAUTH REGISTER client_id=mcp_abc redirect_uris=[…] client_name=…
 OAUTH AUTHORIZE allowed user_pk=… client_id=… token_pk=… redirect_uri=claude.ai
+OAUTH AUTHORIZE reject reason=redirect_uri scheme=cursor client_id=…
 OAUTH TOKEN issued user_pk=… token_pk=… scope=read
 OAUTH TOKEN reject reason=pkce_mismatch client_id=…
 ```
@@ -85,6 +86,7 @@ Set `MCP_VERBOSE_LOGGING=True` to also dump request/response body previews at DE
 |---|---|---|
 | Claude.ai says "not connected", logs show no requests | `initialize` returned an unsupported `protocolVersion` | Don't hardcode — `MCP_SUPPORTED_PROTOCOL_VERSIONS` already lists what we speak |
 | `POST /mcp` returns 301 | Trailing-slash redirect ate the POST | Already mounted at both `/mcp` AND `/mcp/`; check `urls.py` didn't get reverted |
+| Connecting fails before the consent page with `400 invalid_request` "redirect_uri must be https, http on a loopback host, or an app scheme…" | The client's callback uses a scheme the server doesn't allow (the log line names it) | Add the scheme to `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES` (`claude` is the default). Run `manage.py check`: `mcp_server.W001` means an entry is being ignored |
 | Consent page submits but never returns to client | Site CSP `form-action 'self'` blocks the cross-origin redirect | `AuthorizeView` sets a per-response CSP allowing the redirect_uri origin — check it's not overridden |
 | `tools/list` empty after `enable_mcp = True` | CRUDView never imported, so `__init_subclass__` never ran | Verify the app containing the CRUDView is in `INSTALLED_APPS` and its `urls.py` is included |
 | 401 loop in Claude.ai | Token expired but `WWW-Authenticate` missing `resource_metadata` | All 401s carry the RFC 9728 header — if it's missing, an upstream middleware stripped it |
