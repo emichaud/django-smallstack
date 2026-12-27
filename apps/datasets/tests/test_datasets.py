@@ -675,6 +675,7 @@ def test_rest_rows_envelope_has_total_and_offset(client, _api_token):
     measures=[
         ("code_ratio", "status_code", "response_time_ms", "ratio"),
         ("code_pct", "status_code", "response_time_ms", "percent"),
+        ("code_ratio_3", "status_code", "response_time_ms", "ratio", 3),
     ],
 )
 def _t_ratio(request=None):
@@ -709,6 +710,32 @@ def test_declared_measure_appears_in_schema():
     cols = {c["name"]: c for c in get_dataset("t_ratio").schema()["columns"]}
     assert cols["code_ratio"]["role"] == "measure"
     assert cols["code_ratio"]["computed"] is True
+    assert (cols["code_ratio"]["decimals"], cols["code_ratio_3"]["decimals"]) == (2, 3)
+
+
+def test_declared_measure_decimals_round_every_read():
+    """A batting average is read to the thousandth: a measure's ``decimals``
+    holds in a series, a scalar and a cell grid; without it, 2 places."""
+    _seed_ratio()
+    ds = get_dataset("t_ratio")
+    by = {row["label"]: row["value"] for row in ds.series("method", measure="code_ratio_3")}
+    assert by["GET"] == round(2 / 101, 3)  # 0.02 at the default 2 places
+    assert ds.scalar(measure="code_ratio_3") == round(7 / 101, 3)
+    cells = ds.cells("method", "path", measure="code_ratio_3")
+    assert {c["value"] for c in cells if c["x"] == "GET" and c["y"] == "/b"} == {0.01}
+    assert ds.scalar(measure="code_ratio") == round(7 / 101, 2)
+
+
+@pytest.mark.parametrize("places", [-1, 7, 2.5, "3", True])
+def test_declared_measure_decimals_must_be_0_to_6(places):
+    from apps.datasets.registry import DatasetDef
+
+    measures = [("r", "status_code", "response_time_ms", "ratio", places)]
+    with pytest.raises(ValueError, match="decimals must be a whole number 0-6"):
+        dataset("t_bad_places", measures=measures)(lambda: RequestLog.objects.all())
+    # A resolver builds DatasetDefs without the decorator: checked the same.
+    with pytest.raises(ValueError, match="decimals must be a whole number 0-6"):
+        DatasetDef(key="t_bad_places", fn=lambda: RequestLog.objects.all(), measures=measures)
 
 
 # --- R7: explicit date-range filters ----------------------------------------

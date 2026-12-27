@@ -89,6 +89,7 @@ FORMATS: list[tuple[str, str]] = [
     ("number", "Number — 9,481"),
     ("compact", "Compact — 9.5K"),
     ("decimal", "Decimal — 9,481.24"),
+    ("decimal3", "Decimal, 3 places — 0.241"),
     ("percent", "Percent — 94.2%"),
     ("currency", "Currency — $9,481.00"),
     ("duration", "Duration (seconds) — 2m 19s"),
@@ -189,6 +190,8 @@ def format_value(value: Any, fmt: str = "number", unit: str = "") -> str:
         return _plain(num)
     if fmt == "decimal":
         return f"{num:,.2f}"
+    if fmt == "decimal3":  # a rate read to the thousandth: batting average, win %
+        return f"{num:,.3f}"
     if fmt == "percent":
         return f"{num:,.1f}%"
     if fmt == "currency":
@@ -508,7 +511,7 @@ def group_values(
     out: list[dict[str, Any]] = []
     for row in kept:
         raw = row[dimension]
-        value = round_value(row["_value"])
+        value = round_value(row["_value"], ds.measure_decimals(metric.measure) if is_ratio else None)
         label = labels.get(raw) if labels else None
         if label is None:
             label = "—" if raw is None else ("Yes" if raw is True else "No" if raw is False else str(raw))
@@ -570,6 +573,7 @@ DRILL_FORMATS: list[list[str]] = [
     ["number", "Number — 9,481"],
     ["compact", "Compact — 9.5K"],
     ["decimal", "Decimal — 9,481.24"],
+    ["decimal3", "Decimal, 3 places — 0.241"],
     ["percent", "Percent — 94.2%"],
     ["currency", "Currency — $9,481.00"],
     ["duration", "Duration — 2m 19s"],

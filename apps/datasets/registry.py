@@ -50,7 +50,9 @@ class DatasetDef:
     # Optional declared *ratio* measures, computed in-DB as
     # ``sum(numerator) / sum(denominator)`` per group (never the average of
     # per-row ratios). Each entry: ``(name, numerator, denominator, fmt)`` where
-    # ``fmt`` is ``"percent"`` (×100) or ``"ratio"``. Empty denominator → None.
+    # ``fmt`` is ``"percent"`` (×100) or ``"ratio"``, plus an optional fifth
+    # ``decimals`` (0-6; default 2) its values round to: a batting average is
+    # 3 places. Empty denominator → None.
     measures: Optional[list] = None
     enable_api: bool = False
     enable_mcp: bool = False
@@ -111,6 +113,13 @@ class DatasetDef:
     def __post_init__(self) -> None:
         if not self.label:
             self.label = self.key.replace("_", " ").title()
+        # Here, not in @dataset: a resolver builds DatasetDefs directly.
+        for entry in self.measures or []:
+            places = entry[4] if len(entry) > 4 else None
+            if places is not None and (isinstance(places, bool) or not isinstance(places, int) or not 0 <= places <= 6):
+                raise ValueError(
+                    f"@dataset({self.key!r}): measure {entry[0]!r} decimals must be a whole number 0-6, got {places!r}"
+                )
 
 
 def add_register_hook(hook: Callable[["DatasetDef"], None]) -> None:

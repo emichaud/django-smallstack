@@ -113,7 +113,7 @@ Metric(
     agg="count",                            # count | distinct | sum | avg | median | min | max
     measure="",                             # the column for non-count aggs
     period_field="created_at",              # a dashboard/report period narrows this; blank = never
-    format="number",                        # number | compact | decimal | percent | currency | duration
+    format="number",                        # number | compact | decimal | decimal3 | percent | currency | duration
     unit="tickets",
     thresholds=[{"op": ">=", "value": 10, "state": "danger"},
                 {"op": ">=", "value": 5, "state": "warning"}],   # first match wins
@@ -553,7 +553,7 @@ Ranked and Table) can design that modal:
 ```
 
 - **Columns:** up to 12, each a column of the metric's dataset (checked on save), with
-  an optional `label` and a `format`: number, compact, decimal, percent, currency,
+  an optional `label` and a `format`: number, compact, decimal, decimal3, percent, currency,
   duration, date, datetime or yesno.
 - **Rows:** `sort` is a column, with `-` for descending; `limit` is 1–500 rows shown.
 - **Export:** the CSV uses the same columns and formats, up to 10,000 rows (`metrics.EXPORT_LIMIT`). A file cut there says so: its name ends `-first-10000` and the response carries `X-Rows-Truncated: 10000`.

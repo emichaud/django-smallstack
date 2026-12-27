@@ -8,6 +8,22 @@ listed, no downstream migration is required.
 
 ---
 
+## Unreleased — a declared measure's decimal places
+
+The CHANGELOG's *Upgrading from 0.41.0* says the same in brief. No settings or `INSTALLED_APPS`
+changes, and nothing reads differently unless a project opts in.
+
+**`make migrate`**
+- *Who is affected:* every project (the migration is a choices change on `Metric.format`; no data
+  changes).
+- `smallstack_dashboards 0018` adds `decimal3` (*Decimal, 3 places — 0.241*) to a metric's format
+  choices. Declared ratio measures may now carry a fifth element, `decimals` (0–6), the places
+  their values round to; left out, values round to 2 places as before.
+- *Migration:* run `make migrate`. To read a rate to the thousandth, add the places to its
+  measure (`("batting_avg", "hits", "at_bats", "ratio", 3)`) and give a metric over it the
+  `decimal3` format. A test that compares a whole `schema()` column dict for a declared measure
+  gains its `decimals` key.
+
 ## v0.40.1 — MCP sign-in for Claude Desktop and Claude Code
 
 The CHANGELOG's *Upgrading from 0.40.0* says the same in brief. No migrations, no `INSTALLED_APPS`

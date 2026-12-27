@@ -34,7 +34,7 @@ Key + flags reference:
 | `enable_mcp` | Publish a `query_dataset_<key>` MCP tool; `mcp_access` sets the tier (default `"staff"`) |
 | `filterable` | Restrict which columns MAY be filtered (default: all). *(The old `filters=` decorator kwarg is a deprecated alias — still works, warns.)* |
 | `columns` | Override the column list — needed only for annotations (see [Computed columns](#computed-columns)) |
-| `measures` | Declared ratio measures `[(name, numerator, denominator, fmt)]` computed as sum/sum (see [Declared ratio measures](#declared-ratio-measures)) |
+| `measures` | Declared ratio measures `[(name, numerator, denominator, fmt[, decimals])]` computed as sum/sum (see [Declared ratio measures](#declared-ratio-measures)) |
 | `free_text` | Filterable columns that hold free text (a message, a note, an error): always a "contains…" text box, never probed for a dropdown. A model `TextField` counts as free text without being listed |
 | `search_labels` | For a link column past the 100-row dropdown ceiling, the linked model's fields its label is made of (`{"depot": ["name"]}`), to narrow the type-to-find search in the database; a match is always checked against the label itself |
 | `labels` | Column labels by name (`{"n_open": "Open tickets"}`), for a computed column whose key isn't a good label. Used everywhere a label shows: `schema()` columns and filters, `column_label()`, `describe()`. A column it doesn't name keeps the label made from the model field or the name |
@@ -135,7 +135,14 @@ def surveys(request=None):
     return Survey.objects.all()
 ```
 
-`series(dimension, measure="csat_pct")` and `scalar(measure="csat_pct")` compute `sum(numerator) / sum(denominator)` **in the database** per group (`× 100` for `percent`), returning **`None`** (not 0) for an empty denominator — never the average of per-row ratios. Declared measures appear in `schema()["columns"]` with `role: "measure", computed: true`, and the MCP tool advertises them as valid `measure` values. `agg` is ignored for a declared measure (the ratio defines its own aggregation).
+An optional fifth element sets the places the measure's values round to (0–6; 2 when left
+out, as every other aggregate is): `("batting_avg", "hits", "at_bats", "ratio", 3)` reads
+`0.241`, not `0.24`. It holds wherever the measure is read: `series()`, `scalar()`, `cells()`,
+REST, the MCP tool, and a metric or a dashboard card built on it. `schema()` gives each declared
+measure's `decimals`. To show the third place on a card, give the metric the `decimal3`
+format (*Decimal, 3 places*); the `number` and `decimal` formats show two.
+
+`series(dimension, measure="csat_pct")` and `scalar(measure="csat_pct")` compute `sum(numerator) / sum(denominator)` **in the database** per group (`× 100` for `percent`), returning **`None`** (not 0) for an empty denominator — never the average of per-row ratios. Declared measures appear in `schema()["columns"]` with `role: "measure", computed: true` and their `decimals`, and the MCP tool advertises them as valid `measure` values. `agg` is ignored for a declared measure (the ratio defines its own aggregation).
 
 ### Explicit lookups — ranges, comparisons, "is not", "contains", periods
 
