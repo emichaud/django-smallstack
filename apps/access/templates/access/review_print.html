@@ -38,7 +38,7 @@
                 <td>{{ i.facts.permission_count }}</td>
                 <td>{{ i.facts.sign_in }}</td>
                 <td>{% if i.facts.last_login %}{{ i.facts.last_login|slice:":10" }}{% else %}never{% endif %}</td>
-                <td>{{ i.facts.live_tokens }}</td>
+                <td>{{ i.facts.live_tokens }}{% for t in i.facts.tokens %}<br><span class="quiet">{{ t.name }}: {% if t.limited %}{{ t.groups|join:", "|default:"no groups left" }}{% else %}not limited{% endif %}</span>{% endfor %}</td>
                 <td>{{ i.facts.grants_in_period|length }}</td>
                 <td><strong>{{ i.get_decision_display }}</strong></td>
                 <td>{{ i.decided_by_label }}{% if i.decided_at %}<br><span class="quiet">{{ i.decided_at|date:"M d, Y" }}</span>{% endif %}</td>

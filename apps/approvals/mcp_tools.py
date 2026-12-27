@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, TypedDict
 
 from apps.mcp.server import ToolError, current_context, register_ui_resource, tool, tool_error, ui_meta
+from apps.smallstack.token_groups import needs
 
 from .resolvers import resolve_assignees, resolve_target
 
@@ -190,6 +191,7 @@ def _serialize(req: Any) -> ApprovalPayload:
         },
         "additionalProperties": False,
     },
+    limited_gate=needs("smallstack_approvals.add_approvalrequest"),
     write=True,
 )
 def request_approval_tool(args: dict[str, Any]) -> ApprovalPayload | ToolError:
@@ -204,7 +206,7 @@ def request_approval_tool(args: dict[str, Any]) -> ApprovalPayload | ToolError:
 
     def _file() -> ApprovalPayload | ToolError:
         kind_key = str(args["kind"])
-        target, terr = resolve_target(args.get("target"))
+        target, terr = resolve_target(args.get("target"), user)
         if terr:
             return _err("bad_target", terr)
         assignees, aerr = resolve_assignees(args.get("assignees"), kind_key=kind_key)
@@ -257,6 +259,7 @@ def request_approval_tool(args: dict[str, Any]) -> ApprovalPayload | ToolError:
         },
         "additionalProperties": False,
     },
+    limited_gate=needs("smallstack_approvals.change_approvalrequest"),
     write=True,
 )
 def decide_approval_tool(args: dict[str, Any]) -> ApprovalPayload | ToolError:
@@ -394,6 +397,7 @@ def _review_entry(req: Any, user: Any) -> ReviewEntry:
         },
         "additionalProperties": False,
     },
+    limited_gate=needs("smallstack_approvals.view_approvalrequest"),
     meta=ui_meta(REVIEW_APP_URI),
 )
 def review_approvals_tool(args: dict[str, Any]) -> ReviewResult | ToolError:

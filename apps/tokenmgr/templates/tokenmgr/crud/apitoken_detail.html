@@ -72,6 +72,14 @@
     background: color-mix(in srgb, var(--body-fg) 6%, var(--card-bg));
     color: var(--body-quiet-color);
   ">{{ object.token_type }}</span>
+  {% if object.group_limited %}
+  <span style="
+    display: inline-block; padding: 4px 10px; border-radius: 4px;
+    font-size: 0.75rem; font-weight: 700; letter-spacing: 0.03em;
+    background: color-mix(in srgb, var(--primary) 12%, var(--card-bg));
+    color: var(--primary);
+  ">limited to groups</span>
+  {% endif %}
 </div>
 
 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px;">
@@ -87,6 +95,14 @@
           <tr>
             <td style="padding: 8px 16px; color: var(--body-quiet-color);">Owner</td>
             <td style="padding: 8px 16px;">{{ object.user.username }}</td>
+          </tr>
+          <tr>
+            <td style="padding: 8px 16px; color: var(--body-quiet-color);">Groups</td>
+            <td style="padding: 8px 16px;">
+              {% if not object.group_limited %}Not limited: everything its owner can do
+              {% elif token_groups %}{{ token_groups|join:", " }}
+              {% else %}None left: this token can't do anything{% endif %}
+            </td>
           </tr>
           <tr>
             <td style="padding: 8px 16px; color: var(--body-quiet-color);">Prefix</td>
@@ -137,4 +153,11 @@
     </div>
   </div>
 </div>
+
+{% if object.group_limited %}
+<div class="card" style="margin-bottom: 24px;">
+  <div class="card-header"><h2>Permissions it holds</h2></div>
+  <div class="card-body" style="padding: 0;">{% include "tokenmgr/includes/token_allowed.html" %}</div>
+</div>
+{% endif %}
 {% endblock %}

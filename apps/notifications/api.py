@@ -16,6 +16,7 @@ from typing import Any, Union
 from django.http import HttpRequest, JsonResponse
 
 from apps.smallstack.api import api_error, api_view, register_api_path
+from apps.smallstack.token_groups import needs
 
 from . import services
 from .models import Notification
@@ -71,7 +72,7 @@ def _err_response(description: str) -> dict[str, Any]:
     }
 
 
-@api_view(methods=["GET"], require_auth=True)
+@api_view(methods=["GET"], require_auth=True, limited_gate=needs("smallstack_notifications.view_notification"))
 def api_list_notifications(request: HttpRequest) -> ApiResult:
     # api_view guarantees an authenticated user here; the getattr-pk form
     # keeps mypy honest about the User|AnonymousUser union.
@@ -92,7 +93,7 @@ def api_list_notifications(request: HttpRequest) -> ApiResult:
     }
 
 
-@api_view(methods=["POST"], require_auth=True)
+@api_view(methods=["POST"], require_auth=True, limited_gate=needs("smallstack_notifications.change_notification"))
 def api_mark_read(request: HttpRequest) -> ApiResult:
     payload = getattr(request, "json", None) or {}
     if payload.get("all"):

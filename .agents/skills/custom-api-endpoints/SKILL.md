@@ -46,6 +46,8 @@ from apps.smallstack.api import api_view, api_error
 | `methods` | `["GET"]` | Allowed HTTP methods |
 | `require_auth` | `True` | Require an API token (`Bearer <token>`, or HTTP Basic with the token as the password) or session auth (401 if missing); a write on a session must carry the CSRF token (`X-CSRFToken`), 403 otherwise |
 | `require_staff` | `False` | Require `is_staff=True` (403 if not) |
+| `permission` | `None` | Django permission(s) the caller must hold, or `callable(request)` (403 if not) |
+| `limited_gate` | `None` | What a group-limited token needs: `needs("app.view_x")`, or `{"GET": …, "POST": …}`. Asked of those tokens only; without this or `permission` they are refused (`access-control.md`) |
 | `require_auth_token` | `False` | Require auth-level manual token (403 if not) |
 
 ### What It Handles

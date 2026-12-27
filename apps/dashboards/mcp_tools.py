@@ -49,6 +49,7 @@ from typing import Annotated, Any, NotRequired, TypedDict, cast
 
 from apps.datasets.filter_tree import FILTER_TREE_TOOL_DOC
 from apps.mcp.server import ToolError, tool_error
+from apps.smallstack.token_groups import needs
 
 logger = logging.getLogger(__name__)
 
@@ -970,6 +971,41 @@ def _report_values(args: dict[str, Any]) -> ReportValuesResult | ToolError:
 _FILTER_TREE_DOC = FILTER_TREE_TOOL_DOC
 
 
+def _dash(*codenames: str) -> needs:
+    return needs(*(f"smallstack_dashboards.{c}" for c in codenames))
+
+
+#: What a group-limited token needs for each tool. The data behind a number is
+#: asked for as well, wherever it is read: its dataset's model, and the
+#: dashboards, metrics and lists a row refers to (``OwnedModel.can_view``).
+LIMITED_GATES: dict[str, needs] = {
+    "list_dashboard_components": _dash("view_dashboard"),
+    "metric_preview": _dash("view_metric"),
+    "metric_value": _dash("view_metric"),
+    "metric_trend": _dash("view_metric"),
+    "metric_usage": _dash("view_metric"),
+    "metric_rows": _dash("view_metric"),
+    "metric_record_value": _dash("view_metric", "add_metricentry", "change_metricentry"),
+    "metric_delete_value": _dash("view_metric", "delete_metricentry"),
+    "goal_list_tracking": _dash("change_goallist"),
+    "goal_list_capture": _dash("view_goallist", "add_snapshot"),
+    "goal_list_save_week": _dash("view_goallist", "add_snapshot"),
+    "goal_list_history": _dash("view_goallist"),
+    "goal_list_values": _dash("view_goallist"),
+    "goal_list_weeks": _dash("view_goallist"),
+    "goal_list_add_goal": _dash("change_goallist"),
+    "dashboard_snapshot": _dash("view_dashboard"),
+    "dashboard_add_card": _dash("change_dashboard"),
+    "dashboard_remove_card": _dash("change_dashboard"),
+    "dashboard_update_card": _dash("change_dashboard"),
+    "dashboard_share": _dash("change_dashboard"),
+    "dashboard_set_picture": _dash("change_dashboard"),
+    "card_preview": _dash("view_component", "view_metric"),
+    "playlist_slides": _dash("view_playlist"),
+    "report_values": _dash("view_report"),
+}
+
+
 def register_dashboard_tools() -> int:
     try:
         from apps.mcp.server import tool
@@ -1526,6 +1562,7 @@ def register_dashboard_tools() -> int:
                 schema,
                 write=write,
                 requires_access=None if write else "readonly",
+                limited_gate=LIMITED_GATES.get(name),
             )(handler)
             count += 1
         except Exception:

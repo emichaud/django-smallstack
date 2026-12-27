@@ -26,6 +26,7 @@ from typing import Annotated, Any, Literal, TypedDict
 from django.conf import settings
 
 from apps.mcp.server import ToolError, current_context, tool, tool_error
+from apps.smallstack.token_groups import needs
 
 from . import services
 from .registry import FindingPayload, run_checks
@@ -109,6 +110,7 @@ def _read_refusal() -> ToolError | None:
     # Any token tier, as the REST reads (T2-9): what gates a read is the
     # caller holding accounts.view_user as staff (visible_to + _read_refusal).
     requires_access="readonly",
+    limited_gate=services.can_read_access,
     visible_to=services.can_read_access,
 )
 def access_explain_user(args: dict[str, Any]) -> services.UserPayload | ToolError:
@@ -141,6 +143,7 @@ def access_explain_user(args: dict[str, Any]) -> services.UserPayload | ToolErro
     # Any token tier, as the REST reads (T2-9): what gates a read is the
     # caller holding accounts.view_user as staff (visible_to + _read_refusal).
     requires_access="readonly",
+    limited_gate=services.can_read_access,
     visible_to=services.can_read_access,
 )
 def access_check_permission(args: dict[str, Any]) -> services.ExplanationPayload | ToolError:
@@ -168,6 +171,7 @@ def access_check_permission(args: dict[str, Any]) -> services.ExplanationPayload
     # Any token tier, as the REST reads (T2-9): what gates a read is the
     # caller holding accounts.view_user as staff (visible_to + _read_refusal).
     requires_access="readonly",
+    limited_gate=services.can_read_access,
     visible_to=services.can_read_access,
 )
 def access_findings(args: dict[str, Any]) -> FindingsResult | ToolError:
@@ -206,6 +210,7 @@ def access_findings(args: dict[str, Any]) -> FindingsResult | ToolError:
         "additionalProperties": False,
     },
     when=_writes_enabled,
+    limited_gate=needs("smallstack_approvals.add_approvalrequest"),
     write=True,
     requires_access="staff",
 )

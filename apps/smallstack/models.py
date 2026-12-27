@@ -3,12 +3,17 @@
 import hashlib
 import secrets
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 from django.urls import reverse
 from django.utils import timezone
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from django.contrib.auth.models import Group
 
 
 class BackupRecord(models.Model):
@@ -115,6 +120,15 @@ class APIToken(models.Model):
         related_name="api_tokens",
     )
 
+    # Limited to what ``groups`` grant (token_groups.py). A column of its own,
+    # so a token whose last group is deleted can do nothing, not everything.
+    group_limited = models.BooleanField(
+        default=False,
+        verbose_name="limited to groups",
+        help_text="Holds only what its groups grant, out of what its owner may do.",
+    )
+    groups = models.ManyToManyField("auth.Group", blank=True, related_name="api_tokens")
+
     class Meta:
         ordering = ["-created_at"]
 
@@ -189,23 +203,39 @@ class APIToken(models.Model):
         expires_at=None,
         token_type="manual",
         access_level="staff",
+        groups: "Iterable[Group] | None" = None,
     ) -> "tuple[APIToken, str]":
-        """Create a new token. Returns (token_instance, raw_key)."""
+        """Create a new token. Returns (token_instance, raw_key).
+
+        ``groups`` limits it to what those groups grant (token_groups.py);
+        ``None`` doesn't limit it. Raises ``ValueError`` for groups this owner's
+        token can't carry, an empty list included."""
+        chosen = None if groups is None else list(groups)
+        if chosen is not None:
+            from .token_groups import groups_refusal
+
+            refusal = groups_refusal(user, chosen, access_level)
+            if refusal:
+                raise ValueError(refusal)
         raw_key, prefix, hashed = cls._generate_raw_key()
-        token = cls.objects.create(
-            user=user,
-            name=name,
-            prefix=prefix,
-            hashed_key=hashed,
-            description=description,
-            expires_at=expires_at,
-            token_type=token_type,
-            access_level=access_level,
-        )
+        with transaction.atomic():
+            token = cls.objects.create(
+                user=user,
+                name=name,
+                prefix=prefix,
+                hashed_key=hashed,
+                description=description,
+                expires_at=expires_at,
+                token_type=token_type,
+                access_level=access_level,
+                group_limited=chosen is not None,
+            )
+            if chosen is not None:
+                token.groups.set(chosen)
         return token, raw_key
 
     @classmethod
-    def authenticate(cls, raw_key: str) -> "tuple[Any, APIToken | None]":
+    def authenticate(cls, raw_key: str, *, allow_group_limited: bool = False) -> "tuple[Any, APIToken | None]":
         """Validate a raw key. Returns one of:
 
         * ``(user, token)`` — success
@@ -215,6 +245,12 @@ class APIToken(models.Model):
           helpful error message instead of a generic "Invalid token."
           Ask ``found_token.rejection_reason()`` for which.
         * ``(None, None)`` — not found / wrong prefix / wrong hash.
+
+        A group-limited token is refused (``(None, found_token)``) unless the
+        caller passes ``allow_group_limited=True``, which promises that what
+        follows asks Django permissions of the returned user, and not only
+        ``is_staff`` (token_groups.py). The user then holds only what the
+        token's groups grant.
         """
         if not raw_key or len(raw_key) < cls.PREFIX_LENGTH:
             return None, None
@@ -233,6 +269,11 @@ class APIToken(models.Model):
             # caller can introspect the reason — and so NO surface (REST, MCP,
             # feeds, OAuth) can act as a deactivated account.
             return None, token
+        if token.group_limited:
+            from .token_groups import apply
+
+            if not allow_group_limited or not apply(token):
+                return None, token
         token.last_used_at = timezone.now()
         token.request_count = models.F("request_count") + 1
         token.save(update_fields=["last_used_at", "request_count"])

@@ -181,8 +181,8 @@ def _list_resources(request: HttpRequest) -> list[dict[str, Any]]:
     that raises is skipped, not allowed to take the list down.
     """
     user, token, auth_err = authenticate(request)
-    if auth_err is not None or token is None:
-        return []
+    if auth_err is not None or token is None or token.group_limited:
+        return []  # a provider is told the user, and can't say which permission it needs
     ctx_token = set_context(ToolContext(user=user, token=token, request=request))
     try:
         out: list[dict[str, Any]] = []
@@ -363,7 +363,8 @@ class McpHttpView(View):
                     logger.warning("MCP RESOURCE rate_limited token=%s", getattr(token, "pk", None))
                     return _rate_limited(rpc_id, decision, tool=False)
                 uri = str(params.get("uri") or "")
-                for provider in resource_providers():
+                # A group-limited token reads none: see _list_resources.
+                for provider in [] if token.group_limited else resource_providers():
                     try:
                         found = provider.read_resource(uri, user)
                     except Exception as exc:

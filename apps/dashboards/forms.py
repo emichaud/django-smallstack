@@ -936,7 +936,7 @@ class ComponentForm(_OwnedForm):
         super().__init__(*args, user=user, **kwargs)
         from .components import component_types
 
-        types = [(ct.key, ct.label) for ct in component_types() if ct.visible_to is None or ct.visible_to(user)]
+        types = [(ct.key, ct.label) for ct in component_types() if ct.may_show(user)]
         current = self.instance.type
         if current and current not in dict(types):
             types.append((current, f"{current} (unavailable)"))
@@ -966,7 +966,7 @@ class ComponentForm(_OwnedForm):
 
         key = self.cleaned_data.get("type") or ""
         ct = get_component_type(key)
-        if ct is None or (ct.visible_to is not None and not ct.visible_to(self.user)):
+        if ct is None or not ct.may_show(self.user):
             raise forms.ValidationError("Pick a card type you can use.")
         return key
 

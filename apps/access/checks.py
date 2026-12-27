@@ -675,3 +675,43 @@ def system_tokens() -> Finding:
         rows,
         advice="Each should belong to a known integration, with an expiry.",
     )
+
+
+@register_check
+def unlimited_staff_tokens() -> Finding:
+    """Staff-level tokens that act with everything a staff owner may do. A
+    sign-in token (blank level, one a person, expiring) isn't counted."""
+    from apps.smallstack.models import APIToken
+
+    tokens = list(
+        APIToken.objects.filter(is_active=True, access_level="staff", group_limited=False, user__is_active=True)
+        .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now()))
+        .filter(Q(user__is_staff=True) | Q(user__is_superuser=True))
+        .select_related("user")
+        .order_by("-user__is_superuser", "user__username", "name")
+    )
+    n = len(tokens)
+    supers = sum(1 for t in tokens if t.user.is_superuser)
+    rows = [
+        {
+            "label": t.name,
+            "href": reverse("access:user_detail", kwargs={"pk": t.user.pk}),
+            "meta": f"{t.user.get_username()}"
+            + (" · superuser" if t.user.is_superuser else "")
+            + (f" · last used {t.last_used_at:%b %d, %Y}" if t.last_used_at else " · never used"),
+        }
+        for t in tokens
+    ]
+    return Finding(
+        "unlimited_staff_tokens",
+        "Staff API tokens not limited to groups",
+        "info" if n else "ok",
+        n,
+        f"{n} live staff token{'s' if n != 1 else ''} can do everything {'its owner' if n == 1 else 'their owners'} can"
+        + (f"; {supers} belong{'s' if supers == 1 else ''} to a superuser." if supers else ".")
+        if n
+        else "Every live staff token is limited to groups.",
+        rows,
+        advice="Replace each with one limited to the groups its job needs (Only what these groups allow, when "
+        "minting or connecting), then revoke the old one.",
+    )

@@ -4,6 +4,7 @@
 {% block title %}Authorize MCP client{% endblock %}
 
 {% block content %}
+<link rel="stylesheet" href="{% static 'mcp/css/authorize.css' %}">
 <div class="mcp-authorize-shell" style="
   max-width: 520px;
   margin: 4rem auto;
@@ -64,11 +65,7 @@
     <a href="{{ tokens_url }}" style="color: var(--primary, #0066cc);">API tokens</a>.
   </p>
 
-  <form method="post" action="{% url 'mcp:authorize' %}" id="mcp-authorize-form" style="
-    display: flex;
-    gap: 0.75rem;
-    margin-top: 1.5rem;
-  ">
+  <form method="post" action="{% url 'mcp:authorize' %}" id="mcp-authorize-form" style="margin-top: 1.5rem;">
     {% csrf_token %}
     <input type="hidden" name="client_id" value="{{ client_id }}">
     <input type="hidden" name="redirect_uri" value="{{ redirect_uri }}">
@@ -77,6 +74,41 @@
     <input type="hidden" name="state" value="{{ state }}">
     <input type="hidden" name="scope" value="{{ scope }}">
 
+    {% if group_choices %}
+    <fieldset class="mcp-reach">
+      <legend>What can it do?</legend>
+      <div class="mcp-reach-option">
+        <input type="radio" name="reach" value="all" id="mcp-reach-all"{% if not form.limiting %} checked{% endif %}>
+        <label for="mcp-reach-all">Everything you can do, within the access above</label>
+      </div>
+      <div class="mcp-reach-option">
+        <input type="radio" name="reach" value="groups" id="mcp-reach-groups"{% if form.limiting %} checked{% endif %}>
+        <label for="mcp-reach-groups">Only what these groups allow</label>
+      </div>
+      {% if form.problem %}<p class="mcp-reach-error" role="alert">{{ form.problem }}</p>{% endif %}
+      <div class="mcp-reach-groups" role="group" aria-label="Groups">
+        {% for choice in group_choices %}
+        <div class="mcp-reach-option">
+          <input type="checkbox" name="groups" value="{{ choice.group.pk }}" id="mcp-group-{{ choice.group.pk }}"{% if choice.checked %} checked{% endif %}>
+          <label for="mcp-group-{{ choice.group.pk }}">{{ choice.group.name }}</label>
+        </div>
+        <details>
+          <summary>What {{ choice.group.name }} allows</summary>
+          {% if choice.allowed %}
+          <ul>{% for line in choice.allowed %}<li>{{ line.label|capfirst }}: {{ line.actions|join:", " }}</li>{% endfor %}</ul>
+          {% else %}
+          <p>Nothing this connection can use.</p>
+          {% endif %}
+        </details>
+        {% endfor %}
+        <p class="mcp-reach-note">If a group later loses a permission, or you lose access, so does this connection. To choose other groups, connect again.</p>
+      </div>
+    </fieldset>
+    {% elif form.problem %}
+    <p class="mcp-reach-error" role="alert">{{ form.problem }}</p>
+    {% endif %}
+
+    <div style="display: flex; gap: 0.75rem;">
     <button type="submit" name="decision" value="deny" data-mcp-action="deny" style="
       flex: 1;
       padding: 0.7rem 1rem;
@@ -99,6 +131,7 @@
       cursor: pointer;
       font-weight: 600;
     ">Allow</button>
+    </div>
   </form>
 </div>
 

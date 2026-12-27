@@ -91,6 +91,7 @@ access-checked, and drawn in previews, embeds and playlists.
 | `options_schema` | list[dict] | What the builder, the Add card dialog and `validate` know about `options`. See below. |
 | `validate` | `(cell) -> list[str]` | The type's own rules on top of the shared checks. Return problems as sentences; the caller prefixes the path (`layout[2].options: …`). |
 | `visible_to` | `(user) -> bool` | Who may see the card at all, beyond dashboard visibility; `None` = anyone who can open the dashboard. The info card passes a staff check (`lambda u: u.is_staff`); `describe_types` reports the framework's own as `staff_only`. A project's own `visible_to` is enforced but not reported as `staff_only` (only the framework's private check is). |
+| `asks_permission` | `bool` | `True` when the card shows no data, or its `build` and `values` ask the viewer's permissions for all they show. Without it, a card that isn't `needs_metric` reads as restricted to a group-limited API token (`access-control.md`) |
 | `media` | `{"js": [...], "css": [...]}` | Static paths the card needs on any page that shows it. See *Scripts*. |
 | `stylable` | bool | Honours the shared card styling (`options.style`: format, unit, size, colour, title size/colour, alignment) and the card's own colour rules (`options.thresholds`). Read them with `card_style(cell)` / `styled_value(...)`. The builder shows a **Style it** step. |
 | `style_settings` | tuple[str, …] | Which styling settings apply; empty = all. A card whose headline is text has no number format or unit. |

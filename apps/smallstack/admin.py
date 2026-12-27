@@ -15,8 +15,8 @@ from .models import APIToken
 #: holds the key would otherwise act as the new owner (a staff account
 #: reassigning its own token to a superuser would become one), or with the new
 #: level (a Token manager raising their own token to ``auth``, which only a
-#: superuser may mint).
-TOKEN_FIELDS_FIXED_ON_CHANGE = ("user", "access_level")
+#: superuser may mint), or with more groups than it was minted with.
+TOKEN_FIELDS_FIXED_ON_CHANGE = ("user", "access_level", "group_limited", "groups")
 
 
 def may_change_token_state(actor, token) -> bool:
@@ -36,7 +36,7 @@ class APITokenExplorerForm(forms.ModelForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         if self.instance.pk:
-            for name in TOKEN_FIELDS_FIXED_ON_CHANGE:
+            for name in (f for f in TOKEN_FIELDS_FIXED_ON_CHANGE if f in self.fields):
                 # A disabled field ignores what is posted and keeps the stored value.
                 self.fields[name].disabled = True
                 self.fields[name].help_text = "Set when the token is made; it can't be changed afterwards."

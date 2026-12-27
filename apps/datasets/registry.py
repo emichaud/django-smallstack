@@ -317,6 +317,12 @@ def user_may_read(dfn: "DatasetDef", user: Any) -> bool:
     return dfn.access == "auth"
 
 
+def may_view_any(user: Any) -> bool:
+    """Whether *user* may view at least one dataset: what a group-limited token
+    needs to be offered the dataset tools and routes at all."""
+    return any(user_may_view_model(dfn, user) for dfn in all_defs())
+
+
 def user_may_view_model(dfn: "DatasetDef", user: Any) -> bool:
     """Whether *user* may see the rows of the model *dfn* reads.
 
@@ -338,6 +344,7 @@ def user_may_view_model(dfn: "DatasetDef", user: Any) -> bool:
         return False
 
     from apps.smallstack.model_permissions import has_model_permission, model_checks_permissions, passes_gate
+    from apps.smallstack.token_groups import is_limited
 
     if not passes_gate(dfn.required_permission, SimpleNamespace(user=user), owner=f"dataset {dfn.key!r}"):
         return False
@@ -352,7 +359,9 @@ def user_may_view_model(dfn: "DatasetDef", user: Any) -> bool:
         return False
     if model is None:
         return False
-    if not model_checks_permissions(model):
+    # A group-limited token is always asked, so a metric can't read it a model
+    # its groups don't grant.
+    if not model_checks_permissions(model) and not is_limited(user):
         return True
     return has_model_permission(user, model, "view")
 

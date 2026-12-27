@@ -50,6 +50,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.smallstack.scopes import current_scope, hidden_scopes, hiding, may_see_scope, only_scope, scope_q
+from apps.smallstack.token_groups import limit_of, model_refusal
 
 from .metrics import (
     AGGS_NEEDING_MEASURE,
@@ -67,6 +68,8 @@ class OwnedQuerySet(models.QuerySet):
     def visible_to(self, user: Any) -> "OwnedQuerySet":
         """What *user* may open: shared rows and their own (staff see all)."""
         if user is None or not getattr(user, "is_authenticated", False):
+            return self.none()
+        if model_refusal(user, self.model, "view"):  # a token whose groups don't grant it
             return self.none()
         if getattr(user, "is_staff", False):
             return self.filter(scope_q(user))
@@ -264,6 +267,8 @@ class OwnedModel(models.Model):
     def can_view(self, user: Any) -> bool:
         if user is None or not getattr(user, "is_authenticated", False):
             return False
+        if model_refusal(user, type(self), "view"):  # a token whose groups don't grant it
+            return False
         if not may_see_scope(user, self.scope):
             return False
         return self.owner_id is None or self.owner_id == user.pk or bool(getattr(user, "is_staff", False))
@@ -414,6 +419,9 @@ def can_change_address(user: Any) -> bool:
         return False
     if getattr(user, "is_superuser", False):
         return True
+    limit = limit_of(user)  # a group-limited API token carries only its own groups
+    if limit is not None:
+        return ADDRESS_ADMIN_GROUP in limit.member_groups
     return bool(user.groups.filter(name=ADDRESS_ADMIN_GROUP).exists())
 
 
@@ -735,6 +743,8 @@ class DashboardQuerySet(OwnedQuerySet):
         publish for operators."""
         if user is None or not getattr(user, "is_authenticated", False):
             return self.none()
+        if model_refusal(user, self.model, "view"):
+            return self.none()
         if getattr(user, "is_staff", False):
             return self.filter(scope_q(user))
         return self.filter(scope_q(user)).filter(
@@ -955,6 +965,8 @@ class Dashboard(OwnedModel):
             return False
         if super().can_view(user):
             return True
+        if model_refusal(user, type(self), "view"):
+            return False
         return may_see_scope(user, self.scope) and self.shared_with_user(user)
 
     def shared_with_user(self, user: Any) -> bool:

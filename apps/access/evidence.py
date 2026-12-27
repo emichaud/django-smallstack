@@ -544,7 +544,8 @@ def authentication_sheet(start: datetime, end: datetime, scope: str) -> Sheet:
 
 def credentials_sheet(start: datetime, end: datetime, scope: str) -> Sheet:
     rows = []
-    for t in APIToken.objects.select_related("user").order_by("-is_active", "user__username", "name"):
+    tokens = APIToken.objects.select_related("user").prefetch_related("groups")
+    for t in tokens.order_by("-is_active", "user__username", "name"):
         rows.append(
             {
                 "name": t.name,
@@ -560,12 +561,16 @@ def credentials_sheet(start: datetime, end: datetime, scope: str) -> Sheet:
                 "revoked_at": _iso(t.revoked_at),
                 "created_in_period": bool(t.created_at and start <= t.created_at <= end),
                 "revoked_in_period": bool(t.revoked_at and start <= t.revoked_at <= end),
+                "group_limited": t.group_limited,
+                "groups": "; ".join(sorted(g.name for g in t.groups.all())),
             }
         )
     return Sheet(
         "credentials",
         "API credentials",
-        "Every API token: owner, tier, created, expiry, last use, and whether it was issued or revoked in the period.",
+        "Every API token: owner, tier, created, expiry, last use, whether it was issued or revoked in the period, and "
+        "the groups it is limited to. One that isn't group_limited acts with everything its owner may do; one that is, "
+        "with no groups left, can do nothing.",
         (
             "name",
             "owner",
@@ -580,12 +585,15 @@ def credentials_sheet(start: datetime, end: datetime, scope: str) -> Sheet:
             "revoked_at",
             "created_in_period",
             "revoked_in_period",
+            "group_limited",
+            "groups",
         ),
         rows,
         {
             "tokens": len(rows),
             "active": sum(1 for r in rows if r["active"]),
             "active_without_expiry": sum(1 for r in rows if r["active"] and not r["expires_at"]),
+            "active_not_limited_to_groups": sum(1 for r in rows if r["active"] and not r["group_limited"]),
             "active_on_inactive_owner": sum(1 for r in rows if r["active"] and not r["owner_active"]),
             "issued_in_period": sum(1 for r in rows if r["created_in_period"]),
             "revoked_in_period": sum(1 for r in rows if r["revoked_in_period"]),

@@ -219,6 +219,7 @@ def do_delete(
 
 try:
     from apps.mcp.server import current_context, tool
+    from apps.smallstack.token_groups import needs
 except ImportError:  # pragma: no cover - MCP app not installed downstream
 
     def register_runbook_tools() -> None:
@@ -317,6 +318,7 @@ else:
                     "limit": {"type": "integer", "description": "Max results (default 50).", "default": 50},
                 },
             },
+            limited_gate=needs("smallstack_runbook.view_document"),
             requires_access="readonly",
         )(_list_handler)
 
@@ -331,6 +333,7 @@ else:
                     "id": {"type": "integer", "description": "Document id (alternative address)."},
                 },
             },
+            limited_gate=needs("smallstack_runbook.view_document"),
             requires_access="readonly",
         )(_get_handler)
 
@@ -356,6 +359,7 @@ else:
                 },
                 "required": ["runbook", "key", "body"],
             },
+            limited_gate=needs("smallstack_runbook.add_document", "smallstack_runbook.change_document"),
             write=True,
             requires_access="staff",
         )(_put_handler)
@@ -372,6 +376,7 @@ else:
                 },
                 "required": ["runbook", "key", "body"],
             },
+            limited_gate=needs("smallstack_runbook.add_document", "smallstack_runbook.change_document"),
             write=True,
             requires_access="staff",
         )(_append_handler)
@@ -389,6 +394,7 @@ else:
                     "to_section": {"type": "string", "description": "Optional destination section slug."},
                 },
             },
+            limited_gate=needs("smallstack_runbook.change_document"),
             write=True,
             requires_access="staff",
         )(_move_handler)
@@ -404,6 +410,7 @@ else:
                     "force": {"type": "boolean", "description": "Hard-delete instead of archive.", "default": False},
                 },
             },
+            limited_gate=needs("smallstack_runbook.delete_document"),
             write=True,
             requires_access="staff",
         )(_delete_handler)

@@ -1030,7 +1030,7 @@ class DashboardCardEditView(LoginRequiredMixin, View):
             options = None
         ct = get_component_type(kind)
         problems: list[str] = []
-        if ct is None or (ct.visible_to is not None and not ct.visible_to(request.user)):
+        if ct is None or not ct.may_show(request.user):
             problems.append("Pick a card type you can use.")
         if not isinstance(options, dict):
             problems.append("The card's options didn't arrive as they should. Reload the page and try again.")
@@ -1645,7 +1645,7 @@ class CellRowsView(MetricRowsView):
 def _card_refused(cell: dict[str, Any], ct: Any, user: Any) -> bool:
     """Whether *user*, who may open the dashboard, may not read this card: its
     type's gate (an info card is staff only) or its data's access tier."""
-    return (ct is not None and ct.visible_to is not None and not ct.visible_to(user)) or cell_unreadable(cell, user)
+    return (ct is not None and not ct.may_show(user)) or cell_unreadable(cell, user)
 
 
 def _exports_data(cell: dict[str, Any], ct: Any, user: Any) -> bool:

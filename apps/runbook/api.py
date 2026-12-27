@@ -16,9 +16,19 @@ from django.db.models import Count, Q
 from django.http import HttpRequest, JsonResponse
 
 from apps.smallstack.api import api_error, api_view
+from apps.smallstack.token_groups import needs
 
 from . import permissions, service
 from .models import Document
+
+# What a group-limited API token needs. Everyone else is held to
+# ``permissions.py``, which a limited token's user must pass as well.
+VIEW_DOCUMENT = needs("smallstack_runbook.view_document")
+WRITE_DOCUMENT = needs("smallstack_runbook.add_document", "smallstack_runbook.change_document")  # these upsert
+CHANGE_DOCUMENT = needs("smallstack_runbook.change_document")
+DELETE_DOCUMENT = needs("smallstack_runbook.delete_document")
+VIEW_RUNBOOK = needs("smallstack_runbook.view_runbook")
+CHANGE_RUNBOOK = needs("smallstack_runbook.change_runbook")
 
 # Handlers return a dict (auto-wrapped into JsonResponse by ``api_view``) or an
 # already-built response (e.g. ``api_error(...)``).
@@ -63,7 +73,7 @@ def _require_write(request: HttpRequest) -> Optional[JsonResponse]:
     return None
 
 
-@api_view(methods=["GET"])
+@api_view(methods=["GET"], limited_gate=VIEW_DOCUMENT)
 def api_list_documents(request: HttpRequest) -> ApiResult:
     """GET api/documents/?runbook=&source=&q=&limit=
 
@@ -97,7 +107,7 @@ def _result_summary(summary: service.DocumentSummary) -> dict[str, Any]:
     return {k: _json_safe(v) for k, v in dataclasses.asdict(summary).items()}
 
 
-@api_view(methods=["GET"])
+@api_view(methods=["GET"], limited_gate=VIEW_DOCUMENT)
 def api_document_by_uid(request: HttpRequest, uid: str) -> ApiResult:
     """GET api/documents/by-uid/<uid>/ — read by canonical uid."""
     try:
@@ -106,7 +116,7 @@ def api_document_by_uid(request: HttpRequest, uid: str) -> ApiResult:
         return _error_for(exc)
 
 
-@api_view(methods=["POST"])
+@api_view(methods=["POST"], limited_gate=CHANGE_DOCUMENT)
 def api_document_move(request: HttpRequest, runbook: str, key: str) -> ApiResult:
     """POST api/documents/<runbook>/<key>/move/ — re-place (or detach if to_runbook omitted)."""
     write_error = _require_write(request)
@@ -125,7 +135,10 @@ def api_document_move(request: HttpRequest, runbook: str, key: str) -> ApiResult
     return _result(result)
 
 
-@api_view(methods=["GET", "PUT", "DELETE"])
+@api_view(
+    methods=["GET", "PUT", "DELETE"],
+    limited_gate={"GET": VIEW_DOCUMENT, "PUT": WRITE_DOCUMENT, "DELETE": DELETE_DOCUMENT},
+)
 def api_document(request: HttpRequest, runbook: str, key: str) -> ApiResult:
     """GET/PUT/DELETE api/documents/<runbook>/<key>/ — read, upsert, or delete."""
     if request.method == "GET":
@@ -167,7 +180,7 @@ def api_document(request: HttpRequest, runbook: str, key: str) -> ApiResult:
     return _result(result)
 
 
-@api_view(methods=["POST"])
+@api_view(methods=["POST"], limited_gate=WRITE_DOCUMENT)
 def api_document_append(request: HttpRequest, runbook: str, key: str) -> ApiResult:
     """POST api/documents/<runbook>/<key>/append/ — accumulate in place."""
     write_error = _require_write(request)
@@ -186,7 +199,7 @@ def api_document_append(request: HttpRequest, runbook: str, key: str) -> ApiResu
     return _result(result)
 
 
-@api_view(methods=["POST"])
+@api_view(methods=["POST"], limited_gate=DELETE_DOCUMENT)
 def api_document_archive(request: HttpRequest, runbook: str, key: str) -> ApiResult:
     """POST api/documents/<runbook>/<key>/archive/ — soft-delete."""
     write_error = _require_write(request)
@@ -198,7 +211,7 @@ def api_document_archive(request: HttpRequest, runbook: str, key: str) -> ApiRes
         return _error_for(exc)
 
 
-@api_view(methods=["POST"])
+@api_view(methods=["POST"], limited_gate=CHANGE_DOCUMENT)
 def api_document_unarchive(request: HttpRequest, runbook: str, key: str) -> ApiResult:
     """POST api/documents/<runbook>/<key>/unarchive/ — reverse a soft-delete."""
     write_error = _require_write(request)
@@ -210,7 +223,7 @@ def api_document_unarchive(request: HttpRequest, runbook: str, key: str) -> ApiR
         return _error_for(exc)
 
 
-@api_view(methods=["POST"])
+@api_view(methods=["POST"], limited_gate=CHANGE_DOCUMENT)
 def api_document_revert(request: HttpRequest, runbook: str, key: str) -> ApiResult:
     """POST api/documents/<runbook>/<key>/revert/ — roll back to a version.
 
@@ -235,7 +248,7 @@ def api_document_revert(request: HttpRequest, runbook: str, key: str) -> ApiResu
     return _result(service.get_document(uid=str(doc.uid), with_body=True, viewer=request.user))
 
 
-@api_view(methods=["POST"])
+@api_view(methods=["POST"], limited_gate=WRITE_DOCUMENT)
 def api_document_copy(request: HttpRequest, runbook: str, key: str) -> ApiResult:
     """POST api/documents/<runbook>/<key>/copy/ — duplicate to another location.
 
@@ -279,7 +292,7 @@ def _section_summary(sec: Any) -> dict[str, Any]:
     return {"slug": sec.slug, "name": sec.name, "order": sec.order}
 
 
-@api_view(methods=["GET", "POST"])
+@api_view(methods=["GET", "POST"], limited_gate={"GET": VIEW_RUNBOOK, "POST": needs("smallstack_runbook.add_runbook")})
 def api_runbooks(request: HttpRequest) -> ApiResult:
     """GET api/runbooks/ — list runbooks the caller may see.
     POST api/runbooks/ — create one, owned by the caller."""
@@ -306,7 +319,7 @@ def api_runbooks(request: HttpRequest) -> ApiResult:
     return _runbook_summary(rb)
 
 
-@api_view(methods=["GET"])
+@api_view(methods=["GET"], limited_gate=needs("smallstack_runbook.view_runbook", "smallstack_runbook.view_document"))
 def api_runbook_detail(request: HttpRequest, slug: str) -> ApiResult:
     """GET api/runbooks/<slug>/ — runbook metadata + its table of contents
     (sections → viewable pages, sectionless grouped last)."""
@@ -334,7 +347,7 @@ def api_runbook_detail(request: HttpRequest, slug: str) -> ApiResult:
     return data
 
 
-@api_view(methods=["GET", "POST"])
+@api_view(methods=["GET", "POST"], limited_gate={"GET": VIEW_RUNBOOK, "POST": needs("smallstack_runbook.add_section")})
 def api_runbook_sections(request: HttpRequest, slug: str) -> ApiResult:
     """GET api/runbooks/<slug>/sections/ — list sections.
     POST — create one (edit rights required)."""
@@ -375,13 +388,13 @@ def _set_runbook_visibility(request: HttpRequest, slug: str, *, public: bool) ->
     return _runbook_summary(rb)
 
 
-@api_view(methods=["POST"])
+@api_view(methods=["POST"], limited_gate=CHANGE_RUNBOOK)
 def api_runbook_publish(request: HttpRequest, slug: str) -> ApiResult:
     """POST api/runbooks/<slug>/publish/ — make it public (edit rights required)."""
     return _set_runbook_visibility(request, slug, public=True)
 
 
-@api_view(methods=["POST"])
+@api_view(methods=["POST"], limited_gate=CHANGE_RUNBOOK)
 def api_runbook_unpublish(request: HttpRequest, slug: str) -> ApiResult:
     """POST api/runbooks/<slug>/unpublish/ — make it private (edit rights required)."""
     return _set_runbook_visibility(request, slug, public=False)

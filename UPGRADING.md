@@ -8,12 +8,51 @@ listed, no downstream migration is required.
 
 ---
 
-## Unreleased — a declared measure's decimal places
+## Unreleased — API tokens limited to groups, a declared measure's decimal places
 
 The CHANGELOG's *Upgrading from 0.41.0* says the same in brief. No settings or `INSTALLED_APPS`
-changes, and nothing reads differently unless a project opts in.
+changes. Existing tokens keep exactly the access they had; only a token minted "Only what these
+groups allow" is limited. Measures and metrics read as before unless a project opts in to decimals.
 
-**`make migrate`**
+**A project with its own User model adds `TokenLimitedUserMixin`**
+- *Who is affected:* projects whose `AUTH_USER_MODEL` isn't SmallStack's `accounts.User`.
+- A limited token holds its owner's *instance* to the token's groups by overriding `has_perm` and
+  its relatives, so the User model has to carry `apps.smallstack.token_groups.TokenLimitedUserMixin`.
+  Without it a limited token can't be held, so it is refused on every surface (REST, MCP), and the
+  OAuth consent page doesn't offer the group choice. Ordinary tokens and sessions are unaffected.
+- *Migration:* make it the first base, ahead of `PermissionsMixin`:
+  `class User(TokenLimitedUserMixin, AbstractBaseUser, PermissionsMixin):`. No database change.
+
+**`make migrate` adds token groups and ten new groups**
+- *Who is affected:* every project.
+- `smallstack.0011` adds `APIToken.group_limited` (default off) and `APIToken.groups`. `migrate`
+  also creates the bundled groups, one per job, with no members: Blog writer, Blog publisher,
+  Runbook reader, Runbook editor, Dashboard viewer, Dashboard builder, Metric recorder, Webhook
+  operator, Event editor, Approval requester. They appear under *Groups with no members* on the
+  Access pages until someone is put in one or a token carries one.
+- *Migration:* run `make migrate`. A test that counts groups, or lists every group's name, sees ten
+  more. A project that already has a group with one of these names keeps it, but the sync adds
+  the declared permissions to it (keeping any it had), so its members gain them: rename such a
+  group before migrating if it means something else.
+
+**A new access finding: Staff API tokens not limited to groups**
+- *Who is affected:* projects that read the findings (the Access page, `manage.py access findings`,
+  the evidence pack, an attestation) and have staff-level tokens.
+- `unlimited_staff_tokens` (severity *info*) counts live staff-level tokens that aren't limited
+  to groups. Every such token existed before the upgrade, so the first findings after it list them all.
+- *Migration:* none required. To clear it, mint each replacement "Only what these groups allow"
+  (on `/smallstack/tokens/create/`, `create_api_token --group NAME`, or the OAuth consent page),
+  then revoke the old token.
+
+**Access review CSV and evidence pack gain columns at the end**
+- *Who is affected:* anything that parses the review CSV or the evidence pack's *API credentials*
+  sheet by column position, or compares a whole row.
+- The review CSV gains `unlimited_tokens` and `token_groups` as its last two columns (blank, not
+  zero, for reviews opened before the upgrade). The *API credentials* sheet gains `group_limited`
+  and `groups` at the end, and an `active_not_limited_to_groups` total.
+- *Migration:* read columns by header name, or add the new ones to a fixed list.
+
+**`make migrate` adds the `decimal3` metric format**
 - *Who is affected:* every project (the migration is a choices change on `Metric.format`; no data
   changes).
 - `smallstack_dashboards 0018` adds `decimal3` (*Decimal, 3 places — 0.241*) to a metric's format
@@ -23,6 +62,8 @@ changes, and nothing reads differently unless a project opts in.
   measure (`("batting_avg", "hits", "at_bats", "ratio", 3)`) and give a metric over it the
   `decimal3` format. A test that compares a whole `schema()` column dict for a declared measure
   gains its `decimals` key.
+
+---
 
 ## v0.40.1 — MCP sign-in for Claude Desktop and Claude Code
 

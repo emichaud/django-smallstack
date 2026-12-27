@@ -1,6 +1,7 @@
 """Management command to create API tokens for REST API authentication."""
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.smallstack.models import APIToken
@@ -20,6 +21,14 @@ class Command(BaseCommand):
             default="staff",
             help="Token access level (default: staff)",
         )
+        parser.add_argument(
+            "--group",
+            action="append",
+            dest="groups",
+            metavar="NAME",
+            help="Limit the token to what this group grants (repeat for several). "
+            "The user must be in it, unless they are a superuser.",
+        )
 
     def handle(self, *args, **options):
         try:
@@ -27,13 +36,25 @@ class Command(BaseCommand):
         except User.DoesNotExist:
             raise CommandError(f"User '{options['username']}' does not exist")
 
-        token, raw_key = APIToken.create_token(
-            user=user,
-            name=options["name"],
-            access_level=options["access_level"],
-        )
+        groups = None
+        if options["groups"] is not None:
+            groups = list(Group.objects.filter(name__in=options["groups"]).order_by("name"))
+            unknown = sorted(set(options["groups"]) - {g.name for g in groups})
+            if unknown:
+                raise CommandError(f"No such group: {', '.join(unknown)}")
+        try:
+            token, raw_key = APIToken.create_token(
+                user=user,
+                name=options["name"],
+                access_level=options["access_level"],
+                groups=groups,
+            )
+        except ValueError as exc:
+            raise CommandError(str(exc))
         self.stdout.write(self.style.SUCCESS(f"Token created for {user.username}:"))
         self.stdout.write(f"  Access level: {token.access_level}")
+        if groups is not None:
+            self.stdout.write(f"  Limited to groups: {', '.join(g.name for g in groups)}")
         self.stdout.write(f"\n  {raw_key}\n")
         self.stdout.write("  # Add to your .env:")
         self.stdout.write(f"  SMALLSTACK_API_TOKEN={raw_key}\n")

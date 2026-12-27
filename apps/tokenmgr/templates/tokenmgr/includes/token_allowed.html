@@ -1,0 +1,25 @@
+{% comment %}
+The permissions a group-limited token holds, a row per model. Context: allowed
+(token_groups.AllowedModel list).
+{% endcomment %}
+{% if allowed %}
+<table class="table-plain" style="width: 100%; border-collapse: collapse;">
+  <thead>
+    <tr>
+      <th scope="col" style="text-align: left; padding: 8px 16px;">Permissions on</th>
+      <th scope="col" style="text-align: left; padding: 8px 16px;">It holds</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for line in allowed %}
+    <tr>
+      <td style="padding: 8px 16px;">{{ line.label|capfirst }}</td>
+      <td style="padding: 8px 16px;">{{ line.actions|join:", " }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="crud-help" style="padding: 8px 16px; margin: 0; font-size: 0.8rem; color: var(--body-quiet-color);">It can use these where an API route or MCP tool asks for them. Any that names no permission refuses this token.</p>
+{% else %}
+<p class="crud-help" style="padding: 8px 16px; margin: 0; font-size: 0.8rem; color: var(--body-quiet-color);">Nothing: these groups grant no permissions this token can use.</p>
+{% endif %}

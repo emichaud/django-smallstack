@@ -646,7 +646,9 @@ class UserDetailView(AccessPageView):
                 ],
                 "grants_by_app": services.grants_by_app(grants),
                 "grant_count": len(grants),
-                "tokens": APIToken.objects.filter(user=user).order_by("-is_active", "-created_at"),
+                "tokens": APIToken.objects.filter(user=user)
+                .prefetch_related("groups")
+                .order_by("-is_active", "-created_at"),
                 "live_token_count": APIToken.objects.filter(user=user, is_active=True).count(),
                 "events": AccessEvent.objects.filter(Q(subject=user) | Q(actor=user)).select_related(
                     "actor", "subject", "group"

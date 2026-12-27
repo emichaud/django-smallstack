@@ -30,7 +30,8 @@ from . import row_versions
 from .audit import ADDITION, CHANGE, DELETION, log_write
 from .crud import Action, BulkAction, _apply_admin_filters, _apply_ordering_fields
 from .exceptions import FeatureDisabled
-from .model_permissions import METHOD_PERMISSION
+from .model_permissions import METHOD_PERMISSION, PermissionGate, passes_gate
+from .token_groups import UNDECLARED, LimitedGate, gate_for, gate_refusal, model_refusal
 
 if TYPE_CHECKING:
     from django import forms
@@ -200,7 +201,18 @@ def _lockout_response(request):
 # ---------------------------------------------------------------------------
 
 
-def api_view(methods=None, require_auth=True, require_staff=False, require_auth_token=False):
+def _permission_names(permission: Any) -> str:
+    return permission if isinstance(permission, str) else ", ".join(permission or ())
+
+
+def api_view(
+    methods=None,
+    require_auth=True,
+    require_staff=False,
+    require_auth_token=False,
+    permission: PermissionGate | None = None,
+    limited_gate: LimitedGate | None = None,
+):
     """Decorator for custom API endpoints with consistent auth/error handling.
 
     Handles csrf exemption, method checking, Bearer/session authentication,
@@ -231,6 +243,10 @@ def api_view(methods=None, require_auth=True, require_staff=False, require_auth_
         # urls.py
         urlpatterns = [path("api/sync/", run_sync, name="api-sync")]
     """
+    if permission is not None and not require_auth:
+        raise ValueError("@api_view: permission= needs require_auth=True; an anonymous caller holds none")
+    if limited_gate is not None and not require_auth:
+        raise ValueError("@api_view: limited_gate= needs require_auth=True; it is asked of a token")
     if methods is None:
         methods = ["GET"]
     methods_upper = [m.upper() for m in methods]
@@ -250,7 +266,9 @@ def api_view(methods=None, require_auth=True, require_staff=False, require_auth_
 
             # Authentication
             if require_auth:
-                user, err = _authenticate_api_request(request)
+                user, err = _authenticate_api_request(
+                    request, checks_permissions=permission is not None, limited_gate=limited_gate
+                )
                 if err:
                     return err
                 if require_auth_token:
@@ -259,6 +277,9 @@ def api_view(methods=None, require_auth=True, require_staff=False, require_auth_
                         return token_err
                 if require_staff and not request.user.is_staff:
                     return _error("Staff access required", 403)
+                if not passes_gate(permission, request, owner=fn.__name__):
+                    needs = "" if callable(permission) else f": {_permission_names(permission)}"
+                    return _error(f"You don't have the permission this needs{needs}", 403, code="permission_denied")
 
                 # A read-only token must not write, on ANY endpoint. CRUDView
                 # endpoints have always enforced this via
@@ -337,6 +358,8 @@ def api_view(methods=None, require_auth=True, require_staff=False, require_auth_
 
         wrapper._api_view = True
         wrapper._api_methods = methods_upper
+        # What it asks of a limited token, readable by a check that walks the routes.
+        setattr(wrapper, "token_declaration", permission if permission is not None else limited_gate)
         return wrapper
 
     return decorator
@@ -401,6 +424,8 @@ def authenticate_api_request(
     request: HttpRequest,
     *,
     check_csrf: bool = True,
+    checks_permissions: bool = False,
+    limited_gate: LimitedGate | None = None,
 ) -> tuple[Any, JsonResponse | None]:
     """Authenticate via an API token (``Bearer`` or ``Basic``) or the existing
     session. API views only — public for apps writing their own JSON views
@@ -409,6 +434,12 @@ def authenticate_api_request(
 
     The user slot is the swappable ``AUTH_USER_MODEL`` instance (``Any``) when
     the second element is ``None``; ``None`` otherwise.
+
+    A group-limited token (token_groups.py) gets a 403 unless the view passes
+    ``checks_permissions=True``: its promise that it asks ``user.has_perm`` for
+    everything it serves, not only ``is_staff``. Or it passes ``limited_gate``
+    (``token_groups.needs("blog.add_post")``, or one per HTTP method), asked
+    here of limited tokens only.
     """
     auth_header = request.META.get("HTTP_AUTHORIZATION", "")
     raw_key = _token_from_authorization(auth_header)
@@ -416,7 +447,7 @@ def authenticate_api_request(
     if raw_key is not None or auth_header.startswith(("Bearer ", "Basic ")):
         from .models import APIToken
 
-        user, token = APIToken.authenticate(raw_key or "")
+        user, token = APIToken.authenticate(raw_key or "", allow_group_limited=True)
         if user is None:
             # Distinguish "credential was real but is now invalid" from
             # "credential is wrong" so CI logs and human debuggers see
@@ -442,6 +473,13 @@ def authenticate_api_request(
         refused = _rate_limited(request, token)
         if refused is not None:
             return None, refused
+        if token is not None and token.group_limited:
+            gate = gate_for(limited_gate, request.method)
+            refusal = gate_refusal(gate, user) if gate is not None else None
+            if refusal:
+                return None, _error(refusal, 403, code="permission_denied")
+            if gate is None and not checks_permissions:
+                return None, _error(UNDECLARED, 403, code="token_limited")
         return user, None
 
     # No token header — use existing session auth. A session is ambient: a
@@ -502,6 +540,11 @@ def _check_api_permissions(request, crud_config, method="GET"):
     needed = METHOD_PERMISSION.get((method or "GET").upper(), "view")
     if not crud_config.has_model_permission(request, needed):
         return _error(f"You need the {needed} permission on this model", 403)
+    # Again for a group-limited token, whatever a has_model_permission override
+    # above decided for everyone else.
+    limited = model_refusal(request.user, crud_config._model(), needed)
+    if limited:
+        return _error(limited, 403)
 
     # Enforce read-only regardless of token_type. OAuth tokens minted with
     # scope=read carry token_type="oauth", access_level="readonly" — they must
@@ -1164,7 +1207,7 @@ def _make_api_list_view(crud_config):
         if request.method == "OPTIONS":
             return _build_options_response(crud_config, getattr(request, "user", None))
 
-        user, err = _authenticate_api_request(request)
+        user, err = _authenticate_api_request(request, checks_permissions=True)
         if err:
             return err
         perm_err = _check_api_permissions(request, crud_config, method=request.method)
@@ -1190,7 +1233,7 @@ def _make_api_detail_view(crud_config):
         if request.method == "OPTIONS":
             return _build_options_response(crud_config, getattr(request, "user", None))
 
-        user, err = _authenticate_api_request(request)
+        user, err = _authenticate_api_request(request, checks_permissions=True)
         if err:
             return err
         perm_err = _check_api_permissions(request, crud_config, method=request.method)
@@ -1612,7 +1655,7 @@ def _make_api_bulk_delete_view(crud_config):
         if request.method != "POST":
             return _error("Method not allowed", 405)
 
-        user, err = _authenticate_api_request(request)
+        user, err = _authenticate_api_request(request, checks_permissions=True)
         if err:
             return err
         perm_err = _check_api_permissions(request, crud_config, method="DELETE")
@@ -1693,7 +1736,7 @@ def _make_api_bulk_update_view(crud_config):
         if request.method != "POST":
             return _error("Method not allowed", 405)
 
-        user, err = _authenticate_api_request(request)
+        user, err = _authenticate_api_request(request, checks_permissions=True)
         if err:
             return err
         perm_err = _check_api_permissions(request, crud_config, method="PATCH")

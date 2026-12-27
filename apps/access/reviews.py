@@ -137,6 +137,33 @@ def _period_bounds(period_start: date, period_end: date) -> tuple[datetime, date
     return start, end
 
 
+def token_facts(user: Any) -> list[dict[str, Any]]:
+    """The account's live tokens and what each is held to: ``limited`` tokens
+    hold only what ``groups`` grant (nothing, when that is empty); the others
+    act with everything the account may do. Unlimited ones first."""
+    tokens = APIToken.objects.filter(user=user, is_active=True).prefetch_related("groups")
+    return [
+        {
+            "name": t.name,
+            "level": t.access_level or t.token_type,
+            "type": t.token_type,
+            "limited": t.group_limited,
+            "groups": sorted(g.name for g in t.groups.all()) if t.group_limited else [],
+            "expires_at": t.expires_at.isoformat() if t.expires_at else None,
+            "last_used_at": t.last_used_at.isoformat() if t.last_used_at else None,
+        }
+        for t in tokens.order_by("group_limited", "name", "pk")
+    ]
+
+
+def _token_groups_text(tokens: list[dict[str, Any]]) -> str:
+    """One cell for a spreadsheet: ``ci: Blog writer, Log reader; laptop: not limited``."""
+    return "; ".join(
+        f"{t['name']}: " + ((", ".join(t["groups"]) or "no groups left") if t["limited"] else "not limited")
+        for t in tokens
+    )
+
+
 def facts_for(user: Any, period_start: date, period_end: date) -> dict[str, Any]:
     """The account as the review will show it, frozen on the item."""
     start, end = _period_bounds(period_start, period_end)
@@ -152,6 +179,7 @@ def facts_for(user: Any, period_start: date, period_end: date) -> dict[str, Any]
         .values("provider", "last_seen_at", "last_roles")
         .order_by("provider")
     )
+    tokens = token_facts(user)
     if identities:
         sign_in = "directory"
     elif user.has_usable_password():
@@ -170,7 +198,10 @@ def facts_for(user: Any, period_start: date, period_end: date) -> dict[str, Any]
         "privileged_permissions": sorted(PRIVILEGED_PERMISSIONS & grants),
         "last_login": user.last_login.isoformat() if user.last_login else None,
         "date_joined": user.date_joined.isoformat(),
-        "live_tokens": APIToken.objects.filter(user=user, is_active=True).count(),
+        "live_tokens": len(tokens),
+        # Absent from reviews opened before tokens could be limited.
+        "unlimited_tokens": sum(1 for t in tokens if not t["limited"]),
+        "tokens": tokens,
         "sign_in": sign_in,
         "directory": [
             {
@@ -661,6 +692,8 @@ REVIEW_CSV_COLUMNS = (
     "signed_by",
     "signed_at",
     "new_since_last_review",  # appended, so existing column positions hold (T3-14)
+    "unlimited_tokens",  # blank: the review was opened before this was recorded
+    "token_groups",
 )
 
 
@@ -692,4 +725,6 @@ def review_csv_rows(review: AccessReview) -> Iterable[dict[str, Any]]:
             "follow_up": item.follow_up,
             "signed_by": review.signed_by_label,
             "signed_at": review.signed_at.isoformat() if review.signed_at else "",
+            "unlimited_tokens": f.get("unlimited_tokens", ""),
+            "token_groups": _token_groups_text(f.get("tokens", [])),
         }

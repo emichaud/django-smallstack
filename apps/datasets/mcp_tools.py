@@ -13,7 +13,7 @@ is a silent no-op — the REST + in-process surfaces still work.
 from __future__ import annotations
 
 import logging
-from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
+from typing import Annotated, Any, Callable, Literal, NotRequired, TypedDict, cast
 
 from django.http import HttpRequest, QueryDict
 
@@ -453,8 +453,22 @@ def _build_query_tool(tool: Any, dfn: DatasetDef) -> None:
         desc,
         _input_schema(dfn),
         requires_access=dfn.mcp_access,
+        limited_gate=_limited_gate(dfn.key),
         unknown_argument_hint=unknown_hint,
     )(handler)
+
+
+def _limited_gate(key: str) -> Callable[[Any], bool]:
+    """What a group-limited token needs for this dataset's tool: the ``view``
+    permission on its model, as every other reader of the dataset asks it."""
+
+    def gate(user: Any) -> bool:
+        from .registry import get_def, user_may_view_model
+
+        dfn = get_def(key)
+        return dfn is not None and user_may_view_model(dfn, user)
+
+    return gate
 
 
 def _fake_context_request(user: Any) -> HttpRequest:
@@ -482,6 +496,8 @@ def register_dataset_tools(only_def: DatasetDef | None = None) -> int:
     except Exception:
         logger.info("apps.mcp not available — skipping dataset MCP tools")
         return 0
+
+    from .registry import may_view_any
 
     count = 0
     defs = [only_def] if only_def is not None else list(all_defs(dynamic=False))
@@ -514,6 +530,7 @@ def register_dataset_tools(only_def: DatasetDef | None = None) -> int:
                 "this site doesn't publish one (metrics still work)."
             ),
             {"type": "object", "properties": {}, "additionalProperties": False},
+            limited_gate=may_view_any,
             requires_access="readonly",
         )(_list_datasets_handler)
         count += 1
@@ -537,6 +554,7 @@ def register_dataset_tools(only_def: DatasetDef | None = None) -> int:
                 "required": ["key"],
                 "additionalProperties": False,
             },
+            limited_gate=may_view_any,
             requires_access="readonly",
         )(_describe_dataset_handler)
         count += 1
@@ -562,7 +580,13 @@ def caller_may_use(dfn: DatasetDef) -> bool:
     if not user_may_view_model(dfn, user):
         return False
     if token is not None:
-        probe = ToolDef(name=_tool_name(dfn.key), description="", input_schema={}, requires_access=dfn.mcp_access)
+        probe = ToolDef(
+            name=_tool_name(dfn.key),
+            description="",
+            input_schema={},
+            requires_access=dfn.mcp_access,
+            limited_gate=_limited_gate(dfn.key),
+        )
         return check_tool_access(token, probe) is None
     # In-process (no token): fall back to the user's live flags.
     if dfn.mcp_access == "staff":

@@ -48,6 +48,7 @@ from . import transforms as _transforms
 from .audit import ADDITION, CHANGE, DELETION, log_action
 from .exceptions import Refusal
 from .model_permissions import PermissionGate, has_model_permission, passes_gate
+from .token_groups import is_limited
 
 logger = logging.getLogger(__name__)
 
@@ -2573,9 +2574,12 @@ class CRUDView:
         """
         if not cls.passes_required_permission(request):
             return False
-        if not cls.uses_model_permissions():
+        user = getattr(request, "user", None)
+        # A group-limited token is always asked: what it may do is only what its
+        # groups grant, whatever this view asks of everyone else.
+        if not cls.uses_model_permissions() and not is_limited(user):
             return True
-        return has_model_permission(getattr(request, "user", None), cls._model(), action)
+        return has_model_permission(user, cls._model(), action)
 
     @classmethod
     def passes_required_permission(cls, request) -> bool:
@@ -2729,8 +2733,9 @@ class CRUDView:
     def check_cascade_permission(cls, obj, request) -> None:
         """Refuse (403) a delete that would cascade into rows of an
         admin-registered model the user may not delete — Django admin's rule.
-        Runs only with ``model_permissions`` on; called by every delete surface."""
-        if not cls.uses_model_permissions():
+        Runs only with ``model_permissions`` on, or for a group-limited token;
+        called by every delete surface."""
+        if not cls.uses_model_permissions() and not is_limited(getattr(request, "user", None)):
             return
         from .deletion import summarize_deletion
 

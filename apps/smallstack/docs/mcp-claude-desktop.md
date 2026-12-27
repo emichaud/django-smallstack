@@ -13,7 +13,7 @@ Claude.ai will:
 
 1. Probe `https://your-host/.well-known/oauth-protected-resource`
 2. Fetch the AS metadata, register dynamically via DCR
-3. Pop a consent window pointed at `/mcp/oauth/authorize`
+3. Pop a consent window pointed at `/mcp/oauth/authorize`, where you can limit the connection to some of your groups
 4. After you Allow, complete the PKCE-bound code exchange
 5. Use the resulting Bearer for subsequent `/mcp` calls
 

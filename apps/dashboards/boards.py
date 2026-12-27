@@ -76,7 +76,7 @@ def render_cell(
             request=request,
         )
     user = request.user
-    if ct.visible_to is not None and not ct.visible_to(user):
+    if not ct.may_show(user):
         return render_to_string("dashboards/cells/restricted.html", {**base, "label": cell_title(cell) or ct.label})
     metric = None
     if ct.needs_metric:
@@ -348,7 +348,7 @@ def board_values(
         when = cell_period(cell, period)
         if ct is None:
             entry["error"] = "unknown component type"
-        elif ct.visible_to is not None and not ct.visible_to(request.user):
+        elif not ct.may_show(request.user):
             entry["restricted"] = True
         elif ct.needs_metric and metric is None:
             entry["error"] = "metric no longer exists" if cell.get("metric") else "no source"
@@ -1095,7 +1095,7 @@ def cell_value(dashboard: Dashboard, cell: dict[str, Any], request: HttpRequest)
     if ct is None:
         out["problem"] = "Unknown card type"
         return out
-    if ct.visible_to is not None and not ct.visible_to(user):
+    if not ct.may_show(user):
         out["restricted"] = True
         return out
     try:

@@ -23,7 +23,7 @@ import json
 import logging
 import re
 import secrets
-from typing import cast
+from typing import Any, cast
 from urllib.parse import urlencode, urlparse
 
 from django.conf import settings
@@ -39,6 +39,7 @@ from django.views.decorators.http import require_http_methods
 from apps.accounts.models import User
 from apps.smallstack.models import APIToken
 
+from .forms import ConsentForm
 from .models import OAuthAuthorizationCode, expire_unredeemed_codes
 from .oauth import absolute_url, issuer_url, verify_pkce
 
@@ -317,14 +318,37 @@ class AuthorizeView(View):
         if not _is_safe_redirect_uri(redirect_uri):
             return _invalid_redirect_response(redirect_uri, client_id)
 
+        return self._consent_page(
+            request,
+            ConsentForm(owner=request.user, access_level=_access_level(request.user, scope)),
+            client_id=client_id,
+            redirect_uri=redirect_uri,
+            code_challenge=code_challenge,
+            state=state,
+            scope=scope,
+        )
+
+    def _consent_page(
+        self,
+        request: HttpRequest,
+        form: ConsentForm,
+        *,
+        client_id: str,
+        redirect_uri: str,
+        code_challenge: str,
+        state: str,
+        scope: str,
+    ) -> HttpResponse:
         ctx = {
+            "form": form,
+            "group_choices": form.choices(),
             "client_id": client_id,
             "redirect_uri": redirect_uri,
             # Shown prominently on the consent page so the user can see where
             # the authorization code will be sent and detect a poisoned URI.
             "redirect_host": _redirect_host(redirect_uri),
             "code_challenge": code_challenge,
-            "code_challenge_method": code_challenge_method,
+            "code_challenge_method": "S256",
             "state": state,
             "scope": scope,
             "scope_human": _scope_to_prose(scope),
@@ -360,19 +384,29 @@ class AuthorizeView(View):
             )
             return _OAuthRedirect(f"{redirect_uri}{sep}{qs}")
 
-        # Mint APIToken. Cap access_level by the user's role — mirror
-        # tokenmgr's clean_access_level so OAuth can't hand a non-staff user a
-        # staff-tier token just because they asked for write scope. Non-staff
-        # users get read-only (consistent with the self-service token UI).
+        access_level = _access_level(request.user, scope)
+        form = ConsentForm(post, owner=request.user, access_level=access_level)
+        if not form.is_valid():
+            # Ask again rather than guess: nothing is minted.
+            return self._consent_page(
+                request,
+                form,
+                client_id=client_id,
+                redirect_uri=redirect_uri,
+                code_challenge=code_challenge,
+                state=state,
+                scope=scope,
+            )
+        groups = form.chosen_groups()
+
         prefix = getattr(settings, "MCP_TOKEN_NAME_PREFIX", "MCP")
-        wants_write = "write" in scope.split()
-        access_level = "staff" if (wants_write and request.user.is_staff) else "readonly"
         token, raw_key = APIToken.create_token(
             user=request.user,
             name=f"{prefix} — {client_id}",
             description=f"Auto-minted via OAuth (scope={scope})",
             token_type="oauth",  # distinguish from human-minted; round-2 §4.7
             access_level=access_level,
+            groups=groups,
         )
 
         expire_unredeemed_codes()
@@ -392,13 +426,21 @@ class AuthorizeView(View):
         parsed = urlparse(redirect_uri)
         host = parsed.netloc
         logger.info(
-            "OAUTH AUTHORIZE allowed user_pk=%s client_id=%s token_pk=%s redirect_uri=%s",
+            "OAUTH AUTHORIZE allowed user_pk=%s client_id=%s token_pk=%s redirect_uri=%s groups=%s",
             request.user.pk, client_id, token.pk, host,
+            "-" if groups is None else ",".join(str(g.pk) for g in groups),
         )
 
         qs = urlencode({"code": code, "state": state})
         sep = "&" if "?" in redirect_uri else "?"
         return _OAuthRedirect(f"{redirect_uri}{sep}{qs}")
+
+
+def _access_level(user: Any, scope: str) -> str:
+    """The level a connection asking for ``scope`` gets, capped by the user's
+    role — mirrors tokenmgr's clean_access_level, so OAuth can't hand a
+    non-staff user a staff-tier token just because they asked for write scope."""
+    return "staff" if "write" in scope.split() and user.is_staff else "readonly"
 
 
 def _scope_to_prose(scope: str) -> list[str]:

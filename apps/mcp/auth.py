@@ -9,11 +9,14 @@ Claude.ai's discovery flow (RFC 9728).
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 from typing import Any, Optional
 
 from django.http import HttpRequest
 
+from apps.smallstack import token_groups
 from apps.smallstack.mixins import StaffRequiredMixin
+from apps.smallstack.model_permissions import passes_gate
 from apps.smallstack.models import APIToken
 
 from .server import ToolDef
@@ -36,7 +39,7 @@ def authenticate(request: HttpRequest) -> tuple[Optional[Any], Optional[APIToken
     if not raw_key:
         return None, None, "empty_bearer"
 
-    user, token = APIToken.authenticate(raw_key)
+    user, token = APIToken.authenticate(raw_key, allow_group_limited=True)
     if user is None:
         # Round-2 audit §4.6 — distinguish "real token, no longer valid"
         # from "bogus token." The reason string is what the view layer
@@ -87,6 +90,9 @@ def check_tool_access(
       keeps staff power over MCP that REST refuses.
     - tool_def.write=True ⇒ readonly tokens rejected.
     - StaffRequiredMixin on the view ⇒ token.user must be staff.
+    - tool_def.permission ⇒ token.user must hold it.
+    - A group-limited token also needs the tool to declare a permission, or a
+      limited_gate the token passes: refused otherwise.
     """
     # The ladder used to rank {"readonly": 0, "staff": 1, "auth": 2}, so `auth`
     # OUTRANKED `staff`. apps/smallstack/docs/mcp-custom-tools.md documents
@@ -133,5 +139,17 @@ def check_tool_access(
             if issubclass(mixin, StaffRequiredMixin) or getattr(mixin, "__name__", "") == "StaffRequiredMixin":
                 if not getattr(token.user, "is_staff", False):
                     return "staff_required"
+
+    limited = getattr(token, "group_limited", False)  # a stand-in token in a test may lack it
+    if limited and not token_groups.apply(token):
+        return "token_limited"
+    if not passes_gate(tool_def.permission, SimpleNamespace(user=token.user), owner=f"MCP tool {tool_def.name!r}"):
+        return "permission_required"
+    if limited:
+        if tool_def.limited_gate is not None:
+            if token_groups.gate_refusal(tool_def.limited_gate, token.user):
+                return "permission_required"
+        elif tool_def.permission is None:
+            return "token_limited"
 
     return None

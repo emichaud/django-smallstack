@@ -14,6 +14,7 @@ effects. The goal is "what works on /api/<resource>/ also works on /mcp".
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from django import forms
@@ -32,6 +33,7 @@ from apps.smallstack.audit import ADDITION, CHANGE, DELETION, log_write
 from apps.smallstack.crud import Action, _apply_admin_filters
 from apps.smallstack.form_bridge import build_form, merge_form_payload
 from apps.smallstack.mixins import StaffRequiredMixin
+from apps.smallstack.token_groups import model_refusal
 
 from .server import TOOL_REGISTRY, ToolDef, current_context, tool
 
@@ -76,8 +78,15 @@ def _permission_refusal(view_cls, request, action: str) -> dict[str, Any] | None
     if not view_cls.passes_required_permission(request):
         return _tool_error("not_permitted", f"you don't have {view_cls.missing_permission(request)}")
     if view_cls.has_model_permission(request, action):
-        return None
+        # Again for a group-limited token, whatever an override decided.
+        limited = model_refusal(getattr(request, "user", None), view_cls._model(), action)
+        return _tool_error("not_permitted", limited) if limited else None
     return _tool_error("not_permitted", f"you need the {action} permission on {view_cls.model.__name__}")
+
+
+def _limited_gate(view_cls: Any, action: str) -> Callable[[Any], bool]:
+    """What a group-limited token must pass to see and call this view's tool."""
+    return lambda user: _permission_refusal(view_cls, _fake_request(user), action) is None
 
 
 # Per-action verb prefix so the LLM sees distinct descriptions for each tool
@@ -437,7 +446,14 @@ def _build_list_tool(view_cls, *, base: str):
     desc = _action_description(view_cls, Action.LIST)
     schema = _build_list_input_schema(view_cls)
     requires = "staff" if _has_staff_mixin(view_cls) else None
-    return tool(name, desc, schema, requires_access=requires, output_schema=_list_output_schema(view_cls))(handler)
+    return tool(
+        name,
+        desc,
+        schema,
+        requires_access=requires,
+        output_schema=_list_output_schema(view_cls),
+        limited_gate=_limited_gate(view_cls, "view"),
+    )(handler)
 
 
 # --- the single-object identifier -------------------------------------------
@@ -597,7 +613,9 @@ def _build_get_tool(view_cls, *, singular: str):
     desc = _action_description(view_cls, Action.DETAIL)
     requires = "staff" if _has_staff_mixin(view_cls) else None
     out = _row_schema(view_cls, detail=True)
-    return tool(name, desc, schema, requires_access=requires, output_schema=out)(handler)
+    return tool(
+        name, desc, schema, requires_access=requires, output_schema=out, limited_gate=_limited_gate(view_cls, "view")
+    )(handler)
 
 
 def _build_create_tool(view_cls, *, singular: str):
@@ -647,6 +665,7 @@ def _build_create_tool(view_cls, *, singular: str):
         requires_access=requires,
         output_schema=out,
         annotations={"destructiveHint": False},
+        limited_gate=_limited_gate(view_cls, "add"),
     )(handler)
 
 
@@ -682,7 +701,15 @@ def _build_update_tool(view_cls, *, singular: str):
     desc = _action_description(view_cls, Action.UPDATE)
     requires = "staff" if _has_staff_mixin(view_cls) else None
     out = _row_schema(view_cls, detail=True)
-    return tool(name, desc, schema, write=True, requires_access=requires, output_schema=out)(handler)
+    return tool(
+        name,
+        desc,
+        schema,
+        write=True,
+        requires_access=requires,
+        output_schema=out,
+        limited_gate=_limited_gate(view_cls, "change"),
+    )(handler)
 
 
 def _update(view_cls, obj: Any, args: dict[str, Any], request, ctx) -> dict[str, Any]:
@@ -774,6 +801,7 @@ def _build_delete_tool(view_cls, *, singular: str):
         requires_access=requires,
         output_schema=_DELETE_OUTPUT_SCHEMA,
         annotations={"destructiveHint": True, "idempotentHint": True},
+        limited_gate=_limited_gate(view_cls, "delete"),
     )(
         handler
     )

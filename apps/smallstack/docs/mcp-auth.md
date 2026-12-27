@@ -21,9 +21,11 @@ Fully automatic. The flow:
 
 1. Client calls `POST /mcp/oauth/register` (RFC 7591 DCR) → gets a `mcp_…` client_id
 2. Client redirects user to `GET /mcp/oauth/authorize?client_id=…&redirect_uri=…&code_challenge=…&code_challenge_method=S256&state=…`
-3. User signs in (Django session) → consent page (`apps/mcp/templates/mcp/authorize.html`)
-4. User clicks Allow → server mints `APIToken(name="MCP — <client_id>", access_level=readonly)`, writes a one-shot `OAuthAuthorizationCode` row, 302s back with `?code=…&state=…`
+3. User signs in (Django session) → consent page (`apps/mcp/templates/mcp/authorize.html`), where they may choose *Only what these groups allow*
+4. User clicks Allow → server mints `APIToken(name="MCP — <client_id>")` (`staff` when a staff user approves the `write` scope, otherwise `readonly`; limited to the groups chosen, if any), writes a one-shot `OAuthAuthorizationCode` row, 302s back with `?code=…&state=…`
 5. Client calls `POST /mcp/oauth/token` with the code + PKCE verifier → gets the bearer
+
+The group choice shows only to people with groups to choose from: their own, or every group for a superuser. A limited connection lists and runs only the tools its groups allow; see [`api-tokens.md`](api-tokens.md#limiting-a-token-to-groups). A form posted without the choice means everything; one that names groups without choosing the limit is refused.
 
 PKCE is S256-only. `plain` is rejected.
 

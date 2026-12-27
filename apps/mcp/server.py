@@ -15,6 +15,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Iterable, Iterator, NotRequired, Optional, Protocol, TypedDict, Union
 
+from apps.smallstack.model_permissions import PermissionGate
+
 logger = logging.getLogger(__name__)
 
 
@@ -73,6 +75,13 @@ class ToolDef:
     # ``openWorldHint``, ``title``) over the ones ``write`` implies; see
     # ``tool_annotations()``. ``readOnlyHint`` always follows ``write``.
     annotations: Optional[dict[str, Any]] = None
+    # The Django permission(s) a caller must hold, or ``callable(request)``
+    # (only ``.user`` is set): asked of every token, at list and call time. A
+    # group-limited token can't use a tool that declares none.
+    permission: Optional[PermissionGate] = None
+    # ``(user) -> bool``, asked of a group-limited token only: for a tool whose
+    # handler already decides for everyone else (a CRUDView's, the bundled ones).
+    limited_gate: Optional[Callable[[Any], bool]] = None
 
 
 def tool_annotations(td: ToolDef) -> dict[str, Any]:
@@ -221,6 +230,8 @@ def tool(
     output_schema: dict[str, Any] | None = None,
     unknown_argument_hint: Callable[[list[str]], str] | None = None,
     annotations: dict[str, Any] | None = None,
+    permission: PermissionGate | None = None,
+    limited_gate: Callable[[Any], bool] | None = None,
 ) -> Callable[[Callable], Callable]:
     """Register a tool callback with the MCP server.
 
@@ -247,6 +258,12 @@ def tool(
     ``annotations`` adds MCP hints to the ones ``write`` implies
     (``tool_annotations``): ``{"destructiveHint": False}`` for a write that
     only adds, ``{"idempotentHint": True}`` for one that is safe to repeat.
+
+    ``permission`` names the Django permission(s) the caller needs
+    (``"tickets.change_ticket"``, a list, or ``callable(request)``).
+    ``limited_gate`` (``token_groups.needs("tickets.change_ticket")``) asks it
+    only of a token limited to groups, leaving everyone else to the handler's
+    own checks. Declare one: a tool with neither refuses every limited token.
     """
     if output_schema is not None and output_schema.get("type") != "object":
         raise ValueError(f"MCP tool {name!r}: output_schema must have type 'object' at its root")
@@ -277,6 +294,8 @@ def tool(
             output_schema=schema,
             unknown_argument_hint=unknown_argument_hint,
             annotations=annotations,
+            permission=permission,
+            limited_gate=limited_gate,
         )
         TOOL_HANDLERS[name] = fn
         logger.debug("MCP registered tool %r (write=%s, requires=%s)", name, write, requires_access)

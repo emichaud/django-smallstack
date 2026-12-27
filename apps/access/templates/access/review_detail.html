@@ -97,7 +97,13 @@
                     <td class="quiet">
                         <div>sign-in: {{ r.facts.sign_in }}{% for d in r.facts.directory %} · {{ d.provider }} {{ d.last_seen|slice:":10"|default:"never" }}{% endfor %}</div>
                         <div>last {% if r.facts.last_login %}{{ r.facts.last_login|slice:":10" }}{% else %}never{% endif %}</div>
-                        {% if r.facts.live_tokens %}<div>{{ r.facts.live_tokens }} live token{{ r.facts.live_tokens|pluralize }}</div>{% endif %}
+                        {% if r.facts.live_tokens %}<div>{{ r.facts.live_tokens }} live token{{ r.facts.live_tokens|pluralize }}{% if r.facts.unlimited_tokens %}, {{ r.facts.unlimited_tokens }} not limited to groups{% endif %}</div>{% endif %}
+                        {% if r.facts.tokens %}
+                        <details>
+                            <summary>Tokens<span class="sr-only"> of {{ r.item.user_label }}</span></summary>
+                            {% for t in r.facts.tokens %}<div>{{ t.name }} ({{ t.level }}): {% if t.limited %}{{ t.groups|join:", "|default:"no groups left" }}{% else %}everything the account can {% if t.level == "readonly" %}read{% else %}do{% endif %}{% endif %}</div>{% endfor %}
+                        </details>
+                        {% endif %}
                     </td>
                     <td class="quiet">
                         {% for g in r.facts.grants_in_period %}<div>{{ g.at|slice:":10" }} {{ g.kind }} {{ g.what }} <span class="quiet">by {{ g.by|default:"system" }}</span></div>{% empty %}<span class="quiet">none</span>{% endfor %}
