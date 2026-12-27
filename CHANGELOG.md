@@ -9,6 +9,8 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-27
+
 ### Added
 - **Scopes: rows only some people may see** (`apps.smallstack.scopes`). A project whose data belongs to separate groups (customers, sites) says who may see which with `set_scope_policy(fn)`; without a policy nothing changes. `@dataset(scope="acme")` hides a dataset from everyone outside it on every surface (it's checked in `user_may_view_model`), and the six dashboard kinds (metric, saved card, dashboard, goal list, report, playlist) get a `scope` column (migration `smallstack_dashboards.0017`), filtered in `can_view`/`can_edit` and every `visible_to`-style queryset. A row takes its scope from `working_in(scope)`, its owner's single scope, or what it draws on, and can't draw on two scopes or on a scope it isn't in; a key in a scope the writer can't see is refused exactly as a key that doesn't exist is, so a refusal never confirms what another scope has (keys stay unique across scopes, so "already exists" still can). An everyone's dashboard, goal list, report or playlist takes the scope of the first scoped data an edit gives it, unless it's an app's default, a system dashboard, or used by another everyone's row. Sharing a dashboard doesn't reach people outside its scope. A policy that raises opens nothing. Documented in `datasets.md` and `dashboards.md`.
 - **Datasets found at lookup time: `add_resolver()`** (`apps.datasets.registry`). A project whose datasets are rows in a table registers an object with `get(key)` and `all()`; `get_def()` asks it after the declared datasets (a `@dataset` always wins a key), and `all_defs(dynamic=False)` lists only the declared ones. Startup (system checks, MCP tool registration) never asks a resolver, so a resolved dataset has no `query_dataset_<key>` tool; metrics, dashboards, REST and the browse pages read it like any other.
@@ -4261,7 +4263,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.40.1...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.41.0...HEAD
+[0.41.0]: https://github.com/emichaud/django-smallstack/compare/v0.40.1...v0.41.0
 [0.40.1]: https://github.com/emichaud/django-smallstack/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/emichaud/django-smallstack/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/emichaud/django-smallstack/compare/v0.38.2...v0.39.0
