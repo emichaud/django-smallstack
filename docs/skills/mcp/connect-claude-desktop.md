@@ -13,6 +13,10 @@ The user wants to validate the MCP server from a real client.
    curl -s http://localhost:8005/.well-known/oauth-protected-resource | jq .resource
    # → "http://localhost:8005/mcp"   (NO trailing slash)
    curl -s http://localhost:8005/.well-known/oauth-authorization-server | jq .issuer
+   # An anonymous initialize must ask for sign-in (that's how Claude detects OAuth):
+   curl -si -X POST http://localhost:8005/mcp -H 'Content-Type: application/json' \
+     -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | grep -iE '^HTTP|www-authenticate'
+   # → HTTP/1.1 401 … WWW-Authenticate: Bearer realm="mcp", …, resource_metadata="…/.well-known/oauth-protected-resource"
    ```
 
 2. In Claude Desktop → Settings → Connectors → "Add custom connector":

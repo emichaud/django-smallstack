@@ -107,7 +107,7 @@ Then ask Claude something the LLM should be able to answer using your tools. If 
 | `test_admin_*.py` | Health / Tools / Activity / SelfTest views (auth gating + render) |
 | `test_autodiscover.py` | `views.py` / `mcp_tools.py` get imported at startup |
 | `test_dashboard_widget.py` | Widget state machine (empty / populated / orphans / API extras) |
-| `test_dispatch.py` | JSON-RPC: initialize echo, ping, notifications 202+empty, etc. |
+| `test_dispatch.py` | JSON-RPC: initialize echo, initialize 401 without a token, ping, notifications 202+empty, GET event-stream 405, etc. |
 | `test_doctor.py` | All 6 `_check_*` methods + orphan detection + `--explain` |
 | `test_factory.py` | CRUDView → tool emission, FK expansion, naming, per-action descriptions |
 | `test_logging.py` | The promised log lines (REQ/RESP/AUTH/TOOL/OAUTH) |

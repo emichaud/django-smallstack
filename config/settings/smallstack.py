@@ -481,6 +481,12 @@ MCP_OAUTH_CODE_TTL_SECONDS = config("MCP_OAUTH_CODE_TTL_SECONDS", default=600, c
 # javascript, a malformed scheme) raises mcp_server.W001 on manage.py check.
 MCP_OAUTH_NATIVE_REDIRECT_SCHEMES = config("MCP_OAUTH_NATIVE_REDIRECT_SCHEMES", default="claude")
 
+# Require a bearer token on the initialize handshake (401 + WWW-Authenticate
+# otherwise), so clients detect that the server needs sign-in before adding it
+# (MCP authorization spec; Claude Desktop's "Add custom connector" reads it).
+# Set False only if a client you support can't handle a 401 on initialize.
+MCP_INITIALIZE_REQUIRES_AUTH = config("MCP_INITIALIZE_REQUIRES_AUTH", default=True, cast=bool)
+
 # Disable to ship without OAuth (only direct bearer-token MCP calls).
 # Useful for internal-only servers behind a VPN.
 MCP_ENABLE_OAUTH = config("MCP_ENABLE_OAUTH", default=True, cast=bool)

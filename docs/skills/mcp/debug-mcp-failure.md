@@ -21,6 +21,8 @@ A client (Claude Desktop, Claude.ai, custom) is failing to attach to `/mcp` or a
    - Bad `protocolVersion` on `initialize`. Check `MCP_SUPPORTED_PROTOCOL_VERSIONS` is populated; the dispatcher echoes the client's value if supported, else falls back to the first entry.
    - 401 missing `WWW-Authenticate`. Every 401 must include `Bearer realm="mcp", error="invalid_token", resource_metadata="…"`.
 
+   **Claude Desktop shows "No sign-in" when adding the connector, then fails** → `initialize` answered 200 without a token, so the client never looked for OAuth. `MCP_INITIALIZE_REQUIRES_AUTH` (default on) makes it 401 with the `WWW-Authenticate` pointer; check it isn't set `False`, and that no proxy strips the header. Log line: `MCP AUTH initialize needs sign-in reason=missing_bearer`.
+
 3. **Connecting fails before the consent page: `400 invalid_request`, "redirect_uri must be https, http on a loopback host, or an app scheme this server allows"** → the client's OAuth callback uses a scheme the server doesn't accept. The log line `OAUTH AUTHORIZE reject reason=redirect_uri scheme=<scheme>` names it. Claude Desktop and Claude Code use `claude://`, allowed by default; another native client needs its scheme added to `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES` (`claude,cursor`). If the scheme is listed and still refused, run `manage.py check`: `mcp_server.W001` names entries that are ignored (`http`/`https` can't be listed, nor `javascript`, `file` or a one-letter scheme).
 
 4. **OAuth consent page hangs after Allow** → site-wide CSP `form-action 'self'` blocks the cross-origin redirect to Claude.ai's callback. `AuthorizeView._add_csp_for_redirect` already overrides this per-response — verify no upstream middleware is restoring the stricter header.
@@ -42,6 +44,7 @@ kamal app logs | grep -E "apps\.mcp\.(views|oauth_views|auth|factory)"
 - `MCP REQ method=…` — request arrived
 - `MCP RESP method=… status=… duration_ms=…` — request finished
 - `MCP AUTH failed reason=…` — bearer-related rejection
+- `MCP AUTH initialize needs sign-in reason=…` — the expected first answer to a client that hasn't signed in yet (not an error)
 - `MCP TOOL deny tool=… reason=…` — access check rejected a call
 - `MCP TOOL exception tool=…` — handler raised; traceback follows
 - `OAUTH AUTHORIZE reject reason=redirect_uri scheme=…` — the client's callback scheme isn't allowed (see 3)

@@ -84,7 +84,8 @@ def test_initialize_echoes_supported_version(readonly_token):
     assert resp.json()["result"]["protocolVersion"] == "2025-03-26"
 
 
-def test_initialize_falls_back_on_unsupported_version():
+def test_initialize_falls_back_on_unsupported_version(readonly_token):
+    _, raw = readonly_token
     resp = _post(
         Client(),
         {
@@ -93,10 +94,42 @@ def test_initialize_falls_back_on_unsupported_version():
             "method": "initialize",
             "params": {"protocolVersion": "1999-01-01"},
         },
+        HTTP_AUTHORIZATION=f"Bearer {raw}",
     )
     assert resp.status_code == 200
     # Fallback is the first in MCP_SUPPORTED_PROTOCOL_VERSIONS
     assert resp.json()["result"]["protocolVersion"] == "2025-06-18"
+
+
+@pytest.mark.parametrize("auth", [{}, {"HTTP_AUTHORIZATION": "Bearer not-a-real-key"}])
+def test_initialize_without_valid_token_asks_for_sign_in(auth):
+    """An unauthenticated initialize gets 401 + an RFC 9728 pointer, so a client
+    probing the server (Claude Desktop's connector setup) detects OAuth."""
+    resp = _post(
+        Client(),
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+        **auth,
+    )
+    assert resp.status_code == 401
+    assert 'resource_metadata="http://localhost/.well-known/oauth-protected-resource"' in resp[
+        "WWW-Authenticate"
+    ]
+
+
+def test_initialize_auth_free_when_disabled(settings):
+    settings.MCP_INITIALIZE_REQUIRES_AUTH = False
+    resp = _post(
+        Client(),
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+    )
+    assert resp.status_code == 200
+
+
+def test_ping_and_probes_stay_auth_free():
+    """Only initialize changed: ping / resources/list / prompts/list still answer anonymously."""
+    for method in ("ping", "resources/list", "prompts/list"):
+        resp = _post(Client(), {"jsonrpc": "2.0", "id": 1, "method": method})
+        assert resp.status_code == 200, method
 
 
 def test_notifications_return_202_empty_body():
@@ -627,3 +660,16 @@ def test_every_shipped_refusal_code_is_in_the_vocabulary():
     doc = (root / "docs/skills/mcp/write-a-custom-tool.md").read_text()
     undocumented = sorted(code for code in REFUSAL_CODES if f"`{code}`" not in doc)
     assert not undocumented, f"in REFUSAL_CODES but not in write-a-custom-tool.md: {undocumented}"
+
+
+def test_get_for_an_event_stream_is_405_and_the_banner_stays():
+    """No SSE channel here: GET with Accept: text/event-stream is 405 (MCP Streamable
+    HTTP), while a browser or a plain GET still gets the JSON banner."""
+    resp = Client().get("/mcp", HTTP_ACCEPT="text/event-stream")
+    assert resp.status_code == 405
+    assert resp["Allow"] == "POST, OPTIONS"
+    assert Client().get("/mcp", HTTP_ACCEPT="application/json, text/event-stream").status_code == 405
+    for accept in ("text/html,application/xhtml+xml", "application/json", "*/*"):
+        resp = Client().get("/mcp", HTTP_ACCEPT=accept)
+        assert resp.status_code == 200, accept
+        assert resp.json()["transport"] == "http+json-rpc"

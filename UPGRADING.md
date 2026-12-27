@@ -8,7 +8,7 @@ listed, no downstream migration is required.
 
 ---
 
-## Unreleased — MCP OAuth for Claude Desktop and Claude Code
+## Unreleased — MCP sign-in for Claude Desktop and Claude Code
 
 The CHANGELOG's *Upgrading from 0.40.0* says the same in brief. No migrations, no `INSTALLED_APPS`
 changes.
@@ -26,6 +26,18 @@ changes.
   (`MCP_OAUTH_NATIVE_REDIRECT_SCHEMES=claude,cursor`); to allow only browser clients, set it empty.
   Don't list `http` or `https`: they're ignored with `mcp_server.W001`. A test that compares the
   refusal text matches the new wording, or `error == "invalid_request"`.
+
+**MCP `initialize` without a valid token is a 401: new setting `MCP_INITIALIZE_REQUIRES_AUTH`**
+- *Who is affected:* scripts, tests and uptime checks that POST `initialize` to `/mcp` without a
+  bearer token, and clients that can't handle a 401 on the handshake.
+- Through v0.40.0 `initialize` answered 200 to anyone, and the first 401 came on `tools/list`.
+  Clients decide whether a server needs sign-in from the first answer, so Claude Desktop showed
+  "No sign-in" and then failed. Now an `initialize` without a valid token gets 401 with
+  `WWW-Authenticate: Bearer realm="mcp", error="invalid_token", resource_metadata="…"`. `ping`,
+  `notifications/*`, `resources/list` and `prompts/list` are unchanged.
+- *Migration:* send the token on `initialize` (a test: `HTTP_AUTHORIZATION=f"Bearer {raw}"`). Point
+  an uptime check at `GET /mcp` (the banner) or `ping`. Only for a client that can't take the 401,
+  set `MCP_INITIALIZE_REQUIRES_AUTH = False`.
 
 ---
 
