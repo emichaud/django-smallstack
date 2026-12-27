@@ -15,6 +15,7 @@ All settings are declared in `config/settings/smallstack.py` and read via `pytho
 | `MCP_TOKEN_NAME_PREFIX` | `"MCP"` | Prefix for OAuth-minted APIToken names |
 | `MCP_SUPPORTED_PROTOCOL_VERSIONS` | `["2025-06-18", "2025-03-26", "2024-11-05"]` | Protocol versions the dispatcher can speak |
 | `MCP_OAUTH_CODE_TTL_SECONDS` | `600` | How long an OAuth authorization code is valid |
+| `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES` | `["claude"]` | Private-use URI schemes accepted as OAuth `redirect_uri` (native apps) |
 | `MCP_ENABLE_OAUTH` | `True` | Enable the OAuth flow for AI clients |
 | `MCP_VERBOSE_LOGGING` | `False` | Log request/response body previews at DEBUG |
 | `MCP_TOOL_MODULES` | `[]` | Modules to import at startup (for `@tool` registration) |
@@ -87,6 +88,12 @@ MCP_SUPPORTED_PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"]
 How long an OAuth authorization code (`/mcp/oauth/authorize` → 302 → code) is valid before the user must restart the flow. Default 600 (10 minutes) follows OAuth common practice.
 
 **When to change:** Mostly fine as-is. Tightening to 300 is defensible for higher-security setups. Loosening above 900 is bad — long-lived codes are a credential-theft hazard.
+
+### `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES`
+
+Private-use URI schemes ([RFC 8252 §7.1](https://www.rfc-editor.org/rfc/rfc8252#section-7.1)) the authorize endpoint accepts as a `redirect_uri`, on top of `https` (any host) and `http` on a loopback host. The default, `claude`, covers Claude Desktop and Claude Code, which register `claude://claude.ai/mcp-auth-callback/...`. Without it they fail at the consent page with `redirect_uri must be https, or http on a loopback host`.
+
+**When to change:** Add a scheme when another native MCP client uses its own (`MCP_OAUTH_NATIVE_REDIRECT_SCHEMES=claude,cursor`). Set it to an empty string to allow only https and loopback http. `javascript`, `data`, `file` and similar schemes are always refused, even if listed. PKCE (S256, mandatory here) is what keeps a code delivered to a custom scheme from being redeemed by another app.
 
 ### `MCP_ENABLE_OAUTH`
 

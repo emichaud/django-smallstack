@@ -10,6 +10,11 @@ to:
   matters at /authorize anyway.
 - The consent page needs `form-action <redirect_uri_origin>` in its CSP or
   the browser silently blocks the post-Authorize redirect to Claude.ai.
+- Claude Desktop / Claude Code register a private-use scheme callback
+  (`claude://claude.ai/mcp-auth-callback/...`, RFC 8252 §7.1), so the
+  redirect guard allows the schemes in `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES`
+  and the 302 goes out through `_OAuthRedirect` (Django's stock redirect
+  refuses non-http schemes with DisallowedRedirect).
 """
 
 from __future__ import annotations
@@ -22,8 +27,8 @@ from urllib.parse import urlencode, urlparse
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
-from django.http import HttpRequest, HttpResponse, JsonResponse
-from django.shortcuts import redirect, render
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
+from django.shortcuts import render
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views import View
@@ -120,27 +125,67 @@ def register(request: HttpRequest) -> JsonResponse:
 # ---------------------------------------------------------------------------
 
 
+# Schemes that can run code or read local data in the browser — never a valid
+# OAuth callback, even if someone lists them in MCP_OAUTH_NATIVE_REDIRECT_SCHEMES.
+_NEVER_REDIRECT_SCHEMES = frozenset({"javascript", "data", "file", "vbscript", "blob", "about"})
+
+
+def _native_redirect_schemes() -> frozenset[str]:
+    schemes = getattr(settings, "MCP_OAUTH_NATIVE_REDIRECT_SCHEMES", ["claude"])
+    return frozenset(s.lower() for s in schemes) - _NEVER_REDIRECT_SCHEMES
+
+
 def _is_safe_redirect_uri(redirect_uri: str) -> bool:
     """Guard against authorization-code interception via a poisoned
     ``redirect_uri`` (open redirect).
 
     Per RFC 8252: allow ``https`` for any host; allow ``http`` only for
-    loopback (native/desktop clients); reject every other scheme
-    (``javascript:``, ``data:``, ``file:``, custom) and non-loopback ``http``.
-    DCR is stateless, so we can't exact-match a registered URI — this check,
-    plus showing the destination host on the consent page, is the defense.
+    loopback (native/desktop clients); allow the private-use schemes listed in
+    ``MCP_OAUTH_NATIVE_REDIRECT_SCHEMES`` (default ``claude``, the Claude
+    Desktop / Claude Code callback); reject every other scheme
+    (``javascript:``, ``data:``, ``file:``, unlisted custom) and non-loopback
+    ``http``. DCR is stateless, so we can't exact-match a registered URI —
+    this check, mandatory PKCE (S256), and showing the destination on the
+    consent page are the defense.
     """
     try:
         parsed = urlparse(redirect_uri)
     except ValueError:
         return False
-    if not parsed.scheme or not parsed.netloc:
+    scheme = parsed.scheme.lower()
+    if not scheme:
         return False
-    if parsed.scheme == "https":
+    if scheme in _native_redirect_schemes():
+        # RFC 8252 §7.1 private-use URIs may have no authority
+        # (``com.example.app:/cb``) — only require a path or host.
+        return bool(parsed.netloc or parsed.path)
+    if not parsed.netloc:
+        return False
+    if scheme == "https":
         return True
-    if parsed.scheme == "http":
+    if scheme == "http":
         return (parsed.hostname or "").lower() in ("127.0.0.1", "::1", "localhost")
     return False
+
+
+class _OAuthRedirect(HttpResponseRedirect):
+    """302 to a redirect_uri already vetted by ``_is_safe_redirect_uri``.
+
+    Django's HttpResponseRedirect only allows http/https/ftp; widen it to the
+    configured native-app schemes so ``claude://`` callbacks don't 500.
+    """
+
+    def __init__(self, redirect_to: str) -> None:
+        self.allowed_schemes = ["http", "https", *sorted(_native_redirect_schemes())]
+        super().__init__(redirect_to)
+
+
+def _redirect_host(redirect_uri: str) -> str:
+    """What the consent page shows as the code's destination."""
+    parsed = urlparse(redirect_uri)
+    if parsed.scheme.lower() in ("http", "https"):
+        return parsed.netloc
+    return f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else f"{parsed.scheme}:"
 
 
 def _invalid_redirect_response() -> JsonResponse:
@@ -156,9 +201,11 @@ def _invalid_redirect_response() -> JsonResponse:
 def _add_csp_for_redirect(resp: HttpResponse, redirect_uri: str) -> HttpResponse:
     """Allow the post-Authorize form to navigate to `redirect_uri` origin."""
     parsed = urlparse(redirect_uri)
-    if not parsed.scheme or not parsed.netloc:
+    if not parsed.scheme:
         return resp
-    origin = f"{parsed.scheme}://{parsed.netloc}"
+    # A private-use callback with no authority (``com.example.app:/cb``) is
+    # matched by a bare scheme-source.
+    origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else f"{parsed.scheme}:"
     # django-csp middleware sets the header from settings — override per-response.
     # Mirrors settings.CONTENT_SECURITY_POLICY except form-action; keep the two
     # in step (the base-uri/object-src hardening was once lost here).
@@ -228,7 +275,7 @@ class AuthorizeView(View):
             "redirect_uri": redirect_uri,
             # Shown prominently on the consent page so the user can see where
             # the authorization code will be sent and detect a poisoned URI.
-            "redirect_host": urlparse(redirect_uri).netloc,
+            "redirect_host": _redirect_host(redirect_uri),
             "code_challenge": code_challenge,
             "code_challenge_method": code_challenge_method,
             "state": state,
@@ -264,7 +311,7 @@ class AuthorizeView(View):
                 "OAUTH AUTHORIZE denied user_pk=%s client_id=%s",
                 getattr(request.user, "pk", None), client_id,
             )
-            return redirect(f"{redirect_uri}{sep}{qs}")
+            return _OAuthRedirect(f"{redirect_uri}{sep}{qs}")
 
         # Mint APIToken. Cap access_level by the user's role — mirror
         # tokenmgr's clean_access_level so OAuth can't hand a non-staff user a
@@ -304,7 +351,7 @@ class AuthorizeView(View):
 
         qs = urlencode({"code": code, "state": state})
         sep = "&" if "?" in redirect_uri else "?"
-        return redirect(f"{redirect_uri}{sep}{qs}")
+        return _OAuthRedirect(f"{redirect_uri}{sep}{qs}")
 
 
 def _scope_to_prose(scope: str) -> list[str]:
