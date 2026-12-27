@@ -136,6 +136,8 @@ def report_metric_choices(user: Any, report: Any) -> list[dict[str, Any]]:
     what ``Report.clean`` will accept."""
     from django.db.models import Q
 
+    from apps.smallstack.scopes import scope_q
+
     from ..goals import suggest_target
     from ..models import Metric
 
@@ -153,7 +155,7 @@ def report_metric_choices(user: Any, report: Any) -> list[dict[str, Any]]:
             "period_aware": bool(m.period_field),
             "suggest": suggest_target(m),
         }
-        for m in qs.order_by("name")
+        for m in qs.filter(scope_q(user)).order_by("name")
     ]
 
 

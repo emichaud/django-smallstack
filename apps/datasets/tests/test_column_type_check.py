@@ -50,7 +50,7 @@ def test_every_type_the_model_resolves_to_is_accepted(isolated):
 
 
 def test_the_framework_ships_no_dataset_the_check_flags():
-    test_modules = {d.key for d in registry.all_defs() if ".tests." in getattr(d.fn, "__module__", "")}
+    test_modules = {d.key for d in registry.all_defs(dynamic=False) if ".tests." in getattr(d.fn, "__module__", "")}
     assert [w.obj for w in check_dataset_column_types(None) if w.obj not in test_modules] == []
 
 

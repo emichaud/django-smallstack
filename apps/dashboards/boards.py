@@ -858,6 +858,8 @@ def set_sharing(
     ownerless dashboard is everyone's already, so there's nothing to set."""
     from django.contrib.auth import get_user_model
 
+    from apps.smallstack.scopes import may_see_scope
+
     if dashboard.owner_id is None:
         return {"error": "this dashboard is shared with everyone already (it has no owner)"}
     User = get_user_model()
@@ -874,10 +876,14 @@ def set_sharing(
                 found.append(user)
         return [u for u in found if u.pk != dashboard.owner_id]
 
+    def allowed(user: Any) -> bool:
+        # Sharing sends the dashboard's name: never to someone outside its scope.
+        return may_see_scope(user, dashboard.scope)
+
     if everyone is not None and bool(everyone) != dashboard.shared_with_everyone:
         dashboard.shared_with_everyone = bool(everyone)
         dashboard.save(update_fields=["shared_with_everyone", "updated_at"])
-    added = [u for u in people(add) if not dashboard.shared_with.filter(pk=u.pk).exists()]
+    added = [u for u in people(add) if allowed(u) and not dashboard.shared_with.filter(pk=u.pk).exists()]
     if added:
         dashboard.shared_with.add(*added)
         _notify_shared(dashboard, added, actor)

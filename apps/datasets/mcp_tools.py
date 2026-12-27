@@ -484,7 +484,7 @@ def register_dataset_tools(only_def: DatasetDef | None = None) -> int:
         return 0
 
     count = 0
-    defs = [only_def] if only_def is not None else list(all_defs())
+    defs = [only_def] if only_def is not None else list(all_defs(dynamic=False))
     for dfn in defs:
         if not getattr(dfn, "enable_mcp", False):
             continue

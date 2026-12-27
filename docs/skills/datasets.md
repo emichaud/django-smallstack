@@ -37,6 +37,8 @@ Key + flags reference:
 | `measures` | Declared ratio measures `[(name, numerator, denominator, fmt)]` computed as sum/sum (see [Declared ratio measures](#declared-ratio-measures)) |
 | `free_text` | Filterable columns that hold free text (a message, a note, an error): always a "contains…" text box, never probed for a dropdown. A model `TextField` counts as free text without being listed |
 | `search_labels` | For a link column past the 100-row dropdown ceiling, the linked model's fields its label is made of (`{"depot": ["name"]}`), to narrow the type-to-find search in the database; a match is always checked against the label itself |
+| `labels` | Column labels by name (`{"n_open": "Open tickets"}`), for a computed column whose key isn't a good label. Used everywhere a label shows: `schema()` columns and filters, `column_label()`, `describe()`. A column it doesn't name keeps the label made from the model field or the name |
+| `scope` | Whose data this is, for a project that uses scopes (`apps.smallstack.scopes`, see [Scoped datasets](#scoped-datasets--scope)). Blank (the default) is everyone's |
 | `per_user` | Whether the rows depend on who asks. Unset, it is assumed for any dataset whose function takes `request`; declare `per_user=False` when the rows are the same for everyone who may read them |
 
 > **The function's shape is read once.** What a dataset *is* (its model, the `.values()` keys it
@@ -723,6 +725,76 @@ Coming from call_stats' `Dataset.day_entries()` (a day's entries, ranges spread 
 they span, "+N more"): that's the calendar protocol. Its `day_counts()` (one number per day) is
 `ds.series(date_field, grain="day", filters={f"{date_field}__gte": start, f"{date_field}__lt": end})`,
 which returns each day's `lo`/`hi` too.
+
+## Scoped datasets — `scope=`
+
+A project whose data belongs to separate groups of people (customers, sites,
+departments) marks a dataset as one group's with `scope="acme"` and says who
+may see which scope with a policy:
+
+```python
+# apps/website/apps.py — ready()
+from apps.smallstack.scopes import set_scope_policy
+
+def scopes_for(user):
+    if user.is_superuser:
+        return None                      # None = every scope
+    return frozenset(user.memberships.values_list("customer__slug", flat=True))
+
+set_scope_policy(scopes_for)
+```
+
+- **Without a policy nothing changes.** A blank scope is everyone's, always.
+- The check lives in `user_may_view_model`, so a scoped dataset is hidden from
+  someone outside its scope on every surface that already asks it: the index,
+  browse, REST, MCP, the metric form, metrics, dashboards, reports, calendars.
+  Staff are no exception; return `None` for whoever sees everything.
+- **A policy that raises opens nothing** (it's logged, and the user sees no
+  scope at all). It runs on every check, so keep it cheap or cache per request.
+- A scope is the whole dataset's. Rows inside one dataset are still narrowed
+  in the function by `request.user`, as before.
+- The dashboards built on a scoped dataset take its scope: see "Scopes" in
+  [`dashboards.md`](dashboards.md).
+
+## Datasets found at lookup time — `add_resolver`
+
+`@dataset` declares a dataset in code at startup. A project whose datasets are
+rows in a table (one per customer, say, or defined by an admin) registers a
+**resolver** instead: an object with `get(key)` and `all()` that returns
+`DatasetDef`s.
+
+```python
+from apps.datasets.registry import DatasetDef, add_resolver
+
+class CustomerDatasets:
+    def get(self, key):
+        row = SavedQuery.objects.filter(key=key).first()
+        return row and self._def(row)
+
+    def all(self):
+        return [self._def(row) for row in SavedQuery.objects.all()]
+
+    def _def(self, row):
+        return DatasetDef(
+            key=row.key, fn=row.queryset, label=row.name, access="auth",
+            columns=row.columns, labels=row.column_labels, scope=row.customer.slug,
+        )
+
+add_resolver(CustomerDatasets())   # in ready(); adding it twice is a no-op
+```
+
+- `get_def(key)` asks the registry first, then each resolver in order: **a
+  dataset declared in code always wins** a key both have. `all_defs()` lists
+  both; `all_defs(dynamic=False)` lists only the declared ones.
+- A resolver is asked on every lookup, so a change to its table shows on the
+  next one. Make `get()` cheap.
+- **Startup never asks a resolver.** System checks (`datasets.W001`, the column
+  types check) and MCP tool registration read only declared datasets, because
+  they run before the first `migrate`, when the resolver's table may not exist.
+  So a resolved dataset gets **no `query_dataset_<key>` MCP tool**
+  (`dataset_list` shows `query_tool: null`); everything else (metrics,
+  dashboards, REST, the browse pages) reads it like any other.
+- `DatasetDef` takes the same fields as `@dataset`'s arguments.
 
 ## When to reach for a dataset vs. a CRUDView
 

@@ -543,7 +543,7 @@ class Dataset:
 
     def column_label(self, name: str) -> str:
         """A column's human label (the model field's ``verbose_name``)."""
-        return _label_for(self.model, name)
+        return (self.dfn.labels or {}).get(name) or _label_for(self.model, name)
 
     def column_labels(self) -> dict[str, str]:
         """``{column: label}`` for every column — cheap (no distinct-value
@@ -814,12 +814,11 @@ class Dataset:
 
     def _column_entries(self) -> list[dict[str, Any]]:
         """``schema()["columns"]``: no database, no filter widgets."""
-        model = self.model
         units = self.dfn.units or {}
         columns: list[dict[str, Any]] = [
             {
                 "name": name,
-                "label": _label_for(model, name),
+                "label": self.column_label(name),
                 "type": typ,
                 "role": self.role(name, typ),
                 # Declared wins; else a guess from the name; else None.
@@ -916,12 +915,14 @@ class Dataset:
             if name in free_text:
                 # Free text: a box, never a distinct-value probe (a full scan
                 # of a log table, and its values aren't choices anyway).
-                meta = {"name": name, "label": _label_for(model, name), "type": "text"}
+                meta = {"name": name, "label": self.column_label(name), "type": "text"}
             else:
                 meta = _build_filter_meta(
                     model, name, queryset=rows_qs, fk_ceiling=self._FK_CHOICE_MAX
                 ) or self._computed_filter_meta(name)
             if meta:
+                if name in (self.dfn.labels or {}):
+                    meta["label"] = self.column_label(name)
                 # A box's type follows the column's, as a computed column's
                 # does: a time of day gets a time box, a number an exact-value
                 # box (a "contains…" box that compared exactly misled).
@@ -1163,7 +1164,7 @@ class Dataset:
         if annotation is None:
             return None
 
-        meta: dict[str, Any] = {"name": name, "label": _label_for(self.model, name)}
+        meta: dict[str, Any] = {"name": name, "label": self.column_label(name)}
 
         try:
             output_field = annotation.output_field
