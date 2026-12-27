@@ -48,7 +48,9 @@ from django.views.decorators.csrf import csrf_exempt
 
 from apps.datasets.core import GRAINS
 from apps.datasets.filter_tree import FILTER_TREE_TOOL_DOC
+from apps.datasets.registry import may_view_any
 from apps.smallstack.api import authenticate_api_request
+from apps.smallstack.token_groups import LimitedGate, needs
 
 from .boards import (
     CARD_ADD_KEYS,
@@ -76,6 +78,10 @@ from .reports import report_matrix, report_values, write_report_csv
 from .trends import metric_trend
 
 
+def _dash(*codenames: str) -> needs:
+    return needs(*(f"smallstack_dashboards.{c}" for c in codenames))
+
+
 def _enabled() -> bool:
     return getattr(settings, "SMALLSTACK_DASHBOARDS_ENABLED", True)
 
@@ -93,11 +99,15 @@ class _ApiView(View):
     The picture upload also runs the check itself."""
 
     dry_run = False
+    #: What a group-limited token needs, per method; None refuses it.
+    limited_gate: LimitedGate | None = None
 
     def dispatch(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
         if not _enabled():
             raise Http404
-        user, err = authenticate_api_request(request, check_csrf=not self.dry_run)
+        user, err = authenticate_api_request(
+            request, check_csrf=not self.dry_run, limited_gate=self.limited_gate
+        )
         if err:
             return err
         request.user = user
@@ -110,11 +120,15 @@ class _ApiView(View):
 
 
 class ComponentsApiView(_ApiView):
+    limited_gate = _dash("view_dashboard")
+
     def get(self, request: HttpRequest) -> JsonResponse:
         return JsonResponse(components_payload(request.user))
 
 
 class DatasetsApiView(_ApiView):
+    limited_gate = staticmethod(may_view_any)
+
     def get(self, request: HttpRequest) -> JsonResponse:
         from apps.datasets.registry import get_def
 
@@ -126,6 +140,8 @@ class DatasetsApiView(_ApiView):
 
 
 class DatasetSchemaApiView(_ApiView):
+    limited_gate = staticmethod(may_view_any)
+
     def get(self, request: HttpRequest, key: str) -> JsonResponse:
         return _schema_response(request.user, key)
 
@@ -142,6 +158,7 @@ def _schema_response(user: Any, key: str) -> JsonResponse:
 
 
 class PreviewApiView(_ApiView):
+    limited_gate = _dash("view_metric")
     dry_run = True  # evaluates, never saves
 
     def post(self, request: HttpRequest) -> JsonResponse:
@@ -171,6 +188,8 @@ def _period_refused(request: HttpRequest) -> JsonResponse | None:
 
 
 class MetricValueApiView(_ApiView):
+    limited_gate = _dash("view_metric")
+
     def get(self, request: HttpRequest, key: str) -> JsonResponse:
         metric = _visible(Metric, request.user, key=key)
         refused = _period_refused(request)
@@ -188,6 +207,11 @@ class MetricValueApiView(_ApiView):
 class MetricEntriesApiView(_ApiView):
     """A hand-entered metric's values: GET lists them, newest first; POST
     ``{date, value, note?}`` sets one, replacing any earlier value for that date."""
+
+    limited_gate = {
+        "GET": _dash("view_metric", "view_metricentry"),
+        "POST": _dash("view_metric", "add_metricentry", "change_metricentry"),
+    }
 
     def get(self, request: HttpRequest, key: str) -> JsonResponse:
         metric = _visible(Metric, request.user, key=key)
@@ -222,6 +246,8 @@ class MetricEntriesApiView(_ApiView):
 
 
 class MetricTrendApiView(_ApiView):
+    limited_gate = _dash("view_metric")
+
     def get(self, request: HttpRequest, key: str) -> JsonResponse:
         metric = _visible(Metric, request.user, key=key)
         refused = _period_refused(request)
@@ -239,6 +265,8 @@ class MetricRowsApiView(_ApiView):
     HTML). ``?drill=<json>`` is a card's drill-down design — its columns,
     headings, formats and sort (and its own row limit, when it sets one) —
     which is how the component builder shows the rows a design opens."""
+
+    limited_gate = _dash("view_metric")
 
     def get(self, request: HttpRequest, key: str) -> JsonResponse:
         metric = _visible(Metric, request.user, key=key)
@@ -275,6 +303,7 @@ class PreviewRowsApiView(_ApiView):
     body. The component builder's drill-down designer reads a card that filters
     a dataset itself through this."""
 
+    limited_gate = _dash("view_metric")
     dry_run = True  # evaluates, never saves
 
     def post(self, request: HttpRequest) -> JsonResponse:
@@ -313,6 +342,8 @@ class PreviewRowsApiView(_ApiView):
 
 
 class BoardValuesApiView(_ApiView):
+    limited_gate = _dash("view_dashboard")
+
     def get(self, request: HttpRequest, slug: str) -> JsonResponse:
         dashboard = _visible(Dashboard, request.user, slug=slug)
         refused = _period_refused(request)
@@ -357,6 +388,8 @@ class BoardPictureApiView(_ApiView):
     (send ``X-CSRFToken``, as the page's own fetches do). A read-only token is
     refused like on the CRUD routes."""
 
+    limited_gate = _dash("change_dashboard")
+
     def _editable(self, request: HttpRequest, slug: str) -> Dashboard | JsonResponse:
         refused = _write_refused(request)
         if refused:
@@ -389,6 +422,8 @@ class BoardCellsApiView(_ApiView):
     measure, period_field | metric, options, title, id, x, y, w, h, use_period}``.
     201 with the card as stored; 400 with ``problems``."""
 
+    limited_gate = _dash("change_dashboard")
+
     def post(self, request: HttpRequest, slug: str) -> JsonResponse:
         refused = _write_refused(request)
         if refused:
@@ -417,6 +452,12 @@ class BoardCellApiView(_ApiView):
     source or options) with the same validation as a layout write, so an agent
     needn't read, edit and resend the whole layout. A session caller sends
     ``X-CSRFToken``; a read-only token is refused."""
+
+    limited_gate = {
+        "GET": _dash("view_dashboard"),
+        "PATCH": _dash("change_dashboard"),
+        "DELETE": _dash("change_dashboard"),
+    }
 
     def get(self, request: HttpRequest, slug: str, cell_id: str) -> JsonResponse:
         dashboard = _visible(Dashboard, request.user, slug=slug)
@@ -458,11 +499,15 @@ class BoardCellApiView(_ApiView):
 
 
 class PlaylistSlidesApiView(_ApiView):
+    limited_gate = _dash("view_playlist")
+
     def get(self, request: HttpRequest, slug: str) -> JsonResponse:
         return JsonResponse(playlist_payload(_visible(Playlist, request.user, slug=slug), request.user))
 
 
 class GoalValuesApiView(_ApiView):
+    limited_gate = _dash("view_goallist")
+
     def get(self, request: HttpRequest, slug: str) -> JsonResponse:
         goal_list = _visible(GoalList, request.user, slug=slug)
         refused = _period_refused(request)
@@ -474,6 +519,8 @@ class GoalValuesApiView(_ApiView):
 
 
 class GoalWeeksApiView(_ApiView):
+    limited_gate = _dash("view_goallist")
+
     def get(self, request: HttpRequest, slug: str) -> JsonResponse:
         from .weeks import GRID_WEEKS, parse_week, this_week, week_grid, weeks_payload
 
@@ -495,6 +542,8 @@ class GoalWeekSaveApiView(_ApiView):
     """Save a week (``g/<slug>/weeks/<week>/snapshot/`` is the page's form). A
     token write like the picture's: read-only tokens are refused, and a session
     caller needs the CSRF header."""
+
+    limited_gate = _dash("view_goallist", "add_snapshot")
 
     def post(self, request: HttpRequest, slug: str, week: str) -> JsonResponse:
         from .weeks import parse_week, take_snapshot
@@ -518,6 +567,8 @@ class GoalWeekSaveApiView(_ApiView):
 class GoalSnapshotsApiView(_ApiView):
     """GET ``?cadence=``: the list's captures, goals down and periods across. POST
     ``{cadence, fill?}``: capture the current period, or fill in the past *fill*."""
+
+    limited_gate = {"GET": _dash("view_goallist"), "POST": _dash("view_goallist", "add_snapshot")}
 
     def get(self, request: HttpRequest, slug: str) -> JsonResponse:
         from .snapshots import history_grid, history_payload, tracked_cadences
@@ -557,6 +608,8 @@ class GoalSnapshotsApiView(_ApiView):
 class GoalTrackingApiView(_ApiView):
     """GET: the cadences this list tracks. POST ``{cadences: [...]}``: track exactly those."""
 
+    limited_gate = {"GET": _dash("view_goallist"), "POST": _dash("change_goallist")}
+
     def get(self, request: HttpRequest, slug: str) -> JsonResponse:
         from .snapshots import tracked_cadences
 
@@ -581,6 +634,8 @@ class GoalTrackingApiView(_ApiView):
 
 
 class ReportValuesApiView(_ApiView):
+    limited_gate = _dash("view_report")
+
     def get(self, request: HttpRequest, slug: str) -> HttpResponse:
         report = _visible(Report, request.user, slug=slug)
         if request.GET.get("format") == "csv":
@@ -594,6 +649,7 @@ class ReportValuesApiView(_ApiView):
 class CardPreviewApiView(_ApiView):
     """Dry run: renders the card, saves nothing."""
 
+    limited_gate = _dash("view_component", "view_metric")
     dry_run = True  # evaluates, never saves
 
     def post(self, request: HttpRequest) -> JsonResponse:
@@ -607,6 +663,7 @@ class CardPreviewApiView(_ApiView):
 
 
 class ReportPreviewApiView(_ApiView):
+    limited_gate = _dash("view_report", "view_metric")
     dry_run = True  # evaluates, never saves
 
     def post(self, request: HttpRequest) -> JsonResponse:

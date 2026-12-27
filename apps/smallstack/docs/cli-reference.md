@@ -118,13 +118,15 @@ uv run python manage.py create_api_token alice --name "CI deploy key"
 uv run python manage.py create_api_token alice --access-level readonly
 uv run python manage.py create_api_token alice --access-level staff
 uv run python manage.py create_api_token bot --access-level auth   # mint+manage tokens
+uv run python manage.py create_api_token alice --group "Blog editor"  # only what the group grants
 ```
 
 | Argument | What it does |
 |---|---|
 | `username` (positional) | The user the token belongs to |
 | `--name NAME` | Human-readable label (default: `"CLI Token"`) |
-| `--access-level` | `readonly` (default) / `staff` / `auth` — see [`api-tokens.md`](api-tokens.md) |
+| `--access-level` | `readonly` / `staff` (default) / `auth` — see [`api-tokens.md`](api-tokens.md) |
+| `--group NAME` | Limit the token to what this group grants; repeat for several. The user must be in it, unless a superuser |
 
 Prints the raw key once to stdout — the only chance to capture it. Pipe to a secret manager.
 

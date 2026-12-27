@@ -62,12 +62,60 @@ The OAuth consent page at `/mcp/oauth/authorize` deep-links to `/smallstack/toke
 
 If a downstream project doesn't install `apps.tokenmgr`, MCP falls back to `/explorer/auth/apitoken/` (staff-only). The consent page link still resolves; only the audience is narrower.
 
+## Limiting a token to groups
+
+By default a token can do everything its owner can. Choose **Only what these groups allow** when minting and it holds only what those groups grant:
+
+> the groups' permissions ∩ what the owner may do right now, minus writes if the token is read-only
+
+- You pick from the groups the token's owner is in. A superuser's own token may carry any group.
+- It follows the groups: remove a permission from a group, or the owner from the group, and the token loses it on its next request. Delete its last group and it can do nothing.
+- A superuser's limited token isn't a superuser.
+- The owner still has to be staff for staff endpoints; a group never lets a token in further than its owner.
+- The groups are fixed when the token is made. To change them, mint another and revoke this one.
+- `auth`-level tokens can't be limited.
+- Connecting Claude Desktop or Claude.ai offers the same choice on the consent page, starting at *Everything you can do*. It is asked on every connection, so choose again when you reconnect; to change it, connect again and revoke the old token.
+
+Being staff opens a lot in SmallStack that asks for no permission, so a limited token is refused wherever nothing asks for one:
+
+| Surface | A limited token |
+|---|---|
+| CRUDView REST routes, and their MCP tools | needs the model's `view` / `add` / `change` / `delete` permission, whether or not the view sets `model_permissions`. A read-only token can't use staff MCP tools, limited or not |
+| The other bundled MCP tools and REST endpoints | needs the permission for the job: `blog_draft_post` asks for `add` on posts, `blog_publish_post` for `change`, `runbook_delete_document` for `delete` on documents |
+| Your own `@api_view`, `@tool` | needs the `permission=` or `limited_gate=` it declares; refused (`token_limited`) when there is neither |
+| Help search | any limited token whose groups grant something |
+| Feeds, MCP resources, `/api/auth/`, the API schema, dashboard widgets | refused |
+
+One permission doesn't open another model's data. *Dashboard viewer* opens a dashboard, but a card's number also needs `view` on the model its dataset reads; without it the card says it is restricted. Search returns only models the token may view, and an approval request can point only at a row it may view.
+
+### Groups made for tokens
+
+`migrate` creates these beside the Access groups. A token can carry several, so combine them rather than widening one.
+
+| Group | A token limited to it |
+|---|---|
+| Blog writer | drafts posts, publishes nothing |
+| Blog publisher | drafts, edits, publishes and unpublishes posts |
+| Runbook reader / Runbook editor | reads documents / also writes and moves them, deletes none |
+| Dashboard viewer / Dashboard builder | reads dashboards, metrics, goal lists and reports / also builds them, deletes none |
+| Metric recorder | records values of hand-entered metrics |
+| Webhook operator | watches, tests and replays deliveries; changes no endpoint |
+| Event editor | adds and changes calendar events |
+| Approval requester | files approval requests and follows them; decides none (that is *Approver*) |
+
+Publishing a runbook document to a blog takes *Blog publisher* and *Runbook reader*. The runbook write tools, webhook tools and other staff tools still need a `staff` token owned by a staff account.
+
+The Access pages show the limits: a review and the evidence pack name each token's groups, and the *Staff API tokens not limited to groups* finding lists the ones to replace.
+
+For how to open your own endpoint or tool to one, see `docs/skills/access-control.md`.
+
 ## CLI minting
 
 `manage.py create_api_token` stays the canonical scripted path:
 
 ```bash
 uv run python manage.py create_api_token alice --name "CI" --access-level readonly
+uv run python manage.py create_api_token alice --name "Blog agent" --group "Blog writer"
 ```
 
 The web UI is for interactive use; the CLI is for `Makefile` / cron / deploy scripts. Both share the same `APIToken.create_token` factory.

@@ -1,0 +1,64 @@
+/* The consent page's "What can it do?" choice. */
+.mcp-reach {
+    min-width: 0;
+    margin: 0 0 1.5rem;
+    padding: 0;
+    border: 0;
+}
+
+.mcp-reach legend {
+    margin-bottom: 0.5rem;
+    padding: 0;
+    color: var(--body-fg);
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.mcp-reach-option {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    padding: 0.25rem 0;
+}
+
+.mcp-reach-option input {
+    flex: none;
+    margin: 0;
+    accent-color: var(--primary);
+}
+
+.mcp-reach-groups {
+    margin: 0.25rem 0 0 1.5rem;
+}
+
+.mcp-reach-groups details {
+    margin: 0 0 0.35rem 1.4rem;
+    color: var(--body-quiet-color);
+    font-size: 0.85rem;
+}
+
+.mcp-reach-groups summary {
+    cursor: pointer;
+}
+
+.mcp-reach-groups ul {
+    margin: 0.25rem 0 0.5rem;
+    padding-left: 1.1rem;
+}
+
+.mcp-reach-note {
+    margin: 0.5rem 0 0;
+    color: var(--body-quiet-color);
+    font-size: 0.85rem;
+}
+
+.mcp-reach-error {
+    margin: 0.5rem 0;
+    color: var(--error-fg);
+    font-size: 0.9rem;
+}
+
+/* The groups belong to the second choice. */
+.mcp-reach:not(:has(input[name="reach"][value="groups"]:checked)) .mcp-reach-groups {
+    display: none;
+}

@@ -25,7 +25,8 @@ The user mentions API tokens, Bearer tokens, "my Claude token", or wants to mint
 | "What's used this token in the last day?" | Detail page → Usage panel |
 | "Audit all tokens on the system" | Staff holding `smallstack.view_apitoken` (the **Token manager** group): `/smallstack/tokens/` (shows all); or `/explorer/auth/apitoken/` |
 | Scripted mint (CI / Makefile / .env build) | `manage.py create_api_token <username> --access-level readonly` |
-| OAuth flow from Claude Desktop | `/mcp/oauth/authorize` (consent page) — token shows up in `/smallstack/tokens/` after |
+| "A token that can only do X" | Mint it with *Only what these groups allow*, or `create_api_token <user> --group "<group>"`; see `apps/smallstack/docs/api-tokens.md` → Limiting a token to groups |
+| OAuth flow from Claude Desktop | `/mcp/oauth/authorize` (consent page, which can limit it to groups) — token shows up in `/smallstack/tokens/` after |
 | Direct REST mint with username/password | `POST /api/auth/token/` |
 
 ## Permissions cheat sheet
@@ -59,6 +60,10 @@ Don't suggest workarounds like fetching the hash and reversing — it can't be d
 2. Is it `active`? (Look for the badge in the status column.)
 3. Click it — is the `access_level` correct for what they're trying to do? (`readonly` can't POST.)
 4. Usage panel: do recent requests show up? If yes, the token works; their client is sending it wrong.
+
+### "My limited token gets 403 / sees no tools"
+
+`token_limited` means the endpoint or tool names no permission, so it refuses every group-limited token: add `limited_gate=` (or `permission=`) to it (`access-control.md`). `permission_required`, or "groups don't grant …", means the token's groups lack it. The token's page lists what it holds.
 
 ### "My script / agent gets 429 or `rate_limited`"
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.db import connection
+from django.db import connection, transaction
 from django.test import RequestFactory
 from django.test.utils import CaptureQueriesContext
 
@@ -75,7 +75,10 @@ def test_capabilities_from_columns_match_the_schemas():
         if ds is None:
             continue
         try:
-            expected = capabilities(ds.schema())
+            # A savepoint: on Postgres a failed query aborts the transaction, so
+            # every later query in the test (a dataset resolver's) would fail too.
+            with transaction.atomic():
+                expected = capabilities(ds.schema())
         except Exception:  # noqa: BLE001 — a dataset that can't build here (a missing table) isn't the point
             continue
         assert ds.capabilities() == expected, dfn.key

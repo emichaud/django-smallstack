@@ -31,7 +31,7 @@ def _test_probe_tools() -> set[str]:
     """
     from apps.datasets.registry import all_defs
 
-    return {f"query_dataset_{d.key}" for d in all_defs() if ".tests." in getattr(d.fn, "__module__", "")}
+    return {f"query_dataset_{d.key}" for d in all_defs(dynamic=False) if ".tests." in getattr(d.fn, "__module__", "")}
 
 
 _TOOLS = sorted(set(TOOL_REGISTRY) - _test_probe_tools())

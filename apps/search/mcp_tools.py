@@ -118,6 +118,7 @@ def register_search_tools(only_view=None) -> int:
     """
     try:
         from apps.mcp.server import tool
+        from apps.smallstack.token_groups import holds_anything
     except Exception:
         logger.info("apps.mcp not available — skipping search MCP tools")
         return 0
@@ -231,6 +232,7 @@ def register_search_tools(only_view=None) -> int:
                     },
                     requires_access="readonly",
                     visible_to=_is_visible,
+                    limited_gate=_is_visible,  # asks a limited token for the model's view permission
                     output_schema=SEARCH_OUTPUT_SCHEMA,
                 )(_handler)
                 count += 1
@@ -273,6 +275,7 @@ def register_search_tools(only_view=None) -> int:
                 },
                 "required": ["query"],
             },
+            limited_gate=holds_anything,
             requires_access="readonly",
             output_schema=SEARCH_OUTPUT_SCHEMA,
         )(_search_help_handler)
@@ -315,6 +318,7 @@ def register_search_tools(only_view=None) -> int:
                 },
                 "required": ["query"],
             },
+            limited_gate=holds_anything,
             requires_access="readonly",
             output_schema=SEARCH_OUTPUT_SCHEMA,
         )(_search_help_docs_handler)
@@ -346,6 +350,7 @@ def register_search_tools(only_view=None) -> int:
                 },
                 "required": ["query"],
             },
+            limited_gate=holds_anything,
             requires_access="readonly",
             output_schema=SEARCH_OUTPUT_SCHEMA,
         )(_search_all_handler)

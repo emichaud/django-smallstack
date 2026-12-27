@@ -6,7 +6,10 @@ from typing import Any
 
 from django import forms
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Permission
+from django.contrib.auth.models import Group, Permission
+from django.db.models import QuerySet
+
+from apps.smallstack.token_groups import groups_refusal
 
 #: Minting a token for an account other than your own (superusers excepted).
 MINT_FOR_OTHERS = "smallstack.add_apitoken"
@@ -102,6 +105,22 @@ def mintable_users(minter: Any):
     return users.filter(pk__in=others.values("pk")) | users.filter(pk=minter.pk)
 
 
+def offered_groups(minter: Any) -> QuerySet[Group]:
+    """The groups ``minter`` may put on a token: every group for a superuser,
+    otherwise those of the accounts they may mint for (their own, usually).
+    ``clean()`` then holds the choice to the token's owner."""
+    if minter is None or not minter.is_authenticated:
+        return Group.objects.none()
+    if minter.is_superuser and minter.is_active:
+        return Group.objects.order_by("name")
+    return Group.objects.filter(user__in=mintable_users(minter).values("pk")).distinct().order_by("name")
+
+
+#: "What can it do?" on the mint form.
+REACH_ALL = "all"
+REACH_GROUPS = "groups"
+
+
 def _apply_text_class(form):
     for field in form.fields.values():
         if isinstance(field.widget, (forms.TextInput, forms.Textarea)):
@@ -140,6 +159,24 @@ class TokenCreateForm(forms.Form):
         initial="readonly",
         help_text="readonly: GET only. staff: full API. auth: user management.",
     )
+    reach = forms.ChoiceField(
+        choices=[
+            (REACH_ALL, "Everything its owner can do"),
+            (REACH_GROUPS, "Only what these groups allow"),
+        ],
+        initial=REACH_ALL,
+        # A POST without it (a script written before it existed) means "all";
+        # one that names groups as well is refused, never widened.
+        required=False,
+        widget=forms.RadioSelect,
+        label="What can it do?",
+    )
+    groups = forms.ModelMultipleChoiceField(
+        queryset=Group.objects.none(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        label="Groups",
+    )
     expires_at = forms.DateTimeField(
         required=False,
         widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
@@ -154,6 +191,7 @@ class TokenCreateForm(forms.Form):
         if request_user is None or not request_user.is_authenticated:
             return
 
+        self.fields["groups"].queryset = offered_groups(request_user)
         # The picker offers only the accounts this minter may pick; with just
         # themselves to pick, it is hidden.
         self.fields["user"].queryset = mintable_users(request_user)
@@ -202,4 +240,18 @@ class TokenCreateForm(forms.Form):
         # user) and only mislead whoever holds it.
         if target is not None and level in ("staff", "auth") and not target.is_staff:
             self.add_error("access_level", f"{target} is not staff; only read-only tokens can be minted for them.")
+        groups = list(cleaned.get("groups") or [])
+        if cleaned.get("reach") == REACH_GROUPS:
+            if target is not None and level and "groups" not in self.errors:
+                refusal = groups_refusal(target, groups, level)
+                if refusal:
+                    self.add_error("groups", refusal)
+        elif groups:
+            self.add_error("reach", f"Choose “{dict(self.fields['reach'].choices)[REACH_GROUPS]}” to use the groups.")
         return cleaned
+
+    def chosen_groups(self) -> list[Group] | None:
+        """For ``APIToken.create_token(groups=)``: ``None`` when not limited."""
+        if self.cleaned_data.get("reach") != REACH_GROUPS:
+            return None
+        return list(self.cleaned_data["groups"])

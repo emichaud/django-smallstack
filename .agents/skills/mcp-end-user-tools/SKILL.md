@@ -200,7 +200,7 @@ A signed-in non-staff user can visit `/smallstack/tokens/` and mint their own to
 
 ### Path 3 — OAuth/PKCE (for clients)
 
-Claude Desktop, the Connectors UI, and any other RFC 7591 client can complete the dynamic-client-registration → authorize → consent → code-exchange flow against `/mcp/oauth/*`. The user lands on the consent screen as themselves, approves the scope, and the client receives a bearer token tagged `token_type="oauth"` (v0.11.9) scoped to their identity.
+Claude Desktop, the Connectors UI, and any other RFC 7591 client can complete the dynamic-client-registration → authorize → consent → code-exchange flow against `/mcp/oauth/*`. The user lands on the consent screen as themselves, approves the scope (optionally only what some of their groups allow), and the client receives a bearer token tagged `token_type="oauth"` (v0.11.9) scoped to their identity.
 
 For end-user use, prefer Path 3: the user never sees the token; revocation is one click in `/smallstack/tokens/`; consent leaves an audit trail.
 

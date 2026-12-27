@@ -151,6 +151,9 @@ def register_calendar_tools() -> int:
     """Register the two tools. No-op when ``apps.mcp`` is unavailable."""
     try:
         from apps.mcp.server import tool
+        from apps.smallstack.token_groups import needs
+
+        from .core import may_view_any
     except Exception:
         logger.info("apps.mcp not available — skipping calendar MCP tools")
         return 0
@@ -164,6 +167,7 @@ def register_calendar_tools() -> int:
                 "{key, label, description, start, end, ranged}. Pass keys to calendar_events."
             ),
             {"type": "object", "properties": {}, "additionalProperties": False},
+            limited_gate=may_view_any,
             requires_access="readonly",
         )(_list_calendars_handler)
         count += 1
@@ -200,6 +204,7 @@ def register_calendar_tools() -> int:
                 "required": ["calendars"],
                 "additionalProperties": False,
             },
+            limited_gate=may_view_any,
             requires_access="readonly",
         )(_calendar_events_handler)
         count += 1
@@ -223,6 +228,7 @@ def register_calendar_tools() -> int:
                 "required": ["id", "date"],
                 "additionalProperties": False,
             },
+            limited_gate=needs("smallstack_calendar.change_event"),
             write=True,
         )(_skip_date_handler)
         count += 1

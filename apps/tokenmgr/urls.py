@@ -16,6 +16,7 @@ app_name = "tokenmgr"
 urlpatterns = [
     # Custom routes (must match before CRUDView's tokens/<pk>/ pattern).
     path("tokens/create/", views.TokenCreateView.as_view(), name="token-create"),
+    path("tokens/create/reach/", views.TokenReachView.as_view(), name="token-reach"),
     path("tokens/<int:pk>/reveal/", views.TokenRevealView.as_view(), name="token-reveal"),
     path("tokens/<int:pk>/revoke/", views.TokenRevokeView.as_view(), name="token-revoke"),
     path("tokens/<int:pk>/stats/", views.TokenStatsView.as_view(), name="token-stats"),

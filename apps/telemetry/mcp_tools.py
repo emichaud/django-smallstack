@@ -45,6 +45,7 @@ from collections.abc import Callable
 from typing import Any, TypedDict
 
 from apps.mcp.server import ToolError, current_context, tool, tool_error
+from apps.smallstack.token_groups import needs
 
 from . import queries
 from .queries import CaptureStatus, CloseCaptureResult, ConfigSnapshot, LoggerCount, OpenCaptureResult, SearchResult
@@ -153,6 +154,7 @@ def _error(exc: queries.TelemetryQueryError) -> ToolError:
         },
         "additionalProperties": False,
     },
+    limited_gate=needs("telemetry.view_logrecord"),
     visible_to=_staff_only,
 )
 def logs_search(args: dict[str, Any]) -> SearchResult | ToolError:
@@ -178,6 +180,7 @@ def logs_search(args: dict[str, Any]) -> SearchResult | ToolError:
         "required": ["id"],
         "additionalProperties": False,
     },
+    limited_gate=needs("telemetry.view_logrecord"),
     visible_to=_staff_only,
 )
 def logs_get(args: dict[str, Any]) -> queries.LogRecordPayload | ToolError:
@@ -206,6 +209,7 @@ def logs_get(args: dict[str, Any]) -> queries.LogRecordPayload | ToolError:
         "logs_search's `logger` filter instead of guessing."
     ),
     {"type": "object", "properties": {}, "additionalProperties": False},
+    limited_gate=needs("telemetry.view_logrecord", "telemetry.view_logcapturewindow"),
     visible_to=_staff_only,
 )
 def logs_status(args: dict[str, Any]) -> LogsStatusResult | ToolError:
@@ -252,6 +256,7 @@ def logs_status(args: dict[str, Any]) -> LogsStatusResult | ToolError:
         "additionalProperties": False,
     },
     write=True,
+    limited_gate=needs("telemetry.add_logcapturewindow"),
     visible_to=_staff_only,
 )
 def logs_capture_start(args: dict[str, Any]) -> OpenCaptureResult | ToolError:
@@ -280,6 +285,7 @@ def logs_capture_start(args: dict[str, Any]) -> OpenCaptureResult | ToolError:
     ),
     {"type": "object", "properties": {}, "additionalProperties": False},
     write=True,
+    limited_gate=needs("telemetry.change_logcapturewindow"),
     visible_to=_staff_only,
 )
 def logs_capture_stop(args: dict[str, Any]) -> CloseCaptureResult | ToolError:

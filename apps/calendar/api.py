@@ -38,6 +38,7 @@ from .core import (
     CalendarEvent,
     collect_events,
     list_calendars,
+    may_view_any,
     month_bounds,
     resolve_keys,
 )
@@ -99,7 +100,7 @@ class _CalendarApiView(View):
     def dispatch(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
         if not _enabled():
             raise Http404
-        user, err = authenticate_api_request(request)
+        user, err = authenticate_api_request(request, limited_gate=may_view_any)
         if err:
             return err
         request.api_user = user  # type: ignore[attr-defined]

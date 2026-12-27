@@ -16,6 +16,7 @@ from apps.dashboards.templatetags.dashboard_tags import report_metric_choices
 from apps.datasets import registry
 from apps.datasets.registry import DatasetDef, get_def, user_may_read
 from apps.notifications.models import Notification
+from apps.smallstack import scopes
 from apps.smallstack.scopes import scopes_for, set_scope_policy, working_in
 
 pytestmark = pytest.mark.django_db
@@ -26,6 +27,13 @@ def datasets(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("red", "blue"):
         dfn = DatasetDef(key=f"t_{name}", fn=lambda: RequestLog.objects.all(), access="auth", scope=name)
         monkeypatch.setitem(registry._dataset_registry, dfn.key, dfn)
+
+
+@pytest.fixture(autouse=True)
+def no_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start with no policy, and put back whatever a project installed (in its
+    AppConfig.ready) afterwards, so later tests still run under it."""
+    monkeypatch.setattr(scopes, "_policy", None)
 
 
 @pytest.fixture

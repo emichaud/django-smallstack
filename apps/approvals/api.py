@@ -16,6 +16,7 @@ from django.http import HttpRequest, JsonResponse
 
 from apps.smallstack.api import _serialize as _crud_serialize
 from apps.smallstack.api import api_error, api_view, register_api_path
+from apps.smallstack.token_groups import needs
 
 from . import permissions, services
 from .models import ApprovalRequest
@@ -36,7 +37,7 @@ def _serialize(req: ApprovalRequest) -> dict[str, Any]:
     )
 
 
-@api_view(methods=["POST"], require_auth=True)
+@api_view(methods=["POST"], require_auth=True, limited_gate=needs("smallstack_approvals.add_approvalrequest"))
 def api_create_request(request: HttpRequest) -> ApiResult:
     """File a request. Any authenticated caller may file (readonly tokens are
     refused for writes by api_view itself); unknown kinds are a 400 here —
@@ -64,7 +65,7 @@ def api_create_request(request: HttpRequest) -> ApiResult:
             expires_in = timedelta(minutes=int(expires_in_minutes))
         except (TypeError, ValueError):
             return api_error("'expires_in_minutes' must be an integer.", 400)
-    target, target_err = resolve_target(payload.get("target"))
+    target, target_err = resolve_target(payload.get("target"), request.user)
     if target_err:
         return api_error(target_err, 400)
     assignees, assignee_err = resolve_assignees(payload.get("assignees"), kind_key=kind)
@@ -99,7 +100,7 @@ def api_create_request(request: HttpRequest) -> ApiResult:
     return _serialize(req), 201
 
 
-@api_view(methods=["POST"], require_auth=True)
+@api_view(methods=["POST"], require_auth=True, limited_gate=needs("smallstack_approvals.change_approvalrequest"))
 def api_decide_request(request: HttpRequest, pk: int) -> ApiResult:
     """Decide a pending request. Eligibility (assignees, self-approval, staff
     default) is enforced in the service — assignees may be non-staff."""

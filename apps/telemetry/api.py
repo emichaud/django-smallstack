@@ -48,6 +48,7 @@ it is reading with its own poll traffic.
 from __future__ import annotations
 
 from apps.smallstack.api import api_error, api_view, register_api_path
+from apps.smallstack.token_groups import needs
 
 from .queries import (
     DEFAULT_LIMIT,
@@ -90,7 +91,7 @@ def _guard(fn):
     return wrapper
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs("telemetry.view_logrecord"))
 @_guard
 def api_logger_index(request):
     """Capability document — what a caller reads before anything else.
@@ -135,7 +136,7 @@ def api_logger_index(request):
     }
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs("telemetry.view_logrecord"))
 @_guard
 def api_logger_records(request):
     """Search captured log records."""
@@ -144,7 +145,7 @@ def api_logger_records(request):
     return search_records(**filters, viewer=request.user)
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs("telemetry.view_logrecord"))
 @_guard
 def api_logger_record_detail(request, record_id: int):
     """One record, untruncated — the full traceback and extra fields."""
@@ -155,7 +156,14 @@ def api_logger_record_detail(request, record_id: int):
     return record
 
 
-@api_view(methods=["GET", "POST", "DELETE"], require_staff=True)
+CAPTURE_GATES = {
+    "GET": needs("telemetry.view_logcapturewindow"),
+    "POST": needs("telemetry.add_logcapturewindow"),
+    "DELETE": needs("telemetry.change_logcapturewindow"),
+}
+
+
+@api_view(methods=["GET", "POST", "DELETE"], require_staff=True, limited_gate=CAPTURE_GATES)
 @_guard
 def api_logger_capture(request):
     """Read, open, or close the capture window.
@@ -182,7 +190,7 @@ def api_logger_capture(request):
     ), 201
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs("telemetry.view_logcapturewindow"))
 @_guard
 def api_logger_config(request):
     """Effective telemetry configuration — deliberately read-only.
@@ -196,7 +204,7 @@ def api_logger_config(request):
     return config_snapshot()
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs("telemetry.view_logrecord"))
 @_guard
 def api_logger_loggers(request):
     """Which loggers have produced records, and how many."""

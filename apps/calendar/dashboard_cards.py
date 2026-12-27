@@ -131,6 +131,7 @@ def register() -> None:
     register_component_type(
         ComponentType(
             key="calendar",
+            asks_permission=True,  # each calendar is asked (core.can_view)
             label="Calendar",
             description="Upcoming entries, a month grid or a day-range board from one or more calendars.",
             group="Info",

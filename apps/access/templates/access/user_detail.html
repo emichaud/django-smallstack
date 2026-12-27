@@ -132,7 +132,8 @@
                 <tbody>
                     {% for t in tokens %}
                     <tr{% if not t.is_active %} class="is-muted"{% endif %}>
-                        <td class="nowrap">{{ t.name }} <code class="quiet">{{ t.prefix }}…</code></td>
+                        <td><span class="nowrap">{{ t.name }} <code class="quiet">{{ t.prefix }}…</code></span>
+                            <div class="quiet">{% if t.group_limited %}only {% for g in t.groups.all %}{{ g.name }}{% if not forloop.last %}, {% endif %}{% empty %}groups that no longer exist{% endfor %}{% else %}not limited to groups{% endif %}</div></td>
                         <td class="quiet nowrap">{{ t.get_access_level_display }}</td>
                         <td>{% if t.is_active %}{% status_badge "active" "success" %}{% else %}{% status_badge "revoked" "muted" %}{% endif %}</td>
                         <td class="quiet nowrap" title="{% if t.last_used_at %}last used {{ t.last_used_at|date:'M d, Y H:i' }}{% else %}never used{% endif %}">{% if t.last_used_at %}used {{ t.last_used_at|date:"M d, Y" }}{% else %}never used{% endif %}</td>

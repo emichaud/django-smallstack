@@ -26,6 +26,7 @@ from django.http import HttpRequest
 
 from apps.datasets.core import Dataset, get_dataset
 from apps.datasets.registry import get_def
+from apps.smallstack.token_groups import is_limited
 
 from .registry import (
     ACCESS_AUTHENTICATED,
@@ -474,9 +475,17 @@ def can_view(user: Any, cal: CalendarDataset) -> bool:
 
         if not user_may_view_model(cal.dataset.dfn, user):
             return False
+    elif is_limited(user):
+        return False  # a provider names no model, so nothing says what its events need
     if getattr(user, "is_staff", False):
         return True
     return cal.spec.access == ACCESS_AUTHENTICATED
+
+
+def may_view_any(user: Any) -> bool:
+    """Whether ``user`` may see at least one calendar: what a group-limited
+    token needs to be offered the calendar tools and routes at all."""
+    return any(can_view(user, c) for c in iter_calendars())
 
 
 def visible_calendars(user: Any) -> list[CalendarDataset]:

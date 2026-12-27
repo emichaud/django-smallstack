@@ -15,13 +15,14 @@ from typing import Any
 from django.http import HttpRequest
 
 from apps.smallstack.api import api_error, api_view, register_api_path
+from apps.smallstack.token_groups import holds_anything
 
 from .registry import get_indexed_sources, search_all
 
 MAX_LIMIT = 50
 
 
-@api_view(methods=["GET"])
+@api_view(methods=["GET"], limited_gate=holds_anything)
 def search_api(request: HttpRequest) -> Any:
     query = (request.GET.get("q") or "").strip()
     if not query:

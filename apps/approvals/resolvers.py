@@ -14,14 +14,19 @@ from __future__ import annotations
 
 from typing import Any
 
+from apps.smallstack.token_groups import model_refusal
+
 from .registry import get_kind
 
 
-def resolve_target(spec: Any) -> tuple[Any, str | None]:
+def resolve_target(spec: Any, user: Any = None) -> tuple[Any, str | None]:
     """Resolve ``"app_label.model:pk"`` or ``{app_label, model, pk}`` → instance.
 
     Returns ``(instance, None)`` on success (``(None, None)`` when nothing was
     asked for) or ``(None, message)`` with a caller-fixable explanation.
+
+    The filed request shows the row's text, so a ``user`` acting through a
+    group-limited token needs the ``view`` permission on its model.
     """
     from django.contrib.contenttypes.models import ContentType
 
@@ -47,6 +52,9 @@ def resolve_target(spec: Any) -> tuple[Any, str | None]:
     model_class = ct.model_class()
     if model_class is None:  # stale ContentType row (the app/model is gone)
         return None, f"Unknown model {app_label}.{model}."
+    refusal = model_refusal(user, model_class, "view")
+    if refusal:
+        return None, f"{refusal}, so it can't point a request at one."
     obj = model_class._default_manager.filter(pk=pk).first()
     if obj is None:
         return None, f"No {app_label}.{model} with pk={pk}."

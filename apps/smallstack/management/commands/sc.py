@@ -917,7 +917,7 @@ class Command(BaseCommand):
         parser.add_argument("--json", action="store_true")
         opts = parser.parse_args(argv)
 
-        qs = APIToken.objects.select_related("user").order_by("-created_at")
+        qs = APIToken.objects.select_related("user").prefetch_related("groups").order_by("-created_at")
         if opts.user:
             qs = qs.filter(user__username=opts.user)
         if not opts.all:
@@ -926,6 +926,7 @@ class Command(BaseCommand):
         data = [
             {"prefix": t.prefix, "name": t.name, "access_level": t.access_level,
              "active": t.is_active, "user": t.user.username if t.user_id else None,
+             "groups": sorted(g.name for g in t.groups.all()) if t.group_limited else None,
              "last_used_at": t.last_used_at}
             for t in rows_objs
         ]
@@ -935,7 +936,9 @@ class Command(BaseCommand):
         if not data:
             self.stdout.write("(no tokens)")
             return
-        rows = [[str(d["prefix"]), str(d["name"]), str(d["access_level"]), "yes" if d["active"] else "no",
+        rows = [[str(d["prefix"]), str(d["name"]),
+                 str(d["access_level"]) + ("" if d["groups"] is None else " (limited to groups)"),
+                 "yes" if d["active"] else "no",
                  str(d["user"] or "-"), str(d["last_used_at"] or "-")] for d in data]
         self.stdout.write(table(rows, ["PREFIX", "NAME", "ACCESS", "ACTIVE", "USER", "LAST USED"]))
 

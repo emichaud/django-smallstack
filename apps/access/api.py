@@ -43,6 +43,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from apps.smallstack.api import api_error, api_view, register_api_path
+from apps.smallstack.token_groups import needs
 
 from . import services
 from .registry import run_checks
@@ -71,7 +72,7 @@ def _limit(request: HttpRequest) -> int:
 # --- Users --------------------------------------------------------------------
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs(services.READ_ACCESS))
 def api_users(request: HttpRequest) -> ApiResult:
     """Accounts with their groups and counts; ``?q=`` searches name, email and
     group, ``?show=active|staff|inactive|all`` (default active)."""
@@ -117,7 +118,7 @@ def api_users(request: HttpRequest) -> ApiResult:
     return {"count": qs.count(), "results": rows}
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs(services.READ_ACCESS))
 def api_user(request: HttpRequest, user: str) -> ApiResult:
     refused = _read_refusal(request)
     if refused:
@@ -129,7 +130,7 @@ def api_user(request: HttpRequest, user: str) -> ApiResult:
     return services.user_payload(target, events=_limit(request) if "limit" in request.GET else 10)
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs(services.READ_ACCESS))
 def api_user_check(request: HttpRequest, user: str) -> ApiResult:
     refused = _read_refusal(request)
     if refused:
@@ -263,7 +264,7 @@ def _posted_name(request: HttpRequest) -> str:
 # same services as the page, recorded from ``rest``.
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs("auth.view_group"))
 def _groups_read(request: HttpRequest) -> ApiResult:
     refused = _read_refusal(request)
     if refused:
@@ -304,7 +305,7 @@ def api_groups(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
     return view(request, *args, **kwargs)  # type: ignore[no-any-return]
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs("auth.view_group"))
 def _group_read(request: HttpRequest, group: str) -> ApiResult:
     refused = _read_refusal(request)
     if refused:
@@ -407,7 +408,7 @@ def api_group_permission(request: HttpRequest, group: str, perm: str) -> ApiResu
 # --- The review and the log ------------------------------------------------------
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs(services.READ_ACCESS))
 def api_findings(request: HttpRequest) -> ApiResult:
     refused = _read_refusal(request)
     if refused:
@@ -418,7 +419,7 @@ def api_findings(request: HttpRequest) -> ApiResult:
     return {"worst": worst.severity if worst else "ok", "findings": [f.as_dict() for f in findings]}
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs("access.view_accessevent"))
 def api_events(request: HttpRequest) -> ApiResult:
     """The change log, newest first; ``?who=`` matches actor, subject, group
     or permission, ``?kind=`` one kind or a family (``grants``, ``removals``,
@@ -437,7 +438,7 @@ def api_events(request: HttpRequest) -> ApiResult:
 # --- Access reviews (read-only: deciding and signing are a person's act on the page) ---
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs("access.view_accessreview"))
 def api_reviews(request: HttpRequest) -> ApiResult:
     refused = _read_refusal(request)
     if refused:
@@ -452,7 +453,7 @@ def api_reviews(request: HttpRequest) -> ApiResult:
     return {"results": [reviews.review_payload(r, items=False) for r in qs[: _limit(request)]]}
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs("access.view_accessreview"))
 def api_review(request: HttpRequest, review_id: int) -> ApiResult:
     refused = _read_refusal(request)
     if refused:
@@ -469,7 +470,10 @@ def api_review(request: HttpRequest, review_id: int) -> ApiResult:
 # --- Evidence (read-only) -----------------------------------------------------------
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(
+    methods=["GET"], require_staff=True,
+    limited_gate=needs("access.view_accessevent", "access.view_accessreview"),
+)
 def api_evidence(request: HttpRequest) -> ApiResult | HttpResponse:
     """The audit pack for ``?from=&to=`` (``?scope=privileged|all``), every
     sheet as JSON; ``?format=zip`` is the bundle (cover.md, CSVs, JSON)."""
@@ -500,7 +504,10 @@ def api_evidence(request: HttpRequest) -> ApiResult | HttpResponse:
     return pack.as_dict()
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(
+    methods=["GET"], require_staff=True,
+    limited_gate=needs("access.view_accessevent", "access.view_accessreview"),
+)
 def api_evidence_packs(request: HttpRequest) -> ApiResult:
     """The stored packs (built when a quarter closed, when a review was signed,
     or on request), newest first: period, scope, reason, size, SHA-256."""
@@ -517,7 +524,10 @@ def api_evidence_packs(request: HttpRequest) -> ApiResult:
     return {"results": [cadence.bundle_payload(b) for b in qs[: _limit(request)]]}
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(
+    methods=["GET"], require_staff=True,
+    limited_gate=needs("access.view_accessevent", "access.view_accessreview"),
+)
 def api_evidence_pack(request: HttpRequest, pack_id: int) -> ApiResult | HttpResponse:
     """One stored pack: its metadata, or ``?format=zip`` for the file as stored
     (the ``X-Content-SHA256`` header carries the digest to check it against)."""
@@ -537,7 +547,7 @@ def api_evidence_pack(request: HttpRequest, pack_id: int) -> ApiResult | HttpRes
     return cadence.bundle_payload(bundle)
 
 
-@api_view(methods=["GET"], require_staff=True)
+@api_view(methods=["GET"], require_staff=True, limited_gate=needs("access.view_accessreview"))
 def api_review_cadence(request: HttpRequest) -> ApiResult:
     """Where the periodic review stands: the last complete quarter (signed,
     open or not reviewed), when it is due, the last signing, the schedule."""

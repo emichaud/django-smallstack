@@ -11,6 +11,8 @@ from django.db import models
 from django.db.models.functions import Lower
 from django.utils import timezone
 
+from apps.smallstack.token_groups import TokenLimitedUserMixin
+
 
 class UserManager(BaseUserManager):
     """Custom manager for User model."""
@@ -44,7 +46,7 @@ class UserManager(BaseUserManager):
         return self.create_user(username, email, password, **extra_fields)
 
 
-class User(AbstractBaseUser, PermissionsMixin):
+class User(TokenLimitedUserMixin, AbstractBaseUser, PermissionsMixin):
     """
     Custom User model that uses username as the primary identifier.
     Extends AbstractBaseUser to provide full control over authentication fields.

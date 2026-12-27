@@ -23,6 +23,8 @@ from typing import Any
 
 from django.contrib.auth.models import Permission
 
+from apps.smallstack.token_groups import limit_of
+
 #: Where the account's group permissions are cached, like Django's own
 #: ``_group_perm_cache``: once per user object, so once per request.
 _CACHE = "_access_group_only_perms"
@@ -41,6 +43,9 @@ def group_has_perm(user: Any, perm: str) -> bool:
         raise ValueError(f"group_has_perm needs 'app_label.codename', not {perm!r}.")
     if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
         return False
+    limit = limit_of(user)  # acting through a group-limited API token
+    if limit is not None:
+        return f"{app_label}.{codename}" in limit.member_permissions
     cached: set[str] | None = getattr(user, _CACHE, None)
     if cached is None:
         cached = {

@@ -233,6 +233,7 @@ def do_resync_post(actor: Any, *, post: Any, force: bool = True) -> PostPayload 
 
 try:
     from apps.mcp.server import current_context, tool
+    from apps.smallstack.token_groups import needs
 except ImportError:  # pragma: no cover - MCP app not installed downstream
 
     def register_blog_tools() -> None:
@@ -314,8 +315,8 @@ else:
                 },
                 "required": ["blog", "title"],
             },
+            limited_gate=needs("smallstack_blog.add_post"),
             write=True,
-            requires_access="readwrite",
         )(_draft_handler)
 
         tool(
@@ -324,16 +325,16 @@ else:
             "publishing renders the HTML, stamps the publication time and fires the "
             "webhook, so it is its own verb.",
             {"type": "object", "properties": dict(_POST_REF), "required": ["post"]},
+            limited_gate=needs("smallstack_blog.change_post"),
             write=True,
-            requires_access="readwrite",
         )(_publish_handler)
 
         tool(
             "blog_unpublish_post",
             "Return a published post to draft, removing it from the public site and feeds.",
             {"type": "object", "properties": dict(_POST_REF), "required": ["post"]},
+            limited_gate=needs("smallstack_blog.change_post"),
             write=True,
-            requires_access="readwrite",
         )(_unpublish_handler)
 
         tool(
@@ -348,6 +349,7 @@ else:
                     "limit": {"type": "integer", "default": 50},
                 },
             },
+            limited_gate=needs("smallstack_runbook.view_document"),
             requires_access="readonly",
         )(_list_publishable_handler)
 
@@ -376,8 +378,10 @@ else:
                 },
                 "required": ["document", "blog"],
             },
+            limited_gate=needs(
+                "smallstack_blog.add_post", "smallstack_blog.change_post", "smallstack_runbook.view_document"
+            ),
             write=True,
-            requires_access="readwrite",
         )(_publish_document_handler)
 
         tool(
@@ -391,8 +395,8 @@ else:
                 },
                 "required": ["post"],
             },
+            limited_gate=needs("smallstack_blog.change_post", "smallstack_runbook.view_document"),
             write=True,
-            requires_access="readwrite",
         )(_resync_handler)
 
     # Register at import time so the tools are present at startup. The switch takes the

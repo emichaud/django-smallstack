@@ -1,0 +1,15 @@
+{% comment %}
+The mint form's preview (TokenReachView). Context: limited,
+owner, access_level, allowed, nothing_chosen, problem.
+{% endcomment %}
+{% if problem and not nothing_chosen %}
+<p class="crud-help">{{ problem }}</p>
+{% elif not limited %}
+<p class="crud-help">
+  {% if owner %}Acts as {{ owner }}{% if access_level == "readonly" %}, but can't change anything{% endif %}, including any access {{ owner }} is given later.{% endif %}
+</p>
+{% elif nothing_chosen %}
+<p class="crud-help">Choose at least one group to see what the token could do.</p>
+{% else %}
+{% include "tokenmgr/includes/token_allowed.html" %}
+{% endif %}

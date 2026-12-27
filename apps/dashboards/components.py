@@ -46,6 +46,8 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 from django.http import HttpRequest
 from django.urls import NoReverseMatch, reverse
 
+from apps.smallstack.token_groups import is_limited
+
 from .comparison import compare_groups, compare_with_previous
 from .metrics import (
     DRILL_COLUMNS,
@@ -353,6 +355,17 @@ class ComponentType:
     #: hook or one number offers it. The info card answers whether its widget
     #: has rows and the viewer may see the widget.
     downloadable: Optional[Callable[[dict[str, Any], Any], bool]] = None
+    #: The card shows no data, or its build asks the viewer's permissions for
+    #: all it shows. A group-limited API token is shown only these and the
+    #: cards over a dataset (``needs_metric``), whose model's view permission
+    #: is asked; any other card reads as restricted to it.
+    asks_permission: bool = False
+
+    def may_show(self, user: Any) -> bool:
+        """Whether *user* may see this type of card at all."""
+        if is_limited(user) and not (self.needs_metric or self.asks_permission):
+            return False
+        return self.visible_to is None or bool(self.visible_to(user))
 
 
 _TYPES: dict[str, ComponentType] = {}
@@ -471,7 +484,7 @@ def components_payload(user: Any) -> dict[str, Any]:
             "default_rows": DRILL_LIMIT,
         },
     }
-    if getattr(user, "is_staff", False):
+    if getattr(user, "is_staff", False) and not is_limited(user):
         payload["widgets"] = widget_choices()
     return payload
 
@@ -2095,6 +2108,7 @@ def register_builtins() -> None:
     register_component_type(
         ComponentType(
             key="text",
+            asks_permission=True,
             label="Note",
             description="A markdown note — a heading, an explanation, a link.",
             group="Info",
@@ -2144,6 +2158,7 @@ def register_builtins() -> None:
     register_component_type(
         ComponentType(
             key="menu",
+            asks_permission=True,
             label="Menu",
             description="Links in your order, across or down: a way around, on the dashboard.",
             group="Info",
@@ -2176,6 +2191,7 @@ def register_builtins() -> None:
     register_component_type(
         ComponentType(
             key="goals",
+            asks_permission=True,
             label="Goals",
             description="The first goals of a goal list — each value against its target, and how many are on target.",
             group="Stats",

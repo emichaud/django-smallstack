@@ -23,6 +23,37 @@ is no parallel role system. SmallStack adds:
 Row-level rules (`get_list_queryset`, `can_update`, `check_object_permission`
 on a `CRUDView`) are a separate layer, below this one; see `crud-views.md`.
 
+## Tokens limited to groups
+
+An API token can carry some of its owner's groups and hold only what they grant (`APIToken.group_limited`, `apps/smallstack/token_groups.py`). `request.user.has_perm()` answers for the token, and `is_superuser` reads False. A CRUDView needs nothing: its REST routes and MCP tools ask such a token for the model permission. Your own code must say what it needs, or the token is refused:
+
+```python
+@api_view(methods=["POST"], permission="tickets.change_ticket")
+def escalate(request): ...
+
+@tool("escalate_ticket", "Escalate a ticket.", schema, write=True, permission="tickets.change_ticket")
+def escalate_ticket(args): ...
+
+# A hand-written JSON view: pass this only if it asks has_perm for all it serves.
+user, err = authenticate_api_request(request, checks_permissions=True)
+```
+
+`permission=` is asked of every caller, not only limited tokens. When the code already decides who else may call (ownership, staff), use `limited_gate=` instead: asked of limited tokens only, so nobody else loses access. All three take it:
+
+```python
+from apps.smallstack.token_groups import needs
+
+@api_view(methods=["GET", "PUT"], limited_gate={"GET": needs("wiki.view_page"), "PUT": needs("wiki.change_page")})
+def page(request, slug): ...
+
+@tool("wiki_append", "Append to a page.", schema, write=True, limited_gate=needs("wiki.change_page"))
+def wiki_append(args): ...
+```
+
+`needs()` wants every permission named; `change` counts as `view`. Any `(user) -> bool` works too. A method the mapping leaves out refuses limited tokens. **Gate everything the handler returns, not just its main model:** if it can show rows of another model, name that one too or ask `model_refusal(user, Model, "view")` where they're read.
+
+Ask `has_perm`, not `user.groups.filter(...)`: the relation still lists all of the owner's groups.
+
 ## Start from user, staff and admin; add groups only where they earn it
 
 Every SmallStack app already has three tiers, and most access questions fit
@@ -176,8 +207,10 @@ keeping its `directory_role`, the new one takes the role and the old group goes
 local (`released_roles` in the summary; see `directory-sso.md`). `SMALLSTACK_ACCESS_GROUPS_SYNC =
 False` turns the sync off.
 
-SmallStack ships six in `apps/smallstack/groups.py`: Access reviewer, Access
-attester, User manager, Log reader, Approver, Token manager. Membership is
+SmallStack ships six in `apps/smallstack/groups.py` (Access reviewer, Access
+attester, User manager, Log reader, Approver, Token manager) and ten job groups
+in the `groups.py` of blog, runbook, dashboards, webhooks, calendar and
+approvals, listed in `apps/smallstack/docs/api-tokens.md`. Membership is
 granted on the Access pages, in Django admin, or by a directory mapping.
 
 ## What is recorded, and where it goes
@@ -495,7 +528,9 @@ person in front of the screen rather than the account being viewed reads
 Built in, in `apps/access/checks.py`: superusers; dormant privileged accounts;
 permissions granted directly rather than through a group; deactivated
 accounts with live tokens; dormant accounts; staff with no group; groups that
-drifted from their declaration; empty groups; auth-level API tokens. The
+drifted from their declaration; empty groups; auth-level API tokens; staff
+tokens not limited to groups (info; read-only, expired and sign-in tokens
+aren't counted). The
 dormancy window is `SMALLSTACK_ACCESS_DORMANT_DAYS` (90).
 
 Add one in `apps/<app>/access_checks.py`:
@@ -661,7 +696,9 @@ CC6.1–6.3, PCI DSS 7.2.4, ISO 27001 A.5.18). **Nothing in it changes access.**
   credentials) or `all` (every active account). One open review per scope.
 - **Each row** (`AccessReviewItem.facts`, frozen): flags, groups, direct
   permissions, counts, sign-in method (directory / password / none), last
-  sign-in, live tokens, directory sightings, grants in the period (from the
+  sign-in, live tokens with the groups each is limited to (`tokens`,
+  `unlimited_tokens`; absent from reviews opened before tokens had limits: read
+  with `.get()`), directory sightings, grants in the period (from the
   events). Rows new since the last signed review of the scope sort first.
 - **Decisions**: *confirm*, *flag* (with a note), *remove*. An attester
   can't confirm or remove **their own row**; they flag it for another
@@ -722,7 +759,7 @@ exports, the CLI and REST all use that one build.
 | Joiners | accounts created: by whom or which directory, first grant, first sign-in | CC6.2 · PCI 8.2.1 |
 | Leavers | deactivations: by whom, tokens/sessions revoked at the same moment (proved by the events), lag after the directory last saw them, tokens still live | CC6.3/6.5 · PCI 8.2.5/8.2.6 |
 | Authentication | sign-in method per account; a usable password beside a directory identity (an SSO bypass); failed sign-ins and lockouts when the axes failure log is kept | CC6.1 · PCI 8.2.6, 8.3.4, 8.6 |
-| API credentials | every token: owner, tier, created, expiry, last use, issued/revoked in period | CC6.1 · PCI 8.6 |
+| API credentials | every token: owner, tier, created, expiry, last use, issued/revoked in period, the groups it is limited to | CC6.1 · PCI 8.6 |
 | Findings | the least-privilege findings as they stand now (the stored pack the schedule keeps when a quarter closes is the before-picture) | CC6.1/6.3 · PCI 7.2.4 |
 | Access reviews | the signed attestations covering the period, one row per reviewed account | CC6.3 · PCI 7.2.4/7.2.5 |
 

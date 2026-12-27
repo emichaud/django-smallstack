@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Annotated, Any, NotRequired, TypedDict
 
 from apps.mcp.server import ToolError, tool, tool_error
+from apps.smallstack.token_groups import needs
 
 
 class DeliverySummary(TypedDict):
@@ -151,6 +152,7 @@ def register_webhook_tools() -> None:
         "Counts of outbound webhook deliveries by status (pending/retrying/success/"
         "failed/dead). Use this instead of list_* when only the health totals matter.",
         input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+        limited_gate=needs("webhooks.view_webhookdelivery", "webhooks.view_webhookendpoint"),
         requires_access="staff",
     )(summary_deliveries)
     tool(
@@ -163,6 +165,7 @@ def register_webhook_tools() -> None:
             "required": ["endpoint_id"],
             "additionalProperties": False,
         },
+        limited_gate=needs("webhooks.add_webhookdelivery"),
         write=True,
         requires_access="staff",
     )(test_webhook)
@@ -177,6 +180,7 @@ def register_webhook_tools() -> None:
             "required": ["delivery_id"],
             "additionalProperties": False,
         },
+        limited_gate=needs("webhooks.add_webhookdelivery"),
         write=True,
         requires_access="staff",
     )(replay_delivery)
@@ -193,6 +197,7 @@ def register_webhook_tools() -> None:
             },
             "additionalProperties": False,
         },
+        limited_gate=needs("webhooks.add_webhookdelivery"),
         write=True,
         requires_access="staff",
     )(replay_dead_deliveries)

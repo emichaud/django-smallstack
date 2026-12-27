@@ -32,7 +32,7 @@ from django.views.decorators.csrf import csrf_exempt
 from apps.smallstack.api import authenticate_api_request
 
 from .core import Dataset, SafeCsvWriter, get_dataset, list_datasets
-from .registry import get_def, user_may_view_model
+from .registry import get_def, may_view_any, user_may_view_model
 
 _RESERVED = {
     "ordering",
@@ -231,7 +231,7 @@ class _DatasetApiView(View):
     def dispatch(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
         if not _enabled():
             raise Http404
-        user, err = authenticate_api_request(request)
+        user, err = authenticate_api_request(request, limited_gate=may_view_any)
         if err:
             return err
         if self.require_staff and not user.is_staff:

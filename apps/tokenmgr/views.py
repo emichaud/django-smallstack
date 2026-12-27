@@ -26,17 +26,18 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count
 from django.http import HttpResponse
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views import View
 from django.views.generic import FormView, TemplateView
 
+from apps.smallstack import token_groups
 from apps.smallstack.crud import Action, CRUDView
 from apps.smallstack.models import APIToken
 from apps.smallstack.stat_lists import render_stat_list, stat_list_row
 
-from .forms import TokenCreateForm, may_mint_for_others
+from .forms import REACH_GROUPS, TokenCreateForm, may_mint_for_others
 from .mixins import is_owner_or_staff, may_read_all_tokens, may_revoke, revoke_refusal
 from .stats import get_overview_stats, get_usage_stats
 
@@ -235,6 +236,10 @@ class TokenCRUDView(CRUDView):
                 context["token_stats"] = get_usage_stats(self.object, hours=24)
                 context["can_revoke"] = may_revoke(self.request.user, self.object)
                 context["selected_hours"] = 24
+                if self.object.group_limited:
+                    groups = list(self.object.groups.order_by("name"))
+                    context["token_groups"] = groups
+                    context["allowed"] = token_groups.describe(self.object.user, groups, self.object.access_level)
                 from apps.smallstack import rate_limits
 
                 context["rate_limit_text"] = rate_limits.describe(self.object)
@@ -268,11 +273,34 @@ class TokenCreateView(LoginRequiredMixin, FormView):
             expires_at=form.cleaned_data.get("expires_at"),
             token_type="manual",
             access_level=form.cleaned_data["access_level"],
+            groups=form.chosen_groups(),
         )
         # One-shot reveal — stashed in session so a refresh of the reveal
         # page can't re-expose the key.
         self.request.session[REVEAL_SESSION_KEY] = raw_key
         return redirect(reverse("tokenmgr:token-reveal", kwargs={"pk": token.pk}))
+
+
+class TokenReachView(LoginRequiredMixin, View):
+    """The mint form's preview: the permissions a token would hold with the
+    owner, groups and access level chosen so far. Reads the form, saves nothing, and
+    says only what submitting the same choice would (the form's own rules)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request):
+        form = TokenCreateForm(request.POST, request_user=request.user)
+        form.is_valid()
+        cleaned = form.cleaned_data
+        owner, level = cleaned.get("user"), cleaned.get("access_level")
+        context = {"limited": cleaned.get("reach") == REACH_GROUPS, "owner": owner, "access_level": level}
+        problems = [e for name in ("user", "access_level", "groups", "reach") for e in form.errors.get(name, [])]
+        if context["limited"] and not cleaned.get("groups") and "groups" in form.errors:
+            context["nothing_chosen"] = not request.POST.getlist("groups")
+        if context["limited"] and owner is not None and not problems:
+            context["allowed"] = token_groups.describe(owner, cleaned["groups"], level)
+        context["problem"] = problems[0] if problems else ""
+        return render(request, "tokenmgr/includes/token_reach.html", context)
 
 
 class TokenRevealView(LoginRequiredMixin, TemplateView):
