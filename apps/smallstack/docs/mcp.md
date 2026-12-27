@@ -5,7 +5,8 @@ SmallStack ships an MCP server at `/mcp` so AI clients (Claude Desktop, Claude.a
 ## What's included
 
 - `POST /mcp` and `POST /mcp/` — JSON-RPC 2.0 dispatch
-- `GET /mcp` — friendly JSON banner for health checks
+- `GET /mcp` — friendly JSON banner for health checks (a GET with `Accept: text/event-stream` gets 405: every answer comes back on the POST, there's no SSE channel)
+- Sign-in is asked for on the first request: an `initialize` without a valid token gets 401 with a `WWW-Authenticate` header pointing at `/.well-known/oauth-protected-resource`, which is how clients detect that the server uses OAuth (`MCP_INITIALIZE_REQUIRES_AUTH`)
 - Full OAuth 2.0 + PKCE surface (`/.well-known/oauth-authorization-server`, `/mcp/oauth/{register,authorize,token,revoke}`) for Claude.ai Connectors UI
 - `enable_mcp = True` on any `CRUDView` auto-derives 1–5 MCP tools from it. Each `Action` in the view's `actions` (filtered by `mcp_actions` if set) becomes one tool — up to 5 per view (`list_`, `get_`, `create_`, `update_`, `delete_`).
 - `@tool` decorator for adding curated cross-cutting tools that wrap aggregation or lookups an LLM would otherwise need many CRUD calls for

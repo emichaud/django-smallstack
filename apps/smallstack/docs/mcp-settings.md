@@ -15,7 +15,8 @@ All settings are declared in `config/settings/smallstack.py` and read via `pytho
 | `MCP_TOKEN_NAME_PREFIX` | `"MCP"` | Prefix for OAuth-minted APIToken names |
 | `MCP_SUPPORTED_PROTOCOL_VERSIONS` | `["2025-06-18", "2025-03-26", "2024-11-05"]` | Protocol versions the dispatcher can speak |
 | `MCP_OAUTH_CODE_TTL_SECONDS` | `600` | How long an OAuth authorization code is valid |
-| `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES` | `["claude"]` | Private-use URI schemes accepted as OAuth `redirect_uri` (native apps) |
+| `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES` | `"claude"` | Private-use URI schemes accepted as OAuth `redirect_uri` (native apps) |
+| `MCP_INITIALIZE_REQUIRES_AUTH` | `True` | `initialize` without a valid token gets 401 + `WWW-Authenticate`, so clients detect sign-in |
 | `MCP_ENABLE_OAUTH` | `True` | Enable the OAuth flow for AI clients |
 | `MCP_VERBOSE_LOGGING` | `False` | Log request/response body previews at DEBUG |
 | `MCP_TOOL_MODULES` | `[]` | Modules to import at startup (for `@tool` registration) |
@@ -91,9 +92,25 @@ How long an OAuth authorization code (`/mcp/oauth/authorize` → 302 → code) i
 
 ### `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES`
 
-Private-use URI schemes ([RFC 8252 §7.1](https://www.rfc-editor.org/rfc/rfc8252#section-7.1)) the authorize endpoint accepts as a `redirect_uri`, on top of `https` (any host) and `http` on a loopback host. The default, `claude`, covers Claude Desktop and Claude Code, which register `claude://claude.ai/mcp-auth-callback/...`. Without it they fail at the consent page with `redirect_uri must be https, or http on a loopback host`.
+Private-use URI schemes ([RFC 8252 §7.1](https://www.rfc-editor.org/rfc/rfc8252#section-7.1)) the authorize endpoint accepts as a `redirect_uri`, on top of the two it always takes: `https` (any host) and `http` on a loopback host (`127.0.0.1`, `::1`, `localhost`). The default, `claude`, covers Claude Desktop and Claude Code, which register `claude://claude.ai/mcp-auth-callback/...`. Without it they're refused at the consent page with `invalid_request`.
 
-**When to change:** Add a scheme when another native MCP client uses its own (`MCP_OAUTH_NATIVE_REDIRECT_SCHEMES=claude,cursor`). Set it to an empty string to allow only https and loopback http. `javascript`, `data`, `file` and similar schemes are always refused, even if listed. PKCE (S256, mandatory here) is what keeps a code delivered to a custom scheme from being redeemed by another app.
+The value is a comma-separated string, in the environment or in a settings file (`"claude,cursor"`); a list works too. `claude:` and `claude://` read as `claude`, and case doesn't matter. An empty value allows only https and loopback http.
+
+Some entries are ignored, and `manage.py check` warns `mcp_server.W001` naming them (`mcp_doctor` shows a WARN too):
+
+- **The web schemes** (`http`, `https`, `ws`, `wss`, `ftp`). They keep their own rules: listing `http` doesn't let `http://any-host` through.
+- **Schemes that run code or read local data** (`javascript`, `vbscript`, `data`, `file`, `blob`, `about`, `filesystem`).
+- **Anything that isn't a scheme of two or more characters** (letters, digits, `+`, `-`, `.`, starting with a letter). A lone letter is a Windows drive (`c:/…`), not an app.
+
+**When to change:** add a scheme when another native MCP client uses its own (`MCP_OAUTH_NATIVE_REDIRECT_SCHEMES=claude,cursor`). The refusal log line names the scheme a client asked for (`OAUTH AUTHORIZE reject reason=redirect_uri scheme=cursor`). Clear it to allow only browser-based clients.
+
+**Why it's safe to allow:** the consent page shows where the code goes (`claude://claude.ai`), PKCE (S256, mandatory here) keeps a code delivered to a custom scheme from being redeemed by any app but the one that started the flow, and `/token` refuses a `redirect_uri` that differs from the one the code was issued for.
+
+### `MCP_INITIALIZE_REQUIRES_AUTH`
+
+When `True` (the default), an `initialize` request without a valid bearer token gets `401` with `WWW-Authenticate: Bearer realm="mcp", error="invalid_token", resource_metadata="…/.well-known/oauth-protected-resource"`, as every authenticated method already did. Clients decide whether a server needs sign-in from that first answer: Claude Desktop's *Add custom connector* reads a `200` as "no sign-in" and then fails on the first `tools/list`. This is what the MCP authorization spec expects of a protected server. `ping`, `notifications/*`, `resources/list` and `prompts/list` still answer without a token.
+
+**When to change:** only to support a client that can't handle a 401 on `initialize`; `False` brings back the auth-free handshake. An uptime check that POSTs an anonymous `initialize` gets 401 now: point it at `GET /mcp` (the banner) or send `ping`.
 
 ### `MCP_ENABLE_OAUTH`
 

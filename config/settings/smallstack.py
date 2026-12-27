@@ -474,13 +474,18 @@ MCP_SUPPORTED_PROTOCOL_VERSIONS = [
 MCP_OAUTH_CODE_TTL_SECONDS = config("MCP_OAUTH_CODE_TTL_SECONDS", default=600, cast=int)
 
 # Private-use URI schemes (RFC 8252 §7.1) accepted as OAuth redirect_uri, in
-# addition to https and loopback http. Claude Desktop / Claude Code use
-# claude://claude.ai/mcp-auth-callback/... Comma-separated in the env.
-MCP_OAUTH_NATIVE_REDIRECT_SCHEMES = config(
-    "MCP_OAUTH_NATIVE_REDIRECT_SCHEMES",
-    default="claude",
-    cast=lambda v: [s.strip().lower() for s in v.split(",") if s.strip()],
-)
+# addition to https (any host) and http on a loopback host, which this can't
+# widen. Claude Desktop / Claude Code use claude://claude.ai/mcp-auth-callback/...
+# Comma-separated in the env; empty allows only https + loopback http. A list or
+# a comma-separated string here both work; an entry the endpoint ignores (http,
+# javascript, a malformed scheme) raises mcp_server.W001 on manage.py check.
+MCP_OAUTH_NATIVE_REDIRECT_SCHEMES = config("MCP_OAUTH_NATIVE_REDIRECT_SCHEMES", default="claude")
+
+# Require a bearer token on the initialize handshake (401 + WWW-Authenticate
+# otherwise), so clients detect that the server needs sign-in before adding it
+# (MCP authorization spec; Claude Desktop's "Add custom connector" reads it).
+# Set False only if a client you support can't handle a 401 on initialize.
+MCP_INITIALIZE_REQUIRES_AUTH = config("MCP_INITIALIZE_REQUIRES_AUTH", default=True, cast=bool)
 
 # Disable to ship without OAuth (only direct bearer-token MCP calls).
 # Useful for internal-only servers behind a VPN.

@@ -27,6 +27,8 @@ You're working in a derived SmallStack project that hasn't pulled the MCP upstre
    MCP_TOKEN_NAME_PREFIX = config("MCP_TOKEN_NAME_PREFIX", default="MCP")
    MCP_SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"]
    MCP_OAUTH_CODE_TTL_SECONDS = config("MCP_OAUTH_CODE_TTL_SECONDS", default=600, cast=int)
+   MCP_OAUTH_NATIVE_REDIRECT_SCHEMES = config("MCP_OAUTH_NATIVE_REDIRECT_SCHEMES", default="claude")
+   MCP_INITIALIZE_REQUIRES_AUTH = config("MCP_INITIALIZE_REQUIRES_AUTH", default=True, cast=bool)
    MCP_ENABLE_OAUTH = config("MCP_ENABLE_OAUTH", default=True, cast=bool)
    MCP_VERBOSE_LOGGING = config("MCP_VERBOSE_LOGGING", default=False, cast=bool)
    MCP_TOOL_MODULES: list[str] = []

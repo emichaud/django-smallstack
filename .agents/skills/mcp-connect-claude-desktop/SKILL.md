@@ -25,13 +25,17 @@ The user wants to validate the MCP server from a real client.
    curl -s http://localhost:8005/.well-known/oauth-protected-resource | jq .resource
    # → "http://localhost:8005/mcp"   (NO trailing slash)
    curl -s http://localhost:8005/.well-known/oauth-authorization-server | jq .issuer
+   # An anonymous initialize must ask for sign-in (that's how Claude detects OAuth):
+   curl -si -X POST http://localhost:8005/mcp -H 'Content-Type: application/json' \
+     -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | grep -iE '^HTTP|www-authenticate'
+   # → HTTP/1.1 401 … WWW-Authenticate: Bearer realm="mcp", …, resource_metadata="…/.well-known/oauth-protected-resource"
    ```
 
 2. In Claude Desktop → Settings → Connectors → "Add custom connector":
    - URL: `http://localhost:8005/mcp` (or your prod URL)
    - Name: anything
 
-3. Claude pops a browser window → consent page → Allow → done.
+3. Claude pops a browser window → consent page → Allow → done. Claude.ai's callback is `https://claude.ai/…`; Claude Desktop and Claude Code use `claude://claude.ai/mcp-auth-callback/…`, which the server accepts through `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES` (default `claude`). A `400 invalid_request` about `redirect_uri` before the consent page means that setting was changed: see [`debug-mcp-failure.md`](debug-mcp-failure.md) step 3.
 
 4. Sanity check by asking Claude: "What tools do you have from this server?"
 

@@ -9,6 +9,17 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Upgrading from 0.40.0
+- **MCP OAuth accepts app-scheme callbacks: new setting `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES`** (default `claude`). Claude Desktop and Claude Code connect; nothing to do unless you add another client's scheme or match the refusal's wording in a test.
+- **MCP `initialize` without a valid token is a 401: new setting `MCP_INITIALIZE_REQUIRES_AUTH`** (default on). A script, test or uptime check that sends an anonymous `initialize` gets 401 with `WWW-Authenticate`; send a token, or check `GET /mcp` / `ping`.
+
+### Fixed
+- **Claude Desktop detects that the server needs sign-in.** An `initialize` without a token answered 200, which a client probing a new connector reads as "No sign-in"; it then failed on the first `tools/list`, the first request that asked for a token. `initialize` now answers 401 with the RFC 9728 `WWW-Authenticate` pointer to `/.well-known/oauth-protected-resource` unless it carries a valid token, as the MCP authorization spec expects; `MCP_INITIALIZE_REQUIRES_AUTH = False` restores the auth-free handshake. `ping`, `notifications/*`, `resources/list` and `prompts/list` still answer anonymously. Reported from a downstream project.
+- **`GET /mcp` asking for an event stream is a 405.** A client opening the Streamable HTTP SSE channel (`Accept: text/event-stream`) got the JSON banner with a 200; the spec allows a stream or 405, and this server answers everything on the POST. A browser or plain GET still gets the banner. Reported from a downstream project.
+- **Claude Desktop and Claude Code can connect over OAuth.** They register `claude://claude.ai/mcp-auth-callback/...` as their callback, and the authorize endpoint took only `https` and loopback `http`, so connecting failed with `redirect_uri must be https, or http on a loopback host`. The private-use schemes (RFC 8252 §7.1) in `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES` are now accepted, the redirect back no longer raises `DisallowedRedirect`, and the consent page shows the destination as `claude://claude.ai` with a CSP that lets the form reach it. PKCE (S256) and the `/token` `redirect_uri` match still guard the code.
+- **The setting can't widen the web schemes or be misread.** Listing `http` (or `https`, `ws`, `wss`, `ftp`) used to skip the loopback rule, so `http://any-host` was accepted; those, the code-running schemes (`javascript`, `data`, `file`, …) and anything that isn't a scheme of two or more characters are ignored, and `manage.py check` warns `mcp_server.W001` naming them (`mcp_doctor` shows a WARN too). A plain string in a settings file (`"claude"`) is read as comma-separated schemes; it was read letter by letter, which refused `claude://` and accepted `c:/Windows/…`. `claude:` and `claude://` read as `claude`.
+- **A refused `redirect_uri` says what's allowed and is logged.** The 400 names the setting, and `OAUTH AUTHORIZE reject reason=redirect_uri scheme=<scheme> client_id=…` (the scheme only, never the URI) tells an operator which scheme to add. Documented in `mcp-settings.md`, `mcp-auth.md`, `mcp-debugging.md` and the MCP skills (configure, connect Claude Desktop, debug a failure, add MCP to a project); `debug-mcp-failure.md`'s log grep now uses the real logger names (`apps.mcp.*`).
+
 ## [0.40.0] - 2026-12-22
 
 ### Upgrading from 0.39.0

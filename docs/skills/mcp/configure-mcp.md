@@ -123,6 +123,14 @@ MCP_OAUTH_CODE_TTL_SECONDS = 300  # 5 minutes instead of 10
 
 Default 600 is standard. Don't go below 60s — slow networks and laggy consent UIs will eat the budget.
 
+### "I want another native MCP client (not Claude) to connect over OAuth"
+
+```bash
+MCP_OAUTH_NATIVE_REDIRECT_SCHEMES=claude,cursor   # env, or the same string in settings
+```
+
+Desktop and CLI clients send an app-scheme callback (`claude://…`, `cursor://…`); the server accepts only the schemes listed, plus `https` on any host and `http` on loopback, which are always allowed. The refusal log line names the scheme a client asked for: `OAUTH AUTHORIZE reject reason=redirect_uri scheme=cursor`. Keep `claude` in the list unless you mean to shut out Claude Desktop and Claude Code.
+
 ### "I want to add a custom name prefix to MCP-minted tokens"
 
 ```python
@@ -137,6 +145,8 @@ Tokens become `"ClaudeMCP — mcp_xxx"`. Helps when you have multiple token-mint
 |---|---|
 | Hardcode `MCP_SUPPORTED_PROTOCOL_VERSIONS = ["2024-11-05"]` (only) | Older clients work; newer clients silently disconnect when their version isn't echoed back |
 | Loosen `MCP_OAUTH_CODE_TTL_SECONDS` above 900 | Long-lived codes are a credential-theft window |
+| Set `MCP_INITIALIZE_REQUIRES_AUTH=False` to make an uptime check pass | Claude Desktop then sees "No sign-in" and can't connect; check `GET /mcp` or `ping` instead |
+| Put `http` / `https` in `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES` "for local dev" | Ignored, with `mcp_server.W001`: loopback http and https already work, and listing `http` must not open `http://any-host` |
 | Remove `apps.mcp` from `INSTALLED_APPS` to "turn off MCP" | The OAuthAuthorizationCode model needs migrations; just `MCP_ENABLE_OAUTH=False` instead |
 | Set `MCP_VERBOSE_LOGGING=True` in production | Request bodies contain user data |
 | Override `apps/mcp/views.py:McpHttpView` | Compatibility quirks (trailing slash, protocolVersion echo, WWW-Authenticate) are baked in for a reason |

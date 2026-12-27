@@ -27,6 +27,14 @@ Fully automatic. The flow:
 
 PKCE is S256-only. `plain` is rejected.
 
+The `redirect_uri` in step 2 must be one of:
+
+- `https` on any host (Claude.ai's callback);
+- `http` on a loopback host (`127.0.0.1`, `::1`, `localhost`): CLI and desktop clients running a local listener;
+- a native-app scheme listed in `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES` (default `claude`: Claude Desktop and Claude Code use `claude://claude.ai/mcp-auth-callback/...`).
+
+Anything else is a `400 invalid_request` before the consent page, logged as `OAUTH AUTHORIZE reject reason=redirect_uri scheme=<scheme>`. Registration is stateless, so this rule, PKCE and the destination shown on the consent page are what stop a poisoned `redirect_uri`. See [`mcp-settings.md`](mcp-settings.md#mcp_oauth_native_redirect_schemes).
+
 ## Access levels
 
 | Level | Read tools | Write tools | Staff-mixin tools |

@@ -210,7 +210,15 @@ class McpHttpView(View):
 
     http_method_names = ["get", "post", "options"]
 
-    def get(self, request: HttpRequest, *args, **kwargs) -> JsonResponse:
+    def get(self, request: HttpRequest, *args, **kwargs) -> HttpResponse:
+        # A client opening the Streamable HTTP SSE channel (GET with Accept:
+        # text/event-stream) must get a stream or 405 (MCP spec, transports):
+        # this server answers every request on its POST, so 405, not the JSON
+        # banner with a 200, which a client could take for a stream it can't read.
+        if "text/event-stream" in request.META.get("HTTP_ACCEPT", ""):
+            resp = HttpResponse(status=405)
+            resp["Allow"] = "POST, OPTIONS"
+            return resp
         banner = {
             **_server_info(),
             "transport": "http+json-rpc",
@@ -280,9 +288,22 @@ class McpHttpView(View):
                 response = HttpResponse(status=202)
                 return response
 
-            # initialize doesn't require auth — it's a handshake. But we still
-            # accept Bearer if provided (so the rest of the session has user ctx).
+            # initialize asks for sign-in up front: every tool needs a token, and
+            # clients (Claude Desktop's "Add custom connector") probe with an
+            # unauthenticated initialize to decide whether the server needs
+            # sign-in at all. A 200 here reads as "No sign-in" and the connector
+            # then fails on the first tools/list. MCP_INITIALIZE_REQUIRES_AUTH =
+            # False restores the old auth-free handshake.
             if method == "initialize":
+                if getattr(settings, "MCP_INITIALIZE_REQUIRES_AUTH", True):
+                    _, _, auth_err = authenticate(request)
+                    if auth_err is not None:
+                        response = _rpc_error(
+                            rpc_id, _RPC_INVALID_REQUEST, f"Unauthorized: {auth_err}", status=401
+                        )
+                        response["WWW-Authenticate"] = _wwwauth_header(request)
+                        logger.info("MCP AUTH initialize needs sign-in reason=%s", auth_err)
+                        return response
                 client_version = (params.get("protocolVersion") or "").strip() or None
                 negotiated = _negotiate_protocol_version(client_version)
                 result = {

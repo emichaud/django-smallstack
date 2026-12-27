@@ -488,3 +488,85 @@ def test_unredeemed_expired_code_is_scrubbed_and_its_token_revoked(settings):
     row.refresh_from_db()
     assert row.raw_key == ""
     assert row.api_token.is_active is False
+
+
+@pytest.mark.parametrize("listed", [["claude", "http"], ["claude", "https"], "claude,http", ["HTTP"], ["ws"]])
+def test_listing_a_web_scheme_never_lifts_the_loopback_rule(settings, listed):
+    """http/https keep their own rules: listing one as an app scheme must not let
+    http://evil.example through (it skipped the loopback check before)."""
+    from apps.mcp.oauth_views import _is_safe_redirect_uri
+
+    settings.MCP_OAUTH_NATIVE_REDIRECT_SCHEMES = listed
+    assert not _is_safe_redirect_uri("http://evil.example/cb")
+    assert not _is_safe_redirect_uri("ws://evil.example/cb")
+    assert _is_safe_redirect_uri("http://127.0.0.1:33418/cb")
+    assert _is_safe_redirect_uri("https://claude.ai/api/mcp/auth_callback")
+
+
+@pytest.mark.parametrize(
+    ("value", "accepted"),
+    [
+        ("claude", {"claude"}),  # a bare string in a settings file is one scheme, not six letters
+        ("claude, Cursor", {"claude", "cursor"}),
+        ("claude://,com.example.app:", {"claude", "com.example.app"}),
+        (("claude",), {"claude"}),
+        ("", set()),
+        (None, set()),
+    ],
+)
+def test_the_setting_reads_as_a_list_of_schemes(settings, value, accepted):
+    from apps.mcp.oauth_views import native_redirect_schemes
+
+    settings.MCP_OAUTH_NATIVE_REDIRECT_SCHEMES = value
+    assert native_redirect_schemes() == (frozenset(accepted), [])
+
+
+def test_a_string_setting_accepts_claude_and_no_drive_letter(settings):
+    from apps.mcp.oauth_views import _is_safe_redirect_uri
+
+    settings.MCP_OAUTH_NATIVE_REDIRECT_SCHEMES = "claude"
+    assert _is_safe_redirect_uri("claude://claude.ai/mcp-auth-callback/sdk")
+    assert not _is_safe_redirect_uri("c:/Windows/system32")
+    # A one-letter scheme is never an app's, even listed.
+    settings.MCP_OAUTH_NATIVE_REDIRECT_SCHEMES = ["c"]
+    assert not _is_safe_redirect_uri("c:/Windows/system32")
+
+
+def test_ignored_entries_raise_w001_and_the_doctor_warns(settings):
+    from apps.mcp.checks import check_native_redirect_schemes
+    from apps.mcp.management.commands.mcp_doctor import Command
+
+    settings.MCP_OAUTH_NATIVE_REDIRECT_SCHEMES = "claude, http, javascript, c, bad scheme"
+    [warning] = check_native_redirect_schemes(None)
+    assert warning.id == "mcp_server.W001"
+    for entry in ("'http'", "'javascript'", "'c'", "'bad scheme'"):
+        assert entry in warning.msg
+    assert "'claude'" not in warning.msg
+
+    report: list = []
+    Command()._check_native_redirect_schemes(report)
+    assert report[0]["status"] == "WARN" and "'http'" in report[0]["detail"]
+
+    settings.MCP_OAUTH_NATIVE_REDIRECT_SCHEMES = "claude"
+    assert check_native_redirect_schemes(None) == []
+    report = []
+    Command()._check_native_redirect_schemes(report)
+    assert report[0]["status"] == "PASS" and "claude" in report[0]["detail"]
+
+
+def test_a_refused_redirect_uri_is_logged_by_scheme_and_names_the_setting(caplog):
+    user = User.objects.create_user(username="u_rr_log", password="p")
+    client = Client()
+    client.force_login(user)
+    params = {
+        "client_id": "mcp_x",
+        "redirect_uri": "cursor://anysphere.cursor-retrieval/cb?secret=1",
+        "code_challenge": "abc",
+        "code_challenge_method": "S256",
+    }
+    with caplog.at_level("WARNING", logger="apps.mcp.oauth_views"):
+        resp = client.get("/mcp/oauth/authorize", params, HTTP_HOST="localhost")
+    assert resp.status_code == 400
+    assert "MCP_OAUTH_NATIVE_REDIRECT_SCHEMES" in resp.json()["error_description"]
+    assert "reason=redirect_uri scheme=cursor client_id=mcp_x" in caplog.text
+    assert "secret" not in caplog.text

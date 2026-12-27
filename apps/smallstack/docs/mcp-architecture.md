@@ -17,7 +17,10 @@ Tool implementations  apps/mcp/factory.py    (CRUDView introspection)
 POST /mcp
   ├─ McpHttpView.post()
   ├─ parse JSON body → method, id, params
-  ├─ if method in {initialize, ping, notifications/*, prompts/list, resources/templates/list}:
+  ├─ if method == initialize:
+  │      no/bad token → 401 + WWW-Authenticate (MCP_INITIALIZE_REQUIRES_AUTH, default on),
+  │      so a client knows to sign in; valid token → the handshake
+  ├─ if method in {ping, notifications/*, prompts/list, resources/templates/list}:
   │      handle locally without authenticating
   ├─ if method == resources/list:
   │      never fails: no/bad token → [], valid token → each provider's list for that user
@@ -43,7 +46,7 @@ POST /mcp
 | `apps/mcp/auth.py` | `authenticate(request)` (bearer-only, wraps `_authenticate_api_request`), `check_tool_access(token, tool_def, mixins)` |
 | `apps/mcp/oauth.py` | `verify_pkce`, `issuer_url` (X-Forwarded-Proto aware), `absolute_url` |
 | `apps/mcp/oauth_views.py` | RFC 8414/9728 metadata, RFC 7591 DCR, AuthorizeView, token exchange, RFC 7009 revoke |
-| `apps/mcp/views.py` | `McpHttpView` — GET banner + POST JSON-RPC dispatch |
+| `apps/mcp/views.py` | `McpHttpView` — GET banner (405 to a GET asking for an event stream: no SSE channel) + POST JSON-RPC dispatch |
 | `apps/mcp/factory.py` | `register_mcp_tools_from_crudview(view_cls)` — emits list/get/create/update/delete tools using existing helpers |
 | `apps/mcp/models.py` | `OAuthAuthorizationCode` (PKCE-bound, one-shot, 10-min TTL) |
 | `apps/mcp/urls.py` | Routes; mounted at both `/mcp` and `/mcp/` |
