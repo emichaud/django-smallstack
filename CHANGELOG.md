@@ -9,6 +9,13 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Upgrading from 0.41.0
+- **`make migrate`**: `smallstack_dashboards 0018` adds `decimal3` to a metric's format choices (no data changes).
+
+### Added
+- **A declared ratio measure can say how many places it reads to.** An optional fifth element, `("batting_avg", "hits", "at_bats", "ratio", 3)`, rounds that measure's values to 3 places (0–6) in `series()`, `scalar()`, `cells()`, REST, its `query_dataset_<key>` MCP tool and a metric's grouped breakdown; every aggregate was rounded to 2, so a batting average read `0.24` and a win percentage `0.47`. Left out, it is 2 as before. `schema()` gives each declared measure's `decimals`, `Dataset.measure_decimals()` reads it, and `round_value()` takes the places. A value that isn't a whole number 0–6 raises `ValueError` at import. Reported from a downstream project.
+- **A `decimal3` number format** (*Decimal, 3 places — 0.241*) for metrics, cards and drill-down columns, and in the `create_metric` MCP tool's `format`: the `number` and `decimal` formats show 2 places.
+
 ## [0.41.0] - 2026-12-27
 
 ### Added

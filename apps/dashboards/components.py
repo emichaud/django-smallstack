@@ -104,6 +104,7 @@ CARD_STYLE: list[dict[str, Any]] = [
             ["number", "Number — 9,481"],
             ["compact", "Compact — 9.5K"],
             ["decimal", "Decimal — 9,481.24"],
+            ["decimal3", "Decimal, 3 places — 0.241"],
             ["percent", "Percent — 94.2%"],
             ["currency", "Currency — $9,481.00"],
             ["duration", "Duration — 2m 19s"],

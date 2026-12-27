@@ -1014,7 +1014,7 @@ def register_dashboard_tools() -> int:
                     "period": {"type": "string", "description": "Evaluate for this period (mtd, last_30, …)."},
                     "format": {
                         "type": "string",
-                        "enum": ["number", "compact", "decimal", "percent", "currency", "duration"],
+                        "enum": ["number", "compact", "decimal", "decimal3", "percent", "currency", "duration"],
                     },
                     "unit": {"type": "string"},
                     "thresholds": {

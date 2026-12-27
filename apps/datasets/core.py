@@ -203,9 +203,14 @@ class SafeCsvWriter:
             self.writerow(row)
 
 
-def round_value(val: Any) -> Any:
-    """An aggregate as shown: floats to 2 places, everything else as is."""
-    return round(val, 2) if isinstance(val, float) else val
+#: Places an aggregate is rounded to, unless a declared measure names its own.
+DEFAULT_DECIMALS = 2
+
+
+def round_value(val: Any, decimals: Optional[int] = None) -> Any:
+    """An aggregate as shown: floats to *decimals* places (``DEFAULT_DECIMALS``
+    when None, as a declared measure without ``decimals`` is), else as is."""
+    return round(val, DEFAULT_DECIMALS if decimals is None else decimals) if isinstance(val, float) else val
 
 
 _round_value = round_value  # the name the series code uses
@@ -523,13 +528,21 @@ class Dataset:
         return self.column_names()
 
     def declared_measures(self) -> dict[str, dict]:
-        """Declared ratio measures as ``{name: {num, denom, fmt}}`` ("" if none)."""
+        """Declared ratio measures as ``{name: {num, denom, fmt, decimals}}``
+        (``decimals`` None: the default places)."""
         out: dict[str, dict] = {}
         for entry in self.dfn.measures or []:
             name, num, denom = entry[0], entry[1], entry[2]
             fmt = entry[3] if len(entry) > 3 else "ratio"
-            out[name] = {"num": num, "denom": denom, "fmt": fmt}
+            decimals = entry[4] if len(entry) > 4 else None
+            out[name] = {"num": num, "denom": denom, "fmt": fmt, "decimals": decimals}
         return out
+
+    def measure_decimals(self, measure: Optional[str]) -> Optional[int]:
+        """The places *measure*'s values round to: its declared ``decimals``,
+        else None (:data:`DEFAULT_DECIMALS`). Only a declared measure has its own."""
+        spec = self.declared_measures().get(measure or "")
+        return spec["decimals"] if spec else None
 
     def aggregate_expression(self, agg: str, measure: Optional[str]) -> Any:
         """The ORM aggregate for *agg* over *measure* — what :meth:`series`
@@ -838,6 +851,7 @@ class Dataset:
                     "role": "measure",
                     "computed": True,
                     "unit": units.get(mname) or ("percent" if spec["fmt"] == "percent" else None),
+                    "decimals": DEFAULT_DECIMALS if spec["decimals"] is None else spec["decimals"],
                 }
             )
         return columns
@@ -1816,6 +1830,7 @@ class Dataset:
         # the empty-denominator group yields None (never 0, never averaged).
         declared = self.declared_measures()
         is_ratio = bool(measure) and measure in declared
+        places = self.measure_decimals(measure) if is_ratio else None
 
         # Validate dimension/measure against the declared columns *before*
         # touching the ORM, so a bad param yields a clean ValueError (mapped to
@@ -1837,7 +1852,7 @@ class Dataset:
             value = qs.aggregate(_value=value_expr)["_value"]
             if value is None and not is_ratio and agg in _ZERO_WHEN_EMPTY:
                 value = 0  # count/sum of nothing is 0; avg/min/max/ratio of nothing has no value
-            return [{"label": (measure if is_ratio else agg), "value": _round_value(value)}]
+            return [{"label": (measure if is_ratio else agg), "value": _round_value(value, places)}]
 
         try:
             limit = max(1, min(int(limit or 50), _SERIES_LIMIT_MAX))
@@ -1866,7 +1881,7 @@ class Dataset:
             trend = [
                 {
                     "label": grain_label(row["_period"], grain),
-                    "value": _round_value(row["_value"]),
+                    "value": _round_value(row["_value"], places),
                     "lo": row["_period"].isoformat(),
                     "hi": grain_next(row["_period"], grain).isoformat(),
                 }
@@ -1903,7 +1918,7 @@ class Dataset:
             out.append(
                 {
                     "label": label if label is not None else _series_label(raw),
-                    "value": _round_value(row["_value"]),
+                    "value": _round_value(row["_value"], places),
                 }
             )
         return out
@@ -1952,6 +1967,7 @@ class Dataset:
             agg = "count"
         declared = self.declared_measures()
         is_ratio = bool(measure) and measure in declared
+        places = self.measure_decimals(measure) if is_ratio else None
         valid = set(self.column_names())
         for name, which in ((dimension, "dimension"), (dimension2, "dimension2")):
             if name not in valid:
@@ -1988,7 +2004,7 @@ class Dataset:
                 "x_label": x_labels[x] if x in x_labels else _series_label(x),
                 "y": y,
                 "y_label": y_labels[y] if y in y_labels else _series_label(y),
-                "value": _round_value(found[(x, y)]) if (x, y) in found else empty,
+                "value": _round_value(found[(x, y)], places) if (x, y) in found else empty,
             }
             for y in ys
             for x in xs
