@@ -9,6 +9,8 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.40.1] - 2026-12-27
+
 ### Upgrading from 0.40.0
 - **MCP OAuth accepts app-scheme callbacks: new setting `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES`** (default `claude`). Claude Desktop and Claude Code connect; nothing to do unless you add another client's scheme or match the refusal's wording in a test.
 - **MCP `initialize` without a valid token is a 401: new setting `MCP_INITIALIZE_REQUIRES_AUTH`** (default on). A script, test or uptime check that sends an anonymous `initialize` gets 401 with `WWW-Authenticate`; send a token, or check `GET /mcp` / `ping`.
@@ -4254,7 +4256,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.40.0...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.40.1...HEAD
+[0.40.1]: https://github.com/emichaud/django-smallstack/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/emichaud/django-smallstack/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/emichaud/django-smallstack/compare/v0.38.2...v0.39.0
 [0.38.2]: https://github.com/emichaud/django-smallstack/compare/v0.38.1...v0.38.2

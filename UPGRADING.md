@@ -8,7 +8,7 @@ listed, no downstream migration is required.
 
 ---
 
-## Unreleased — MCP sign-in for Claude Desktop and Claude Code
+## v0.40.1 — MCP sign-in for Claude Desktop and Claude Code
 
 The CHANGELOG's *Upgrading from 0.40.0* says the same in brief. No migrations, no `INSTALLED_APPS`
 changes.
