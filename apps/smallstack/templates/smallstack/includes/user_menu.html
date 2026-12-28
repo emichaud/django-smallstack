@@ -10,7 +10,7 @@
             {{ user.username|slice:":1"|upper }}
         </span>
         {% endif %}
-        <span class="user-name">{{ user.username }}</span>
+        <span class="user-name">{{ user.profile.display_name|default:user.username }}</span>
         <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
             <path d="M7 10l5 5 5-5z"/>
         </svg>
