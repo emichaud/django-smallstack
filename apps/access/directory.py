@@ -193,7 +193,10 @@ def _fill_display_name(user: Any, name: str) -> None:
     """Give a first-seen account the provider's name as its profile display
     name, only when it has none: without it the topbar and profile showed the
     email-derived username (evaluation 56, T1-10). A name the person set is
-    never overwritten, and later sign-ins don't touch it."""
+    never overwritten, and later sign-ins don't touch it.
+
+    The profile cached on *user* (the one the sign-in's page renders from) is
+    given the name too, so the first page shows it, not only the next (H1-6)."""
     name = (name or "").strip()
     if not name or not django_apps.is_installed("apps.profile"):
         return
@@ -202,7 +205,14 @@ def _fill_display_name(user: Any, name: str) -> None:
     max_length = UserProfile._meta.get_field("display_name").max_length or 100
     profile, _ = UserProfile.objects.get_or_create(user=user)
     if not profile.display_name:
-        UserProfile.objects.filter(pk=profile.pk, display_name="").update(display_name=name[:max_length])
+        filled = UserProfile.objects.filter(pk=profile.pk, display_name="").update(display_name=name[:max_length])
+        if filled:
+            profile.display_name = name[:max_length]
+        else:  # set meanwhile by someone else: theirs stands
+            profile.refresh_from_db(fields=["display_name"])
+        # Cache this (current) profile on the user: the one the post_save signal
+        # cached when the account was created still has the empty name.
+        user.profile = profile
 
 
 def resolve_identity(
