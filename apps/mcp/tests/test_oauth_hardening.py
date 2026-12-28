@@ -324,3 +324,34 @@ def test_ipv4_loopback_and_localhost_still_302(client):
     for uri in ("http://127.0.0.1:8765/callback", "http://localhost:8765/callback"):
         resp = _post(client, uri)
         assert resp.status_code == 302 and resp["Location"].startswith(uri + "?code=")
+
+
+# --- G3-1 / G3-8: each refusal names its real reason, the same everywhere ---------
+
+REASONS = [
+    ("https://claude.ai@evil.com/cb", "user@"),
+    ("claude://claude.ai/mcp-auth-callback/abc#x", "#fragment"),
+    ("https://claude.ai\\cb", "backslash"),
+    ("https://claude.ai/c b", "spaces, control characters"),
+    ("https://claude.ai/c\x01b", "spaces, control characters"),
+    ("https://claudé.ai/cb", "non-ASCII"),
+    ("https://claude.ai:99999/cb", "port"),
+    ("https://a.com,evil.com/cb", "plain host[:port]"),
+    ("http://evil.com/cb", "loopback host"),
+    ("javascript:alert(1)", "loopback host"),
+]
+
+
+@pytest.mark.parametrize("uri, reason", REASONS)
+def test_each_redirect_refusal_says_why_at_authorize_post_and_registration(client, uri, reason):
+    get = _get(client, uri)
+    post = _post(client, uri)
+    reg = _register({"redirect_uris": [uri]})
+    assert get.status_code == post.status_code == reg.status_code == 400
+    assert get.json()["error"] == post.json()["error"] == "invalid_request"
+    assert reg.json()["error"] == "invalid_redirect_uri"
+    said = {get.json()["error_description"], post.json()["error_description"], reg.json()["error_description"]}
+    assert len(said) == 1, said  # one wording on every road
+    assert reason in said.pop()
+    if reason not in ("loopback host",):
+        assert "loopback host" not in get.json()["error_description"]

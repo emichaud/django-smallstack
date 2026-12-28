@@ -125,11 +125,10 @@ def register(request: HttpRequest) -> JsonResponse:
             status=400,
         )
     for uri in redirect_uris:
-        if _parse_redirect_uri(uri) is None:
+        why = _check_redirect_uri(uri)
+        if isinstance(why, str):
             logger.warning("OAUTH REGISTER reject reason=redirect_uri")
-            return JsonResponse(
-                {"error": "invalid_redirect_uri", "error_description": _REDIRECT_RULE}, status=400
-            )
+            return JsonResponse({"error": "invalid_redirect_uri", "error_description": why}, status=400)
 
     client_id = f"mcp_{secrets.token_urlsafe(12)}"
     logger.info(
@@ -209,7 +208,6 @@ def _native_redirect_schemes() -> frozenset[str]:
 # and removes tabs and newlines — so what is validated is exactly what is
 # redirected to.
 _URI_CHARS_RE = re.compile(r"^[!-~]+$")
-_URI_FORBIDDEN = frozenset("\\#")
 # The authority, once checked: a host (a DNS name or IPv4 address, or a
 # bracketed IPv6 literal) and an optional port. No userinfo (``user@``), so the
 # destination shown on the consent page is the one the code goes to; nothing a
@@ -267,35 +265,63 @@ def _parse_redirect_uri(redirect_uri: str) -> _RedirectTarget | None:
     (no userinfo), so the string redirected to, the CSP built from it and the
     destination shown all name the same place.
     """
-    if not redirect_uri or not _URI_CHARS_RE.match(redirect_uri) or _URI_FORBIDDEN & set(redirect_uri):
-        return None
+    checked = _check_redirect_uri(redirect_uri)
+    return checked if isinstance(checked, _RedirectTarget) else None
+
+
+# Why a redirect_uri is refused: one sentence per rule, the same at registration,
+# /authorize and the consent POST (G3-8: a fragment was refused "for its scheme").
+_WHY_EMPTY = "redirect_uri is required"
+_WHY_CHARS = "redirect_uri must not contain spaces, control characters or non-ASCII characters"
+_WHY_BACKSLASH = "redirect_uri must not contain a backslash"
+_WHY_FRAGMENT = "redirect_uri must not contain a #fragment (RFC 6749 §3.1.2)"
+_WHY_USERINFO = "redirect_uri must not contain user@ before the host"
+_WHY_AUTHORITY = "redirect_uri's authority must be a plain host[:port]"
+_WHY_PORT = "redirect_uri's port must be a number from 0 to 65535"
+_WHY_SCHEME = (
+    "redirect_uri must be https, http on a loopback host (127.0.0.1, [::1] or localhost), "
+    "or an app scheme this server allows (MCP_OAUTH_NATIVE_REDIRECT_SCHEMES)"
+)
+
+
+def _check_redirect_uri(redirect_uri: str) -> _RedirectTarget | str:
+    """:func:`_parse_redirect_uri`'s rules, giving the target or the sentence
+    saying which rule refused it."""
+    if not redirect_uri:
+        return _WHY_EMPTY
+    if not _URI_CHARS_RE.match(redirect_uri):
+        return _WHY_CHARS
+    if "\\" in redirect_uri:
+        return _WHY_BACKSLASH
+    if "#" in redirect_uri:
+        return _WHY_FRAGMENT
     try:
         parsed = urlparse(redirect_uri)
         port = parsed.port  # raises on a port out of range
     except ValueError:
-        return None
+        return _WHY_PORT
     scheme = parsed.scheme.lower()
     if not scheme:
-        return None
+        return _WHY_SCHEME
     authority = ""
     if parsed.netloc:
         match = _AUTHORITY_RE.match(parsed.netloc)
         if not match:
-            return None
+            return _WHY_USERINFO if "@" in parsed.netloc else _WHY_AUTHORITY
         host = match.group("host").lower()
         authority = host if port is None else f"{host}:{port}"
     target = _RedirectTarget(uri=redirect_uri, scheme=scheme, authority=authority)
     if scheme in _native_redirect_schemes():
         # RFC 8252 §7.1 private-use URIs may have no authority
         # (``com.example.app:/cb``) — only require a path or host.
-        return target if (authority or parsed.path) else None
+        return target if (authority or parsed.path) else _WHY_SCHEME
     if not authority:
-        return None
+        return _WHY_SCHEME
     if scheme == "https":
         return target
     if scheme == "http" and (parsed.hostname or "").lower() in ("127.0.0.1", "::1", "localhost"):
         return target
-    return None
+    return _WHY_SCHEME
 
 
 def _is_safe_redirect_uri(redirect_uri: str) -> bool:
@@ -315,14 +341,10 @@ class _OAuthRedirect(HttpResponseRedirect):
         super().__init__(redirect_to)
 
 
-_REDIRECT_RULE = (
-    "redirect_uri must be https, http on a loopback host (127.0.0.1, [::1] or localhost), "
-    "or an app scheme this server allows (MCP_OAUTH_NATIVE_REDIRECT_SCHEMES), with a plain "
-    "host[:port] (no user@), no #fragment, and no spaces or control characters"
-)
 
 
 def _invalid_redirect_response(redirect_uri: str, client_id: str) -> JsonResponse:
+    why = _check_redirect_uri(redirect_uri)
     try:
         scheme = urlparse(redirect_uri).scheme.lower()
     except ValueError:
@@ -332,7 +354,7 @@ def _invalid_redirect_response(redirect_uri: str, client_id: str) -> JsonRespons
     return JsonResponse(
         {
             "error": "invalid_request",
-            "error_description": _REDIRECT_RULE,
+            "error_description": why if isinstance(why, str) else _WHY_SCHEME,
         },
         status=400,
     )
