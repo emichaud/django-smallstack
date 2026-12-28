@@ -519,6 +519,14 @@ class DatabaseLogHandler(logging.Handler):
 
     def _poll_capture(self) -> None:
         """Re-read the capture window and apply it to this process."""
+        from django.apps import apps as django_apps
+
+        if not django_apps.ready:
+            # Never query while the app registry is still loading (Django's
+            # "accessing the database during app initialization" warning on
+            # every command, T1-10): a slow startup outlasts _run's wait. The
+            # next poll, once the registry is ready, reads the window.
+            return
         now = time.monotonic()
         if now - self._last_poll < self.poll_interval:
             return

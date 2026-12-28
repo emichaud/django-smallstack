@@ -537,3 +537,28 @@ def test_records_before_the_first_poll_are_held_then_kept_or_dropped_by_the_wind
             assert h._pending is None and h.level == window_level
         finally:
             h.close()
+
+
+def test_the_capture_poll_never_queries_while_apps_are_loading(monkeypatch):
+    """A startup slower than the writer's wait polled the capture window during
+    app initialisation: Django's "accessing the database during app
+    initialization" warning on every command (evaluation 56, T1-10). The poll
+    waits for the registry; the next one, once it's ready, reads the window."""
+    from django.apps import apps as django_apps
+
+    from apps.telemetry import capture
+
+    asked = []
+    monkeypatch.setattr(capture, "active_window", lambda: asked.append("window"))
+    monkeypatch.setattr(capture, "effective_level", lambda window: logging.WARNING)
+    monkeypatch.setattr(capture, "apply_levels", lambda level_no: None)
+    h = DatabaseLogHandler(level="WARNING", start_worker=False)
+    try:
+        monkeypatch.setattr(django_apps, "ready", False)
+        h._poll_capture()
+        assert asked == []
+        monkeypatch.setattr(django_apps, "ready", True)
+        h._poll_capture()
+        assert asked == ["window"]
+    finally:
+        h.close()
