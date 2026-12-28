@@ -309,7 +309,7 @@ body.runbook-focus-mode .runbook-layout {
 }
 
 .runbook-content a { color: var(--primary-text); }
-.runbook-content a:hover { color: var(--primary-hover); }
+.runbook-content a:hover { color: var(--primary-text-hover); text-decoration: underline; }
 
 .runbook-content img {
     max-width: 100%;

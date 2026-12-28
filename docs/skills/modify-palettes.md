@@ -266,6 +266,8 @@ But this skill doesn't prescribe light-mode values — the existing light palett
 
 Accent **text** is checked too: `--primary-text`, `--link-color` and `--link-fg` must reach 4.5:1 on `--body-bg`, `--card-bg` and `--card-header-bg`, and `--sidebar-active-fg` and `--btn-primary-fg` on their fills, in both themes (`apps/smallstack/tests/test_accent_text_contrast.py`). When the accent is too light (light theme) or too dark (dark theme) to be text, keep it as `--primary` for fills and set a deeper or lighter `--primary-text` and link colour beside it, as orange, gold, blue and purple do.
 
+Hover is checked the same way: `--primary-text-hover` must differ from `--primary-text` and reach 4.5:1 on the three surfaces, and `--btn-primary-fg` must reach 4.5:1 on `--btn-primary-hover-bg`. Both follow `--primary-hover` by default. If you set `--primary-text` to your `--primary-hover`, set `--primary-text-hover` one step further (orange light `#9a2a09`, purple dark `#d8b4fe`); if your dark button text fails on `--primary-hover`, set a lighter `--btn-primary-hover-bg` (orange light `#f57c00`, gold light `#c29a2a`).
+
 One light-mode rule is enforced: on a light theme the top bar *is* `--header-bg` (the accent), so `--header-fg` on it must reach 4.5:1. White fails on a light accent such as orange or gold; those palettes set `--header-fg: var(--btn-primary-fg)` under `html[data-palette="…"]:not([data-theme="dark"])`. The light-theme Sign Up button is the bar inverted (`--header-fg` background, `--header-bg` text), so it passes with it. The keyboard focus ring on the bar is `--header-fg` too (the global ring, `--primary`, would be the bar itself). `apps/smallstack/tests/test_topbar_contrast.py` reads the tokens and checks every palette, both themes.
 
 ## Related

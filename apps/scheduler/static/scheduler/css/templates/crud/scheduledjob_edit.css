@@ -60,7 +60,7 @@ button.sje-runnow {
     cursor: pointer; transition: background 0.15s;
     box-shadow: var(--shadow-sm, 0 1px 2px rgba(0,0,0,0.2));
 }
-.sje-runnow:hover { background: var(--primary-hover); color: var(--btn-primary-fg, var(--button-fg)); }
+.sje-runnow:hover { background: var(--btn-primary-hover-bg, var(--primary-hover)); color: var(--btn-primary-fg, var(--button-fg)); }
 .sje-runnow:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .sje-runnow svg { flex-shrink: 0; }
 .sje-runnow-hint { font-size: 0.7rem; color: var(--body-quiet-color); }

@@ -64,8 +64,10 @@ Use for one thing only: things the user is acting on (numbers, buttons, links, a
 | Variable | Purpose |
 |---|---|
 | `--primary` | Saturated accent (Tailwind -500: `#3b82f6` blue, `#a855f7` purple, `#f97316` orange, `#10b981` emerald) |
-| `--primary-hover` | Lighter accent for hover (Tailwind -400) |
-| `--primary-text` | The accent as **text** (a number, an info badge, a link in a table). Follows `--primary`, but a palette whose accent is under 4.5:1 on its page sets a deeper (light) or lighter (dark) tone here: orange and gold light, blue and purple dark. Write `color: var(--primary-text)`, never `color: var(--primary-text)`; `--primary` is for fills, borders and focus rings (a test enforces it) |
+| `--primary-hover` | The accent fill's hover tone (Tailwind -400 on dark). A fill, not text: on four palettes it *is* the resting `--primary-text` |
+| `--primary-text` | The accent as **text** (a number, an info badge, a link in a table). Follows `--primary`, but a palette whose accent is under 4.5:1 on its page sets a deeper (light) or lighter (dark) tone here: orange and gold light, blue and purple dark. Write `color: var(--primary-text)`, never `color: var(--primary)`: `--primary` is the **fill** (backgrounds, borders, bars, focus rings), `--primary-text` is the **text** (a test enforces it for SmallStack's own files) |
+| `--primary-text-hover` | `--primary-text` on `:hover`. Write `a:hover { color: var(--primary-text-hover); }`, not `var(--primary-hover)`: it differs from the resting text and passes 4.5:1 on every palette |
+| `--btn-primary-hover-bg` | The hover fill behind `--btn-primary-fg` (a solid primary button). Follows `--primary-hover`; orange and gold light lighten it, because their dark button text is under 4.5:1 on the deeper tone |
 | `--link-color` | Body links — usually a lighter accent than `--primary` so they don't compete |
 | `--button-bg` / `--button-fg` | Primary buttons |
 | `--sidebar-active-bg` | The pill behind the active sidebar item |

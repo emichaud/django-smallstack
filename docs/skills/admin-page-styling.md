@@ -529,7 +529,7 @@ No extra classes are needed — Django's `ClearableFileInput` widget renders a p
 
 The `::file-selector-button` pseudo-element styles the browser's native button:
 - Primary-colored background with white text
-- Hover state uses `--primary-hover`
+- Hover state uses `--btn-primary-hover-bg` (behind `--btn-primary-fg`)
 - Dashed border on the input area turns solid primary on hover
 
 For forms with file uploads, remember to add `enctype="multipart/form-data"` to the `<form>` tag.
@@ -751,7 +751,9 @@ These are the theme variables available in any template. Use `var(--name)` in cu
 | Variable | Purpose |
 |----------|---------|
 | `--primary` | Brand/accent color |
-| `--primary-hover` | Darker primary for hover states |
+| `--primary-hover` | The accent fill's hover tone |
+| `--primary-text` / `--primary-text-hover` | The accent as text, and on `:hover` (never `color: var(--primary)`) |
+| `--btn-primary-fg` / `--btn-primary-hover-bg` | A solid primary button's text, and its hover fill |
 | `--body-bg` | Page background |
 | `--body-fg` | Main text color |
 | `--body-quiet-color` | Muted/secondary text |

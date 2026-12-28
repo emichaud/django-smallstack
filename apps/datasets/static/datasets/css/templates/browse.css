@@ -1,8 +1,10 @@
 /* Moved from apps/datasets/templates/datasets/browse.html (inline <style>). */
 .ds-filters { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end; padding: 12px 14px; }
-.ds-field { display: flex; flex-direction: column; gap: 3px; }
+.ds-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; max-width: 100%; }
 .ds-field > label { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--body-quiet-color); }
-.ds-field > span.ds-range { display: inline-flex; gap: 4px; align-items: center; }
+/* A date range is three controls (period, from, to): on a phone they wrap
+   inside the field instead of pushing the page sideways (eval 56 G3-7). */
+.ds-field > span.ds-range { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; max-width: 100%; }
 .ds-rollup { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .ds-filters input, .ds-filters select, .ds-rollup select {
     background: var(--input-bg); border: 1px solid var(--input-border); color: var(--body-fg);
