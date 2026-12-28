@@ -1122,7 +1122,11 @@ surface importing another, or a private name imported from another app fails the
 ## Comparisons, digests and drill-downs (one implementation each)
 
 - **This period against the one before** — `comparison.compare_with_previous(metric, request,
-  period, result)` → `{dir, text, previous, unit}` or None. Only for periods with a natural
+  period, result, fmt=None)` → `{dir, text, by, previous, unit}` or None. A number shown as a
+  percentage (`format="percent"`, a rate most often; a card's own format wins) changes in points:
+  2.8% → 3.4% is *"0.6 pts vs last week"* with `by: "points"`, never the relative "21%", which reads
+  as points. Any other format changes relatively (`by: "percent"`). Goal rows' `change` (REST, MCP),
+  the week and trend pages and reports use the same `delta(..., fmt)`. Only for periods with a natural
   predecessor (`today`→`yesterday`, `wtd`→`pwtd`, `pwtd`→`ppwtd`, `mtd`→`pmtd`, `qtd`→`pqtr`, `ytd`→`prev_year`,
   `this_month`→`pmtd`, `this_year`→`prev_year`; `periods.PREVIOUS_PERIOD`). A still-running period says **"vs all of last month"**
   (partial against complete), and the change is neutral grey, never good/bad. Used by the metric

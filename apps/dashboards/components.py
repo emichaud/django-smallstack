@@ -1524,8 +1524,8 @@ def build_metric(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
     card = metric_card_context(
         metric, ctx.request, period=ctx.period, label=label, period_in_label=False, rows=ctx.rows_url
     )
-    comparison = compare_with_previous(metric, ctx.request, ctx.period, card["result"])
     style = card_style(cell)
+    comparison = compare_with_previous(metric, ctx.request, ctx.period, card["result"], style.get("format"))
     result = card["result"]
     if result.ok:
         shown = styled_value(result.value, metric, style, result.state)
@@ -1599,7 +1599,7 @@ def build_metric_group(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]
     if total.ok:
         shown = styled_value(total.value, metric, style, total.state)
         total.display, total.unit = shown["display"], shown["unit"]
-    compare_groups(groups, metric, ctx.request, ctx.period, dimension)
+    compare_groups(groups, metric, ctx.request, ctx.period, dimension, style.get("format"))
     return {**base, "groups": groups, "total": total}
 
 

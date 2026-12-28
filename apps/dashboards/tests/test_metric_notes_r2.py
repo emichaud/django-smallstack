@@ -211,3 +211,84 @@ class TestRatePartChanges:
             m.full_clean()
         text = " ".join(caught.value.messages)
         assert "Error rate" not in text and "1 rate you can't see" in text
+
+
+# -- OPS54: a percentage changes in points, on every surface ------------------------------
+
+
+@pytest.fixture
+def error_rate():
+    from datetime import timedelta
+
+    from apps.dashboards.weeks import this_week
+
+    def summed(key):
+        m = Metric(key=key, name=key.title(), source="manual", agg="sum")
+        m.save()
+        return m
+
+    top, bottom = summed("r2_fails"), summed("r2_runs")
+    last, before = this_week() - timedelta(weeks=1), this_week() - timedelta(weeks=2)
+    for day, fails in ((last, "34"), (before, "28")):
+        record_entry(top, day, Decimal(fails))
+        record_entry(bottom, day, Decimal("1000"))
+    rate = Metric(key="r2_fail_rate", name="Fail rate", source="rate", numerator=top.key, denominator=bottom.key)
+    rate.format = "percent"
+    rate.save()
+    return rate
+
+
+class TestPercentChangesInPoints:
+    def test_delta_reads_points_for_a_percentage_only(self):
+        from apps.dashboards.comparison import delta
+        from apps.dashboards.metrics import MetricResult
+
+        def r(v):
+            return MetricResult(value=v, display="")
+
+        assert delta(r(3.4), r(2.8), "last week", "percent") == {
+            "dir": "up",
+            "text": "0.6 pts vs last week",
+            "by": "points",
+        }
+        assert delta(r(2.0), r(3.0), "last week", "percent")["text"] == "1.0 pt vs last week"
+        assert delta(r(3.4), r(0), "last week", "percent")["text"] == "3.4 pts vs last week"
+        assert delta(r(3.42), r(3.4), "last week", "percent")["text"] == "Under 0.1 pts vs last week"
+        assert delta(r(3.4), r(2.8), "last week") == {"dir": "up", "text": "21% vs last week", "by": "percent"}
+
+    def test_rest_mcp_and_page_agree(self, staff, error_rate):
+        rest = _bearer(staff)
+        value = rest.get(f"/smallstack/dashboards/api/metrics/{error_rate.key}/value/?period=pwtd").json()
+        assert value["display"] == "3.4%" and value["comparison"]["text"].startswith("0.6 pts vs")
+        assert value["comparison"]["by"] == "points" and value["comparison"]["previous"] == "2.8%"
+        _err, out = _mcp(staff)("metric_value", key=error_rate.key, period="pwtd")
+        assert out["comparison"]["text"] == value["comparison"]["text"]
+        client = Client()
+        client.force_login(staff)
+        html = client.get(error_rate.get_absolute_url() + "?period=pwtd").content.decode()
+        assert value["comparison"]["text"] in html and "21%" not in html
+
+    def test_a_goal_on_a_rate_and_its_week_change_read_points(self, staff, error_rate):
+        from apps.dashboards.models import GoalList
+
+        g = GoalList(
+            name="R2 goals",
+            slug="r2-goals",
+            sections=[{"title": "", "goals": [{"metric": error_rate.key, "target": {"op": "<=", "value": 3}}]}],
+        )
+        g.save()
+        rest = _bearer(staff)
+        goals = rest.get("/smallstack/dashboards/api/goals/r2-goals/values/?period=pwtd").json()
+        goal = goals["sections"][0]["goals"][0]
+        assert goal["change"]["text"].startswith("0.6 pts") and goal["change"]["by"] == "points", goal
+        _err, out = _mcp(staff)("goal_list_values", goal_list="r2-goals", period="pwtd")
+        assert out["sections"][0]["goals"][0]["change"] == goal["change"]
+        client = Client()
+        client.force_login(staff)
+        from datetime import timedelta
+
+        from apps.dashboards.weeks import this_week
+
+        week = (this_week() - timedelta(weeks=1)).isoformat()
+        html = client.get(f"/smallstack/dashboards/g/r2-goals/weeks/?week={week}").content.decode()
+        assert "0.6 pts" in html and "21%" not in html

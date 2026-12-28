@@ -105,7 +105,9 @@ class MetricValueResult(MetricReading):
     name: str
     url: str
     comparison: Annotated[
-        dict[str, Any] | None, "Against the previous period: {dir: up|down|flat, text, previous, unit}, or null."
+        dict[str, Any] | None,
+        "Against the previous period: {dir: up|down|flat, text, by, previous, unit}, or null. by is points "
+        "for a percentage (2.8% to 3.4% is 0.6 pts), percent (relative) otherwise.",
     ]
     note: NotRequired[str]
 
@@ -243,7 +245,7 @@ class GoalRow(TypedDict):
     warn: Any
     target_text: Any
     gap_text: Any
-    change: Annotated[Any, "{dir, text} against the previous period, or null."]
+    change: Annotated[Any, "{dir, text, by} against the previous period, or null; by is points for a percentage."]
     error: Any
     restricted: bool
 
