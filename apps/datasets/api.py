@@ -60,8 +60,9 @@ def _wants_json(request: HttpRequest) -> bool:
     """A caller that reads the answer as data: a Bearer token, or one that
     asks for JSON. It is told about a filter key the dataset doesn't take
     rather than handed every row; a browser following a link isn't."""
-    auth = request.META.get("HTTP_AUTHORIZATION", "")
-    return auth[:7].lower() == "bearer " or "application/json" in request.META.get("HTTP_ACCEPT", "")
+    from apps.smallstack.authorization import has_bearer
+
+    return has_bearer(request) or "application/json" in request.META.get("HTTP_ACCEPT", "")
 
 
 def _filters(request: HttpRequest, ds: Dataset) -> dict[str, Any]:

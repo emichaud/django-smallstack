@@ -197,10 +197,11 @@ def test_the_bar_is_added_to_any_html_response_once(rf, admin, alice):
 # --- T1-5: a token request is not in the view ---------------------------------------
 
 
-def test_a_bearer_request_is_not_read_only_while_the_session_views(client, admin, alice):
+@pytest.mark.parametrize("scheme", ["Bearer", "bearer", "BEARER"])  # RFC 7235: any case (G2-5)
+def test_a_bearer_request_is_not_read_only_while_the_session_views(client, admin, alice, scheme):
     _, raw = APIToken.create_token(user=admin, name="v48", access_level="auth")
     _start(client, alice)
-    auth = {"HTTP_AUTHORIZATION": f"Bearer {raw}"}
+    auth = {"HTTP_AUTHORIZATION": f"{scheme} {raw}"}
 
     me = client.get("/api/auth/me/", **auth)
     patch = client.patch(

@@ -29,10 +29,9 @@ def _effective_user(request: HttpRequest) -> Any:
     """Session user, or the user behind a supplied API token (header or query)."""
     if getattr(request, "user", None) is not None and request.user.is_authenticated:
         return request.user
-    raw = ""
-    auth = request.META.get("HTTP_AUTHORIZATION", "")
-    if auth.lower().startswith("bearer "):
-        raw = auth[7:].strip()
+    from apps.smallstack.authorization import bearer_token
+
+    raw = bearer_token(request)
     if not raw:
         raw = request.GET.get("token", "").strip()
     if not raw:

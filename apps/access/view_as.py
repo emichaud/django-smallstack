@@ -328,10 +328,13 @@ class ViewAsMiddleware:
 
 
 def token_request(request: HttpRequest) -> bool:
-    """Whether an API token authenticates *request* (``Authorization: Bearer``).
+    """Whether an API token authenticates *request* (``Authorization: Bearer``,
+    the scheme in any case, as REST and MCP read it).
     The API then acts as the token's owner and never falls back to the session
     (a bad token is a 401), so the session's view has no part in it."""
-    return request.META.get("HTTP_AUTHORIZATION", "").startswith("Bearer ")
+    from apps.smallstack.authorization import has_bearer
+
+    return has_bearer(request)
 
 
 #: The sign-out routes: a POST to one is let through as the admin (the site's

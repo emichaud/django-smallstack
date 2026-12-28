@@ -379,17 +379,21 @@ def _token_from_authorization(auth_header: str) -> str | None:
       with an empty password but a token-shaped username is also accepted,
       for apps that insist on filling only one field.
 
+    The scheme is case-insensitive (RFC 7235 §2.1, ``authorization.py``).
     Any other scheme, or an undecodable Basic value, is ``None`` — the caller
     then falls through to session auth, exactly as before.
     """
-    if auth_header.startswith("Bearer "):
-        return auth_header[7:].strip() or None
-    if auth_header.startswith("Basic "):
+    from .authorization import parse_authorization
+
+    scheme, credentials = parse_authorization(auth_header)
+    if scheme == "bearer":
+        return credentials or None
+    if scheme == "basic":
         import base64
         import binascii
 
         try:
-            decoded = base64.b64decode(auth_header[6:].strip(), validate=True).decode("utf-8")
+            decoded = base64.b64decode(credentials, validate=True).decode("utf-8")
         except (binascii.Error, UnicodeDecodeError, ValueError):
             return None
         username, sep, password = decoded.partition(":")
@@ -441,10 +445,12 @@ def authenticate_api_request(
     (``token_groups.needs("blog.add_post")``, or one per HTTP method), asked
     here of limited tokens only.
     """
+    from .authorization import parse_authorization
+
     auth_header = request.META.get("HTTP_AUTHORIZATION", "")
     raw_key = _token_from_authorization(auth_header)
 
-    if raw_key is not None or auth_header.startswith(("Bearer ", "Basic ")):
+    if raw_key is not None or parse_authorization(auth_header)[0] in ("bearer", "basic"):
         from .models import APIToken
 
         user, token = APIToken.authenticate(raw_key or "", allow_group_limited=True)
