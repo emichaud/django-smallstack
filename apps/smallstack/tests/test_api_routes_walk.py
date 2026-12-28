@@ -23,6 +23,7 @@ from django.urls import URLPattern, URLResolver, get_resolver
 
 from apps.smallstack.authorization import is_api_route
 from apps.smallstack.models import APIToken
+from apps.smallstack.template_hygiene import FRAMEWORK_APPS
 
 pytestmark = pytest.mark.django_db
 
@@ -57,6 +58,16 @@ def _routes() -> list[tuple[str, object, bool]]:
     return found
 
 
+def _is_framework_view(callback: object) -> bool:
+    """Whether *callback* is SmallStack's own view (an app in ``FRAMEWORK_APPS``,
+    or ``config``), not a project's. The session-JSON list below is SmallStack's;
+    a project's own session-only JSON view must not fail a test the project
+    can't edit without conflicting on every upstream pull (evaluation 56, H4-2)."""
+    view = getattr(callback, "view_class", None) or callback
+    module = getattr(view, "__module__", "") or ""
+    return module.startswith("config.") or any(module.startswith(f"apps.{app}.") for app in FRAMEWORK_APPS)
+
+
 def _is_json(resp) -> bool:
     return "json" in resp.get("Content-Type", "")
 
@@ -73,7 +84,11 @@ def test_every_route_that_reads_tokens_declares_itself():
         resp = junk.get(path)
         if resp.status_code == 401 and _is_json(resp) and live.get(path).status_code != 401:
             unmarked.append(path)  # a session-only JSON route answers the live token 401 too
-    assert not unmarked, f"These routes read API tokens but aren't marked with authorization.api_route: {unmarked}"
+    assert not unmarked, (
+        f"These routes read API tokens but aren't marked as API routes: {unmarked}. Decorate the view with "
+        "@api_view or apps.smallstack.authorization.api_route (see docs/skills/custom-api-endpoints.md), "
+        "so view-as steps aside for its tokens and its errors are the JSON envelope."
+    )
 
 
 def test_an_api_route_answers_an_unknown_key_with_the_envelope():
@@ -123,9 +138,10 @@ SESSION_JSON_ROUTES = {
 
 def test_every_json_route_is_marked_or_listed_as_session_json():
     """H3-5: the public blog API answered JSON but was in no list, so nothing
-    asked whether it should be an API route. Every route that answers JSON (to
-    anyone, or a signed-in superuser asking for JSON) is now either marked or
-    in :data:`SESSION_JSON_ROUTES`."""
+    asked whether it should be an API route. Every SmallStack route that answers
+    JSON (to anyone, or a signed-in superuser asking for JSON) is now either
+    marked or in :data:`SESSION_JSON_ROUTES`. A project's own views are left to
+    the project (H4-2)."""
     admin = get_user_model().objects.create_superuser("walk-admin", "w@example.com", "pw")
     session = Client(raise_request_exception=False)
     session.force_login(admin)
@@ -134,11 +150,16 @@ def test_every_json_route_is_marked_or_listed_as_session_json():
     for path, callback, _ in _routes():
         if is_api_route(callback) or path.startswith(("/mcp/oauth", "/.well-known/")):
             continue
+        if not _is_framework_view(callback):
+            continue  # a project's own JSON view: its choice, not this list's (H4-2)
         for client in (anonymous, session):
             if _is_json(client.get(path, HTTP_ACCEPT="application/json")):
                 found.add(path)
                 break
-    assert found - set(SESSION_JSON_ROUTES) == set(), "JSON routes neither marked nor listed"
+    assert found - set(SESSION_JSON_ROUTES) == set(), (
+        "SmallStack JSON routes neither marked nor listed: mark one that reads API tokens with "
+        "authorization.api_route, or add one that answers only the session or anyone to SESSION_JSON_ROUTES"
+    )
     assert set(SESSION_JSON_ROUTES) - found == set(), "listed routes that no longer answer JSON"
 
 
@@ -153,3 +174,53 @@ def test_a_routed_404_says_not_found_and_an_unrouted_one_says_no_route():
     resp = client.get("/api/nothing-routes-here/")
     assert resp.status_code == 404
     assert resp.json()["error"]["message"] == "Not found: no API route here."
+
+
+# --- H4-2: a project's own session-only JSON view doesn't fail the walk -------------
+
+
+def _session_json_view(request):
+    from django.http import JsonResponse
+
+    return JsonResponse({"ok": True})
+
+
+def _urlconf_with(module: str):
+    """The project's URLconf plus one session-only JSON route whose view lives in *module*."""
+    import types
+
+    from django.urls import include, path
+
+    view = types.FunctionType(_session_json_view.__code__, _session_json_view.__globals__, "project_json")
+    view.__module__ = module
+    urlconf = types.ModuleType(f"h42_urls_{module.replace('.', '_')}")
+    urlconf.urlpatterns = [path("h42/project-json/", view), path("", include("config.urls"))]
+    return urlconf
+
+
+@pytest.mark.parametrize(
+    ("module", "fails"),
+    [("apps.website.views", False), ("myproject.reports.views", False), ("apps.dashboards.views", True)],
+)
+def test_only_smallstacks_own_json_views_must_be_listed(settings, module, fails):
+    """A project adds a JSON view that answers only the session (a chart's data,
+    an autocomplete). It is the project's business: the walk ignores it rather
+    than make the project edit this file (H4-2). One in SmallStack's own apps
+    still has to be marked or listed."""
+    import sys
+
+    from django.urls import clear_url_caches
+
+    urlconf = _urlconf_with(module)
+    sys.modules[urlconf.__name__] = urlconf
+    settings.ROOT_URLCONF = urlconf.__name__
+    clear_url_caches()
+    try:
+        if fails:
+            with pytest.raises(AssertionError, match="neither marked nor listed"):
+                test_every_json_route_is_marked_or_listed_as_session_json()
+        else:
+            test_every_json_route_is_marked_or_listed_as_session_json()
+    finally:
+        del sys.modules[urlconf.__name__]
+        clear_url_caches()

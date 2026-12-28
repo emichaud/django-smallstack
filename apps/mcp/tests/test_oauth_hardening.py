@@ -391,6 +391,13 @@ CONTROL_VALUES = [
     "mcp_x\ufeff",
     "mcp_x\u00ad",
     "mcp_x\u2060",
+    # H4-1: invisible but not Cf: the Hangul fillers, the Braille blank, the
+    # combining grapheme joiner ("mcp_x\u3164" minted a token named like "mcp_x").
+    "mcp_x\u3164",
+    "mcp_x\u115f",
+    "mcp_x\uffa0",
+    "mcp_x\u2800",
+    "mcp_x\u034f",
 ]
 
 

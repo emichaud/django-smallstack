@@ -71,6 +71,9 @@ def test_without_a_client_it_is_the_one_default_token_as_before(alice):
         ("a\u200bb", "client must not contain control characters"),
         ("a\ufeff", "client must not contain control characters"),
         ("a\U000e0041", "client must not contain control characters"),
+        # H4-1: invisible but not Cf
+        ("a\u3164", "client must not contain control characters"),
+        ("a\u2800", "client must not contain control characters"),
         ("x" * 61, "client must be at most 60 characters"),
     ],
 )

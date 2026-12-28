@@ -104,3 +104,55 @@ def test_a_long_name_is_capped():
     identity.refresh_from_db()
     assert identity.display_name == "n" * 150
     assert clean_display_text("n" * 500, 10) == "n" * 10
+
+
+# --- H4-1, H4-3 (evaluation 56 round 2) -------------------------------------------
+
+
+@pytest.mark.parametrize("ch", ["\u3164", "\u115f", "\u1160", "\uffa0", "\u2800", "\u034f", "\u180e"])
+def test_an_invisible_character_that_isnt_cf_is_dropped_from_a_name(ch):
+    """H4-1: these draw nothing but aren't Unicode format characters, so a
+    category check let them through."""
+    assert clean_display_text(f"Sam{ch} Ops", 150) == "Sam Ops"
+
+
+def test_an_emoji_keeps_its_variation_selector():
+    assert clean_display_text("Sam \u2764\ufe0f", 150) == "Sam \u2764\ufe0f"
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "evil\u202egro.elpmaxe@example.com",  # a right-to-left override: reads as another address
+        "sam\u200b@example.com",
+        "sam\x07@example.com",
+        "not an email",
+    ],
+)
+def test_a_directory_email_that_isnt_one_is_not_stored(client, headers_proxy, email):
+    """H4-3: the email header was stored as sent on the account and the
+    identity, control characters and all. Through the real middleware and the
+    headers reader (which hands the header over as WSGI's latin-1)."""
+    page = client.get(
+        "/profile/",
+        HTTP_X_FORWARDED_USER="sub-mail",
+        HTTP_X_FORWARDED_GROUPS="Ops.Team",
+        HTTP_X_FORWARDED_EMAIL=as_wsgi(email),
+        HTTP_X_FORWARDED_PREFERRED_USERNAME="Sam",
+    )
+    assert page.status_code == 200  # the sign-in goes on
+    identity = DirectoryIdentity.objects.get(subject="sub-mail")
+    assert identity.email == ""
+    assert not identity.user.email  # read back: nothing stored on the account
+
+
+def test_a_good_directory_email_is_still_stored(client, headers_proxy):
+    client.get(
+        "/profile/",
+        HTTP_X_FORWARDED_USER="sub-ok",
+        HTTP_X_FORWARDED_GROUPS="Ops.Team",
+        HTTP_X_FORWARDED_EMAIL="Sam.Ops@Example.com",
+    )
+    identity = DirectoryIdentity.objects.get(subject="sub-ok")
+    assert identity.email == "Sam.Ops@Example.com"
+    assert identity.user.email == "sam.ops@example.com"

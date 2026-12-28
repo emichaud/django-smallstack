@@ -244,17 +244,30 @@ def has_control_chars(text: str) -> bool:
     return CONTROL_CHARS_RE.search(text) is not None
 
 
+#: Characters that draw nothing but aren't format characters (Cf), so a
+#: category check misses them: the Hangul fillers, the Braille blank, the
+#: combining grapheme joiner, and the Mongolian and Khmer invisible marks. A
+#: name holding one looks exactly like the name without it (evaluation 56, H4-1).
+#: The variation selectors (U+FE00-FE0F) stay out: an emoji needs U+FE0F.
+INVISIBLE_CHARS = frozenset("\u034f\u115f\u1160\u17b4\u17b5\u180b\u180c\u180d\u180e\u180f\u2800\u3164\uffa0")
+
+
+def _invisible(ch: str) -> bool:
+    return unicodedata.category(ch) == "Cf" or ch in INVISIBLE_CHARS
+
+
 def has_control_or_format_chars(text: str) -> bool:
     """Whether *text* holds a control character (:data:`CONTROL_CHARS_RE`) or
     an invisible format character (Unicode category Cf: the zero-width space
-    and joiners, the BOM, soft hyphen, the tag characters U+E0000-U+E007F, …).
+    and joiners, the BOM, soft hyphen, the tag characters U+E0000-U+E007F, …)
+    or one of :data:`INVISIBLE_CHARS` (the Hangul fillers, the Braille blank, …).
 
     For an identifier taken from a request and shown to people (an OAuth
     ``client_id`` becomes a token's name, a login's ``client``): two values
     that look the same must be the same (evaluation 56, H3-3). The log
     formatter escapes only :data:`CONTROL_CHARS_RE`; format characters don't
     break a line."""
-    return has_control_chars(text) or any(unicodedata.category(ch) == "Cf" for ch in text)
+    return has_control_chars(text) or any(_invisible(ch) for ch in text)
 
 
 #: Format characters a name in some scripts needs: the zero-width non-joiner
@@ -273,7 +286,7 @@ def clean_display_text(text: str, max_length: int) -> str:
         for ch in unicodedata.normalize("NFC", text)
         if ch in "\t\n\r\v\f"
         or ch in _NAME_JOINERS
-        or not (CONTROL_CHARS_RE.match(ch) or unicodedata.category(ch) == "Cf")
+        or not (CONTROL_CHARS_RE.match(ch) or _invisible(ch))
     )
     return " ".join(kept.split())[:max_length].rstrip()
 

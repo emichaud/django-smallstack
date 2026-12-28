@@ -255,7 +255,7 @@ def resolve_identity(
     subject = (subject or "").strip()
     if not provider or not subject:
         raise ValueError("resolve_identity needs a provider and the provider's subject for the user.")
-    email = (email or "").strip()
+    email = _clean_email(email, provider)
     # A name from a header or a claim is shown on every page: no control or
     # invisible format characters, at most what DirectoryIdentity holds (H3-4).
     name = clean_display_text(name or "", DirectoryIdentity._meta.get_field("display_name").max_length or 150)
@@ -301,6 +301,30 @@ def resolve_identity(
         elif changed:
             identity.save(update_fields=changed)
     return identity
+
+
+def _clean_email(email: str | None, provider: str) -> str:
+    """The provider's email, or ``""`` when it isn't one. A header or claim can
+    carry anything; an address with a control or invisible character (a
+    right-to-left override that makes one address read as another) or that
+    isn't an email at all is dropped, not stored on the account and shown on
+    its pages (evaluation 56, H4-3). The sign-in goes on without an email."""
+    from django.core.exceptions import ValidationError
+    from django.core.validators import validate_email
+
+    from apps.smallstack.logging import has_control_or_format_chars
+
+    value = (email or "").strip()
+    if not value:
+        return ""
+    try:
+        if has_control_or_format_chars(value):
+            raise ValidationError("control or invisible character")
+        validate_email(value)
+    except ValidationError:
+        logger.warning("access: directory:%s sent an email that isn't one (%r); signed in without it", provider, value)
+        return ""
+    return value
 
 
 def _email_link_target(email: str, source: str) -> Any:
