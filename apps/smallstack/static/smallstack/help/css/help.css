@@ -574,8 +574,11 @@
     color: var(--primary-text);
 }
 
+/* Hover underlines as well as recolours: on some palettes the resting link
+   colour and the hover tone are one colour (eval 56 G3-3). */
 .markdown-body a:hover {
-    color: var(--primary-hover);
+    color: var(--primary-text-hover);
+    text-decoration: underline;
 }
 
 .markdown-body img {
@@ -639,7 +642,8 @@
 }
 
 [data-theme="dark"] .markdown-body a:hover {
-    color: var(--primary-text);
+    color: var(--primary-text-hover);
+    text-decoration: underline;
 }
 
 [data-theme="dark"] .help-nav-link {

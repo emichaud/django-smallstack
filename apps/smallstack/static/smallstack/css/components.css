@@ -570,7 +570,7 @@ ul.pagination li.active span {
 }
 
 :where(.content-wrapper) input[type="file"]::file-selector-button:hover {
-    background: var(--primary-hover);
+    background: var(--btn-primary-hover-bg);
 }
 
 :where(.content-wrapper) label {
@@ -824,7 +824,7 @@ ul.pagination li.active span {
 }
 
 .crud-form input[type="file"]::file-selector-button:hover {
-    background: var(--primary-hover);
+    background: var(--btn-primary-hover-bg);
 }
 
 /* Image preview */
@@ -879,7 +879,7 @@ ul.pagination li.active span {
 }
 
 .crud-form .crud-actions .btn-save:hover {
-    background: var(--primary-hover);
+    background: var(--btn-primary-hover-bg);
 }
 
 .crud-form .crud-actions .btn-cancel {
@@ -1693,8 +1693,11 @@ a.btn-primary:visited {
     transition: background 0.15s;
 }
 
-.btn-primary:hover {
-    background: var(--primary-hover);
+/* a.btn-primary:hover too: a.btn-primary:link above outranks a bare
+   .btn-primary:hover, so a link styled as a button never changed on hover. */
+.btn-primary:hover,
+a.btn-primary:hover {
+    background: var(--btn-primary-hover-bg);
     color: var(--btn-primary-fg);
     text-decoration: none;
 }

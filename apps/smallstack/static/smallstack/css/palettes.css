@@ -338,6 +338,7 @@ html[data-palette="dark-blue"][data-theme="dark"] {
     /* The accent as body-size text: blue-500 is 4.3:1 on the card header and
        3.9:1 in a tinted badge; blue-400 clears both (eval 56 T4-13). */
     --primary-text: #60a5fa;
+    --primary-text-hover: #93c5fd;  /* blue-300: --primary-hover is the resting text (G3-3) */
     --button-hover-bg: #60a5fa;
 
     /* Links — bright enough to pop on near-black, not so saturated they
@@ -387,6 +388,9 @@ html[data-palette="orange"]:not([data-theme="dark"]) {
     /* The accent as body-size text: #e65100 is 3.8:1 on white. The fills
        (bar, buttons, active nav) keep #e65100 with dark text (eval 56 T4-13). */
     --primary-text: #bf360c;
+    --primary-text-hover: #9a2a09;  /* --primary-hover is #bf360c, the resting text (G3-3) */
+    /* #1a0d00 on #bf360c is 3.4:1: the dark-text CTA lightens on hover (G3-6). */
+    --btn-primary-hover-bg: #f57c00;
     --link-color: #bf360c;
     --link-fg: #bf360c;
     --link-hover: #9a2a09;
@@ -501,6 +505,9 @@ html[data-palette="gold"]:not([data-theme="dark"]) {
     /* The accent as body-size text: #a17c1a is 3.9:1 on white. The fills
        keep #a17c1a with dark text (eval 56 T4-13). */
     --primary-text: #856616;
+    --primary-text-hover: #6b5212;  /* --primary-hover is #856616, the resting text (G3-3) */
+    /* #14100a on #856616 is 3.5:1: the dark-text CTA lightens on hover (G3-6). */
+    --btn-primary-hover-bg: #c29a2a;
     --link-color: #856616;
     --link-fg: #856616;
     --link-hover: #6b5212;
@@ -635,6 +642,7 @@ html[data-palette="purple"][data-theme="dark"] {
     /* The accent as body-size text: purple-500 is 4.4:1 on the cards;
        purple-400 clears 4.5:1 (eval 56 T4-13). */
     --primary-text: #c084fc;
+    --primary-text-hover: #d8b4fe;  /* purple-300: --primary-hover is the resting text (G3-3) */
 
     /* Links — lighter purple to pop on near-black without competing
        with the primary saturated purple. */

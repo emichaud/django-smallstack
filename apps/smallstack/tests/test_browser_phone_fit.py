@@ -225,3 +225,27 @@ def test_a_keyboard_focused_tab_is_scrolled_clear_of_the_fade(live_server, monke
         context.close()
         browser.close()
         pw.stop()
+
+
+def test_the_dataset_browse_page_fits_a_phone(live_server, monkeypatch):
+    """G3-7 (eval 56): a date-range filter (select, from, to) was one row that
+    didn't wrap, so /smallstack/datasets/browse/smallstack_api_tokens/ was 390px
+    wide at 360."""
+    from apps.smallstack.models import APIToken
+
+    pw, browser, context, user = _staff_page(live_server, monkeypatch, width=360, mobile=True)
+    APIToken.create_token(user, name="phone fit")
+    page = context.new_page()
+    quiet = Quiet(page)
+    try:
+        page.goto(f"{live_server.url}/smallstack/datasets/browse/smallstack_api_tokens/")
+        quiet.settle()
+        ranges = page.evaluate("() => document.querySelectorAll('.ds-range').length")
+        width = page.evaluate("() => Math.max(document.scrollingElement.scrollWidth, window.innerWidth)")
+        assert ranges >= 1  # the page draws the date-range filters this test is about
+        assert width <= 360, f"the dataset browse page is {width}px wide at 360"
+    finally:
+        quiet.stop()
+        context.close()
+        browser.close()
+        pw.stop()

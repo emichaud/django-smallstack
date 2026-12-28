@@ -42,6 +42,27 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
   redirected to, and the consent page's CSP and shown destination come from its validated host.
 - *Migration:* register a plain `scheme://host[:port]/path` (or `claude://…`) redirect URI.
 
+**Accent text takes `--primary-text`, not `--primary`**
+- *Who is affected:* projects with their own CSS or templates that draw text in the accent
+  (`color: var(--primary)`, the pattern the theme skill showed until now), and custom palettes.
+- `--primary` stays the accent **fill** (buttons, bars, borders, focus rings). The new
+  `--primary-text` is the accent as **text**: it follows `--primary`, and orange and gold light and
+  blue and purple dark set a tone that reaches 4.5:1 there (`color: var(--primary)` is 3.8:1 on
+  orange light). Two hover tokens come with it: `--primary-text-hover` (a link's `:hover` colour)
+  and `--btn-primary-hover-bg` (a solid primary button's hover fill, behind `--btn-primary-fg`).
+  Both follow `--primary-hover`, so a palette that doesn't set them looks as before.
+- `apps/smallstack/tests/test_accent_text_contrast.py` fails on `color: var(--primary)` only in
+  SmallStack's own files (the apps in `template_hygiene.FRAMEWORK_APPS`, `templates/email`,
+  `templates/legal`, `static/smallstack`). Your own apps, `apps/website`, `templates/website` and
+  `static/website` aren't scanned, so nothing goes red on merge; a new app of yours is yours too
+  unless you add it to `FRAMEWORK_APPS`. Its token tests do read `palettes.css`, so a palette you
+  added there must pass them.
+- *Migration:* optional but recommended: `grep -rn "color: var(--primary)" apps templates static`
+  and change each hit to `var(--primary-text)`, and a `:hover { color: var(--primary-hover) }` to
+  `var(--primary-text-hover)`. A custom palette whose accent is under 4.5:1 as text sets
+  `--primary-text` (and, if that equals its `--primary-hover`, `--primary-text-hover`); see
+  `docs/skills/modify-palettes.md`.
+
 ---
 
 ## v0.42.0 — API tokens limited to groups, a declared measure's decimal places

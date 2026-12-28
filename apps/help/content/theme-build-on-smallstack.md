@@ -150,7 +150,7 @@ All colors respond to dark mode and palette selection automatically:
 }
 
 .my-highlight {
-    color: var(--primary);
+    color: var(--primary-text);  /* the accent as text; --primary is for fills */
 }
 ```
 

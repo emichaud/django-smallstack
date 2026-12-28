@@ -808,13 +808,13 @@ add_resolver(CustomerDatasets())   # in ready()
   types check), MCP tool registration and the metric and card tools' input
   schemas read only declared datasets, because they run before the first
   `migrate`, when the resolver's table may not exist.
+  So a resolved dataset gets **no `query_dataset_<key>` MCP tool**
+  (`list_datasets` shows `query_tool: null`); everything else (metrics,
+  dashboards, REST, the browse pages) reads it like any other.
 - **A broken resolver costs only its own datasets.** One whose `get()` or
   `all()` raises, or hands back something that isn't a `DatasetDef`, is logged
   and skipped (the next resolver is still asked), as a policy that raises is:
   the dashboards, goals and datasets pages keep working.
-  So a resolved dataset gets **no `query_dataset_<key>` MCP tool**
-  (`list_datasets` shows `query_tool: null`); everything else (metrics,
-  dashboards, REST, the browse pages) reads it like any other.
 - `DatasetDef` takes the same fields as `@dataset`'s arguments.
 
 ## When to reach for a dataset vs. a CRUDView

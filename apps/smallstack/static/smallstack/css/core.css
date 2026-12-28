@@ -24,6 +24,10 @@
        sets a deeper (light) or lighter (dark) tone here and keeps --primary
        for fills. Text uses this, never --primary (eval 56 T4-13). */
     --primary-text: var(--primary);
+    /* --primary-text on hover: a link's resting and hover tones must differ and
+       both pass 4.5:1. Follows --primary-hover; a palette whose --primary-text
+       already is its --primary-hover sets a further tone here (eval 56 G3-3). */
+    --primary-text-hover: var(--primary-hover);
     --secondary: #79aec8;
     --accent: #f5dd5d;
 
@@ -98,6 +102,10 @@
        many other components that pair with --button-fg. Defaults to white;
        palettes override to #000/#111 where white-on-accent is < 4.5:1. */
     --btn-primary-fg: var(--button-fg);
+    /* The solid primary CTA's hover fill, behind --btn-primary-fg. Follows
+       --primary-hover; a palette whose dark CTA text is under 4.5:1 on that
+       deeper tone lightens the fill on hover instead (eval 56 G3-6). */
+    --btn-primary-hover-bg: var(--primary-hover);
 
     /* Text colors */
     --text-muted: #666666;
