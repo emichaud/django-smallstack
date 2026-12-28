@@ -424,6 +424,12 @@ def _build_auth_paths() -> dict[str, dict]:
                             "username": {"type": "string"},
                             "password": {"type": "string"},
                             "expires_hours": {"type": "integer"},
+                            "client": {
+                                "type": "string",
+                                "maxLength": 60,
+                                "description": "This app or device's name: each client keeps its own login "
+                                "token. Without it, the user's one default token is rotated.",
+                            },
                         },
                         required=["username", "password"],
                     ),

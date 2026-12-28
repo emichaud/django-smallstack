@@ -18,6 +18,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **MCP OAuth refuses a `code_challenge` that isn't an S256 challenge.** `/authorize` and the consent POST answer `400 invalid_request` unless it is exactly 43 base64url characters (RFC 7636 §4.2), since no verifier can match anything else. A test that sent a placeholder such as `abc` sends `BASE64URL(SHA256(verifier))`.
 - **Accent text takes `--primary-text`, not `--primary`.** `--primary` stays the fill; text drawn with `color: var(--primary)` in your own CSS or templates moves to `var(--primary-text)`, and a text `:hover` on `--primary-hover` to `--primary-text-hover`. The bundled contrast test scans only SmallStack's own apps and files, so a fork's own lines don't fail it.
 
+### Added
+- **Login tokens per client.** `POST /api/auth/token/` takes an optional `client` (an app or device name, up to 60 characters): each client keeps its own login token, so a second app's login no longer signs the first out. Without `client` a login rotates the user's one default token, as before. A user keeps at most `SMALLSTACK_LOGIN_TOKENS_PER_USER` (default 10) named-client tokens; past that the least recently used is revoked. Reported in evaluation 56 (T5-9).
+
 ### Fixed
 - **A trailing newline no longer passes the MCP OAuth checks.** `code_challenge` and `redirect_uri` were matched with `$`, which also matches before a final `\n`, so a valid challenge plus a newline minted a token no verifier could redeem, and an `http://[::1]` redirect plus a newline answered 500 after minting. Both are now `400 invalid_request`, and nothing is minted. Reported in evaluation 56 (G4-2).
 - **A `redirect_uri` that can't be parsed is told its authority is wrong**, not its port (`http://[::1]@evil.com`, `https://[1.2.3.4]`). Reported in evaluation 56 (G4-3).
