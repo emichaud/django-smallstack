@@ -8,6 +8,27 @@ listed, no downstream migration is required.
 
 ---
 
+## Unreleased — MCP OAuth checks a code's client and a redirect_uri as redirected
+
+The CHANGELOG's *Upgrading from 0.42.0* says the same in brief. No settings, migrations or
+`INSTALLED_APPS` changes. Claude.ai, Claude Desktop, Claude Code and the MCP SDKs already behave
+this way; only a hand-written OAuth client or test is affected.
+
+**MCP OAuth `/token` needs the `client_id` the code was issued to**
+- *Who is affected:* scripts and tests that exchange an authorization code by posting only `code`,
+  `code_verifier` and `redirect_uri`.
+- A code exchange without `client_id` is now `400 invalid_request`, and one with another client's
+  `client_id` is `400 invalid_grant` (RFC 6749 §4.1.3).
+- *Migration:* post `client_id` (the one returned by dynamic client registration) with the code.
+
+**MCP OAuth refuses a `redirect_uri` with `user@`, a `#fragment`, a backslash, or a space or control character**
+- *Who is affected:* clients registering such a `redirect_uri`, whatever the scheme. No known client does.
+- Registration and `/authorize` answer `400 invalid_request`. The URI is checked exactly as it is
+  redirected to, and the consent page's CSP and shown destination come from its validated host.
+- *Migration:* register a plain `scheme://host[:port]/path` (or `claude://…`) redirect URI.
+
+---
+
 ## v0.42.0 — API tokens limited to groups, a declared measure's decimal places
 
 The CHANGELOG's *Upgrading from 0.41.0* says the same in brief. No settings or `INSTALLED_APPS`
