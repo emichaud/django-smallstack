@@ -46,7 +46,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **Minting a token without JavaScript** says the preview needs it, and that the token's page lists what it holds.
 - **The calendar's Weekends and calendar toggles are links a keyboard can use.** They were links with `role="checkbox"`, which Space doesn't activate; they are plain links now, and the state (*shown, select to hide*) is in their accessible name.
 - **The upgrade notes name v0.41.0's migration.** `smallstack_dashboards 0017` (the `scope` column) shipped with no *Upgrading* entry, though UPGRADING.md says an unlisted release needs no migration; v0.41.0 now has a section there and an *Upgrading from 0.40.1* block in this file.
-- **`cli-reference.md`'s `--group` example names a real group.** It showed `--group "Blog editor"`, which fails with `No such group`; it is `Blog writer`. A test checks every `--group "NAME"` in the bundled docs names a group SmallStack ships.
+- **`cli-reference.md`'s `--group` example names a real group.** It passed a group named *Blog editor*, which fails with `No such group`; it is *Blog writer*. A test checks that every `--group` example in the bundled docs names a group SmallStack ships.
 - **`datasets.md` on resolvers**: the MCP tool that shows `query_tool: null` is `list_datasets` (not `dataset_list`), and adding a resolver twice is a no-op only for the same instance, so keep one.
 
 ## [0.42.0] - 2026-12-27

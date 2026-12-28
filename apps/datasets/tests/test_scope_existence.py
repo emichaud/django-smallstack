@@ -5,6 +5,7 @@ MCP admin pages) and its browse page answer as for a key nobody declared
 
 from __future__ import annotations
 
+import difflib
 import json
 from collections.abc import Iterator
 from typing import Any
@@ -72,13 +73,20 @@ def test_the_unknown_tool_hint_never_suggests_another_scopes_tool(red: Any) -> N
     assert "x_red_orders" in reply["error"]["message"]
 
 
+def _as_if_unregistered(user: Any, name: str) -> str:
+    """The answer for a name nobody registered: its hint drawn only from the
+    caller's own tools/list (other tests leave tools registered, so two different
+    missing names can be close to different leftovers)."""
+    names = [t["name"] for t in rpc(user, "tools/list")["result"]["tools"]]
+    close = difflib.get_close_matches(name, names, n=3)
+    return f"Unknown tool: {name}" + (f"; did you mean {', '.join(close)}?" if close else "; tools/list has them all")
+
+
 def test_calling_another_scopes_tool_answers_as_an_unknown_tool(red: Any) -> None:
-    blue = rpc(red, "tools/call", {"name": "query_dataset_x_blue_orders", "arguments": {}})
-    missing = rpc(red, "tools/call", {"name": "query_dataset_x_bluf_orders", "arguments": {}})
-    assert blue["error"]["code"] == missing["error"]["code"] == -32601
-    assert blue["error"]["message"].replace("x_blue_orders", "K") == missing["error"]["message"].replace(
-        "x_bluf_orders", "K"
-    )
+    for name in ("query_dataset_x_blue_orders", "query_dataset_x_bluf_orders"):
+        reply = rpc(red, "tools/call", {"name": name, "arguments": {}})
+        assert reply["error"]["code"] == -32601
+        assert reply["error"]["message"] == _as_if_unregistered(red, name)
 
 
 def test_mcp_admin_pages_hide_another_scopes_tool(red: Any) -> None:
