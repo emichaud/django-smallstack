@@ -8,6 +8,42 @@ listed, no downstream migration is required.
 
 ---
 
+## Unreleased — scoped writes judged as the writer; MCP OAuth checks a code's client and a redirect_uri as redirected
+
+The CHANGELOG's *Upgrading from 0.42.0* says the same in brief. No settings, migrations or
+`INSTALLED_APPS` changes. Claude.ai, Claude Desktop, Claude Code and the MCP SDKs already behave
+the OAuth way; only a hand-written OAuth client or test is affected there.
+
+**A scoped write is judged as the person making it, not the row's maker**
+- *Who is affected:* projects that use dataset scopes (`set_scope_policy`) and save owned rows
+  (metrics, dashboards, goal lists, reports, playlists) on someone else's behalf inside a request.
+- During a request the signed-in user (the token's owner on REST and MCP, the form's `user`) is
+  the "writer" whose scopes `full_clean` checks. A shell, a seed command or a job with no request
+  still uses the row's owner, else its `created_by`.
+- *Migration:* code that relied on the maker's scopes wraps the save in
+  `with scopes.writing_as(None):` (or `writing_as(user)` to name someone).
+
+**Scope refusals are keyed `__all__`**
+- *Who is affected:* code or tests that catch a scope refusal from `OwnedModel.full_clean`.
+- It is now `ValidationError({"__all__": […]})` rather than a plain `ValidationError("…")`, so
+  `exc.message_dict` works. `exc.messages` is unchanged.
+- *Migration:* a test that matched `str(exc)` matches `exc.messages` instead.
+
+**MCP OAuth `/token` needs the `client_id` the code was issued to**
+- *Who is affected:* scripts and tests that exchange an authorization code by posting only `code`,
+  `code_verifier` and `redirect_uri`.
+- A code exchange without `client_id` is now `400 invalid_request`, and one with another client's
+  `client_id` is `400 invalid_grant` (RFC 6749 §4.1.3).
+- *Migration:* post `client_id` (the one returned by dynamic client registration) with the code.
+
+**MCP OAuth refuses a `redirect_uri` with `user@`, a `#fragment`, a backslash, or a space or control character**
+- *Who is affected:* clients registering such a `redirect_uri`, whatever the scheme. No known client does.
+- Registration and `/authorize` answer `400 invalid_request`. The URI is checked exactly as it is
+  redirected to, and the consent page's CSP and shown destination come from its validated host.
+- *Migration:* register a plain `scheme://host[:port]/path` (or `claude://…`) redirect URI.
+
+---
+
 ## v0.42.0 — API tokens limited to groups, a declared measure's decimal places
 
 The CHANGELOG's *Upgrading from 0.41.0* says the same in brief. No settings or `INSTALLED_APPS`

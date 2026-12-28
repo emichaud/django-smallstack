@@ -57,6 +57,14 @@ UNDECLARED = (
 )
 
 
+#: Said when the project's User model can't carry a limit (T4-3).
+NO_MIXIN = (
+    "This project's User model doesn't include TokenLimitedUserMixin, so a token can't be limited to groups "
+    "(it would be refused everywhere). "
+    "Add apps.smallstack.token_groups.TokenLimitedUserMixin as the model's first base."
+)
+
+
 #: What a ``limited_gate=`` takes: ``(user) -> bool``.
 UserGate = Callable[[Any], bool]
 #: The same, or one per HTTP method (``{"GET": …, "POST": …}``) for a REST view.
@@ -317,7 +325,10 @@ def groups_refusal(owner: Any, groups: Collection[Group], access_level: str) -> 
 
     An owner's token carries groups the owner is in; a superuser's may carry
     any. ``auth`` tokens manage accounts through endpoints of their own and
-    can't be limited."""
+    can't be limited. Nothing can be limited when the User model lacks
+    :class:`TokenLimitedUserMixin`: such a token would be refused everywhere."""
+    if not isinstance(owner, TokenLimitedUserMixin):
+        return NO_MIXIN
     if access_level == "auth":
         return "An auth-level token can't be limited to groups."
     if not groups:
@@ -367,7 +378,9 @@ def describe(owner: Any, groups: Iterable[Group], access_level: str) -> list[All
                 continue
             action = "view"
         elif action not in (*_WRITES, "view"):
-            action = str(perm.name)
+            # A custom permission, in the same short form: ``sign_accessreview``
+            # reads "sign", ``publish_post`` on another model "publish post".
+            action = action.replace("_", " ")
         actions = by_model.setdefault((kind.app_label, kind.name), [])
         if action not in actions:
             actions.append(action)

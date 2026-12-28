@@ -23,7 +23,7 @@ Fully automatic. The flow:
 2. Client redirects user to `GET /mcp/oauth/authorize?client_id=…&redirect_uri=…&code_challenge=…&code_challenge_method=S256&state=…`
 3. User signs in (Django session) → consent page (`apps/mcp/templates/mcp/authorize.html`), where they may choose *Only what these groups allow*
 4. User clicks Allow → server mints `APIToken(name="MCP — <client_id>")` (`staff` when a staff user approves the `write` scope, otherwise `readonly`; limited to the groups chosen, if any), writes a one-shot `OAuthAuthorizationCode` row, 302s back with `?code=…&state=…`
-5. Client calls `POST /mcp/oauth/token` with the code + PKCE verifier → gets the bearer
+5. Client calls `POST /mcp/oauth/token` with the code, the PKCE verifier and its `client_id` → gets the bearer. A code is redeemed only by the client it was issued to (`invalid_grant` otherwise; `invalid_request` without a `client_id`), and a `redirect_uri`, if sent, must match the one the code was issued for
 
 The group choice shows only to people with groups to choose from: their own, or every group for a superuser. A limited connection lists and runs only the tools its groups allow; see [`api-tokens.md`](api-tokens.md#limiting-a-token-to-groups). A form posted without the choice means everything; one that names groups without choosing the limit is refused.
 
@@ -34,6 +34,8 @@ The `redirect_uri` in step 2 must be one of:
 - `https` on any host (Claude.ai's callback);
 - `http` on a loopback host (`127.0.0.1`, `::1`, `localhost`): CLI and desktop clients running a local listener;
 - a native-app scheme listed in `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES` (default `claude`: Claude Desktop and Claude Code use `claude://claude.ai/mcp-auth-callback/...`).
+
+It must also be a plain URI: no spaces or control characters, no backslash, no `#fragment` (RFC 6749 §3.1.2), and an authority that is only `host[:port]`, without `user@`. The string is checked exactly as it will be redirected to, the consent page shows that host, and the consent page's CSP `form-action` is built from it.
 
 Anything else is a `400 invalid_request` before the consent page, logged as `OAUTH AUTHORIZE reject reason=redirect_uri scheme=<scheme>`. Registration is stateless, so this rule, PKCE and the destination shown on the consent page are what stop a poisoned `redirect_uri`. See [`mcp-settings.md`](mcp-settings.md#mcp_oauth_native_redirect_schemes).
 
@@ -68,7 +70,9 @@ OAuth-minted tokens (from the Claude.ai Connectors UI flow) show up immediately 
 `POST /mcp` without a Bearer returns HTTP 401 with:
 
 ```
-WWW-Authenticate: Bearer realm="mcp", error="invalid_token", resource_metadata="https://host/.well-known/oauth-protected-resource"
+WWW-Authenticate: Bearer realm="mcp", resource_metadata="https://host/.well-known/oauth-protected-resource"
 ```
+
+A token that was sent and refused (unknown, revoked, expired) adds `error="invalid_token"`; a request with no credentials gets no error code (RFC 6750 §3.1). The scheme is matched case-insensitively (`bearer` works, RFC 7235 §2.1).
 
 Per RFC 9728. Stale-token clients use this to discover where to start re-auth.

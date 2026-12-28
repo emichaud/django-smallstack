@@ -273,6 +273,7 @@ def test_token_rejects_redirect_uri_mismatch():
         "/mcp/oauth/token",
         {
             "grant_type": "authorization_code", "code": code, "code_verifier": verifier,
+            "client_id": "mcp_x",
             "redirect_uri": "https://claude.ai/EVIL",  # != the bound URI
         },
         HTTP_HOST="localhost",
@@ -392,13 +393,13 @@ def test_code_single_use():
     code = auth["Location"].split("code=")[1].split("&")[0]
     first = client.post(
         "/mcp/oauth/token",
-        {"grant_type": "authorization_code", "code": code, "code_verifier": verifier},
+        {"grant_type": "authorization_code", "code": code, "code_verifier": verifier, "client_id": "mcp_x"},
         HTTP_HOST="localhost",
     )
     assert first.status_code == 200
     second = client.post(
         "/mcp/oauth/token",
-        {"grant_type": "authorization_code", "code": code, "code_verifier": verifier},
+        {"grant_type": "authorization_code", "code": code, "code_verifier": verifier, "client_id": "mcp_x"},
         HTTP_HOST="localhost",
     )
     assert second.status_code == 400
@@ -451,7 +452,7 @@ def test_expired_code_rejected():
 
     resp = client.post(
         "/mcp/oauth/token",
-        {"grant_type": "authorization_code", "code": code, "code_verifier": verifier},
+        {"grant_type": "authorization_code", "code": code, "code_verifier": verifier, "client_id": "mcp_x"},
         HTTP_HOST="localhost",
     )
     assert resp.status_code == 400

@@ -77,10 +77,13 @@ def _permission_refusal(view_cls, request, action: str) -> dict[str, Any] | None
         return _tool_error("not_permitted", refusal)
     if not view_cls.passes_required_permission(request):
         return _tool_error("not_permitted", f"you don't have {view_cls.missing_permission(request)}")
+    # A group-limited token hears that it's the token, and which permission;
+    # asked whatever has_model_permission (or an override) decides.
+    limited = model_refusal(getattr(request, "user", None), view_cls._model(), action)
+    if limited:
+        return _tool_error("not_permitted", limited)
     if view_cls.has_model_permission(request, action):
-        # Again for a group-limited token, whatever an override decided.
-        limited = model_refusal(getattr(request, "user", None), view_cls._model(), action)
-        return _tool_error("not_permitted", limited) if limited else None
+        return None
     return _tool_error("not_permitted", f"you need the {action} permission on {view_cls.model.__name__}")
 
 

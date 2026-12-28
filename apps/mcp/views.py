@@ -152,10 +152,40 @@ def _rate_limited(rpc_id: Any, decision: Any, *, tool: bool) -> JsonResponse:
     return response
 
 
-def _wwwauth_header(request: HttpRequest) -> str:
-    """RFC 9728 WWW-Authenticate header pointing the client at PRM metadata."""
+#: Reasons ``authenticate`` gives when the request carried no bearer token.
+_NO_CREDENTIALS = frozenset({"missing_bearer", "empty_bearer"})
+
+
+def _wwwauth_header(request: HttpRequest, auth_err: str | None = None) -> str:
+    """RFC 9728 WWW-Authenticate header pointing the client at PRM metadata.
+
+    ``error="invalid_token"`` only when a token was sent and refused: a request
+    with no credentials gets no error code (RFC 6750 §3.1)."""
     prm_url = absolute_url(request, "/.well-known/oauth-protected-resource")
-    return f'Bearer realm="mcp", error="invalid_token", resource_metadata="{prm_url}"'
+    error = "" if auth_err in _NO_CREDENTIALS else 'error="invalid_token", '
+    return f'Bearer realm="mcp", {error}resource_metadata="{prm_url}"'
+
+
+def _accepts_event_stream(accept: str) -> bool:
+    """Whether an ``Accept`` header asks for ``text/event-stream``: that media
+    type named exactly (case-insensitive, RFC 9110 §8.3.1), with a quality above
+    zero (``q=0`` means "not acceptable", §12.4.2). ``*/*`` and ``text/*`` don't
+    count: a browser or a plain GET gets the banner."""
+    for media_range in accept.split(","):
+        media_type, *params = (part.strip() for part in media_range.split(";"))
+        if media_type.lower() != "text/event-stream":
+            continue
+        quality = 1.0
+        for param in params:
+            name, _, value = param.partition("=")
+            if name.strip().lower() == "q":
+                try:
+                    quality = float(value.strip())
+                except ValueError:
+                    quality = 0.0
+        if quality > 0:
+            return True
+    return False
 
 
 def _negotiate_protocol_version(client_version: str | None) -> str:
@@ -216,7 +246,7 @@ class McpHttpView(View):
         # text/event-stream) must get a stream or 405 (MCP spec, transports):
         # this server answers every request on its POST, so 405, not the JSON
         # banner with a 200, which a client could take for a stream it can't read.
-        if "text/event-stream" in request.META.get("HTTP_ACCEPT", ""):
+        if _accepts_event_stream(request.META.get("HTTP_ACCEPT", "")):
             resp = HttpResponse(status=405)
             resp["Allow"] = "POST, OPTIONS"
             return resp
@@ -302,7 +332,7 @@ class McpHttpView(View):
                         response = _rpc_error(
                             rpc_id, _RPC_INVALID_REQUEST, f"Unauthorized: {auth_err}", status=401
                         )
-                        response["WWW-Authenticate"] = _wwwauth_header(request)
+                        response["WWW-Authenticate"] = _wwwauth_header(request, auth_err)
                         logger.info("MCP AUTH initialize needs sign-in reason=%s", auth_err)
                         return response
                 client_version = (params.get("protocolVersion") or "").strip() or None
@@ -344,7 +374,7 @@ class McpHttpView(View):
         user, token, auth_err = authenticate(request)
         if auth_err is not None:
             resp = _rpc_error(rpc_id, _RPC_INVALID_REQUEST, f"Unauthorized: {auth_err}", status=401)
-            resp["WWW-Authenticate"] = _wwwauth_header(request)
+            resp["WWW-Authenticate"] = _wwwauth_header(request, auth_err)
             logger.warning("MCP AUTH failed method=%s reason=%s", method, auth_err)
             return resp
 

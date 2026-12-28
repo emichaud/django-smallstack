@@ -104,11 +104,11 @@ Some entries are ignored, and `manage.py check` warns `mcp_server.W001` naming t
 
 **When to change:** add a scheme when another native MCP client uses its own (`MCP_OAUTH_NATIVE_REDIRECT_SCHEMES=claude,cursor`). The refusal log line names the scheme a client asked for (`OAUTH AUTHORIZE reject reason=redirect_uri scheme=cursor`). Clear it to allow only browser-based clients.
 
-**Why it's safe to allow:** the consent page shows where the code goes (`claude://claude.ai`), PKCE (S256, mandatory here) keeps a code delivered to a custom scheme from being redeemed by any app but the one that started the flow, and `/token` refuses a `redirect_uri` that differs from the one the code was issued for.
+**Why it's safe to allow:** the consent page shows where the code goes (`claude://claude.ai`), PKCE (S256, mandatory here) keeps a code delivered to a custom scheme from being redeemed by any app but the one that started the flow, and `/token` refuses a `redirect_uri` that differs from the one the code was issued for, and a `client_id` other than the one it was issued to. Listing a scheme doesn't relax the URI's shape: no `user@`, no `#fragment`, no spaces or control characters.
 
 ### `MCP_INITIALIZE_REQUIRES_AUTH`
 
-When `True` (the default), an `initialize` request without a valid bearer token gets `401` with `WWW-Authenticate: Bearer realm="mcp", error="invalid_token", resource_metadata="…/.well-known/oauth-protected-resource"`, as every authenticated method already did. Clients decide whether a server needs sign-in from that first answer: Claude Desktop's *Add custom connector* reads a `200` as "no sign-in" and then fails on the first `tools/list`. This is what the MCP authorization spec expects of a protected server. `ping`, `notifications/*`, `resources/list` and `prompts/list` still answer without a token.
+When `True` (the default), an `initialize` request without a valid bearer token gets `401` with `WWW-Authenticate: Bearer realm="mcp", resource_metadata="…/.well-known/oauth-protected-resource"` (plus `error="invalid_token"` when a token was sent and refused), as every authenticated method already did. Clients decide whether a server needs sign-in from that first answer: Claude Desktop's *Add custom connector* reads a `200` as "no sign-in" and then fails on the first `tools/list`. This is what the MCP authorization spec expects of a protected server. `ping`, `notifications/*`, `resources/list` and `prompts/list` still answer without a token.
 
 **When to change:** only to support a client that can't handle a 401 on `initialize`; `False` brings back the auth-free handshake. An uptime check that POSTs an anonymous `initialize` gets 401 now: point it at `GET /mcp` (the banner) or send `ping`.
 

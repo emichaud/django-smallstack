@@ -486,10 +486,27 @@ def directory_groups_refusal(before: Any, after: Any) -> str:
     return ""
 
 
+def _token_lacks(actor: Any, perms: Iterable[str]) -> list[str]:
+    """Which of ``perms`` ``actor``'s group-limited token doesn't grant, sorted;
+    empty when ``actor`` isn't acting through one."""
+    from apps.smallstack.token_groups import limit_of
+
+    limit = limit_of(actor)
+    return [] if limit is None else sorted(set(perms) - limit.permissions)
+
+
+def _shown(perms: list[str]) -> str:
+    return ", ".join(perms[:10]) + (f" and {len(perms) - 10} more" if len(perms) > 10 else "")
+
+
 def membership_refusal(actor: Any, group: Group, member: bool) -> str:
     """Why :func:`set_membership` would refuse ``actor`` this change, or "".
     Asked before the write by surfaces that want to refuse early (an
-    approval, at decide time)."""
+    approval, at decide time).
+
+    Through a group-limited token, a permission the token's groups don't grant
+    is named as the token's ("This token's groups don't grant …"), so the
+    refusal doesn't blame an account that holds it."""
     refusal = directory_refusal(group)
     if refusal:
         return refusal
@@ -498,16 +515,27 @@ def membership_refusal(actor: Any, group: Group, member: bool) -> str:
     if not can_read_access(actor):
         # The read bar every access write asks (REST did; the page, the CLI and
         # an approval now ask it here too; G2-1).
+        if _token_lacks(actor, [READ_ACCESS]):
+            return f"This token's groups don't grant {READ_ACCESS}, which changing membership needs (to read access)."
         return READ_ACCESS_REFUSAL
     if not actor.has_perm(CHANGE_MEMBERSHIP):
+        if _token_lacks(actor, [CHANGE_MEMBERSHIP]):
+            return f"This token's groups don't grant {CHANGE_MEMBERSHIP}, which changing membership needs."
         return f"{actor.get_username()} lacks {CHANGE_MEMBERSHIP}, which changing membership needs."
     if member:
         missing = permissions_actor_lacks(actor, group)
+        token_lacks = _token_lacks(actor, missing)
+        if token_lacks:
+            n = len(token_lacks)
+            return (
+                f"This token's groups don't grant {n} permission{'s' if n != 1 else ''} {group.name!r} carries "
+                f"({_shown(token_lacks)}), so it can't add members to it. A token adds to a group only when "
+                "its groups grant all of that group's permissions."
+            )
         if missing:
-            shown = ", ".join(missing[:10]) + (f" and {len(missing) - 10} more" if len(missing) > 10 else "")
             return (
                 f"{actor.get_username()} can't add members to {group.name!r}: it grants "
-                f"{len(missing)} permission{'s' if len(missing) != 1 else ''} they don't hold ({shown}). "
+                f"{len(missing)} permission{'s' if len(missing) != 1 else ''} they don't hold ({_shown(missing)}). "
                 "Only someone holding all of a group's permissions (or a superuser) may add to it."
             )
     return ""
