@@ -15,8 +15,8 @@ reloading the page.
         </nav>
         <span class="cal-toolbar-right">
             {% if weekend_hidden %}<span class="cal-weekend-note" role="status">{{ weekend_hidden }} entr{{ weekend_hidden|pluralize:"y,ies" }} fall{{ weekend_hidden|pluralize:"s," }} at the weekend — turn on Weekends to see</span>{% endif %}
-            <a href="{{ weekends_url }}" class="cal-check{% if weekends %} is-on{% endif %}" role="checkbox" aria-checked="{% if weekends %}true{% else %}false{% endif %}">
-                <span class="cal-check-box" aria-hidden="true">{% if weekends %}✓{% endif %}</span> Weekends
+            <a href="{{ weekends_url }}" class="cal-check{% if weekends %} is-on{% endif %}">
+                <span class="cal-check-box" aria-hidden="true">{% if weekends %}✓{% endif %}</span> Weekends<span class="sr-only">: {% if weekends %}shown, select to hide{% else %}hidden, select to show{% endif %}</span>
             </a>
         </span>
     </div>

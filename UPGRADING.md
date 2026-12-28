@@ -101,6 +101,21 @@ groups allow" is limited. Measures and metrics read as before unless a project o
 
 ---
 
+## v0.41.0 — scopes, datasets found at lookup time, column labels
+
+The CHANGELOG's *Upgrading from 0.40.1* says the same in brief. No settings or `INSTALLED_APPS`
+changes. Without a scope policy (`set_scope_policy`) nothing reads differently.
+
+**`make migrate` adds a `scope` column to the six dashboard kinds**
+- *Who is affected:* every project (the migration adds columns; no data changes).
+- `smallstack_dashboards 0017` adds `scope` (blank = everyone's, indexed, not editable in forms) to
+  metrics, saved cards, dashboards, goal lists, reports and playlists. Every existing row gets the
+  blank scope, so it reads exactly as before.
+- *Migration:* run `make migrate`. A test that compares a whole row's fields, or a fixture that
+  lists them, gains `scope`.
+
+---
+
 ## v0.40.1 — MCP sign-in for Claude Desktop and Claude Code
 
 The CHANGELOG's *Upgrading from 0.40.0* says the same in brief. No migrations, no `INSTALLED_APPS`

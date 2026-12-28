@@ -65,7 +65,7 @@ Template example:
     {% for model in models %}
     <a href="{{ model.list_url }}" class="card" style="text-decoration: none;">
         <div class="card-body" style="text-align: center;">
-            <div style="font-size: 1.75rem; font-weight: 700; color: var(--primary);">
+            <div style="font-size: 1.75rem; font-weight: 700; color: var(--primary-text);">
                 {{ model.count }}
             </div>
             <div style="color: var(--body-quiet-color);">{{ model.verbose_name_plural }}</div>

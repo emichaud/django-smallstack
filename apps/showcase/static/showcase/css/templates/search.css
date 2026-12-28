@@ -46,7 +46,7 @@
   color: var(--body-fg);
 }
 .search-display .accent {
-  color: var(--primary);
+  color: var(--primary-text);
   background: linear-gradient(to bottom,
     transparent 0% 64%,
     color-mix(in srgb, var(--primary) 22%, transparent) 64% 96%,
@@ -80,7 +80,7 @@
   border-bottom-color: var(--primary);
 }
 .search-instrument:focus-within .search-icon {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .search-instrument:focus-within .search-input-decor::after {
   background: var(--primary);
@@ -227,13 +227,13 @@
 }
 .source-card[open] .source-card-chevron {
   transform: rotate(90deg);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .source-card-kind {
   font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
   font-size: 0.62rem;
   letter-spacing: 0.14em;
-  color: var(--primary);
+  color: var(--primary-text);
   font-weight: 700;
   background: color-mix(in srgb, var(--primary) 10%, transparent);
   padding: 3px 7px;
@@ -274,7 +274,7 @@
   font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
   font-size: 0.62rem;
   letter-spacing: 0.1em;
-  color: var(--primary);
+  color: var(--primary-text);
   text-decoration: none;
   text-transform: uppercase;
   opacity: 0.7;
@@ -317,7 +317,7 @@
   border: 1px solid color-mix(in srgb, var(--body-fg) 10%, transparent);
 }
 .source-card-fields code.is-display {
-  color: var(--primary);
+  color: var(--primary-text);
   background: color-mix(in srgb, var(--primary) 8%, transparent);
   border-color: color-mix(in srgb, var(--primary) 22%, transparent);
 }
@@ -358,7 +358,7 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
-.source-signature .sig-tool { color: var(--primary); font-weight: 600; }
+.source-signature .sig-tool { color: var(--primary-text); font-weight: 600; }
 .source-signature .sig-arg-name { color: color-mix(in srgb, var(--primary) 70%, var(--body-fg)); }
 .source-signature .sig-type { color: var(--body-quiet-color); }
 .source-signature .sig-comment {
@@ -381,13 +381,13 @@
 }
 .source-endpoint:hover {
   border-color: color-mix(in srgb, var(--primary) 50%, transparent);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .source-endpoint .verb {
   font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.1em;
-  color: var(--primary);
+  color: var(--primary-text);
   background: color-mix(in srgb, var(--primary) 10%, transparent);
   padding: 2px 6px;
   border-radius: 3px;
@@ -419,7 +419,7 @@
   transition: color 0.15s, padding-left 0.15s;
 }
 .preview-link:hover {
-  color: var(--primary);
+  color: var(--primary-text);
   padding-left: 0.2rem;
 }
 .preview-arrow {
@@ -430,7 +430,7 @@
   transition: color 0.15s;
   flex: 0 0 auto;
 }
-.preview-link:hover .preview-arrow { color: var(--primary); }
+.preview-link:hover .preview-arrow { color: var(--primary-text); }
 .preview-text {
   font-family: ui-serif, "Iowan Old Style", Georgia, serif;
   font-style: italic;
@@ -448,7 +448,7 @@
   line-height: 0;
 }
 .preview-search:hover {
-  color: var(--primary);
+  color: var(--primary-text);
   background: color-mix(in srgb, var(--primary) 10%, transparent);
 }
 
@@ -494,7 +494,7 @@
   line-height: 1.6;
 }
 .empty-coda a {
-  color: var(--primary);
+  color: var(--primary-text);
   text-decoration: none;
   border-bottom: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
 }
@@ -502,7 +502,7 @@
 .example-pill {
   font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
   font-size: 0.75rem;
-  color: var(--primary);
+  color: var(--primary-text);
   background: color-mix(in srgb, var(--primary) 8%, transparent);
   padding: 3px 9px;
   border-radius: 999px;
@@ -598,7 +598,7 @@
 .results-summary .mono {
   font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
   font-style: normal;
-  color: var(--primary);
+  color: var(--primary-text);
   font-weight: 600;
   font-size: 0.9em;
 }
@@ -623,7 +623,7 @@
   font-weight: 600;
 }
 .result-group-head .label .ordinal {
-  color: var(--primary);
+  color: var(--primary-text);
   margin-right: 0.6rem;
   font-weight: 700;
 }
@@ -668,7 +668,7 @@
   transition: color 0.15s;
 }
 .result-row:hover .result-row-title {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .result-row-snippet {
   font-size: 0.92rem;
@@ -713,7 +713,7 @@
   transition: color 0.15s, transform 0.18s;
 }
 .result-row:hover .result-row-arrow {
-  color: var(--primary);
+  color: var(--primary-text);
   transform: translateX(4px);
 }
 
@@ -747,7 +747,7 @@
   color: var(--body-quiet-color);
   margin-bottom: 0.45rem;
 }
-.result-card-byline .blog { color: var(--primary); font-weight: 600; }
+.result-card-byline .blog { color: var(--primary-text); font-weight: 600; }
 .result-card-byline .sep { opacity: 0.5; }
 .result-card-byline .featured {
   color: var(--warning-fg);
@@ -763,7 +763,7 @@
   color: var(--body-fg);
   transition: color 0.15s;
 }
-.result-card:hover .result-card-title { color: var(--primary); }
+.result-card:hover .result-card-title { color: var(--primary-text); }
 .result-card-excerpt {
   font-size: 0.92rem;
   color: color-mix(in srgb, var(--body-fg) 65%, transparent);
@@ -850,7 +850,7 @@
   overflow-x: auto;
   color: color-mix(in srgb, var(--body-fg) 85%, transparent);
 }
-.shape-panel pre .kw { color: var(--primary); font-weight: 600; }
+.shape-panel pre .kw { color: var(--primary-text); font-weight: 600; }
 .shape-panel pre .st { color: var(--success-fg); }
 .shape-panel pre .cm { color: var(--body-quiet-color); }
 .shape-panel-demo {
@@ -893,7 +893,7 @@
   font-size: 0.85em;
 }
 .no-results-coda a {
-  color: var(--primary);
+  color: var(--primary-text);
   text-decoration: none;
   border-bottom: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
   transition: border-color 0.15s;

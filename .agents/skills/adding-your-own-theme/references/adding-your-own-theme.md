@@ -469,7 +469,7 @@ Create `templates/website/dashboard.html`:
         <div class="card" style="background: var(--card-bg); border-color: var(--card-border);">
             <div class="card-body">
                 <h5 style="color: var(--body-fg);">Users</h5>
-                <p class="display-6" style="color: var(--primary);">42</p>
+                <p class="display-6" style="color: var(--primary-text);">42</p>
             </div>
         </div>
     </div>
@@ -477,7 +477,7 @@ Create `templates/website/dashboard.html`:
         <div class="card" style="background: var(--card-bg); border-color: var(--card-border);">
             <div class="card-body">
                 <h5 style="color: var(--body-fg);">Tasks</h5>
-                <p class="display-6" style="color: var(--primary);">7</p>
+                <p class="display-6" style="color: var(--primary-text);">7</p>
             </div>
         </div>
     </div>

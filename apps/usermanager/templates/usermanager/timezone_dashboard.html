@@ -24,15 +24,15 @@
     </div>
     <div style="display: flex; gap: 12px; align-items: stretch;">
         <div style="text-align: center; padding: 8px 16px; background: color-mix(in srgb, var(--primary) 10%, var(--body-bg)); border-radius: var(--radius-sm, 6px);">
-            <div style="font-size: 1.5rem; font-weight: 700; color: var(--primary);">{{ total_users }}</div>
+            <div style="font-size: 1.5rem; font-weight: 700; color: var(--primary-text);">{{ total_users }}</div>
             <div style="font-size: 0.7rem; color: var(--body-quiet-color); text-transform: uppercase; letter-spacing: 0.3px;">User{{ total_users|pluralize }}</div>
         </div>
         <div style="text-align: center; padding: 8px 16px; background: color-mix(in srgb, var(--primary) 10%, var(--body-bg)); border-radius: var(--radius-sm, 6px);">
-            <div style="font-size: 1.5rem; font-weight: 700; color: var(--primary);">{{ unique_timezones }}</div>
+            <div style="font-size: 1.5rem; font-weight: 700; color: var(--primary-text);">{{ unique_timezones }}</div>
             <div style="font-size: 0.7rem; color: var(--body-quiet-color); text-transform: uppercase; letter-spacing: 0.3px;">Timezone{{ unique_timezones|pluralize }}</div>
         </div>
         <div style="text-align: center; padding: 8px 16px; background: color-mix(in srgb, var(--primary) 10%, var(--body-bg)); border-radius: var(--radius-sm, 6px);">
-            <div style="font-size: 1.5rem; font-weight: 700; color: var(--primary);">{{ regions|length }}</div>
+            <div style="font-size: 1.5rem; font-weight: 700; color: var(--primary-text);">{{ regions|length }}</div>
             <div style="font-size: 0.7rem; color: var(--body-quiet-color); text-transform: uppercase; letter-spacing: 0.3px;">Region{{ regions|length|pluralize }}</div>
         </div>
     </div>

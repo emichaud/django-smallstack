@@ -25,7 +25,7 @@
     font-weight: 600; font-size: 0.82rem; letter-spacing: 0.01em;
     color: var(--body-fg);
 }
-.sjf-section-header svg { color: var(--primary); flex-shrink: 0; }
+.sjf-section-header svg { color: var(--primary-text); flex-shrink: 0; }
 /* ── schedule-override banner ───────────────────────────────── */
 .sjf-override-note {
     display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
@@ -42,7 +42,7 @@
     background: var(--body-bg); color: var(--body-fg);
     font-size: 0.8rem; font-weight: 600; font-family: inherit; cursor: pointer; transition: all 0.13s;
 }
-.sjf-reset-btn:hover { border-color: var(--primary); color: var(--primary); }
+.sjf-reset-btn:hover { border-color: var(--primary); color: var(--primary-text); }
 .sjf-section-body { padding: 0.95rem; display: flex; flex-direction: column; gap: 0.85rem; }
 .sjf-span { grid-column: 1 / -1; }
 .sjf-field { display: flex; flex-direction: column; gap: 0.35rem; }
@@ -61,8 +61,8 @@
     color: var(--body-fg);
     font-size: 0.95rem; font-weight: 500;
 }
-.sjf-summary svg { color: var(--primary); flex-shrink: 0; }
-#sjf-summary-text b { color: var(--primary); font-weight: 700; }
+.sjf-summary svg { color: var(--primary-text); flex-shrink: 0; }
+#sjf-summary-text b { color: var(--primary-text); font-weight: 700; }
 
 /* ── segmented control (schedule type, cron freq) ───────────── */
 .sjf-seg {
@@ -110,7 +110,7 @@
 .sjf-chip:hover { color: var(--body-fg); border-color: var(--primary); }
 .sjf-chip.active {
     background: color-mix(in srgb, var(--primary) 16%, var(--body-bg));
-    border-color: var(--primary); color: var(--primary);
+    border-color: var(--primary); color: var(--primary-text);
 }
 
 /* ── cron controls ──────────────────────────────────────────── */
@@ -165,7 +165,7 @@
     font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em;
     text-transform: uppercase; color: var(--body-quiet-color);
 }
-.sjf-preview-head svg { color: var(--primary); }
+.sjf-preview-head svg { color: var(--primary-text); }
 .sjf-preview-list { list-style: none; margin: 0; padding: 0.35rem 0.5rem; }
 .sjf-preview-item { display: flex; align-items: center; gap: 0.7rem; padding: 0.38rem 0.5rem; border-radius: var(--radius-sm, 5px); }
 .sjf-preview-item:hover { background: color-mix(in srgb, var(--body-fg) 4%, var(--body-bg)); }
@@ -173,7 +173,7 @@
     display: inline-flex; align-items: center; justify-content: center;
     width: 20px; height: 20px; flex-shrink: 0; border-radius: 50%;
     font-size: 0.7rem; font-weight: 700;
-    background: color-mix(in srgb, var(--primary) 16%, var(--body-bg)); color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 16%, var(--body-bg)); color: var(--primary-text);
 }
 .sjf-preview-abs { color: var(--body-fg); font-size: 0.9rem; font-weight: 500; }
 .sjf-preview-rel { margin-left: auto; color: var(--body-quiet-color); font-size: 0.8rem; font-variant-numeric: tabular-nums; }

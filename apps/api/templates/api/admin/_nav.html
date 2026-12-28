@@ -13,7 +13,7 @@ sets `page` to "health" / "endpoints" / "activity" / "limits".
   </a>
   <a href="{% url 'api_admin:endpoints' %}" class="tab-btn{% if page == 'endpoints' %} active{% endif %}" style="text-decoration: none;">
     Endpoints
-    {% if endpoint_count %}<span class="tab-count" style="background: color-mix(in srgb, var(--primary) 18%, var(--card-bg)); color: var(--primary);">{{ endpoint_count }}</span>{% endif %}
+    {% if endpoint_count %}<span class="tab-count" style="background: color-mix(in srgb, var(--primary) 18%, var(--card-bg)); color: var(--primary-text);">{{ endpoint_count }}</span>{% endif %}
   </a>
   <a href="{% url 'api_admin:activity' %}" class="tab-btn{% if page == 'activity' %} active{% endif %}" style="text-decoration: none;">
     Activity

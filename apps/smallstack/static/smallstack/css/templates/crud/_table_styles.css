@@ -42,7 +42,7 @@
     background-color: color-mix(in srgb, var(--primary) 20%, var(--body-bg)) !important;
 }
 .crud-table a {
-    color: var(--primary);
+    color: var(--primary-text);
     text-decoration: none;
 }
 .crud-table a:hover {
@@ -61,7 +61,7 @@
     cursor: pointer;
 }
 .field-preview-trigger:hover {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 .field-preview-more {
     display: inline-block;
@@ -74,7 +74,7 @@
     vertical-align: middle;
     border-radius: 3px;
     background: color-mix(in srgb, var(--primary) 15%, var(--body-bg));
-    color: var(--primary);
+    color: var(--primary-text);
     transition: background 0.15s;
 }
 .field-preview-trigger:hover .field-preview-more {
@@ -136,7 +136,7 @@
     background: color-mix(in srgb, var(--body-fg) 8%, transparent);
 }
 .field-preview-tab.active {
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 15%, var(--body-bg));
 }
 .field-preview-actions {
@@ -161,7 +161,7 @@
     transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
 .field-preview-copy:hover {
-    color: var(--primary);
+    color: var(--primary-text);
     border-color: var(--primary);
     background: color-mix(in srgb, var(--primary) 8%, transparent);
 }
@@ -202,7 +202,7 @@
 }
 
 /* JSON syntax highlighting */
-.field-preview-content .json-key { color: var(--primary); }
+.field-preview-content .json-key { color: var(--primary-text); }
 .field-preview-content .json-str { color: #22863a; }
 .field-preview-content .json-num { color: #005cc5; }
 .field-preview-content .json-bool { color: #d73a49; }
@@ -249,7 +249,7 @@
     border-radius: 0 4px 4px 0;
 }
 .field-preview-content .md-preview a {
-    color: var(--primary);
+    color: var(--primary-text);
     text-decoration: none;
 }
 .field-preview-content .md-preview a:hover {

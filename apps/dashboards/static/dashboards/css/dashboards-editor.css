@@ -57,7 +57,7 @@
     font: inherit;
     font-size: 0.78rem;
 }
-.mb-icon-btn:hover, .mb-icon-btn:focus-visible { color: var(--primary); border-color: var(--primary); }
+.mb-icon-btn:hover, .mb-icon-btn:focus-visible { color: var(--primary-text); border-color: var(--primary); }
 .mb-preview { position: sticky; top: 1rem; }
 .mb-preview .stat-card { margin-bottom: 0.75rem; }
 .df-chip input:focus-visible + span,
@@ -91,7 +91,7 @@
     background: color-mix(in srgb, var(--primary) 10%, var(--card-bg));
     box-shadow: inset 0 0 0 1px var(--primary);
 }
-.df-choice input:checked + .df-choice-body svg { color: var(--primary); }
+.df-choice input:checked + .df-choice-body svg { color: var(--primary-text); }
 .df-choice--disabled { cursor: not-allowed; opacity: 0.55; }
 .df-choice--disabled:hover .df-choice-body { border-color: var(--card-border); }
 /* stacked, tighter tiles for a narrow column (the component builder's Name it) */
@@ -116,7 +116,7 @@
     margin-right: 0.55rem;
     border-radius: 999px;
     background: color-mix(in srgb, var(--primary) 16%, var(--card-bg));
-    color: var(--primary);
+    color: var(--primary-text);
     font-size: 0.78rem;
     font-weight: 700;
     vertical-align: 0.1em;
@@ -180,7 +180,7 @@
     height: 2rem;
     border-radius: 6px;
     background: var(--accent-band-bg);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 .cb-tile-icon svg { width: 1.15rem; height: 1.15rem; fill: currentColor; }
 .cb-tile-label { font-weight: 650; font-size: 0.88rem; }
@@ -343,7 +343,7 @@
 /* the component builder: what a card takes from its metric, and what it overrides */
 .cb-inherit { margin: 0 0 0.9rem; padding: 0.6rem 0.8rem; font-size: 0.82rem; color: var(--body-quiet-color); background: var(--accent-band-bg); border-radius: 8px; }
 .cb-inherit strong { color: var(--body-fg); }
-.cb-override { margin: 0.3rem 0 0; font-size: 0.75rem; color: var(--primary); text-align: left; }
+.cb-override { margin: 0.3rem 0 0; font-size: 0.75rem; color: var(--primary-text); text-align: left; }
 .cb-reset { padding: 0; border: 0; background: none; font: inherit; color: var(--link-color); text-decoration: underline; cursor: pointer; }
 .cb-reset:hover { text-decoration: underline; }
 
@@ -390,7 +390,7 @@
     border: 0;
     padding: 0;
     background: none;
-    color: var(--primary);
+    color: var(--primary-text);
     font: inherit;
     font-size: 0.85rem;
     cursor: pointer;

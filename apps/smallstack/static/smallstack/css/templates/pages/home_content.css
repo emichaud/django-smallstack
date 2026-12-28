@@ -22,7 +22,7 @@
 }
 .ss-display em {
   font-style: italic;
-  color: var(--primary);
+  color: var(--primary-text);
   background: linear-gradient(to bottom,
     transparent 0% 62%,
     color-mix(in srgb, var(--primary) 22%, transparent) 62% 95%,
@@ -56,7 +56,7 @@
   padding: 0.5rem 0.75rem;
   transition: color 0.15s;
 }
-.ss-btn-link:hover { color: var(--primary); }
+.ss-btn-link:hover { color: var(--primary-text); }
 .ss-btn-link .arrow { transition: transform 0.18s; display: inline-block; }
 .ss-btn-link:hover .arrow { transform: translateX(3px); }
 
@@ -153,12 +153,12 @@
   white-space: pre;
   margin: 0;
 }
-.ss-pipeline .kw   { color: var(--primary); font-weight: 600; }
+.ss-pipeline .kw   { color: var(--primary-text); font-weight: 600; }
 .ss-pipeline .cls  { color: var(--body-fg); font-weight: 600; }
 .ss-pipeline .str  { color: var(--success-fg); }
 .ss-pipeline .num  { color: var(--warning-fg); }
 .ss-pipeline .com  { color: var(--body-quiet-color); }
-.ss-pipeline .arrow { color: var(--primary); }
+.ss-pipeline .arrow { color: var(--primary-text); }
 
 .ss-surfaces {
   display: grid;
@@ -189,7 +189,7 @@
   color: var(--body-quiet-color);
 }
 .ss-surface-path {
-  color: var(--primary);
+  color: var(--primary-text);
   font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
   font-size: 0.95rem;
   font-weight: 600;
@@ -228,7 +228,7 @@
   font-size: 0.98rem;
   display: flex; align-items: center; gap: 0.5rem;
 }
-.ss-battery-name svg { color: var(--primary); }
+.ss-battery-name svg { color: var(--primary-text); }
 .ss-battery-note {
   font-size: 0.82rem;
   color: var(--body-quiet-color);
@@ -256,7 +256,7 @@
   font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
   font-size: 0.86rem;
   font-weight: 600;
-  color: var(--primary);
+  color: var(--primary-text);
   background: none;
   padding: 0;
 }
@@ -303,7 +303,7 @@
   transition: padding 0.15s, color 0.15s;
 }
 .ss-next-link:hover {
-  color: var(--primary);
+  color: var(--primary-text);
   padding-left: 0.4rem;
 }
 .ss-next-link .ll {
@@ -318,7 +318,7 @@
   color: var(--body-quiet-color);
   transition: color 0.15s, transform 0.18s;
 }
-.ss-next-link:hover .arrow { color: var(--primary); transform: translateX(4px); }
+.ss-next-link:hover .arrow { color: var(--primary-text); transform: translateX(4px); }
 
 /* Subtle entrance — single page-load orchestration. */
 @keyframes ssFade {

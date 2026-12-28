@@ -22,7 +22,7 @@
     color: var(--body-fg);
 }
 .user-tab.active {
-    color: var(--primary);
+    color: var(--primary-text);
     border-bottom-color: var(--primary);
 }
 /* On a phone the four tabs don't fit one row at full padding: tighten, then wrap. */
@@ -148,7 +148,7 @@
 .stat-value {
     font-size: 1.5rem;
     font-weight: 700;
-    color: var(--primary);
+    color: var(--primary-text);
     line-height: 1.2;
 }
 .stat-label {

@@ -49,7 +49,7 @@
         </div>
         <div id="token-reach" aria-live="polite"
              hx-post="{% url 'tokenmgr:token-reach' %}" hx-include="closest form"
-             hx-trigger="load, change from:closest form" hx-sync="this:replace"></div>
+             hx-trigger="load, change from:closest form" hx-sync="this:replace"><noscript><p class="crud-help">The preview of what this token can do needs JavaScript. Once it's minted, the token's page lists the permissions it holds.</p></noscript></div>
       </fieldset>
       {% elif field.name != "groups" %}
       <div class="crud-field{% if field.errors %} has-error{% endif %}" {% if field.is_hidden %}style="display: none;"{% endif %}>

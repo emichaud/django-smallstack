@@ -338,7 +338,7 @@ The generic CRUD pages draw this for you. On a page of your own, use `.page-head
      hx-target="#stat-modal-body"
      data-stat-modal="Title">
     <div class="card-body" style="text-align: center; padding: 14px 8px;">
-        <div style="font-size: 1.75rem; font-weight: 700; color: var(--primary);">{{ value }}</div>
+        <div style="font-size: 1.75rem; font-weight: 700; color: var(--primary-text);">{{ value }}</div>
         <div style="color: var(--body-quiet-color); font-size: 0.8rem;">Label</div>
     </div>
 </div>

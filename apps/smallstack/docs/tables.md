@@ -210,7 +210,7 @@ Every table in SmallStack's built-in apps follows the same visual pattern. Here 
 | **Hover** | `background-color: color-mix(in srgb, var(--primary) 20%, var(--body-bg))` | Interactive feedback |
 | **Cell padding** | `padding: 10px 16px; font-size: 0.85rem` | Comfortable density |
 | **No borders** | `border: none !important` on all elements | Clean, modern look |
-| **Links** | `color: var(--primary)` | Consistent link color |
+| **Links** | `color: var(--primary-text)` | Consistent link color |
 
 ### Tables inside stat modals
 

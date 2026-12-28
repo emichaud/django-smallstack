@@ -793,9 +793,12 @@ class CustomerDatasets:
             columns=row.columns, labels=row.column_labels, scope=row.customer.slug,
         )
 
-add_resolver(CustomerDatasets())   # in ready(); adding it twice is a no-op
+add_resolver(CustomerDatasets())   # in ready()
 ```
 
+- Adding the **same instance** twice is a no-op; a second `CustomerDatasets()`
+  is a second resolver (asked on every lookup too). If `ready()` can run more
+  than once, keep one module-level instance and add that.
 - `get_def(key)` asks the registry first, then each resolver in order: **a
   dataset declared in code always wins** a key both have. `all_defs()` lists
   both; `all_defs(dynamic=False)` lists only the declared ones.
@@ -810,7 +813,7 @@ add_resolver(CustomerDatasets())   # in ready(); adding it twice is a no-op
   and skipped (the next resolver is still asked), as a policy that raises is:
   the dashboards, goals and datasets pages keep working.
   So a resolved dataset gets **no `query_dataset_<key>` MCP tool**
-  (`dataset_list` shows `query_tool: null`); everything else (metrics,
+  (`list_datasets` shows `query_tool: null`); everything else (metrics,
   dashboards, REST, the browse pages) reads it like any other.
 - `DatasetDef` takes the same fields as `@dataset`'s arguments.
 

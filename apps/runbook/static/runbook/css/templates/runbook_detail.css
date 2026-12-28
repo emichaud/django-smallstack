@@ -55,7 +55,7 @@
 .toc-title {
     font-weight: 600;
     font-size: 0.85rem;
-    color: var(--primary);
+    color: var(--primary-text);
 }
 .toc-desc {
     display: block;

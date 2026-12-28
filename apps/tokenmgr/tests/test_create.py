@@ -139,3 +139,11 @@ def test_reveal_forbidden_for_other_owner(alice):
     c.force_login(alice)
     resp = c.get(reverse("tokenmgr:token-reveal", kwargs={"pk": t.pk}), HTTP_HOST="localhost")
     assert resp.status_code == 403
+
+
+def test_create_page_says_what_happens_without_javascript(alice):
+    """T4-11 (eval 56): the preview is htmx; without JS it was an empty box."""
+    c = Client()
+    c.force_login(alice)
+    html = c.get(reverse("tokenmgr:token-create"), HTTP_HOST="localhost").content.decode()
+    assert "<noscript>" in html and "lists the permissions it holds" in html

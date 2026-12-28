@@ -57,7 +57,7 @@
 }
 .guide-tabs button:hover { color: var(--body-fg); }
 .guide-tabs button.active {
-    color: var(--primary);
+    color: var(--primary-text);
     border-bottom-color: var(--primary);
 }
 .guide-tab-panel { display: none; padding: 24px; }

@@ -108,7 +108,7 @@
     color: var(--body-quiet-color); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px;
     transition: color var(--transition-fast), border-color var(--transition-fast); }
 .sla-tab:hover { color: var(--body-fg); }
-.sla-tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+.sla-tab.active { color: var(--primary-text); border-bottom-color: var(--primary); }
 .sla-tab-panel[hidden] { display: none; }
 /* Make the SLA card a flex column that fills its grid row, so its height matches
    the maintenance card exactly and the Save bar can sit at the card bottom. */
@@ -125,8 +125,8 @@
 .maint-table th, .maint-table td { padding: 8px 10px; vertical-align: top; }
 .maint-table .maint-when { white-space: nowrap; color: var(--body-quiet-color); font-variant-numeric: tabular-nums; }
 .maint-actions { display: inline-flex; gap: 12px; align-items: center; }
-.maint-actions a, .maint-actions button { display: inline-flex; align-items: center; padding: 0; background: none; border: none; cursor: pointer; color: var(--primary); }
-.maint-actions a:hover { color: var(--primary); opacity: 0.8; text-decoration: none; }
+.maint-actions a, .maint-actions button { display: inline-flex; align-items: center; padding: 0; background: none; border: none; cursor: pointer; color: var(--primary-text); }
+.maint-actions a:hover { color: var(--primary-text); opacity: 0.8; text-decoration: none; }
 .maint-actions .maint-delete { color: var(--error-fg); }
 .maint-actions .maint-delete:hover { opacity: 0.8; }
 .maint-actions svg { width: 16px; height: 16px; }

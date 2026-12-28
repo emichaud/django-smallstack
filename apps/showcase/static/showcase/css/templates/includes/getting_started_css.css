@@ -28,7 +28,7 @@
   letter-spacing: -0.02em; margin: 0; color: var(--body-fg);
 }
 .gs-display em {
-  font-style: italic; color: var(--primary);
+  font-style: italic; color: var(--primary-text);
   background: linear-gradient(to bottom,
     transparent 0% 62%,
     color-mix(in srgb, var(--primary) 22%, transparent) 62% 95%,
@@ -70,7 +70,7 @@
   font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
   font-size: 0.85rem; padding: 0.5rem 0.75rem; transition: color 0.15s;
 }
-.gs-btn-link:hover { color: var(--primary); }
+.gs-btn-link:hover { color: var(--primary-text); }
 .gs-btn-link .arrow { transition: transform 0.18s; display: inline-block; }
 .gs-btn-link:hover .arrow { transform: translateX(3px); }
 
@@ -102,7 +102,7 @@
   transition: color 0.18s, border-color 0.18s;
 }
 .gs-step:hover .gs-step-num {
-  color: var(--primary);
+  color: var(--primary-text);
   border-color: color-mix(in srgb, var(--primary) 55%, transparent);
   background: color-mix(in srgb, var(--primary) 10%, var(--card-bg));
 }
@@ -121,7 +121,7 @@
 .gs-step-body p:last-child { margin-bottom: 0; }
 .gs-step-body code, .gs-inline-code {
   font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
-  font-size: 0.85em; color: var(--primary);
+  font-size: 0.85em; color: var(--primary-text);
   background: color-mix(in srgb, var(--primary) 9%, transparent);
   padding: 0.1em 0.4em; border-radius: 4px;
 }
@@ -132,7 +132,7 @@
 .gs-spec-row { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: 0.5rem 1.25rem;
   background: var(--card-bg); padding: 0.6rem 0.9rem; align-items: baseline; }
 .gs-spec-row dt { margin: 0; font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
-  font-size: 0.82rem; font-weight: 600; color: var(--primary); }
+  font-size: 0.82rem; font-weight: 600; color: var(--primary-text); }
 .gs-spec-row dd { margin: 0; font-size: 0.86rem; color: var(--body-quiet-color); line-height: 1.45; }
 @media (max-width: 560px) { .gs-spec-row { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; } }
 
@@ -145,7 +145,7 @@
   font-size: 0.85rem; line-height: 1.6; white-space: pre;
   color: color-mix(in srgb, var(--body-fg) 80%, transparent);
 }
-.gs-code .kw  { color: var(--primary); font-weight: 600; }
+.gs-code .kw  { color: var(--primary-text); font-weight: 600; }
 .gs-code .fn  { color: var(--body-fg); font-weight: 600; }
 .gs-code .st  { color: var(--success-fg); }
 .gs-code .num { color: var(--warning-fg); }
@@ -160,8 +160,8 @@
   transition: color 0.15s;
 }
 .gs-link svg { width: 13px; height: 13px; fill: currentColor; opacity: 0.8; }
-.gs-link .arrow { transition: transform 0.18s; display: inline-block; color: var(--primary); opacity: 0; }
-.gs-link:hover { color: var(--primary); }
+.gs-link .arrow { transition: transform 0.18s; display: inline-block; color: var(--primary-text); opacity: 0; }
+.gs-link:hover { color: var(--primary-text); }
 .gs-link:hover .arrow { opacity: 1; transform: translateX(2px); }
 
 /* ── Build bridge (one model → every surface) ───────────── */
@@ -180,7 +180,7 @@
   border: 1px solid var(--gs-hair); border-radius: 4px; padding: 3px 7px;
 }
 .gs-surface-path { grid-column: 2; font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
-  font-size: 0.92rem; font-weight: 600; color: var(--primary); margin: 0; }
+  font-size: 0.92rem; font-weight: 600; color: var(--primary-text); margin: 0; }
 .gs-surface-note { grid-column: 2; font-size: 0.82rem; color: var(--body-quiet-color); line-height: 1.5; margin: 0.25rem 0 0 0; }
 
 /* ── Reference grid (cell grid like Home's batteries) ────── */
@@ -210,12 +210,12 @@
   border-bottom: 1px solid color-mix(in srgb, var(--body-fg) 8%, transparent);
   transition: padding 0.15s, color 0.15s;
 }
-.gs-next-link:hover { color: var(--primary); padding-left: 0.4rem; }
+.gs-next-link:hover { color: var(--primary-text); padding-left: 0.4rem; }
 .gs-next-link .ll { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .gs-next-link .ll strong { font-weight: 600; font-size: 1rem; }
 .gs-next-link .ll span { font-size: 0.82rem; color: var(--body-quiet-color); }
 .gs-next-link .arrow { color: var(--body-quiet-color); transition: color 0.15s, transform 0.18s; flex: 0 0 auto; }
-.gs-next-link:hover .arrow { color: var(--primary); transform: translateX(4px); }
+.gs-next-link:hover .arrow { color: var(--primary-text); transform: translateX(4px); }
 
 /* search hand-off pill */
 .gs-search-cta {
@@ -225,10 +225,10 @@
   background: color-mix(in srgb, var(--body-fg) 3%, var(--card-bg));
   color: var(--body-fg); font-size: 0.9rem; transition: border-color 0.15s, color 0.15s;
 }
-.gs-search-cta:hover { border-color: color-mix(in srgb, var(--primary) 50%, transparent); color: var(--primary); }
+.gs-search-cta:hover { border-color: color-mix(in srgb, var(--primary) 50%, transparent); color: var(--primary-text); }
 .gs-search-cta svg { width: 15px; height: 15px; fill: currentColor; }
 .gs-search-cta .arrow { color: var(--body-quiet-color); transition: transform 0.18s, color 0.15s; }
-.gs-search-cta:hover .arrow { color: var(--primary); transform: translateX(3px); }
+.gs-search-cta:hover .arrow { color: var(--primary-text); transform: translateX(3px); }
 
 /* ── Single page-load orchestration (matches Home) ───────── */
 @keyframes gsFade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }

@@ -77,6 +77,7 @@ Use for one thing only: things the user is acting on (numbers, buttons, links, a
 |---|---|
 | `--primary` | Saturated accent (Tailwind -500: `#3b82f6` blue, `#a855f7` purple, `#f97316` orange, `#10b981` emerald) |
 | `--primary-hover` | Lighter accent for hover (Tailwind -400) |
+| `--primary-text` | The accent as **text** (a number, an info badge, a link in a table). Follows `--primary`, but a palette whose accent is under 4.5:1 on its page sets a deeper (light) or lighter (dark) tone here: orange and gold light, blue and purple dark. Write `color: var(--primary-text)`, never `color: var(--primary-text)`; `--primary` is for fills, borders and focus rings (a test enforces it) |
 | `--link-color` | Body links — usually a lighter accent than `--primary` so they don't compete |
 | `--button-bg` / `--button-fg` | Primary buttons |
 | `--sidebar-active-bg` | The pill behind the active sidebar item |
@@ -187,7 +188,7 @@ The `.page-header-bleed` background comes from `--accent-band-bg`. **You do not 
 <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px;">
   <div class="card">
     <div class="card-body" style="text-align: center; padding: 14px 8px;">
-      <div style="font-size: 1.75rem; font-weight: 700; color: var(--primary);">{{ count }}</div>
+      <div style="font-size: 1.75rem; font-weight: 700; color: var(--primary-text);">{{ count }}</div>
       <div style="color: var(--body-quiet-color); font-size: 0.8rem;">Active</div>
     </div>
   </div>
@@ -195,10 +196,10 @@ The `.page-header-bleed` background comes from `--accent-band-bg`. **You do not 
 </div>
 ```
 
-Numbers use `var(--primary)` for the accent. Use the SEMANTIC variables for state-driven colors:
+Numbers use `var(--primary-text)` for the accent. Use the SEMANTIC variables for state-driven colors:
 
 ```django
-<div style="color: {% if errors %}var(--error-fg){% else %}var(--primary){% endif %};">{{ count }}</div>
+<div style="color: {% if errors %}var(--error-fg){% else %}var(--primary-text){% endif %};">{{ count }}</div>
 ```
 
 ### Pattern: Action-card buttons (the htmx-style top-right buttons on admin pages)

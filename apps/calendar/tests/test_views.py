@@ -564,3 +564,13 @@ def test_new_saved_view_prefills_datasets_from_the_query(client, staff):
     html = client.get(reverse("calendar/views-create"), {"datasets": MW}).content.decode()
     assert f'name="datasets" value="{MW}" checked' in html
     assert f'name="datasets" value="{BK}" checked' not in html
+
+
+def test_weekends_and_calendar_toggles_are_links_that_say_their_state(client, staff, seeded):
+    """OPS29: the toggles were links with role="checkbox", which Space doesn't
+    activate. They are plain links now; the state is in the accessible name."""
+    resp = client.get(PAGE, {"ds": [MW], "month": "2026-04", "weekends": "0"})
+    html = resp.content.decode()
+    assert 'role="checkbox"' not in html and "aria-checked" not in html
+    assert 'Weekends<span class="sr-only">: hidden, select to show</span>' in html
+    assert '<span class="sr-only">: shown, select to hide</span>' in html  # the selected calendar

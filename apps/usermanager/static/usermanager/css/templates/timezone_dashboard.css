@@ -37,7 +37,7 @@
 }
 .tz-clock-tz {
     font-size: 0.75rem;
-    color: var(--primary);
+    color: var(--primary-text);
     margin-top: 0.25rem;
 }
 
@@ -65,7 +65,7 @@
 }
 .tz-filter-btn.active {
     border-color: var(--primary);
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 600;
 }
 .tz-filter-label {

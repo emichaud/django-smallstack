@@ -7,4 +7,4 @@
 .status-banner-warning { color: var(--warning-fg); border-color: color-mix(in srgb, var(--warning-fg) 38%, transparent); background: color-mix(in srgb, var(--warning-fg) 11%, var(--body-bg)); }
 .status-banner-error { color: var(--error-fg); border-color: color-mix(in srgb, var(--error-fg) 38%, transparent); background: color-mix(in srgb, var(--error-fg) 12%, var(--body-bg)); }
 .status-banner-neutral { color: var(--body-quiet-color); border-color: var(--card-border); background: var(--card-bg); }
-.status-banner-info { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 38%, transparent); background: color-mix(in srgb, var(--primary) 10%, var(--body-bg)); }
+.status-banner-info { color: var(--primary-text); border-color: color-mix(in srgb, var(--primary) 38%, transparent); background: color-mix(in srgb, var(--primary) 10%, var(--body-bg)); }
