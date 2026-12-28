@@ -24,6 +24,7 @@ from django.db import transaction
 from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
+from . import renames
 from .models import Component, Dashboard, GoalList, Metric, Playlist, Report
 
 logger = logging.getLogger(__name__)
@@ -229,3 +230,9 @@ def remember_removed_default(sender: Any, instance: Any, **kwargs: Any) -> None:
 
 for _model in (Metric, Component, Dashboard, Report, GoalList, Playlist):
     post_delete.connect(remember_removed_default, sender=_model, dispatch_uid=f"remember_removed_{_model.__name__}")
+
+
+# A renamed slug is remembered, so its old address redirects (renames.py, REF26).
+for _model in (Dashboard, Report, GoalList, Playlist):
+    pre_save.connect(renames.remember_rename, sender=_model, dispatch_uid=f"remember_rename_{_model.__name__}")
+    post_delete.connect(renames.forget_renames, sender=_model, dispatch_uid=f"forget_renames_{_model.__name__}")

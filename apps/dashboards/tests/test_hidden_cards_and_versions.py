@@ -254,7 +254,7 @@ def test_openapi_answers_and_rest_errors(board, carol, client):
     rest, _call = _agent(User.objects.create_user("w37-admin", password="x", is_staff=True, is_superuser=True))
     url = "/smallstack/dashboards/api/boards/w3-board/cells/"
     out = rest.post(url, json.dumps({"type": "nope"}), "application/json").json()
-    assert "dashboards/api/components/" in out["error"]
+    assert "dashboards/api/components/" in out["error"]["message"]
     out = rest.post(url, json.dumps({"type": "text", "w": 13}), "application/json").json()
     assert any(p.startswith("card.w") for p in out["problems"]), out
     out = rest.post(url, json.dumps({"type": "text", "x": -1}), "application/json").json()

@@ -89,7 +89,7 @@ def test_a_card_over_data_the_writer_cant_read_is_refused_on_every_road(carol):
         json.dumps({"type": "metric", "metric": "x18-odd"}),
         "application/json",
     )
-    assert resp.status_code == 400 and "can't open" in resp.json()["error"]
+    assert resp.status_code == 400 and "can't open" in resp.json()["error"]["message"]
     call("dashboard_add_card", dashboard="x18", type="text", id="t1", options={"markdown": "hi"})
     is_error, out = call(
         "dashboard_add_card", dashboard="x18", type="metric", id="m1", dataset="smallstack_requests", agg="count"
@@ -216,7 +216,7 @@ def test_a_saved_card_over_data_the_writer_cant_read_is_refused_on_every_road(ca
     resp = rest.post(
         "/smallstack/dashboards/api/boards/y15/cells/", json.dumps({"component": "y15-card"}), "application/json"
     )
-    assert resp.status_code == 400 and "can't open" in resp.json()["error"]
+    assert resp.status_code == 400 and "can't open" in resp.json()["error"]["message"]
     placed = {"id": "k1", "component": "y15-card", "x": 0, "y": 0, "w": 3, "h": 2}
     is_error, out = call("update_dashboard", slug="y15", layout=[placed])
     assert is_error is True and "can't open" in json.dumps(out)

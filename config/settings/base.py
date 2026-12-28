@@ -118,6 +118,10 @@ MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    # Every JSON error response in one envelope, {"error": {"code", "message"}}
+    # (apps/smallstack/error_envelope.py). Below the compression middleware,
+    # which must see the rewritten body.
+    "apps.smallstack.error_envelope.ErrorEnvelopeMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     # A superuser viewing the site as another account: swaps request.user for

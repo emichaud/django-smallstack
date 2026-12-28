@@ -592,7 +592,7 @@ def register_openapi() -> None:
         }, required=False),
         responses={"200": {"description": "Runbooks (GET) or the created runbook (POST)",
                            "content": {"application/json": {"schema": {
-                               "oneOf": [
+                               "anyOf": [
                                    {"type": "object", "properties": {
                                        "results": {"type": "array", "items": runbook_schema}}},
                                    runbook_schema,

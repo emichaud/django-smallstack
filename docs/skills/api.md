@@ -365,7 +365,7 @@ Authorization: Bearer <auth-level-token>
 ```
 
 Query parameters:
-- `?q=` — searches `username` and `email` (case-insensitive contains)
+- `?q=` (alias `?search=`) — searches `username` and `email` (case-insensitive contains)
 - `?page=` / `?page_size=` — pagination (same semantics as CRUDView list)
 
 ### GET /api/auth/users/\<id\>/
@@ -619,7 +619,9 @@ Response:
 }
 ```
 
-Supports `?q=` search (if `search_fields` set), django-filter parameters (if `filter_fields` set), `?expand=` for FK expansion, `?count_by=`/`?sum=`/`?avg=` for aggregation, and `?format=csv` or `?format=json` for file downloads (if `export_formats` set).
+Supports `?q=` search (alias `?search=`; if `search_fields` set — on a list without them a search is a 400, not every row), django-filter parameters (if `filter_fields` set), `?expand=` for FK expansion, `?count_by=`/`?sum=`/`?avg=` for aggregation, and `?format=csv` or `?format=json` for file downloads (if `export_formats` set).
+
+A parameter this API spells otherwise is refused with a 400 naming the right one, not ignored: `sort`, `sort_by`, `order`, `order_by` → `ordering`; `limit`, `per_page`, `pagesize` → `page_size`; `page_number` → `page`; `query` → `q` (unless the list has a filter field by that name).
 
 #### Filter Value Formats
 
@@ -794,19 +796,41 @@ Each object is processed individually — failures don't block other objects. Co
 
 ### Error Responses
 
-All errors use a consistent format: `{"errors": {"__all__": ["message"]}}` for general errors, or `{"errors": {"field": ["message"]}}` for field-specific validation errors. Frontend code only needs to handle one shape.
+**One envelope, on every route.** Every JSON error (status 400 and up) — the CRUD API, `/api/auth/*`,
+`/api/logger/*`, the dashboards, datasets, calendar, runbook and webhooks routes, and an `@api_view`
+of your own — carries:
 
-| Status | Body | When |
+```json
+{"error": {"code": "not_found", "message": "Not found"}, "errors": {"__all__": ["Not found"]}}
+```
+
+- `error.code` is one of a closed vocabulary, the same strings MCP tool refusals use:
+  `invalid_argument` · `validation_error` · `not_authenticated` · `not_permitted` · `not_found` ·
+  `method_not_allowed` · `conflict` · `rate_limited` · `unsupported` · `internal_error`. Branch on it.
+- `error.message` is the sentence to show or log.
+- A bad form adds `error.fields` (`{"<field>": ["<message>", …]}`); a route's `problems` list,
+  `retry_after` / `retry_after_seconds` are copied in too.
+- `errors` (the `{"__all__": [...]}` / per-field dict) and a top-level `code` are kept alongside for
+  clients written against them; they go in a later release.
+- An API client (a Bearer token, or `Accept: application/json`) on an `…/api/…` path that doesn't
+  exist, or with a method the route doesn't take, gets the envelope too, not an HTML page or an empty
+  405.
+
+`apps/smallstack/error_envelope.py` does it (`ErrorEnvelopeMiddleware`, in `MIDDLEWARE`; `envelope()`
+for a body you build yourself). MCP answers in the same object: a tool refusal is
+`{"error": {"code", "message"}}` in the result, and a JSON-RPC error carries it as `error.data`.
+
+| Status | `error.code` | When |
 |--------|------|------|
-| 400 | `{"errors": {"field": ["message"]}}` | Field validation failure |
-| 400 | `{"errors": {"__all__": ["message"]}}` | General validation error |
-| 401 | `{"errors": {"__all__": ["Invalid token"]}}` | Bad Bearer token |
-| 403 | `{"errors": {"__all__": ["Too many failed login attempts..."]}, "retry_after_seconds": 900}` | Rate limited (axes lockout) |
-| 403 | `{"errors": {"__all__": ["Staff access required"]}}` | Non-staff user |
-| 404 | `{"errors": {"__all__": ["Not found"]}}` | Object doesn't exist |
-| 405 | `{"errors": {"__all__": ["Method not allowed"]}}` | Action not in `actions` |
-| 429 | `{"errors": {"__all__": ["Rate limit reached: this token may make 120 reads a minute. Try again in 12 seconds."]}, "code": "rate_limited"}` | The token's rate limit for this minute (`Retry-After` header) |
-| 412 | `{"errors": {"__all__": ["This row changed since you read it…"]}, "code": "conflict"}` | `If-Match` no longer matches the row (its current `ETag` is in the response) |
+| 400 | `validation_error` (+ `fields`) | Field validation failure |
+| 400 | `invalid_argument` | Bad JSON, an unknown filter value or ordering field, a misspelt parameter |
+| 401 | `not_authenticated` | No token, or a bad one |
+| 403 | `not_permitted` | Non-staff user, a missing permission, a session write without CSRF |
+| 403 | `rate_limited` (+ `retry_after_seconds`) | Too many failed logins (axes lockout) |
+| 404 | `not_found` | Object doesn't exist (or isn't yours to see) |
+| 405 | `method_not_allowed` | Action not in `actions` |
+| 409 / 412 | `conflict` | The row changed since you read it (`If-Match`; its current `ETag` is in the response) |
+| 429 | `rate_limited` | The token's rate limit for this minute (`Retry-After` header) |
 
 ## Serialization
 
@@ -982,7 +1006,7 @@ The API layer calls these CRUDView methods:
 | `api_extra_fields` | `[]` | Read-only fields appended to API responses |
 | `api_expand_fields` | `[]` | FK fields always expanded as `{"id": pk, "name": str(obj)}` |
 | `api_aggregate_fields` | `[]` | Numeric fields that support `?sum=`, `?avg=`, `?min=`, `?max=` |
-| `search_fields` | `[]` | Fields for `?q=` search |
+| `search_fields` | `[]` | Fields for `?q=` / `?search=` search |
 | `filter_fields` | `[]` | Fields for query-param filtering (django-filter). Date/DateTime fields auto-get range lookups. Also used for `?count_by=`. |
 | `filter_class` | `None` | Custom django-filters FilterSet class |
 | `export_formats` | `[]` | `["csv", "json"]` for `?format=` export |

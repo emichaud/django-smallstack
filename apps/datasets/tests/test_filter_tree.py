@@ -344,7 +344,7 @@ def test_rest_bad_tree_is_400_not_everything(staff_client):
     rows = reverse("datasets:rows", args=["t_tree_log"])
     for url in (rows, reverse("datasets:scalar", args=["t_tree_log"])):
         resp = staff_client.get(url, {"filter_tree": bad})
-        assert resp.status_code == 400 and "unknown field" in resp.json()["error"]
+        assert resp.status_code == 400 and "unknown field" in resp.json()["error"]["message"]
     assert staff_client.get(rows, {"filter_tree": "{not json"}).status_code == 400
 
 

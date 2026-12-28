@@ -133,7 +133,7 @@ def test_rest_adds_and_removes_one_card(staff, board):
     assert resp.status_code == 201, resp.json()
     assert "added" in _ids() and resp.json()["cell"]["y"] == 2
     bad = rest.post(url, json.dumps({"type": "text", "colour": "red"}), "application/json")
-    assert bad.status_code == 400 and "colour" in bad.json()["error"]
+    assert bad.status_code == 400 and "colour" in bad.json()["error"]["message"]
     assert rest.delete(url + "added/").status_code == 200 and "added" not in _ids()
     assert rest.delete(url + "added/").status_code == 404
     ro = Client(

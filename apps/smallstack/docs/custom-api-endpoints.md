@@ -54,7 +54,7 @@ After your function returns, the decorator wraps the result:
 | `{"key": "value"}` | `200` with JSON body |
 | `{"key": "value"}, 201` | `201` with JSON body |
 | `HttpResponse(status=204)` | `204` passed through as-is |
-| `api_error("message", 400)` | `400` with `{"errors": {"__all__": ["message"]}}` |
+| `api_error("message", 400)` | `400` with `{"error": {"code": "invalid_argument", "message": "message"}, "errors": {"__all__": ["message"]}}` |
 
 ## Parameters
 
@@ -128,7 +128,7 @@ def clear_cache(request):
 
 ## Error Handling
 
-Use `api_error()` for errors. It produces the same `{"errors": {"__all__": [message]}}` envelope used by the auto-generated CRUD endpoints, so frontend code only needs to handle one error shape.
+Use `api_error()` for errors. It produces the same `{"error": {"code", "message"}}` envelope every SmallStack JSON error carries (with the older `{"errors": {"__all__": [message]}}` alongside for a release), so frontend code only needs to handle one error shape: read `error.message`, branch on `error.code`.
 
 ```python
 from apps.smallstack.api import api_view, api_error

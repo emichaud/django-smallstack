@@ -10,9 +10,11 @@ listed, no downstream migration is required.
 
 ## Unreleased — scoped writes judged as the writer; MCP OAuth checks a code's client and a redirect_uri as redirected
 
-The CHANGELOG's *Upgrading from 0.42.0* says the same in brief. Two migrations, both adding a
-column with a default (`activity 0008`, `smallstack_dashboards 0019`): run `make migrate`. No
-settings or `INSTALLED_APPS` changes. Claude.ai, Claude Desktop, Claude Code and the MCP SDKs already behave
+The CHANGELOG's *Upgrading from 0.42.0* says the same in brief. Four migrations: two add a column
+with a default (`activity 0008`, `smallstack_dashboards 0019`), one adds a table
+(`smallstack_dashboards 0020`, `RenamedSlug`) and one only moves a default (`smallstack_blog 0003`):
+run `make migrate`. No `INSTALLED_APPS` changes; one new middleware line (see *Every JSON error carries
+`{"error": …}`* below, if your settings list `MIDDLEWARE` themselves). Claude.ai, Claude Desktop, Claude Code and the MCP SDKs already behave
 the OAuth way; only a hand-written OAuth client or test is affected there.
 
 **A scoped write is judged as the person making it, not the row's maker**
@@ -139,6 +141,22 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
   the rate. A rate already broken doesn't block other edits.
 - *Migration:* change or delete the rate first. A test that broke a rate on purpose to check its
   error updates the part with `Metric.objects.filter(...).update(...)`.
+
+**The OpenAPI schema describes reads and writes separately**
+- *Who is affected:* clients generated from `/api/schema/openapi.json` (openapi-generator, orval, openapi-typescript…).
+- `components.schemas.<Model>` is now the response shape: an FK in the view's `api_expand_fields` (the dashboards' `owner` and `created_by`) is an object `{"id", "name"}`, as responses always carried it; a NULL column or an empty file is `nullable`; a property such as a dashboard's `sharing` is any JSON rather than "string"; and nothing is `required`. Request bodies reference the new `<Model>Input` (the form's fields, FKs as ids, its `required` list).
+- *Migration:* regenerate the client. Code that read `owner` as a number reads `owner.id`; code that built a request from the `<Model>` type uses `<Model>Input`.
+
+**REST lists refuse what they used to ignore**
+- *Who is affected:* REST clients that sent a list parameter the API doesn't spell that way and got the default answer.
+- `?sort=`, `?sort_by=`, `?order=`, `?order_by=`, `?orderby=` (use `ordering`), `?limit=`, `?per_page=`, `?perpage=`, `?pagesize=`, `?pageSize=` (use `page_size`), `?page_number=` (use `page`) and `?query=` (use `q`) are a `400` naming the right one, unless the list has a filter field of that name. A search (`?q=` or `?search=`) on a list with no `search_fields` is a `400` too. `?search=` is now the same as `?q=`, on the CRUD lists and `/api/auth/users/`.
+- *Migration:* send the parameter the error names. A client that passed `?q=` to every list whatever it supports sends it only where the OpenAPI schema lists `q`.
+
+**Every JSON error carries `{"error": {"code", "message"}}`**
+- *Who is affected:* clients of the routes that answered `{"error": "<sentence>"}`: the dashboards JSON routes (`/smallstack/dashboards/api/…`), the datasets, calendar and runbook JSON routes, the webhooks secret routes and the CRUD bulk-action endpoints; and projects whose own views return JSON errors.
+- Every JSON response with status 400 or more now has `error: {"code", "message", …}` (`ErrorEnvelopeMiddleware`, added to `MIDDLEWARE` in `config/settings/base.py`). `code` is one of `invalid_argument`, `validation_error`, `not_authenticated`, `not_permitted`, `not_found`, `method_not_allowed`, `conflict`, `rate_limited`, `unsupported`, `internal_error`; a bad form adds `fields`, and `problems` / `retry_after(_seconds)` are copied in. The older keys stay this release: `errors` (`{"__all__": [...]}` or per field) is kept where it was and added where it wasn't, and a top-level `code` is kept. An API client (token or `Accept: application/json`) on an unknown `…/api/…` path, or with a method the route doesn't take, gets the envelope instead of HTML or an empty 405. MCP tool refusals were already `{"error": {"code", "message"}}`; a tool's bare-string refusal is now wrapped the same way, and JSON-RPC errors add `error.data = {"code", "message"}`.
+- *Migration:* where you read `body.error` as a string, read `body.error.message` (a shim that works on both sides of the upgrade: `typeof e === "string" ? e : e && e.message`). A fork that keeps its own `MIDDLEWARE` list adds `"apps.smallstack.error_envelope.ErrorEnvelopeMiddleware"` below the compression middleware. A view of yours whose JSON error body follows another standard (like OAuth's `error_description`, which is left alone) and must not gain these keys answers under `/mcp` or `/.well-known/`, or with a body holding `jsonrpc` or `error_description`.
+
 
 ---
 

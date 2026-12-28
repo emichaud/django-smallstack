@@ -589,9 +589,12 @@ def add_card(dashboard: Dashboard, args: dict[str, Any], user: Any) -> dict[str,
         if value in (None, ""):
             sizes[name] = None
             continue
+        whole = value.is_integer() if isinstance(value, float) else not isinstance(value, bool)
         try:
-            sizes[name] = int(value)
+            sizes[name] = int(value) if whole else None
         except (TypeError, ValueError):
+            sizes[name] = None
+        if sizes[name] is None:  # int(1.5) is 1: a fraction was taken as its floor (REF26)
             return {"error": f"{name} must be a whole number, not {value!r}"}
         if sizes[name] is not None and (sizes[name] or 0) < (0 if name in ("x", "y") else 1):
             bounds = {"x": "0–11", "y": "0 or more", "w": "1–12", "h": "1–12"}[name]

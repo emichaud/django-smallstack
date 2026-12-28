@@ -153,6 +153,11 @@ and here. The general ones, for any tool: `invalid_argument` · `not_found` ·
 `rate_limited` (sent by the server, not by tools: the token's API rate limit,
 before the tool runs; `retry_after` is the seconds to wait, also in the
 `Retry-After` header).
+A tool that still returns `{"error": "<sentence>"}` has it put in the object by the
+dispatcher (code `invalid_argument`, a warning logged): use `tool_error`. A failure the
+server answers as a JSON-RPC error (an unknown tool or method, a token that can't call the
+tool, a tool that raised) carries the same `{code, message}` object as `error.data`, so
+`code` is one string vocabulary on every road, and REST's error bodies use it too.
 The approval tools (`request_approval`, `decide_approval`,
 `access_request_membership`) name a few outcomes an agent acts on differently:
 `not_eligible` (you can't decide this one; ask someone who can) ·

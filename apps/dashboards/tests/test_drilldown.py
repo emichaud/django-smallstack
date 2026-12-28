@@ -100,7 +100,7 @@ def test_the_json_rows_follow_a_design_too(client, staff, metric):
     sample = client.get(url, {"drill": json.dumps({"columns": ["path"]}), "limit": 1}).json()
     assert len(sample["rows"]) == 1 and [c["name"] for c in sample["columns"]] == ["path"]
     bad = client.get(url, {"drill": json.dumps({"columns": ["nope"]})})
-    assert bad.status_code == 400 and "no column 'nope'" in bad.json()["error"]
+    assert bad.status_code == 400 and "no column 'nope'" in bad.json()["error"]["message"]
     assert client.get(url, {"drill": "{not json"}).status_code == 400
 
 

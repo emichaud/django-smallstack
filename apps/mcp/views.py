@@ -65,14 +65,35 @@ def _truncate(value: str | bytes, limit: int = 256) -> str:
     return value
 
 
+#: JSON-RPC bodies go without the spaces ``json.dumps`` puts after ``,`` and
+#: ``:`` by default: nobody reads them by eye, and they were ~5% of tools/list (OPS27).
+_COMPACT = {"separators": (",", ":")}
+
+
+#: The refusal code (the vocabulary tool refusals and REST errors use) a
+#: JSON-RPC error carries as ``error.data.code`` (OPS25): a client branches on
+#: the same strings whichever way a failure reached it.
+_RPC_REASONS: dict[int, str] = {
+    _RPC_PARSE_ERROR: "invalid_argument",
+    _RPC_INVALID_REQUEST: "invalid_argument",
+    _RPC_METHOD_NOT_FOUND: "not_found",
+    _RPC_INTERNAL_ERROR: "internal_error",
+    _RPC_RATE_LIMITED: "rate_limited",
+    -32002: "not_found",  # MCP: resource not found
+}
+_STATUS_REASONS = {401: "not_authenticated", 403: "not_permitted"}
+
+
 def _rpc_error(rpc_id: Any, code: int, message: str, status: int = 200) -> JsonResponse:
-    body = {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": code, "message": message}}
-    return JsonResponse(body, status=status)
+    reason = _STATUS_REASONS.get(status) or _RPC_REASONS.get(code, "invalid_argument")
+    error = {"code": code, "message": message, "data": {"code": reason, "message": message}}
+    body = {"jsonrpc": "2.0", "id": rpc_id, "error": error}
+    return JsonResponse(body, status=status, json_dumps_params=_COMPACT)
 
 
 def _rpc_result(rpc_id: Any, result: Any, status: int = 200) -> JsonResponse:
     body = {"jsonrpc": "2.0", "id": rpc_id, "result": result}
-    return JsonResponse(body, status=status)
+    return JsonResponse(body, status=status, json_dumps_params=_COMPACT)
 
 
 def _is_type(value: Any, kind: str) -> bool:
@@ -128,6 +149,19 @@ def argument_type_problems(schema: dict[str, Any], args: dict[str, Any]) -> list
             got = {bool: "boolean", int: "integer", float: "number", str: "string", list: "array", dict: "object"}
             problems.append(f"{name}: expected {' or '.join(kinds)}, got {got.get(type(value), type(value).__name__)}")
     return problems
+
+
+def _one_refusal_shape(name: str, value: Any) -> Any:
+    """A refusal ``{"error": "<sentence>", ...}`` as ``{"error": {"code", "message", ...}}``
+    (OPS25): the one shape every tool refuses in, whoever wrote the tool. The
+    other keys stay; a ``problems`` list is copied into the object."""
+    if not (isinstance(value, dict) and isinstance(value.get("error"), str) and value["error"]):
+        return value
+    logger.warning("MCP tool %s refused with a bare string; use tool_error(code, message)", name)
+    detail: dict[str, Any] = {"code": "invalid_argument", "message": value["error"]}
+    if "problems" in value:
+        detail["problems"] = value["problems"]
+    return {**value, "error": detail}
 
 
 def _rate_limited(rpc_id: Any, decision: Any, *, tool: bool) -> JsonResponse:
@@ -560,6 +594,7 @@ class McpHttpView(View):
                         f"Tool {name} raised: {exc.__class__.__name__}: {exc}",
                     )
                 duration = (time.perf_counter() - tool_started) * 1000
+                result_value = _one_refusal_shape(name, result_value)
                 # Wrap the value in TextContent for MCP clients
                 text = json.dumps(result_value, default=str)
                 # A tool that refuses (not eligible, conflict, not found) returns

@@ -110,7 +110,7 @@ def test_snapshot_refuses_a_misnamed_period(call):
 )
 def test_rest_refuses_a_misnamed_period_in_json(rest, metric, path):
     resp = rest.get(f"/smallstack/dashboards/api/{path}?period=this_week")
-    assert resp.status_code == 400 and "this_week" in resp.json()["error"]
+    assert resp.status_code == 400 and "this_week" in resp.json()["error"]["message"]
 
 
 def test_rest_missing_object_is_a_json_404(rest):

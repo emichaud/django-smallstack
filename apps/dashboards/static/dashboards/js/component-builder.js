@@ -1541,7 +1541,7 @@
             }
             request.then(function (r) { return r.json(); }).then(function (out) {
                 if (mine !== rowsSeq) return;
-                if (out.error || !out.columns) { rowsMessage(out.error || "The rows couldn't be loaded."); return; }
+                if (out.error || !out.columns) { rowsMessage((out.error && out.error.message) || out.error || "The rows couldn't be loaded."); return; }
                 paintRows(out);
             }).catch(function () {
                 if (mine === rowsSeq) rowsMessage("The rows couldn't be loaded.");

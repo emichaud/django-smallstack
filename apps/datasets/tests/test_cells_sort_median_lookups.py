@@ -254,7 +254,7 @@ def test_rest_sort_cells_median_and_a_refused_value(staff_client, seeded):
     median = staff_client.get(reverse("datasets:scalar", args=[KEY]), {"agg": "median", "measure": "response_time_ms"})
     assert median.json()["value"] == 30.0
     bad = staff_client.get(reverse("datasets:rows", args=[KEY]), {"timestamp__period": "lastweek"})
-    assert bad.status_code == 400 and "unknown period" in bad.json()["error"]
+    assert bad.status_code == 400 and "unknown period" in bad.json()["error"]["message"]
 
 
 def test_mcp_tool_takes_the_new_arguments(seeded):

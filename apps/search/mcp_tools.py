@@ -386,7 +386,7 @@ def _search_help_handler(args: dict):
     try:
         from apps.help.search import search_help_articles
     except Exception:
-        return {"results": [], "error": "apps.help not installed"}
+        return {"results": [], "error": {"code": "unsupported", "message": "apps.help not installed"}}
     hits = search_help_articles(query, limit)
     return {"results": [h.as_dict() for h in hits]}
 
@@ -399,7 +399,7 @@ def _search_help_docs_handler(args: dict):
     try:
         from apps.help.search import search_help_chunks
     except Exception:
-        return {"results": [], "error": "apps.help not installed"}
+        return {"results": [], "error": {"code": "unsupported", "message": "apps.help not installed"}}
     hits = search_help_chunks(query, limit)
     # as_dict() carries the heading_path/source/section from SearchHit.extra,
     # so the calling model gets the citation trail alongside the snippet.
