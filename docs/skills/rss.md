@@ -72,6 +72,11 @@ def ready(self):
 
 Rules that keep this safe and readable:
 
+- **`description` is HTML.** RSS `<description>` and Atom `<summary type="html">`
+  hand it to the reader as markup. Pass rendered HTML (`body_html`) as it is and
+  plain text (an excerpt, a note) through `django.utils.html.escape`, or a `<b>`
+  someone wrote as text arrives as live markup.
+
 - **Scope the queryset with the same helper your views use.** The blog calls
   `permissions.public_posts()`; it never filters on `status` by hand.
 - **Order explicitly with a unique tiebreaker** (`-published_at`, `-id`).

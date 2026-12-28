@@ -20,13 +20,16 @@ Two kinds, because they have different lifetimes:
 
 from __future__ import annotations
 
+import html
 import json
 from typing import Any, Iterable
 
 from django.conf import settings
+from django.core.serializers.json import DjangoJSONEncoder
 from django.http import Http404, HttpRequest, HttpResponse
 from django.utils import timezone
 from django.utils.feedgenerator import Enclosure
+from django.utils.html import escape, strip_tags
 
 from apps.feeds.base import Feed, FeedItem
 from apps.search.access import SearchAccess
@@ -75,7 +78,11 @@ def _item_for(post: Post) -> FeedItem:
         # database restore or a copy between environments, or every reader
         # re-shows every post as new.
         unique_id=f"smallstack_blog.Post:{post.uid}",
-        description=post.excerpt or "",
+        # The excerpt is plain text and a feed's description is HTML (RSS
+        # <description>, Atom <summary type="html">): escape it, or a post
+        # *about* HTML puts the tags it names into every reader as markup
+        # (evaluation 56 H2-1).
+        description=escape(post.excerpt or ""),
         pubdate=post.published_at,
         updateddate=post.updated_at,
         author_name=_author_name(post),
@@ -137,6 +144,42 @@ class BlogFeed(Feed):
 
 
 # ---------------------------------------------------------------------------
+# Shared by the feeds and the public JSON API
+# ---------------------------------------------------------------------------
+
+# "<", ">" and "&" as JSON's \uXXXX escapes: the decoded value is the same
+# plain text, but the bytes hold no markup for a client that pastes the body
+# into a page or a browser that sniffs it (the same escapes as json_script).
+_JSON_MARKUP_ESCAPES = {ord("<"): "\\u003c", ord(">"): "\\u003e", ord("&"): "\\u0026"}
+
+
+class MarkupSafeJSONEncoder(DjangoJSONEncoder):
+    """``DjangoJSONEncoder`` with ``<``, ``>`` and ``&`` escaped (see above)."""
+
+    def encode(self, o: Any) -> str:
+        return super().encode(o).translate(_JSON_MARKUP_ESCAPES)
+
+
+def json_text(payload: Any, **kwargs: Any) -> str:
+    return json.dumps(payload, cls=MarkupSafeJSONEncoder, **kwargs)
+
+
+def cache_control(request: HttpRequest, *, public: bool, max_age: int) -> str:
+    """``public`` only for a response that is the same for everyone: an
+    anonymous request for something anonymous can read. A signed-in reader's
+    answer can hold a members or private blog, or an owner's drafts, so it is
+    ``private``: a shared cache (a CDN that ignores ``Vary: Cookie``) must not
+    keep it (evaluation 56 H2-6)."""
+    user = getattr(request, "user", None)
+    shared = public and not getattr(user, "is_authenticated", False)
+    return f"{'public' if shared else 'private'}, max-age={max_age}"
+
+
+def feed_cache_control(feed: Feed, request: HttpRequest) -> str:
+    return cache_control(request, public=feed.access == SearchAccess.ANONYMOUS, max_age=300)
+
+
+# ---------------------------------------------------------------------------
 # JSON Feed 1.1 — cheap, and several modern readers prefer it
 # ---------------------------------------------------------------------------
 
@@ -159,7 +202,8 @@ def render_json_feed(feed: Feed, request: HttpRequest) -> HttpResponse:
                 "id": item.unique_id,
                 "url": request.build_absolute_uri(item.link),
                 "title": item.title,
-                "summary": item.description,
+                # JSON Feed's summary is plain text; a FeedItem's description is HTML.
+                "summary": html.unescape(strip_tags(item.description)),
                 "date_published": item.pubdate.isoformat() if item.pubdate else None,
                 "date_modified": item.updateddate.isoformat() if item.updateddate else None,
                 "authors": ([{"name": item.author_name}] if item.author_name else []),
@@ -169,9 +213,9 @@ def render_json_feed(feed: Feed, request: HttpRequest) -> HttpResponse:
         ],
     }
     response = HttpResponse(
-        json.dumps(payload, indent=2), content_type="application/feed+json; charset=utf-8"
+        json_text(payload, indent=2), content_type="application/feed+json; charset=utf-8"
     )
-    response["Cache-Control"] = "public, max-age=300"
+    response["Cache-Control"] = feed_cache_control(feed, request)
     return response
 
 
@@ -213,7 +257,7 @@ def blog_feed_view(request: HttpRequest, blog_slug: str, fmt: str = "rss") -> Ht
 
     xml, content_type = render_feed(feed, request, "atom" if fmt == "atom" else "rss")
     response = HttpResponse(xml, content_type=content_type)
-    response["Cache-Control"] = "public, max-age=300"
+    response["Cache-Control"] = feed_cache_control(feed, request)
     return response
 
 

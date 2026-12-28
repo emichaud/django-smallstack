@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from typing import Iterable
 
 from django.http import HttpRequest
+from django.utils.html import escape
 from django.utils.timezone import now
 
 from apps.feeds import Feed, FeedItem
@@ -103,7 +104,8 @@ class StatusFeed(Feed):
                 link="/status/",
                 # Stable GUID: monitor + incident-start instant.
                 unique_id=f"incident:{inc.monitor_key}:{inc.started.isoformat()}",
-                description=description,
+                # A description is HTML (see FeedItem); the note is plain text.
+                description=escape(description),
                 pubdate=inc.started,
             ))
 
@@ -114,7 +116,7 @@ class StatusFeed(Feed):
                 title=f"Maintenance · {window.title}",
                 link="/status/maintenance/",
                 unique_id=f"maintenance:{window.pk}",
-                description=(f"{body} ({schedule})" if body else schedule).strip(),
+                description=escape((f"{body} ({schedule})" if body else schedule).strip()),
                 pubdate=window.start,
             ))
 

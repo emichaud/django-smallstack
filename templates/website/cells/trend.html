@@ -23,12 +23,13 @@
         </div>
     </div>
     <div class="trend-axis" aria-hidden="true"><span>{{ first_label }}</span><span>{{ last_label }}</span></div>
-    <table class="sr-only">
+    {# .sr-only on a wrapper: a table keeps its content's width whatever width it is given. #}
+    <div class="sr-only"><table>
         <caption>{{ label }}, {{ trend.heading|lower }}, by {{ trend.grain }}</caption>
         <thead><tr><th scope="col">Period</th><th scope="col">Value</th></tr></thead>
         <tbody>
         {% for p in points %}<tr><th scope="row">{{ p.label }}{% if p.partial %} (so far){% endif %}</th><td>{{ p.display }}</td></tr>{% endfor %}
         </tbody>
-    </table>
+    </table></div>
     {% endif %}
 </div>

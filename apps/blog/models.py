@@ -745,6 +745,33 @@ def _excerpt_lines(markdown_text: str) -> list[str]:
     return lines
 
 
+#: An inline code span: a run of backticks, its content, the same run again
+#: (CommonMark: the closing run is exactly as long as the opening one).
+_CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+
+
+def _strip_raw_tags(paragraph: str) -> str:
+    """``strip_tags`` the paragraph's raw HTML, but not its code spans' text
+    or a backslash-escaped ``\\<``: `` `<details>` `` keeps ``<details>``
+    (evaluation 56 H2-2)."""
+    out: list[str] = []
+    pos = 0
+    for match in _CODE_SPAN.finditer(paragraph):
+        out.append(_strip_prose_tags(paragraph[pos : match.start()]))
+        out.append(match.group(0))
+        pos = match.end()
+    out.append(_strip_prose_tags(paragraph[pos:]))
+    return "".join(out)
+
+
+def _strip_prose_tags(text: str) -> str:
+    # A "\<" is the author asking for a literal "<": set it aside so
+    # strip_tags can't read it as the start of a tag.
+    held = "\x00"
+    text = text.replace(held, "").replace("\\<", held)
+    return strip_tags(text).replace(held, "\\<")
+
+
 def derive_excerpt(markdown_text: str, *, limit: int = 240) -> str:
     """First prose paragraph of a markdown body, flattened to plain text.
 
@@ -765,7 +792,7 @@ def derive_excerpt(markdown_text: str, *, limit: int = 240) -> str:
     # three (the hardened renderer would keep raw HTML as escaped *text*).
     # Consumers must still escape — this is tidiness, not the XSS defence
     # (that is the hardened renderer, applied to body_html).
-    paragraph = strip_tags(" ".join(_excerpt_lines(markdown_text))).strip()
+    paragraph = _strip_raw_tags(" ".join(_excerpt_lines(markdown_text))).strip()
     if not paragraph:
         return ""
     rendered = render_markdown(paragraph, toc=False)["html"]

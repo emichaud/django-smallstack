@@ -275,7 +275,9 @@
    Accessibility primitive shared with embeds (docs/skills/accessibility.md)
    ============================================ */
 
-/* Visually hidden, still announced by screen readers. */
+/* Visually hidden, still announced by screen readers. Put it on a wrapper
+   <div>, not on a <table>: a table is as wide as its content whatever width it
+   is given, so a long label widened a phone page (evaluation 56 H2-4). */
 /* !important throughout: this loads first (and in a layer on a project's own
    theme), so it must not lose a tie to a later rule on the same element. */
 .sr-only {

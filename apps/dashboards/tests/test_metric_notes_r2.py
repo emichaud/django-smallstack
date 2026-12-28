@@ -432,3 +432,16 @@ class TestNothingHappenedIsNoData:
         }
         assert client.post(url, data).status_code == 302
         assert Metric.objects.get(pk=m.pk).empty_as_no_data is True
+
+
+# -- evaluation 56 round 2 (H2-7): the delete page of a rate's part says one thing ----------------
+
+
+def test_the_delete_page_of_a_rates_part_doesnt_also_say_nothing_uses_it(staff, rate_parts):
+    errors, _total, _rate = rate_parts
+    client = Client()
+    client.force_login(staff)
+    html = client.get(f"/smallstack/dashboards/metrics/{errors.pk}/delete/").content.decode()
+    assert "1 rate uses it" in html and "Error rate" in html
+    assert "Nothing uses this metric" not in html
+    assert "No dashboard, report or goal list uses it" in html

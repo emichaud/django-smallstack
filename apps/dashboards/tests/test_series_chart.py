@@ -35,7 +35,7 @@ def test_a_line_is_themed_accessible_and_breaks_at_gaps():
     assert "var(--primary)" in html and "var(--card-border)" in html
     assert not HEX.search(html), "colours come from theme tokens only"
     # Every point, gaps too, is in the hidden table.
-    table = html[html.index('<table class="sr-only">') :]
+    table = html[html.index('<div class="sr-only"><table>') :]
     assert table.count("<tr>") == 6 and "$12.50" in table and "—" in table
     assert "<script" not in html
 
@@ -78,3 +78,43 @@ def test_the_skill_docs_example_runs_as_written():
     assert html.count('<figure class="series-chart"') == 2
     assert "Closing price: 6 points from 2026-12-01 to 2026-12-06; low $101.00, high $108.00, last $107.50." in html
     assert "3-day average: 6 points" in html and html.count("<polyline") == 2
+
+
+# -- evaluation 56 round 2 (H2-3): a non-finite value is a gap; a huge one still draws --------------
+
+
+@pytest.mark.parametrize("bad", [math.inf, -math.inf, math.nan])
+@pytest.mark.parametrize("kind", ["line", "bar"])
+def test_a_non_finite_value_is_a_gap_not_a_500(bad, kind):
+    html = render([("a", 1), ("b", bad), ("c", 3)], label="Change", kind=kind)
+    assert "nan" not in html.lower() and "inf" not in html.lower()
+    ctx = series_chart_context([("a", 1), ("b", bad), ("c", 3)], kind=kind)
+    assert [r["y"] for r in ctx["rows"]] == [1.0, None, 3.0]
+    assert ctx["rows"][1]["display"] == "—"
+
+
+def test_an_infinite_decimal_is_a_gap_too():
+    from decimal import Decimal
+
+    ctx = series_chart_context([("a", Decimal("Infinity")), ("b", Decimal("2"))])
+    assert [r["y"] for r in ctx["rows"]] == [None, 2.0]
+
+
+@pytest.mark.parametrize("kind", ["line", "bar"])
+def test_huge_magnitudes_draw_in_the_box_and_read_short(kind):
+    ctx = series_chart_context([("a", 1e308), ("b", -1e308), ("c", 0)], kind=kind, fmt="currency")
+    coords = [float(v) for seg in ctx["lines"] for pt in seg.split() for v in pt.split(",")]
+    coords += [float(b[k]) for b in ctx["bars"] for k in ("x", "y", "w", "h")]
+    assert coords and all(math.isfinite(v) and -1 <= v <= 601 for v in coords), coords
+    assert ctx["high"] == "$1e+308" and ctx["low"] == "-$1e+308"
+    assert len(ctx["summary"]) < 200
+    html = render([("a", 1e308), ("b", -1e308)], kind=kind)
+    assert "nan" not in html
+
+
+def test_the_hidden_table_sits_in_an_sr_only_wrapper():
+    """H2-4: ``.sr-only`` on a <table> can't take its width away (a table is as
+    wide as its content), so it is on a wrapper div."""
+    html = render([("/a/very/long/unbroken/path/" * 4, 1)], label="Requests by path")
+    assert '<table class="sr-only"' not in html
+    assert '<div class="sr-only"><table><caption>Requests by path</caption>' in html
