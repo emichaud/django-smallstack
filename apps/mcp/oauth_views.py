@@ -38,6 +38,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from apps.accounts.models import User
+from apps.smallstack.logging import CONTROL_CHARS_RE
 from apps.smallstack.models import APIToken
 
 from .forms import ConsentForm
@@ -368,13 +369,12 @@ def _invalid_redirect_response(redirect_uri: str, client_id: str) -> JsonRespons
 # C0 and C1 controls and DEL. Refused in every value /authorize and /token take
 # from the request: a NUL is refused by Postgres (a 500), and a newline would
 # start a forged line in a text log.
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 def _control_char_refusal(**params: str) -> JsonResponse | None:
     """A 400 naming the first parameter that holds a control character, or ``None``."""
     for name, value in params.items():
-        if _CONTROL_RE.search(value):
+        if CONTROL_CHARS_RE.search(value):  # the log formatter's set (H1-7)
             logger.warning("OAUTH reject reason=control_chars param=%s", name)
             return JsonResponse(
                 {"error": "invalid_request", "error_description": f"{name} must not contain control characters"},

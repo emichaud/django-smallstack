@@ -372,7 +372,18 @@ def test_each_redirect_refusal_says_why_at_authorize_post_and_registration(clien
 
 # --- evaluation 56, G6-4: control characters in client_id / state / scope -------
 
-CONTROL_VALUES = ["mcp_x\n2026-12-28 08:00:00,000 INFO forged", "mcp_x\x00", "mcp_x\r", "mcp_x\x7f", "mcp_x\x85"]
+CONTROL_VALUES = [
+    "mcp_x\n2026-12-28 08:00:00,000 INFO forged",
+    "mcp_x\x00",
+    "mcp_x\r",
+    "mcp_x\x7f",
+    "mcp_x\x85",
+    # H1-7: the Unicode line/paragraph separators and a bidi override, which the
+    # log formatter escapes, were accepted (a token "MCP — a\u2028b" was minted).
+    "mcp_x\u2028b",
+    "mcp_x\u2029b",
+    "mcp_x\u202egnp.exe",
+]
 
 
 @pytest.mark.parametrize("field", ["client_id", "state", "scope"])
@@ -430,3 +441,16 @@ def test_a_forged_client_id_cannot_write_a_second_line_in_the_text_log(client):
     assert lines, "the refusal is logged"
     assert not any(line.startswith(forged) for line in lines)
     assert "FORGED" not in stream.getvalue()
+
+
+def test_oauth_refuses_exactly_what_the_log_formatter_escapes(client):
+    """One definition (H1-7): every character the text formatter escapes is
+    refused at the consent POST, and a plain non-ASCII value isn't."""
+    from apps.smallstack.logging import CONTROL_CHARS_RE, escape_control_chars
+
+    samples = ["\x01", "\x1b", "\x9f", "\u061c", "\u200e", "\u200f", "\u2028", "\u2029", "\u202a", "\u2066", "\u2069"]
+    for ch in samples:
+        assert CONTROL_CHARS_RE.fullmatch(ch) and escape_control_chars(ch) != ch
+        assert _post(client, state=f"s{ch}").status_code == 400, repr(ch)
+    assert not OAuthAuthorizationCode.objects.exists()
+    assert _post(client, state="ünï-状态").status_code == 302  # letters aren't controls

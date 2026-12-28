@@ -47,7 +47,9 @@ __all__ = [
     "RequestContextFilter",
     "bind_request_id",
     "bind_trace_id",
+    "CONTROL_CHARS_RE",
     "escape_control_chars",
+    "has_control_chars",
     "extract_extra",
     "get_request_id",
     "get_trace_id",
@@ -224,17 +226,28 @@ _STANDARD_ATTRS = frozenset(
 _CONTEXT_ATTRS = frozenset({"request_id", "trace_id"})
 
 
-# Characters that end or rewrite a line in a text log: the C0 and C1 controls,
-# DEL, and the Unicode line and paragraph separators.
-_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+#: The characters a value taken from a request must not carry into a log line,
+#: a token name or a redirect: what ends or rewrites a line (the C0 and C1
+#: controls, DEL, the Unicode line and paragraph separators U+2028/U+2029) and
+#: what reorders it on screen (the bidirectional controls: U+061C, U+200E/F,
+#: U+202A-U+202E, U+2066-U+2069, the "Trojan Source" set). The one definition:
+#: the text formatter escapes them, and the OAuth endpoints and the login
+#: ``client`` refuse them (evaluation 56, G6-4, H1-7).
+CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
+
+
+def has_control_chars(text: str) -> bool:
+    """Whether *text* holds a character of :data:`CONTROL_CHARS_RE`."""
+    return CONTROL_CHARS_RE.search(text) is not None
 
 
 def escape_control_chars(text: str) -> str:
-    """``text`` with each control character written as its escape (``\\n``,
-    ``\\x00``, ``\\u2028``), so one log message stays on one line however the
-    values interpolated into it were made. Printable text, non-ASCII letters
-    included, is left as it is."""
-    return _CONTROL_CHARS_RE.sub(lambda m: repr(m.group())[1:-1], text)
+    """``text`` with each control character (:data:`CONTROL_CHARS_RE`) written
+    as its escape (``\\n``, ``\\x00``, ``\\u2028``, ``\\u202e``), so one log
+    message stays on one line, in its order, however the values interpolated
+    into it were made. Printable text, non-ASCII letters included, is left as
+    it is."""
+    return CONTROL_CHARS_RE.sub(lambda m: repr(m.group())[1:-1], text)
 
 
 def safe_message(record: logging.LogRecord) -> str:

@@ -65,6 +65,8 @@ def test_without_a_client_it_is_the_one_default_token_as_before(alice):
         (7, "client must be a string"),
         ("a\nb", "client must not contain control characters"),
         ("a\x00", "client must not contain control characters"),
+        ("a\u2028b", "client must not contain control characters"),  # H1-7: the shared set
+        ("a\u202eb", "client must not contain control characters"),
         ("x" * 61, "client must be at most 60 characters"),
     ],
 )
