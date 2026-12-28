@@ -75,6 +75,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **`modern-dark-theme.md`'s button and test notes match the theme.** `.btn-primary`'s foreground is `--btn-primary-fg` (near-black on the light accents), not white, and *How to test your work* lists all six palettes, Gold included. Reported in evaluation 56 (G5-4).
 - **Heading permalinks don't underline on hover.** The prose-link hover underline reached the help pages' ¶ and any icon-only link; they're excluded. Reported in evaluation 56 (G5-5).
 - **The OpenAPI schema matches what the REST API returns.** It said a dashboard's, report's and metric's `owner` and `created_by` were integers while every response carried `{"id", "name"}`; `sharing` was a string, not an object; NULL dates, numbers and empty files weren't `nullable`; list rows broke the write form's `required`; `/api/auth/me/`'s `email` couldn't be null; and the runbooks list's `oneOf` matched both branches. A new test validates every CRUD list and detail response, and every custom GET, against the published schema. Reported in evaluation 56 (REF26).
+- **A fractional grid position is refused as not a whole number.** `x: 1.5` in a dashboard's layout was told "the cell must fit in 12 columns (x + w ≤ 12)", and the REST cells route (`POST …/boards/<slug>/cells/`) took it as `int(1.5)`, 1, without a word. Both now say `x: a whole number, not 1.5` and save nothing; a whole float such as `2.0` is the number 2. Reported in evaluation 56 (REF26).
 
 ## [0.42.0] - 2026-12-27
 
