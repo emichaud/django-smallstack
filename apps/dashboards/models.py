@@ -541,6 +541,15 @@ class Metric(OwnedModel):
         blank=True,
         help_text='Ordered state rules, first match wins: [{"op": ">=", "value": 10, "state": "danger"}].',
     )
+    empty_as_no_data = models.BooleanField(
+        "no rows means no data",
+        default=False,
+        help_text=(
+            "For a count or a total: when the dataset has no rows at all in the period, show no value "
+            "(and a goal reads No data) instead of 0. Failed jobs reads 0 when jobs ran and none failed, "
+            "and no data when no job ran."
+        ),
+    )
 
     class Meta:
         ordering = ["name"]

@@ -2318,6 +2318,7 @@ class MetricCRUDView(_OwnedCRUD):
         "format",
         "unit",
         "thresholds",
+        "empty_as_no_data",
         "tags",
     ]
     list_fields = ["name", "key", "source", "dataset", "agg", "owner", "updated_at"]

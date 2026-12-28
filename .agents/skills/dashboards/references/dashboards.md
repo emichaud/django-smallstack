@@ -25,7 +25,7 @@ defaults with an app → [`app-defaults.md`](app-defaults.md). Using the pieces 
 
 | Model | What it is | Key fields |
 |---|---|---|
-| **Metric** | A named number, the KPI and the reusable unit: a stored filter over a dataset rolled up to one value (`source="dataset"`), values entered by hand (`manual`, `MetricEntry`) or one metric divided by another (`rate`). | `key` (stable slug), `source`, `dataset`, `numerator`, `denominator`, `filter_tree`, `agg`, `measure`, `period_field`, `format`, `unit`, `thresholds` |
+| **Metric** | A named number, the KPI and the reusable unit: a stored filter over a dataset rolled up to one value (`source="dataset"`), values entered by hand (`manual`, `MetricEntry`) or one metric divided by another (`rate`). | `key` (stable slug), `source`, `dataset`, `numerator`, `denominator`, `filter_tree`, `agg`, `measure`, `period_field`, `format`, `unit`, `thresholds`, `empty_as_no_data` |
 | **Dashboard** | A grid of cards. | `slug`, `layout` (list of cells), `default_period`, `refresh_seconds` |
 | **Report** | Metrics × periods as a table (+ CSV). | `slug`, `items` (`[{metric, label?}]`), `periods` (`["mtd", "pmtd", "ytd"]`) |
 | **Component** | A saved card: a design and its source, placed on dashboards with `{"component": key}`. | `key`, `type`, a source (`dataset` + `filter_tree` + `agg`/`measure` + `period_field`, or `metric`), `options` |
@@ -151,6 +151,14 @@ reports and weeks need no special cases.
 `entries.delete_entry`, the one seam for the page, REST and MCP, because it also refreshes a
 saved period. `metric_entries` is an `access="auth"` dataset whose rows are scoped to the metrics
 the viewer can see. An empty period is `None`, never 0, even for `sum`.
+
+**Nothing happened vs 0.** A `count`/`distinct`/`sum` over no rows is 0, so a goal of "failed
+jobs ≤ 0" is on target when no job ran. `empty_as_no_data=True` (a dataset metric only) makes the
+value `None` (shown "—", a goal's `none`/*No data*) when the dataset has no rows at all in the
+period for the viewer, the metric's own `filter_tree` left out: failed jobs reads 0 when jobs ran
+and none failed. `metrics.evaluate` applies it, so cards, goals, captures, `metric_value` and the
+REST value route agree; `trends.metric_trend` and `weeks.weekly_values` blank the empty buckets
+(`metrics.active_buckets`). Default off: a count of nothing is still 0.
 
 **Rates.** `format="percent"` multiplies by 100. The parts can't be rates themselves, must be
 different metrics, and must both be period-aware or both not. A rate reads as restricted unless

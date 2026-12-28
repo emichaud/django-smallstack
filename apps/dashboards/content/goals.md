@@ -32,8 +32,14 @@ A rule is *at least*, *more than*, *at most*, *less than*, *exactly*, *not* or
 Goals with no number are left out of the count, so "6 of 8 on target" means six
 of the eight goals that have a number.
 
-A count of nothing is 0, so a goal on "failed jobs" reads as on target while no job has run at
-all. An average with no rows has no number, and reads as *no data*.
+A count of nothing is 0, so by default a goal on "failed jobs ≤ 0" reads as on target while no
+job has run at all. To tell those apart, tick **When nothing happened in a period, show no data,
+not 0** on the metric (step 3 of its form; `empty_as_no_data` over the API and MCP). Then a period
+in which the metric's dataset has no rows at all reads *no data*, and a period in which jobs ran
+and none failed reads 0, on target. The metric's own filter is left out of that check: "failed"
+narrows what's counted, not whether anything happened. The goal's value, its trend bars and its
+week-by-week cells all follow it, on the page, over REST and through MCP. An average with no rows
+already has no number, and reads as *no data*.
 
 ## Making a list
 

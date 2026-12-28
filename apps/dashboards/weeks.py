@@ -53,6 +53,8 @@ from .goals import (
 )
 from .metrics import (
     _is_number,
+    active_buckets,
+    counts_nothing_as_zero,
     display_unit,
     format_value,
     manual_buckets,
@@ -181,15 +183,13 @@ def weekly_values(metric: "Metric", request: HttpRequest, first: date, count: in
     if ds is None:
         out["error"] = f"Dataset “{metric.dataset}” is not available."
         return out
-    span = and_trees(
-        metric.filter_tree,
-        {
-            "and": [
-                {"field": metric.period_field, "op": ">=", "value": first.isoformat()},
-                {"field": metric.period_field, "op": "<", "value": (first + timedelta(weeks=count)).isoformat()},
-            ]
-        },
-    )
+    window = {
+        "and": [
+            {"field": metric.period_field, "op": ">=", "value": first.isoformat()},
+            {"field": metric.period_field, "op": "<", "value": (first + timedelta(weeks=count)).isoformat()},
+        ]
+    }
+    span = and_trees(metric.filter_tree, window)
     try:
         if metric.is_manual:
             by_week = manual_buckets(metric, request, span, week_of)
@@ -217,6 +217,13 @@ def weekly_values(metric: "Metric", request: HttpRequest, first: date, count: in
     by_start = {str(r["lo"])[:10]: r["value"] for r in rows}
     empty = 0 if (metric.agg or "count") in _ADDITIVE and metric.measure not in ds.declared_measures() else None
     out["values"] = {w: by_start.get(w.isoformat(), empty) for w in weeks}
+    if counts_nothing_as_zero(metric):
+        # A week in which nothing happened at all is no data, not 0 (OPS24).
+        try:
+            active = active_buckets(metric, ds, request, window, "week", count + 1)
+        except (FilterTreeError, ValueError):
+            return out
+        out["values"] = {w: (v if w.isoformat() in active else None) for w, v in out["values"].items()}
     return out
 
 

@@ -1255,6 +1255,7 @@ METRIC_COPIED = (
     "format",
     "unit",
     "thresholds",
+    "empty_as_no_data",
     "tags",
 )
 

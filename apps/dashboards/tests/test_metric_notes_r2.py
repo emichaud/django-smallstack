@@ -323,3 +323,112 @@ class TestReadingTheLogDoesntCountItself:
 
         _mcp(staff)("list_metrics")
         assert RequestLog.objects.filter(path="/mcp").get().reads_log is False
+
+
+# -- OPS24: a count over a period in which nothing happened can read no data ---------------
+
+
+def _failed_jobs(empty_as_no_data=True):
+    from apps.dashboards.models import GoalList
+
+    m = Metric(
+        key="r2_failed",
+        name="Failed",
+        dataset="smallstack_requests",
+        period_field="timestamp",
+        filter_tree={"field": "status_code", "op": ">=", "value": 500},
+        empty_as_no_data=empty_as_no_data,
+    )
+    m.save()
+    g = GoalList(
+        name="R2 ops",
+        slug="r2-ops",
+        default_period="today",
+        sections=[{"title": "", "goals": [{"metric": m.key, "target": {"op": "<=", "value": 0}}]}],
+    )
+    g.save()
+    return m
+
+
+def _goal_everywhere(staff):
+    """The goal's (value, status) on REST, MCP and the page."""
+    rest = _bearer(staff)
+    r = rest.get("/smallstack/dashboards/api/goals/r2-ops/values/?period=today").json()["sections"][0]["goals"][0]
+    _err, out = _mcp(staff)("goal_list_values", goal_list="r2-ops", period="today")
+    m = out["sections"][0]["goals"][0]
+    client = Client()
+    client.force_login(staff)
+    html = client.get("/smallstack/dashboards/g/r2-ops/?period=today").content.decode()
+    return (r["value"], r["status"]), (m["value"], m["status"]), html
+
+
+class TestNothingHappenedIsNoData:
+    def test_no_rows_reads_no_data_on_every_surface(self, staff):
+        _failed_jobs()
+        rest, mcp, html = _goal_everywhere(staff)
+        assert rest == (None, "none") and mcp == rest
+        assert "No data" in html
+        value = _bearer(staff).get("/smallstack/dashboards/api/metrics/r2_failed/value/?period=today").json()
+        assert value["value"] is None and value["display"] == "—"
+
+    def test_rows_and_none_failing_reads_zero_on_target(self, staff):
+        from apps.activity.models import RequestLog
+
+        _failed_jobs()
+        RequestLog.objects.create(path="/job", method="POST", status_code=200, response_time_ms=5)
+        rest, mcp, _html = _goal_everywhere(staff)
+        assert rest == (0, "pass") and mcp == rest
+        RequestLog.objects.create(path="/job", method="POST", status_code=500, response_time_ms=5)
+        rest, mcp, _html = _goal_everywhere(staff)
+        assert rest == (1, "fail") and mcp == rest
+
+    def test_off_by_default_a_count_of_nothing_is_zero(self, staff):
+        _failed_jobs(empty_as_no_data=False)
+        rest, mcp, _html = _goal_everywhere(staff)
+        assert rest == (0, "pass") and mcp == rest
+
+    def test_trend_and_weeks_mark_empty_buckets(self, staff):
+        from datetime import timedelta
+
+        from apps.activity.models import RequestLog
+        from apps.dashboards.metrics import request_for
+        from apps.dashboards.weeks import this_week, weekly_values
+
+        m = _failed_jobs()
+        RequestLog.objects.create(path="/job", method="POST", status_code=200, response_time_ms=5)
+        values = weekly_values(m, request_for(staff), this_week() - timedelta(weeks=1), 2)["values"]
+        assert values == {this_week() - timedelta(weeks=1): None, this_week(): 0}
+        trend = _bearer(staff).get("/smallstack/dashboards/api/metrics/r2_failed/trend/?period=last_7&grain=day")
+        points = trend.json()["points"]
+        assert points[-1]["value"] == 0 and all(p["value"] is None for p in points[:-1]), points
+
+    def test_the_option_round_trips_on_rest_mcp_and_the_page(self, staff):
+        m = _failed_jobs(empty_as_no_data=False)
+        rest = _bearer(staff)
+        got = rest.patch(
+            f"/smallstack/api/dashboards/metrics/{m.pk}/", json.dumps({"empty_as_no_data": True}), "application/json"
+        )
+        assert got.status_code == 200 and Metric.objects.get(pk=m.pk).empty_as_no_data is True
+        is_error, _out = _mcp(staff)("update_metric", key=m.key, empty_as_no_data=False)
+        assert not is_error and Metric.objects.get(pk=m.pk).empty_as_no_data is False
+        from django.urls import reverse
+
+        client = Client()
+        client.force_login(staff)
+        url = reverse("dashboards/metrics-update", kwargs={"pk": m.pk})
+        assert 'name="empty_as_no_data"' in client.get(url).content.decode()
+        data = {
+            "name": "Failed",
+            "key": m.key,
+            "source": "dataset",
+            "dataset": "smallstack_requests",
+            "agg": "count",
+            "period_field": "timestamp",
+            "format": "number",
+            "filter_tree": json.dumps(m.filter_tree),
+            "thresholds": "[]",
+            "visibility": "shared",
+            "empty_as_no_data": "on",
+        }
+        assert client.post(url, data).status_code == 302
+        assert Metric.objects.get(pk=m.pk).empty_as_no_data is True
