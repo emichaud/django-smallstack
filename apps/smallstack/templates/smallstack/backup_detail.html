@@ -15,9 +15,9 @@
     <div class="page-header-content">
         <h1>Backup #{{ record.pk }}</h1>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'smallstack:backups' %}" style="color: var(--body-quiet-color); text-decoration: none;">Backups</a>
+            <a href="{% url 'smallstack:backups' %}" style="color: var(--body-quiet-color);">Backups</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">#{{ record.pk }}</span>
         </nav>

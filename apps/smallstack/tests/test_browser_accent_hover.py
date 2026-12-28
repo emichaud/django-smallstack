@@ -143,3 +143,60 @@ def test_a_heading_permalink_does_not_underline_on_hover(staff_page):
     prose.hover()
     page.wait_for_timeout(300)
     assert prose.evaluate(STYLE)[1] == "underline"
+
+
+def test_a_plain_table_link_changes_colour_and_underlines_on_hover(staff_page):
+    """G6-2: no table link changed on hover on any palette. The table-link
+    ``:hover`` underline (0,2,2) lost to theme.css's ``a:not(…) { text-decoration:
+    none }`` (1,1,2), table links had no hover colour, and the scheduler's and
+    webhooks' links also carried an inline ``text-decoration: none``. Now a
+    plain table link steps to --primary-text-hover and underlines."""
+    from apps.scheduler.models import ScheduledJob
+
+    page, base, _ = staff_page
+    assert ScheduledJob.objects.exists(), "the scheduler syncs its bundled jobs"
+    failures = []
+    for path in ("/smallstack/scheduler/", "/smallstack/api/endpoints/"):
+        page.goto(base + path)
+        Quiet(page).settle()
+        page.evaluate("document.getElementById('cookie-banner')?.remove()")
+        for combo, (rest, hover, ratio) in _hover_states(page, "main table a[href]:not([class])").items():
+            if rest[0] == hover[0]:
+                failures.append((path, combo, "colour unchanged", rest[0]))
+            if hover[1] != "underline":
+                failures.append((path, combo, "no underline", hover[1]))
+    assert not failures, failures
+
+
+def test_a_link_with_text_and_an_image_underlines_but_an_image_only_link_does_not(staff_page):
+    """G6-3: the image-only exemption (``:has(> img:only-child)``) also took the
+    underline off ``[Read more ![i](…)](…)``: ``:only-child`` ignores text. The
+    renderer marks image-only links ``.media-link`` and only those are exempt."""
+    from apps.runbook import service
+    from apps.runbook.models import Runbook, Section
+
+    page, base, _ = staff_page
+    owner = get_user_model().objects.get(username="hover-ui")
+    runbook = Runbook.objects.create(slug="hover-rb", name="Hover RB", owner=owner, is_public=True)
+    section = Section.objects.create(runbook=runbook, slug="ops", name="Ops")
+    logo = "/static/brand/smallstack-logo.svg"
+    service.put_document(
+        runbook,
+        "links",
+        title="Links",
+        section=section,
+        actor=owner,
+        body=f"# Links\n\n[Read more ![i]({logo})](https://example.com/b)\n\n[![logo]({logo})](https://example.com/c)\n",
+    )
+    page.goto(f"{base}/smallstack/runbook/hover-rb/read/")
+    Quiet(page).settle()
+    page.evaluate("document.getElementById('cookie-banner')?.remove()")
+    seen = {}
+    for href in ("https://example.com/b", "https://example.com/c"):
+        link = page.locator(f".runbook-content a[href='{href}']").first
+        link.scroll_into_view_if_needed()
+        link.hover()
+        page.wait_for_timeout(300)
+        seen[href] = link.evaluate(STYLE)[1]
+        page.mouse.move(0, 0)
+    assert seen == {"https://example.com/b": "underline", "https://example.com/c": "none"}, seen

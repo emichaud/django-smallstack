@@ -17,11 +17,11 @@ now. Opening a period shows every capture of it. Tabs, headers and arrows swap #
         <div class="title-with-help"><h1>{{ goal_list.name }}, history</h1>{% help_bubble "dashboards" "history" %}</div>
         <p class="page-subtitle">Values captured over time, kept as they were. Track any of these on their own schedule.</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;" aria-label="Breadcrumb">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'goals_index' %}" style="color: var(--body-quiet-color); text-decoration: none;">Goals</a>
+            <a href="{% url 'goals_index' %}" style="color: var(--body-quiet-color);">Goals</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{{ goal_list.get_absolute_url }}" style="color: var(--body-quiet-color); text-decoration: none;">{{ goal_list.name }}</a>
+            <a href="{{ goal_list.get_absolute_url }}" style="color: var(--body-quiet-color);">{{ goal_list.name }}</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">History</span>
         </nav>

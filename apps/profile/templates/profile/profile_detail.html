@@ -80,7 +80,7 @@
                 {% for blog in blogs %}
                 <li style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--card-border);">
                     <div>
-                        {% if blog.visibility == "public" %}<a href="{{ blog.get_absolute_url }}" style="font-weight: 600; color: var(--body-fg); text-decoration: none;">{{ blog.name }}</a>
+                        {% if blog.visibility == "public" %}<a href="{{ blog.get_absolute_url }}" style="font-weight: 600; color: var(--body-fg);">{{ blog.name }}</a>
                         {% else %}<span style="font-weight: 600;">{{ blog.name }}</span>{% endif %}
                         {% if blog.tagline %}<div style="color: var(--body-quiet-color); font-size: 0.85rem;">{{ blog.tagline }}</div>{% endif %}
                     </div>

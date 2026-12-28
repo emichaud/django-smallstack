@@ -22,17 +22,17 @@
             {% if document.is_template %}&nbsp;&middot;&nbsp;<span class="badge badge-secondary" title="Offered as a template in the New Page dialog">★ Template</span>{% endif %}
         </p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color); text-decoration: none;">Runbooks</a>
+            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color);">Runbooks</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             {% if document.runbook %}
-            <a href="{% url 'runbook:runbook_detail' document.runbook.slug %}" style="color: var(--body-quiet-color); text-decoration: none;">{{ document.runbook.name }}</a>
+            <a href="{% url 'runbook:runbook_detail' document.runbook.slug %}" style="color: var(--body-quiet-color);">{{ document.runbook.name }}</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             {% if document.section %}
             <span style="color: var(--body-quiet-color);">{{ document.section.name }}</span>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             {% endif %}
             {% else %}
-            <a href="{% url 'runbook:document_list' %}" style="color: var(--body-quiet-color); text-decoration: none;">Documents</a>
+            <a href="{% url 'runbook:document_list' %}" style="color: var(--body-quiet-color);">Documents</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             {% endif %}
             <span style="color: var(--body-fg);">{{ document.title }}</span>

@@ -22,6 +22,7 @@
 
 .token-reach-groups {
     margin: 0.25rem 0 0.5rem 1.6rem;
+    overflow-wrap: anywhere;  /* a long group name with no spaces wraps on a phone (eval 56 G2-4) */
 }
 
 /* The groups belong to the second choice. */

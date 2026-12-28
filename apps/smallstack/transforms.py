@@ -385,6 +385,38 @@ class ListsExtension(Extension):
         md.preprocessors.register(_ListAfterParagraphPreprocessor(md), "list_after_paragraph", 15)
 
 
+#: The class on a rendered link that holds only images and no text. theme.css
+#: keeps the prose-link hover underline off such a link (a picture doesn't take
+#: an underline), and only off it: a link with text and an image still
+#: underlines (evaluation 56 G6-3; CSS's ``:only-child`` ignores text nodes).
+MEDIA_LINK_CLASS = "media-link"
+
+
+class _MediaLinkTreeprocessor(Treeprocessor):
+    """Add :data:`MEDIA_LINK_CLASS` to each ``<a>`` whose content is images only."""
+
+    def run(self, root):
+        for el in root.iter("a"):
+            children = list(el)
+            if not children or (el.text or "").strip():
+                continue
+            if all(child.tag in ("img", "svg") and not (child.tail or "").strip() for child in children):
+                classes = (el.get("class") or "").split()
+                if MEDIA_LINK_CLASS not in classes:
+                    el.set("class", " ".join([*classes, MEDIA_LINK_CLASS]))
+        return root
+
+
+class MediaLinksExtension(Extension):
+    """Mark image-only links (:class:`_MediaLinkTreeprocessor`). Both renderers
+    use it: :func:`render_markdown` and the help pages'."""
+
+    def extendMarkdown(self, md: "markdown.Markdown") -> None:
+        md.registerExtension(self)
+        # After "inline" (20), which builds the links and images.
+        md.treeprocessors.register(_MediaLinkTreeprocessor(md), "media_links", 4)
+
+
 # Structural, output-only extensions — safe for untrusted input.
 _DEFAULT_MD_EXTENSIONS: tuple[str, ...] = ("fenced_code", "tables")
 
@@ -464,7 +496,7 @@ def render_markdown(
             exts.append("toc")
         configs["toc"] = {"permalink": False}
 
-    renderer = markdown.Markdown(extensions=[*exts, ListsExtension()], extension_configs=configs)
+    renderer = markdown.Markdown(extensions=[*exts, ListsExtension(), MediaLinksExtension()], extension_configs=configs)
     harden_markdown_renderer(renderer)
     html = wrap_tables(renderer.convert(content))
     return {

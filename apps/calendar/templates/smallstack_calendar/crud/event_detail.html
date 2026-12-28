@@ -12,11 +12,11 @@
         <h1>Event</h1>
         <p class="page-subtitle">On the shared Events calendar{% if object.created_by %}, added by {{ object.created_by.get_full_name|default:object.created_by.get_username }}{% endif %}.</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;" aria-label="Breadcrumb">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'calendar_index' %}" style="color: var(--body-quiet-color); text-decoration: none;">Calendar</a>
+            <a href="{% url 'calendar_index' %}" style="color: var(--body-quiet-color);">Calendar</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{{ list_view_url }}" style="color: var(--body-quiet-color); text-decoration: none;">Events</a>
+            <a href="{{ list_view_url }}" style="color: var(--body-quiet-color);">Events</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{{ object.title }}</span>
         </nav>

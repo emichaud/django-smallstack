@@ -1220,6 +1220,7 @@ body.pl-kiosk .pl-bar { top: 0; }
 body.pl-kiosk .main-container { padding-top: 0; }   /* the room kept for the top bar it doesn't have */
 body.pl-kiosk .cookie-banner { display: none; }
 body.pl-kiosk .main-content { margin-left: 0; padding-top: 0; }
+body.pl-kiosk .main-content { --content-max-width: 100%; }  /* the title band follows the body (theme.css) */
 body.pl-kiosk .content-wrapper { max-width: none; padding: 1rem 1.25rem; }
 .pl-kiosk-exit { margin: 0; text-align: right; font-size: 0.76rem; }
 .pl-kiosk-exit a, .pl-kiosk-exit a:link, .pl-kiosk-exit a:visited { color: var(--text-muted); }
@@ -1571,6 +1572,7 @@ button.gl-figure:focus-visible { outline: 2px solid var(--primary); outline-offs
 
 /* ?present=1 — the screen the meeting is looking at: no site chrome, bigger type */
 body.gl-present .main-content { margin-left: 0; padding-top: 0; }
+body.gl-present .main-content { --content-max-width: 100%; }  /* the title band follows the body (theme.css) */
 body.gl-present .content-wrapper { max-width: none; padding: 1.25rem 2rem; }
 .gl-present-head { display: flex; align-items: baseline; gap: 1rem; margin-bottom: 1rem; }
 .gl-present-head h1 { margin: 0; font-size: 1.8rem; }

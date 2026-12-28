@@ -13,9 +13,9 @@
 <div style="margin-bottom: 24px;">
     <h1 style="margin: 0;">{{ document.title }}</h1>
     <nav style="margin-top: 0.3rem; font-size: 0.8rem;">
-        <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color); text-decoration: none;">Runbook</a>
+        <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color);">Runbook</a>
         <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-        <a href="{% url 'runbook:document_detail' document.pk %}" style="color: var(--body-quiet-color); text-decoration: none;">{{ document.title }}</a>
+        <a href="{% url 'runbook:document_detail' document.pk %}" style="color: var(--body-quiet-color);">{{ document.title }}</a>
         <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
         <span style="color: var(--body-fg);">Steps</span>
     </nav>

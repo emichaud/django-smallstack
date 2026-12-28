@@ -5,19 +5,19 @@ the page (four tabs and their counts were 413px wide at 360). Owning view
 sets `page` to "health" / "endpoints" / "activity" / "limits".
 {% endcomment %}
 <nav class="tab-bar" aria-label="API sections" style="margin-bottom: 20px;">
-  <a href="{% url 'api_admin:health' %}" class="tab-btn{% if page == 'health' %} active{% endif %}" style="text-decoration: none;">
+  <a href="{% url 'api_admin:health' %}" class="tab-btn{% if page == 'health' %} active{% endif %}">
     Health
     {% if page == 'health' and warn_count|add:fail_count %}
       <span class="tab-count" style="background: color-mix(in srgb, var(--message-warning-bg, orange) 18%, var(--card-bg)); color: var(--message-warning-bg, orange);">{{ warn_count|add:fail_count }}</span>
     {% endif %}
   </a>
-  <a href="{% url 'api_admin:endpoints' %}" class="tab-btn{% if page == 'endpoints' %} active{% endif %}" style="text-decoration: none;">
+  <a href="{% url 'api_admin:endpoints' %}" class="tab-btn{% if page == 'endpoints' %} active{% endif %}">
     Endpoints
     {% if endpoint_count %}<span class="tab-count" style="background: color-mix(in srgb, var(--primary) 18%, var(--card-bg)); color: var(--primary-text);">{{ endpoint_count }}</span>{% endif %}
   </a>
-  <a href="{% url 'api_admin:activity' %}" class="tab-btn{% if page == 'activity' %} active{% endif %}" style="text-decoration: none;">
+  <a href="{% url 'api_admin:activity' %}" class="tab-btn{% if page == 'activity' %} active{% endif %}">
     Activity
     {% if threat_count %}<span class="tab-count" style="background: color-mix(in srgb, var(--delete-button-bg, red) 18%, var(--card-bg)); color: var(--error-fg);">{{ threat_count }}</span>{% endif %}
   </a>
-  <a href="{% url 'api_admin:limits' %}" class="tab-btn{% if page == 'limits' %} active{% endif %}" style="text-decoration: none;">Limits</a>
+  <a href="{% url 'api_admin:limits' %}" class="tab-btn{% if page == 'limits' %} active{% endif %}">Limits</a>
 </nav>

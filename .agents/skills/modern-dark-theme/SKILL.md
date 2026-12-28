@@ -78,7 +78,7 @@ Use for one thing only: things the user is acting on (numbers, buttons, links, a
 | `--primary` | Saturated accent (Tailwind -500: `#3b82f6` blue, `#a855f7` purple, `#f97316` orange, `#10b981` emerald) |
 | `--primary-hover` | The accent fill's hover tone (Tailwind -400 on dark). A fill, not text: on four palettes it *is* the resting `--primary-text` |
 | `--primary-text` | The accent as **text** (a number, an info badge, a link in a table). Follows `--primary`, but a palette whose accent is under 4.5:1 on its page sets a deeper (light) or lighter (dark) tone here: orange and gold light, blue and purple dark. Write `color: var(--primary-text)`, never `color: var(--primary)`: `--primary` is the **fill** (backgrounds, borders, bars, focus rings), `--primary-text` is the **text** (a test enforces it for SmallStack's own files) |
-| `--primary-text-hover` | Accent text on `:hover`. Write `.my-link:hover { color: var(--primary-text-hover); }`, not `var(--primary-hover)` and not `var(--primary-text)`. An `<a>` rests at `--link-color` (the global `a:link` rule outranks a single class, so `.my-link { color: … }` doesn't apply to a link), other accent text at `--primary-text`; on every palette `--primary-text-hover` is a clear step from both (at least 1.3:1) and passes 4.5:1. `--primary-text` on `:hover` is right only for text that rests in another colour (muted, body) and isn't a link. Don't pin a link's colour with an inline `style="color: …"`: it outranks every `:hover` |
+| `--primary-text-hover` | Accent text on `:hover`. Write `.my-link:hover { color: var(--primary-text-hover); }`, not `var(--primary-hover)` and not `var(--primary-text)`. An `<a>` rests at `--link-color` (the global `a:link` rule outranks a single class, so `.my-link { color: … }` doesn't apply to a link), other accent text at `--primary-text`; on every palette `--primary-text-hover` is a clear step from both (at least 1.3:1) and passes 4.5:1. `--primary-text` on `:hover` is right only for text that rests in another colour (muted, body) and isn't a link. Don't pin a link's colour with an inline `style="color: …"`, or its `text-decoration`: either outranks every `:hover`. Links already rest undecorated; a plain link in a table and a link in prose (help, runbook) underline on hover. A hand-written icon- or image-only link in prose takes `class="media-link"` (the markdown renderers add it) so it doesn't |
 | `--btn-primary-hover-bg` | The hover fill behind `--btn-primary-fg` (a solid primary button). Follows `--primary-hover`; orange and gold light lighten it, because their dark button text is under 4.5:1 on the deeper tone |
 | `--link-color` | Body links — usually a lighter accent than `--primary` so they don't compete |
 | `--button-bg` / `--button-fg` | Primary buttons |
@@ -117,7 +117,7 @@ Don't override these per palette. Use them for STATE, not decoration.
 Build pages from these. They wire up the variables for you.
 
 ### Layout
-- `.page-header-bleed` — full-width title band at the top of an admin page. Includes the auto-palette-correct background.
+- `.page-header-bleed` — full-width title band at the top of an admin page. Includes the auto-palette-correct background. Its background runs the full width; its title and actions stop at `--content-max-width` (1200px), where the body (`.content-wrapper`) stops. To widen a page, set `--content-max-width` on `.main-content`, not the wrapper's `max-width`, and the band follows.
 - `.page-header-bleed.page-header-with-actions` — flex layout for title + action buttons on right
 - `.page-header-content` — the title + subtitle group inside the bleed
 - `.page-subtitle` — the small grey text below the H1
@@ -161,7 +161,7 @@ The right-side action cluster is usually styled inline. Use the canonical "card-
     <p class="page-subtitle">One short sentence about what this page does.</p>
     <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
       <a href="{% url 'website:home' %}"
-         style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+         style="color: var(--body-quiet-color);">Home</a>
       <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
       <span style="color: var(--body-fg);">My Thing</span>
     </nav>
@@ -279,7 +279,7 @@ The `color-mix(... 15%, var(--card-bg))` pattern is the canonical "tinted badge"
 </div>
 ```
 
-`.table-plain` wires up the neutral zebra striping and the subtle header band automatically. **Don't manually set row backgrounds.**
+`.table-plain` wires up the neutral zebra striping and the subtle header band automatically. **Don't manually set row backgrounds.** A plain `<a>` in a cell rests at `--primary-text` and on hover steps to `--primary-text-hover` and underlines; don't add an inline `text-decoration`, which would cancel the underline. A link with a class of its own (a button, a sort header) keeps its class's hover.
 
 ### Pattern: A hero band on a landing-style page
 

@@ -27,7 +27,7 @@
             {% if runbook.owner %}&middot; Owner: {{ runbook.owner }}{% else %}&middot; System{% endif %}
         </div>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color); text-decoration: none;">Runbooks</a>
+            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color);">Runbooks</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{{ runbook.name }}</span>
         </nav>
@@ -74,7 +74,7 @@
     {% for section in sections %}
     <div class="toc-category" id="{{ section.slug }}">
         <h2 class="toc-category-title" style="display: flex; justify-content: space-between; align-items: baseline;">
-            <a href="{% url 'runbook:section_update' section.pk %}" style="text-decoration: none; color: inherit;">
+            <a href="{% url 'runbook:section_update' section.pk %}" style="color: inherit;">
                 {% if section.icon %}<span style="margin-right: 4px;">{{ section.icon }}</span>{% endif %}
                 {{ section.name }}
             </a>

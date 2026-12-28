@@ -199,7 +199,7 @@ To use this pattern, you write a custom list template instead of using the gener
         <h1>Widgets</h1>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
             <a href="{% url 'website:home' %}"
-               style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+               style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">Widgets</span>
         </nav>
@@ -207,7 +207,7 @@ To use this pattern, you write a custom list template instead of using the gener
     <div style="display: flex; gap: 0.5rem; align-items: center;">
         {% if create_view_url %}
         <a href="{{ create_view_url }}" class="btn-primary"
-           style="text-decoration: none; font-size: 0.85rem;">
+           style="font-size: 0.85rem;">
             + Add Widget
         </a>
         {% endif %}

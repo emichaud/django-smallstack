@@ -165,6 +165,17 @@
     text-decoration: underline;
 }
 
+/* A plain table link also steps its colour on hover, the cue that doesn't
+   depend on the underline alone (evaluation 56 G6-2). A link with a class of
+   its own (a button, a sort header, an icon button) keeps its class's hover.
+   On SmallStack's own pages theme.css repeats both at the specificity of its
+   `a:not(…) { text-decoration: none }`, which this rule loses to. */
+.crud-table a:not([class]):hover,
+.table-plain a:not([class]):hover,
+.main-content table a:not([class]):hover {
+    color: var(--primary-text-hover);
+}
+
 /* Table action cells */
 .crud-actions-cell {
     display: flex;

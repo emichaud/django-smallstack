@@ -15,13 +15,13 @@
         <h1>Edit content</h1>
         <p class="page-subtitle">{{ document.title }} &middot; v{{ document.version }}</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color); text-decoration: none;">Runbooks</a>
+            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color);">Runbooks</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             {% if document.runbook %}
-            <a href="{% url 'runbook:runbook_detail' document.runbook.slug %}" style="color: var(--body-quiet-color); text-decoration: none;">{{ document.runbook.name }}</a>
+            <a href="{% url 'runbook:runbook_detail' document.runbook.slug %}" style="color: var(--body-quiet-color);">{{ document.runbook.name }}</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             {% endif %}
-            <a href="{% url 'runbook:document_detail' document.pk %}" style="color: var(--body-quiet-color); text-decoration: none;">{{ document.title }}</a>
+            <a href="{% url 'runbook:document_detail' document.pk %}" style="color: var(--body-quiet-color);">{{ document.title }}</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">Edit content</span>
         </nav>

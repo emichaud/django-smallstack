@@ -20,11 +20,11 @@ number of dashboards; an edit reaches all of them.
         <div class="title-with-help"><h1>{% if object %}Edit card{% else %}Component builder{% endif %}</h1>{% help_bubble "dashboards" "component" %}</div>
         <p class="page-subtitle">Filter a dataset, or take a saved metric for a single number; pick a design; save it as a card you can place on any dashboard.</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;" aria-label="Breadcrumb">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'dashboards_index' %}" style="color: var(--body-quiet-color); text-decoration: none;">Dashboards</a>
+            <a href="{% url 'dashboards_index' %}" style="color: var(--body-quiet-color);">Dashboards</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'dashboards/components-list' %}" style="color: var(--body-quiet-color); text-decoration: none;">Components</a>
+            <a href="{% url 'dashboards/components-list' %}" style="color: var(--body-quiet-color);">Components</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{% if object %}{{ object.name }}{% else %}New{% endif %}</span>
         </nav>

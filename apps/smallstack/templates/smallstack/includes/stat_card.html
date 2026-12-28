@@ -4,7 +4,7 @@ Do not author this markup by hand; the tag generates the clickable wiring and th
 drill-down modal lives in base.html. See docs/skills/dashboard-cards.md.
 {% endcomment %}
 {% if mode == "link" %}
-<a class="stat-card stat-card-clickable{% if state %} stat-card--{{ state }}{% endif %}" href="{{ href }}" style="text-decoration: none;">
+<a class="stat-card stat-card-clickable{% if state %} stat-card--{{ state }}{% endif %}" href="{{ href }}">
     <div class="stat-card-value">{{ value }}{% if unit %}<span class="stat-card-unit">{{ unit }}</span>{% endif %}</div>
     <div class="stat-card-label">{{ label }}</div>
 </a>

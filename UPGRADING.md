@@ -86,6 +86,15 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
   tones, `--primary-text-hover` and `--link-hover` a clear step further; see
   `docs/skills/modify-palettes.md`.
 
+**The title band's content stops where the page body does**
+- *Who is affected:* projects that widened the page body with their own
+  `.content-wrapper { max-width: … }` (or `none`) and use `.page-header-bleed`.
+- The band's background still runs the full width, but its padding now ends its title and
+  actions at `--content-max-width` (1200px, set on `.main-content`), the body's width. With only
+  the wrapper widened, the band's buttons would sit left of the body's edge.
+- *Migration:* set the variable instead: `.main-content { --content-max-width: 1440px; }`
+  (or `100%` for no cap). `.content-wrapper` and the band both read it.
+
 ---
 
 ## v0.42.0 — API tokens limited to groups, a declared measure's decimal places
