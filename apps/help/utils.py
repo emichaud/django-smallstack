@@ -19,7 +19,7 @@ import yaml
 from django.apps import apps
 from django.conf import settings
 
-from apps.smallstack.transforms import ListsExtension, MediaLinksExtension, wrap_tables
+from apps.smallstack.transforms import LinearLinksExtension, ListsExtension, MediaLinksExtension, wrap_tables
 
 logger = logging.getLogger(__name__)
 
@@ -186,7 +186,8 @@ def render_markdown(content: str, anchors: bool = True) -> dict:
     # Lists as people write them (a list right after a paragraph, a nested list
     # indented to its parent's text): the same as user content gets.
     md = markdown.Markdown(
-        extensions=[*extensions, ListsExtension(), MediaLinksExtension()], extension_configs=extension_configs
+        extensions=[*extensions, ListsExtension(), MediaLinksExtension(), LinearLinksExtension()],
+        extension_configs=extension_configs,
     )
     # The same table scroller the hardened renderer applies (see wrap_tables).
     rendered_html = wrap_tables(md.convert(content))

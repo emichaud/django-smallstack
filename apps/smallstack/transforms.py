@@ -39,6 +39,14 @@ from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
 from markdown.extensions import Extension
 from markdown.extensions.sane_lists import SaneListExtension
+from markdown.inlinepatterns import (
+    ImageInlineProcessor,
+    ImageReferenceInlineProcessor,
+    LinkInlineProcessor,
+    ReferenceInlineProcessor,
+    ShortImageReferenceInlineProcessor,
+    ShortReferenceInlineProcessor,
+)
 from markdown.postprocessors import Postprocessor
 from markdown.preprocessors import Preprocessor
 from markdown.treeprocessors import Treeprocessor
@@ -387,6 +395,105 @@ class ListsExtension(Extension):
         md.preprocessors.register(_ListAfterParagraphPreprocessor(md), "list_after_paragraph", 15)
 
 
+def _bracket_ends(data: str) -> list[int | None]:
+    """For each index of *data*, the index just past the ``]`` that closes a
+    ``[`` opened before it, or ``None`` when none does: what Python-Markdown's
+    ``LinkInlineProcessor._findBracketEnds`` (3.11) computes. ``ends[i]``
+    depends only on ``data[i:]``, which is what :class:`_LinkText` relies on.
+
+    Only the brackets are visited: the indexes from just after one bracket up
+    to the next one all stand at the same depth, so they share an answer."""
+    ends: list[int | None] = [None] * (len(data) + 1)
+    depth = 0
+    # One run per bracket: [run start, the bracket's index, its answer].
+    runs: list[list[Any]] = []
+    # The runs still waiting for their "]", each with the depth before it.
+    stack: list[tuple[list[Any], int]] = []
+    start = 0
+    for match in _BRACKET.finditer(data):
+        pos = match.start()
+        run = [start, pos, None]
+        runs.append(run)
+        stack.append((run, depth))
+        if data[pos] == "[":
+            depth += 1
+        else:
+            depth -= 1
+            while stack and depth < stack[-1][1]:
+                stack.pop()[0][2] = pos + 1
+        start = pos + 1
+    for first, last, end in runs:
+        if end is not None:
+            ends[first : last + 1] = [end] * (last + 1 - first)
+    return ends
+
+
+_BRACKET = re.compile(r"[\[\]]")
+
+
+class _LinkText:
+    """``getText`` for Python-Markdown's link and image processors that
+    doesn't read the whole paragraph again for every link (evaluation 56, H4-4).
+
+    Python-Markdown 3.11 finds the closing ``]`` for every index of the text
+    at once and keeps that table while the text is the same object. But the
+    text is rebuilt after every link it turns into a placeholder, so a
+    paragraph of *n* links rebuilt the table *n* times: 5,000 images in one
+    paragraph took 68–91 s. The answer for an index depends only on the text
+    from it to the end, and a match only replaces text *before* the next
+    index, so the table built once still answers for the rebuilt text,
+    shifted by the change in length: this checks the tail is the same (a
+    C-speed compare) and builds a new table only when it isn't.
+    """
+
+    def __init__(self) -> None:
+        self._data: str | None = None
+        self._ends: list[int | None] = []
+
+    def __call__(self, data: str, index: int) -> tuple[str, int, bool]:
+        old = self._data
+        shift = 0
+        if old is not data:
+            shift = len(old) - len(data) if old is not None else 0
+            if old is None or index + shift < 0 or not old.endswith(data[index:]):
+                self._data, self._ends, shift = data, _bracket_ends(data), 0
+        end = self._ends[index + shift]
+        if end is None:
+            # Python-Markdown returns the rest of the text here, a copy per
+            # unclosed "[" that every caller below drops unread.
+            return "", len(data), False
+        end -= shift
+        return data[index : end - 1], end, True
+
+
+#: Python-Markdown's own link and image processors. Each one's
+#: ``handleMatch`` reads ``getText``'s text only when it is handled, which
+#: :class:`_LinkText` relies on; a subclass from another extension keeps its
+#: own ``getText``.
+_LINK_PROCESSORS = (
+    LinkInlineProcessor,
+    ImageInlineProcessor,
+    ReferenceInlineProcessor,
+    ShortReferenceInlineProcessor,
+    ImageReferenceInlineProcessor,
+    ShortImageReferenceInlineProcessor,
+)
+
+
+class LinearLinksExtension(Extension):
+    """Give each of Python-Markdown's link and image processors (inline,
+    reference and short forms) a :class:`_LinkText`, so finding the end of a
+    link's text no longer reads the whole paragraph again for every link
+    (evaluation 56, H4-4). Output is unchanged. Both renderers use it:
+    :func:`render_markdown` and the help pages'."""
+
+    def extendMarkdown(self, md: "markdown.Markdown") -> None:
+        md.registerExtension(self)
+        for processor in md.inlinePatterns:
+            if type(processor) in _LINK_PROCESSORS:
+                processor.getText = _LinkText()  # type: ignore[method-assign]
+
+
 #: The class on a rendered link that holds only images and no text. theme.css
 #: keeps the prose-link hover underline off such a link (a picture doesn't take
 #: an underline), and only off it: a link with text and an image still
@@ -632,7 +739,9 @@ def render_markdown(
             exts.append("toc")
         configs["toc"] = {"permalink": False}
 
-    renderer = markdown.Markdown(extensions=[*exts, ListsExtension(), MediaLinksExtension()], extension_configs=configs)
+    renderer = markdown.Markdown(
+        extensions=[*exts, ListsExtension(), MediaLinksExtension(), LinearLinksExtension()], extension_configs=configs
+    )
     harden_markdown_renderer(renderer)
     html = wrap_tables(renderer.convert(content))
     return {
