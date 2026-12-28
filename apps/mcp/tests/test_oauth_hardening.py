@@ -184,3 +184,143 @@ def test_consent_post_without_required_params_mints_nothing(client, missing):
     assert resp.json()["error"] == "invalid_request"
     assert not APIToken.objects.filter(user=client.user).exists()
     assert not OAuthAuthorizationCode.objects.exists()
+
+
+# --- G2-2 (T1-7 rest): the challenge is checked by its RFC 7636 shape ------------
+
+BAD_CHALLENGES = [" ", "abc", "é" * 43, CHALLENGE[:-1], CHALLENGE + "A", CHALLENGE[:-1] + "=", CHALLENGE[:-1] + "+"]
+
+
+@pytest.mark.parametrize("challenge", BAD_CHALLENGES)
+def test_authorize_get_refuses_a_challenge_no_verifier_can_match(client, challenge):
+    resp = _get(client, "https://claude.ai/cb", code_challenge=challenge)
+    assert resp.status_code == 400
+    assert resp.json()["error"] == "invalid_request"
+
+
+@pytest.mark.parametrize("challenge", BAD_CHALLENGES)
+def test_consent_post_refuses_a_challenge_no_verifier_can_match_and_mints_nothing(client, challenge):
+    resp = _post(client, code_challenge=challenge)
+    assert resp.status_code == 400
+    assert resp.json()["error"] == "invalid_request"
+    assert not APIToken.objects.filter(user=client.user).exists()
+    assert not OAuthAuthorizationCode.objects.exists()
+
+
+def test_plain_is_refused_on_get_and_post(client):
+    plain = _get(client, "https://claude.ai/cb", code_challenge=VERIFIER, code_challenge_method="plain")
+    assert plain.status_code == 400
+    assert _post(client, code_challenge=CHALLENGE, code_challenge_method="plain").status_code == 400
+    assert not APIToken.objects.filter(user=client.user).exists()
+
+
+def test_a_well_formed_challenge_still_redeems(client):
+    code = _code(_post(client))
+    assert _token(client, code).status_code == 200
+
+
+# --- G2-1 / G2-6: registration -----------------------------------------------------
+
+
+def _register(body: object, raw: bytes | None = None):
+    import json
+
+    c = Client(SERVER_NAME="localhost")
+    data = raw if raw is not None else json.dumps(body)
+    return c.post("/mcp/oauth/register", data, content_type="application/json")
+
+
+@pytest.mark.parametrize("bad", BAD_REDIRECTS + ["http://evil.com/cb", "javascript:alert(1)", "//evil/cb", ""])
+def test_registration_refuses_a_redirect_uri_authorize_would_refuse(bad):
+    resp = _register({"client_name": "x", "redirect_uris": ["https://claude.ai/cb", bad]})
+    assert resp.status_code == 400
+    assert resp.json()["error"] == "invalid_redirect_uri"
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "https://claude.ai/api/mcp/auth_callback",
+        "claude://claude.ai/mcp-auth-callback/abc",
+        "http://127.0.0.1:33418/callback",
+        "http://localhost:8765/cb",
+        "http://[::1]:8765/callback",
+    ],
+)
+def test_registration_accepts_what_authorize_accepts(uri):
+    resp = _register({"client_name": "x", "redirect_uris": [uri]})
+    assert resp.status_code == 201
+    assert resp.json()["redirect_uris"] == [uri]
+
+
+@pytest.mark.parametrize(
+    "body, error",
+    [
+        ([1, 2], "invalid_client_metadata"),
+        ("text", "invalid_client_metadata"),
+        (5, "invalid_client_metadata"),
+        (None, "invalid_client_metadata"),
+        ({"client_name": 5}, "invalid_client_metadata"),
+        ({"client_name": ["a"]}, "invalid_client_metadata"),
+        ({"client_name": {"a": 1}}, "invalid_client_metadata"),
+        ({"client_name": True}, "invalid_client_metadata"),
+        ({"redirect_uris": "https://claude.ai/cb"}, "invalid_redirect_uri"),
+        ({"redirect_uris": [5]}, "invalid_redirect_uri"),
+        ({"redirect_uris": [None]}, "invalid_redirect_uri"),
+        ({"redirect_uris": [["https://claude.ai/cb"]]}, "invalid_redirect_uri"),
+        ({"redirect_uris": {"a": "https://claude.ai/cb"}}, "invalid_redirect_uri"),
+    ],
+)
+def test_registration_answers_malformed_metadata_with_a_400(body, error):
+    resp = _register(body)
+    assert resp.status_code == 400
+    assert resp.json()["error"] == error
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [b"[" * 100_000, b"\xff\xfe\x00", b"{", b'{"client_name": "\\ud800"}', b"NaN", b'{"redirect_uris": null}'],
+)
+def test_registration_never_500s_on_a_raw_body(raw):
+    resp = _register(None, raw=raw)
+    assert resp.status_code in (201, 400)
+
+
+def test_registration_null_fields_and_a_huge_name():
+    assert _register({"client_name": None, "redirect_uris": None}).json()["client_name"] == "anonymous"
+    resp = _register({"client_name": "n" * 1_000_000, "redirect_uris": ["https://claude.ai/cb"]})
+    assert resp.status_code == 201
+    assert len(resp.json()["client_name"]) == 200
+
+
+# --- G2-3: an IPv6 loopback redirect_uri can be reached after Allow --------------
+
+
+def test_ipv6_loopback_is_not_put_in_the_csp(client):
+    resp = _get(client, "http://[::1]:8765/callback")
+    assert resp.status_code == 200
+    form_action = next(d for d in resp["Content-Security-Policy"].split(";") if d.strip().startswith("form-action"))
+    assert form_action.split() == ["form-action", "'self'"]  # CSP has no IPv6 source; never an invalid one
+    assert resp.context["redirect_host"] == "[::1]:8765"
+
+
+@pytest.mark.parametrize("decision, param", [("allow", "code="), ("deny", "error=access_denied")])
+def test_ipv6_loopback_is_sent_on_without_a_form_action_redirect(client, decision, param):
+    uri = "http://[::1]:8765/callback"
+    resp = _post(client, uri, decision=decision)
+    # A 302 after the form would be blocked by form-action 'self'; the page moves
+    # on with a Refresh header (not a form navigation) and a link.
+    assert resp.status_code == 200
+    assert resp["Refresh"].startswith(f"0;url={uri}?") and param in resp["Refresh"]
+    assert resp["Cache-Control"] == "no-store"
+    url = resp["Refresh"].removeprefix("0;url=")
+    assert url.replace("&", "&amp;").encode() in resp.content
+    if decision == "allow":
+        code = url.split("code=")[1].split("&")[0]
+        assert _token(client, code, redirect_uri=uri).status_code == 200
+
+
+def test_ipv4_loopback_and_localhost_still_302(client):
+    for uri in ("http://127.0.0.1:8765/callback", "http://localhost:8765/callback"):
+        resp = _post(client, uri)
+        assert resp.status_code == 302 and resp["Location"].startswith(uri + "?code=")

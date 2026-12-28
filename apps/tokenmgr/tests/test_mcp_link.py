@@ -19,7 +19,7 @@ def test_consent_page_links_to_tokenmgr():
     resp = c.get(
         "/mcp/oauth/authorize"
         "?client_id=mcp_x&redirect_uri=https://claude.ai/cb"
-        "&code_challenge=abc&code_challenge_method=S256&state=s1",
+        "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=s1",
         HTTP_HOST="localhost",
     )
     assert resp.status_code == 200

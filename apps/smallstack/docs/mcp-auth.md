@@ -27,17 +27,17 @@ Fully automatic. The flow:
 
 The group choice shows only to people with groups to choose from: their own, or every group for a superuser. A limited connection lists and runs only the tools its groups allow; see [`api-tokens.md`](api-tokens.md#limiting-a-token-to-groups). A form posted without the choice means everything; one that names groups without choosing the limit is refused.
 
-PKCE is S256-only. `plain` is rejected.
+PKCE is S256-only. `plain` is rejected, and so is a `code_challenge` that isn't an S256 challenge (exactly 43 base64url characters, RFC 7636 §4.2): `400 invalid_request` at the GET and at the consent POST, so nothing is minted that no verifier could redeem.
 
 The `redirect_uri` in step 2 must be one of:
 
 - `https` on any host (Claude.ai's callback);
-- `http` on a loopback host (`127.0.0.1`, `::1`, `localhost`): CLI and desktop clients running a local listener;
+- `http` on a loopback host (`127.0.0.1`, `[::1]`, `localhost`): CLI and desktop clients running a local listener;
 - a native-app scheme listed in `MCP_OAUTH_NATIVE_REDIRECT_SCHEMES` (default `claude`: Claude Desktop and Claude Code use `claude://claude.ai/mcp-auth-callback/...`).
 
-It must also be a plain URI: no spaces or control characters, no backslash, no `#fragment` (RFC 6749 §3.1.2), and an authority that is only `host[:port]`, without `user@`. The string is checked exactly as it will be redirected to, the consent page shows that host, and the consent page's CSP `form-action` is built from it.
+It must also be a plain URI: no spaces or control characters, no backslash, no `#fragment` (RFC 6749 §3.1.2), and an authority that is only `host[:port]`, without `user@`. The string is checked exactly as it will be redirected to, the consent page shows that host, and the consent page's CSP `form-action` is built from it. CSP can't name an IPv6 literal (`[::1]`), so for one the consent POST answers with a short "Returning you to the app" page that moves on with a `Refresh` header (and a link), instead of a 302 the browser's `form-action` would block.
 
-Anything else is a `400 invalid_request` before the consent page, logged as `OAUTH AUTHORIZE reject reason=redirect_uri scheme=<scheme>`. Registration is stateless, so this rule, PKCE and the destination shown on the consent page are what stop a poisoned `redirect_uri`. See [`mcp-settings.md`](mcp-settings.md#mcp_oauth_native_redirect_schemes).
+Anything else is a `400 invalid_request` before the consent page, logged as `OAUTH AUTHORIZE reject reason=redirect_uri scheme=<scheme>`. Registration applies the same rule to each of its `redirect_uris` and answers `400 invalid_redirect_uri` (RFC 7591 §3.2.2); a body that isn't a JSON object, or a `client_name` that isn't a string, is `400 invalid_client_metadata`. Registration stores nothing, so this rule, PKCE and the destination shown on the consent page are what stop a poisoned `redirect_uri`. See [`mcp-settings.md`](mcp-settings.md#mcp_oauth_native_redirect_schemes).
 
 ## Access levels
 
@@ -62,7 +62,7 @@ OAuth-minted tokens (from the Claude.ai Connectors UI flow) show up immediately 
 
 - `/.well-known/oauth-authorization-server` — RFC 8414
 - `/.well-known/oauth-protected-resource` — RFC 9728 (`resource` deliberately has no trailing slash to match Claude.ai's literal comparison)
-- `/mcp/oauth/register` — RFC 7591 (stateless; PKCE binds everything at /authorize)
+- `/mcp/oauth/register` — RFC 7591 (stateless; PKCE binds everything at /authorize; each `redirect_uri` is checked as /authorize checks it)
 - `/mcp/oauth/revoke` — RFC 7009 (soft-revoke; 200 even for unknown tokens to avoid enumeration)
 
 ## 401 + WWW-Authenticate

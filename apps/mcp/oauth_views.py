@@ -90,23 +90,50 @@ def protected_resource_metadata(request: HttpRequest) -> JsonResponse:
 # ---------------------------------------------------------------------------
 
 
+def _metadata_error(description: str) -> JsonResponse:
+    return JsonResponse({"error": "invalid_client_metadata", "error_description": description}, status=400)
+
+
 @csrf_exempt
 @require_http_methods(["POST"])
 def register(request: HttpRequest) -> JsonResponse:
-    """Stateless DCR — we trust PKCE to bind everything at /authorize."""
+    """Stateless DCR — we trust PKCE to bind everything at /authorize.
+
+    Nothing is stored, but each ``redirect_uri`` is held to the rule /authorize
+    applies (:func:`_parse_redirect_uri`), so a client learns at registration
+    that a URI will be refused (RFC 7591 §3.2.2 ``invalid_redirect_uri``). Any
+    other malformed metadata (a body that isn't a JSON object, a field of the
+    wrong type) is ``invalid_client_metadata``: a 400, never a 500.
+    """
     try:
         payload = json.loads(request.body or b"{}")
-    except (json.JSONDecodeError, ValueError):
-        return JsonResponse({"error": "invalid_client_metadata"}, status=400)
+    except (ValueError, RecursionError):  # JSONDecodeError and UnicodeDecodeError are ValueErrors
+        return _metadata_error("the body must be a JSON object")
+    if not isinstance(payload, dict):
+        return _metadata_error("the body must be a JSON object")
 
-    client_name = (payload.get("client_name") or "anonymous").strip()[:200]
-    redirect_uris = payload.get("redirect_uris") or []
-    if not isinstance(redirect_uris, list):
-        return JsonResponse({"error": "invalid_redirect_uri"}, status=400)
+    raw_name = payload.get("client_name")
+    if raw_name is not None and not isinstance(raw_name, str):
+        return _metadata_error("client_name must be a string")
+    client_name = (raw_name or "").strip()[:200] or "anonymous"
+    redirect_uris = payload.get("redirect_uris")
+    if redirect_uris is None:
+        redirect_uris = []
+    if not isinstance(redirect_uris, list) or not all(isinstance(uri, str) for uri in redirect_uris):
+        return JsonResponse(
+            {"error": "invalid_redirect_uri", "error_description": "redirect_uris must be a list of strings"},
+            status=400,
+        )
+    for uri in redirect_uris:
+        if _parse_redirect_uri(uri) is None:
+            logger.warning("OAUTH REGISTER reject reason=redirect_uri")
+            return JsonResponse(
+                {"error": "invalid_redirect_uri", "error_description": _REDIRECT_RULE}, status=400
+            )
 
     client_id = f"mcp_{secrets.token_urlsafe(12)}"
     logger.info(
-        "OAUTH REGISTER client_id=%s redirect_uris=%s client_name=%s",
+        "OAUTH REGISTER client_id=%s redirect_uris=%s client_name=%r",
         client_id, redirect_uris, client_name,
     )
     return JsonResponse(
@@ -208,6 +235,13 @@ class _RedirectTarget:
         return f"{self.scheme}://{self.authority}" if self.authority else f"{self.scheme}:"
 
     @property
+    def csp_expressible(self) -> bool:
+        """Whether a CSP source expression can name this origin. The host-source
+        grammar has no IPv6 literals, so ``http://[::1]:8765`` is an invalid
+        source the browser ignores, and ``form-action`` would block the 302."""
+        return not self.authority.startswith("[")
+
+    @property
     def shown(self) -> str:
         """What the consent page shows as the code's destination."""
         if self.scheme in ("http", "https"):
@@ -281,6 +315,13 @@ class _OAuthRedirect(HttpResponseRedirect):
         super().__init__(redirect_to)
 
 
+_REDIRECT_RULE = (
+    "redirect_uri must be https, http on a loopback host (127.0.0.1, [::1] or localhost), "
+    "or an app scheme this server allows (MCP_OAUTH_NATIVE_REDIRECT_SCHEMES), with a plain "
+    "host[:port] (no user@), no #fragment, and no spaces or control characters"
+)
+
+
 def _invalid_redirect_response(redirect_uri: str, client_id: str) -> JsonResponse:
     try:
         scheme = urlparse(redirect_uri).scheme.lower()
@@ -291,28 +332,77 @@ def _invalid_redirect_response(redirect_uri: str, client_id: str) -> JsonRespons
     return JsonResponse(
         {
             "error": "invalid_request",
-            "error_description": (
-                "redirect_uri must be https, http on a loopback host, or an app scheme "
-                "this server allows (MCP_OAUTH_NATIVE_REDIRECT_SCHEMES), with a plain "
-                "host[:port] (no user@), no #fragment, and no spaces or control characters"
-            ),
+            "error_description": _REDIRECT_RULE,
         },
         status=400,
     )
 
 
+# RFC 7636 §4.2: an S256 challenge is BASE64URL(SHA256(verifier)) with no
+# padding, exactly 43 characters of the base64url alphabet. ``plain`` isn't
+# offered (``code_challenge_methods_supported`` is ``["S256"]``).
+_S256_CHALLENGE_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
+
+
+def _challenge_refusal(code_challenge: str, method: str) -> JsonResponse | None:
+    """A 400 for a ``code_challenge`` that can't be redeemed, before anything is
+    minted; ``None`` when it is a well-formed S256 challenge."""
+    if method != "S256":
+        return JsonResponse({"error": "invalid_request", "error_description": "S256 required"}, status=400)
+    if not _S256_CHALLENGE_RE.match(code_challenge):
+        return JsonResponse(
+            {
+                "error": "invalid_request",
+                "error_description": "code_challenge must be an S256 challenge: 43 base64url characters (RFC 7636)",
+            },
+            status=400,
+        )
+    return None
+
+
+def _redirect_url(target: _RedirectTarget, **params: str) -> str:
+    sep = "&" if "?" in target.uri else "?"
+    return f"{target.uri}{sep}{urlencode(params)}"
+
+
 def _redirect_with(target: _RedirectTarget, **params: str) -> _OAuthRedirect:
     """302 to the validated ``redirect_uri`` with ``params`` added to its query."""
-    sep = "&" if "?" in target.uri else "?"
-    return _OAuthRedirect(f"{target.uri}{sep}{urlencode(params)}")
+    return _OAuthRedirect(_redirect_url(target, **params))
+
+
+def _send_back(request: HttpRequest, target: _RedirectTarget, **params: str) -> HttpResponse:
+    """The consent POST's answer: a 302 to the redirect target, or, for a host
+    CSP can't name (an IPv6 literal such as ``[::1]``, RFC 8252 §7.3), a page
+    that moves on with a ``Refresh`` header and a link. ``form-action`` governs
+    the form's submission and its redirects, so a 302 there would be blocked;
+    the refresh is a navigation of its own."""
+    if target.csp_expressible:
+        return _redirect_with(target, **params)
+    url = _redirect_url(target, **params)
+    resp = render(
+        request,
+        "mcp/oauth_continue.html",
+        {
+            "redirect_url": url,
+            "redirect_host": target.shown,
+            "base_template": getattr(settings, "MCP_BASE_TEMPLATE", "website/base.html"),
+        },
+    )
+    resp["Refresh"] = f"0;url={url}"
+    resp["Cache-Control"] = "no-store"
+    resp["Referrer-Policy"] = "no-referrer"
+    return resp
 
 
 def _add_csp_for_redirect(resp: HttpResponse, target: _RedirectTarget) -> HttpResponse:
     """Allow the post-Authorize form to navigate to the redirect target's origin,
     built from its validated scheme and ``host[:port]`` only. A private-use
     callback with no authority (``com.example.app:/cb``) is matched by a bare
-    scheme-source."""
-    origin = target.origin
+    scheme-source; an IPv6 literal, which no source can name, adds nothing
+    (see :func:`_send_back`)."""
+    # An IPv6 literal can't be a CSP source (the browser would ignore it, with a
+    # console error); the POST answers such a target without a redirect.
+    origin = f" {target.origin}" if target.csp_expressible else ""
     # django-csp middleware sets the header from settings — override per-response.
     # Mirrors settings.CONTENT_SECURITY_POLICY except form-action; keep the two
     # in step (the base-uri/object-src hardening was once lost here).
@@ -323,7 +413,7 @@ def _add_csp_for_redirect(resp: HttpResponse, target: _RedirectTarget) -> HttpRe
         f"img-src 'self' data: https:; "
         f"font-src 'self' https: data:; "
         f"connect-src 'self'; "
-        f"form-action 'self' {origin}; "
+        f"form-action 'self'{origin}; "
         f"frame-ancestors 'none'; "
         f"base-uri 'self'; "
         f"object-src 'none'"
@@ -369,14 +459,12 @@ class AuthorizeView(View):
                 {"error": "invalid_request", "error_description": "missing required params"},
                 status=400,
             )
-        if code_challenge_method != "S256":
-            return JsonResponse(
-                {"error": "invalid_request", "error_description": "S256 required"},
-                status=400,
-            )
         target = _parse_redirect_uri(redirect_uri)
         if target is None:
             return _invalid_redirect_response(redirect_uri, client_id)
+        refusal = _challenge_refusal(code_challenge, code_challenge_method)
+        if refusal is not None:
+            return refusal
 
         return self._consent_page(
             request,
@@ -441,15 +529,19 @@ class AuthorizeView(View):
                 "OAUTH AUTHORIZE denied user_pk=%s client_id=%s",
                 getattr(request.user, "pk", None), client_id,
             )
-            return _redirect_with(target, error="access_denied", state=state)
+            return _send_back(request, target, error="access_denied", state=state)
 
         # What the GET asks, asked again: the POST is what mints, and a code
-        # without a challenge (or a client) can never be redeemed.
+        # without a client, or with a challenge no verifier can match, can never
+        # be redeemed.
         if not client_id or not code_challenge:
             return JsonResponse(
                 {"error": "invalid_request", "error_description": "missing required params"},
                 status=400,
             )
+        refusal = _challenge_refusal(code_challenge, post.get("code_challenge_method", "S256"))
+        if refusal is not None:
+            return refusal
 
         access_level = _access_level(request.user, scope)
         form = ConsentForm(post, owner=request.user, access_level=access_level)
@@ -495,7 +587,7 @@ class AuthorizeView(View):
             request.user.pk, client_id, token.pk, target.origin,
             "-" if groups is None else ",".join(str(g.pk) for g in groups),
         )
-        return _redirect_with(target, code=code, state=state)
+        return _send_back(request, target, code=code, state=state)
 
 
 def _access_level(user: Any, scope: str) -> str:

@@ -37,10 +37,28 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
 - *Migration:* post `client_id` (the one returned by dynamic client registration) with the code.
 
 **MCP OAuth refuses a `redirect_uri` with `user@`, a `#fragment`, a backslash, or a space or control character**
-- *Who is affected:* clients registering such a `redirect_uri`, whatever the scheme. No known client does.
-- Registration and `/authorize` answer `400 invalid_request`. The URI is checked exactly as it is
-  redirected to, and the consent page's CSP and shown destination come from its validated host.
-- *Migration:* register a plain `scheme://host[:port]/path` (or `claude://…`) redirect URI.
+- *Who is affected:* clients sending such a `redirect_uri`, whatever the scheme. No known client does.
+- `/authorize` and the consent POST answer `400 invalid_request` (and registration
+  `400 invalid_redirect_uri`, below). The URI is checked exactly as it is redirected to, and the
+  consent page's CSP and shown destination come from its validated host.
+- *Migration:* use a plain `scheme://host[:port]/path` (or `claude://…`) redirect URI.
+
+**MCP OAuth registration checks each `redirect_uri` as `/authorize` does**
+- *Who is affected:* scripts and tests that register through `/mcp/oauth/register` with a
+  placeholder or non-loopback `http` redirect URI, or post a body that isn't a JSON object.
+- Registration stores nothing, but now refuses any `redirect_uri` that `/authorize` would refuse
+  with `400 invalid_redirect_uri` (RFC 7591 §3.2.2), and `redirect_uris` that isn't a list of
+  strings the same way. A body that isn't a JSON object, or a `client_name` that isn't a string,
+  is `400 invalid_client_metadata`. Leaving out `redirect_uris` is still accepted.
+- *Migration:* register the redirect URI the client will send to `/authorize`.
+
+**MCP OAuth refuses a `code_challenge` that isn't an S256 challenge**
+- *Who is affected:* scripts and tests that drive `/mcp/oauth/authorize` with a placeholder
+  challenge (`abc`, `x`) because they never redeem the code.
+- `/authorize` and the consent POST answer `400 invalid_request` unless `code_challenge` is exactly
+  43 base64url characters (RFC 7636 §4.2) and the method is `S256`. No verifier can match anything
+  else, so such a code was never redeemable.
+- *Migration:* send `base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=")`.
 
 ---
 
