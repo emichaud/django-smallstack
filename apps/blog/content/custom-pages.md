@@ -120,7 +120,7 @@ The fields you will reach for:
 
 | Field | Notes |
 |---|---|
-| `title`, `slug`, `excerpt` | `excerpt` is plain text. When the author leaves it blank it is derived from the body's first paragraph as rendered: `**bold**` reads *bold*, a link keeps its text, an inline image is dropped |
+| `title`, `slug`, `excerpt` | `excerpt` is plain text: escape it (or set it as `textContent`) where you put it in HTML. Its `<`, `>` and `&` arrive as `\u003c`-style escapes, which any JSON parser decodes. When the author leaves it blank it is derived from the body's first paragraph as rendered: `**bold**` reads *bold*, a link keeps its text, an inline image is dropped |
 | `body_html` | Rendered and sanitised when the post was saved. `\|safe` is correct here — raw HTML in the markdown is escaped at render time, not trusted |
 | `body_toc` | A `<ul>` of in-page anchors, or empty. The built-in reader shows it only when it has three or more entries |
 | `body_markdown` | The source, if you want to render it differently (`apps.smallstack.transforms.render_markdown` is the hardened renderer the blog uses) |
@@ -235,7 +235,7 @@ What to expect from the API:
 - **Drafts and scheduled posts never appear**, for anyone, including the
   author. This API is the anonymous read surface; authors see drafts in the
   studio and the console.
-- **Responses carry `Cache-Control: public, max-age=60`.** A CDN or browser may
+- **Responses carry `Cache-Control: public, max-age=60`** to an anonymous caller, and `private, max-age=60` to a signed-in one (whose answer can hold a members blog). A CDN or browser may
   serve a post for up to a minute after an edit.
 - **Cross-origin browsers need CORS.** Set `CORS_ALLOWED_ORIGINS` in `.env`
   (comma-separated) to the front end's origins; server-to-server callers need

@@ -38,6 +38,7 @@ from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
 from markdown.extensions import Extension
 from markdown.extensions.sane_lists import SaneListExtension
+from markdown.postprocessors import Postprocessor
 from markdown.preprocessors import Preprocessor
 from markdown.treeprocessors import Treeprocessor
 
@@ -407,14 +408,49 @@ class _MediaLinkTreeprocessor(Treeprocessor):
         return root
 
 
+#: A raw-HTML ``<a …>`` holding only ``<img>``/``<svg>`` elements and space.
+_RAW_MEDIA_LINK = re.compile(
+    r"<a\b(?P<attrs>[^<>]*)>(?P<body>\s*(?:(?:<img\b[^<>]*>|<svg\b[^<>]*>.*?</svg>)\s*)+)</a>",
+    re.IGNORECASE | re.DOTALL,
+)
+_CLASS_ATTR = re.compile(r"""\bclass\s*=\s*(?:"(?P<dq>[^"]*)"|'(?P<sq>[^']*)')""", re.IGNORECASE)
+
+
+def _mark_raw_media_link(match: "re.Match[str]") -> str:
+    attrs = match.group("attrs")
+    found = _CLASS_ATTR.search(attrs)
+    if found is None:
+        attrs = f'{attrs} class="{MEDIA_LINK_CLASS}"'
+    else:
+        classes = (found.group("dq") if found.group("dq") is not None else found.group("sq")).split()
+        if MEDIA_LINK_CLASS in classes:
+            return match.group(0)
+        marked = " ".join([*classes, MEDIA_LINK_CLASS])
+        attrs = f'{attrs[: found.start()]}class="{marked}"{attrs[found.end() :]}'
+    return f"<a{attrs}>{match.group('body')}</a>"
+
+
+class _RawMediaLinkPostprocessor(Postprocessor):
+    """Mark image-only links written as raw HTML (``<a href><img></a>`` in a
+    help page). They never reach the tree, so :class:`_MediaLinkTreeprocessor`
+    can't see them (evaluation 56 H2-5). The hardened renderer escapes raw
+    HTML, so there this finds nothing to mark."""
+
+    def run(self, text: str) -> str:
+        return _RAW_MEDIA_LINK.sub(_mark_raw_media_link, text)
+
+
 class MediaLinksExtension(Extension):
-    """Mark image-only links (:class:`_MediaLinkTreeprocessor`). Both renderers
-    use it: :func:`render_markdown` and the help pages'."""
+    """Mark image-only links (:class:`_MediaLinkTreeprocessor`, and
+    :class:`_RawMediaLinkPostprocessor` for raw HTML). Both renderers use it:
+    :func:`render_markdown` and the help pages'."""
 
     def extendMarkdown(self, md: "markdown.Markdown") -> None:
         md.registerExtension(self)
         # After "inline" (20), which builds the links and images.
         md.treeprocessors.register(_MediaLinkTreeprocessor(md), "media_links", 4)
+        # After "raw_html" (30), which puts the stashed raw HTML back.
+        md.postprocessors.register(_RawMediaLinkPostprocessor(md), "raw_media_links", 25)
 
 
 # Structural, output-only extensions — safe for untrusted input.

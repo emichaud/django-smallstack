@@ -51,6 +51,8 @@
             </span>
         </label>
     </section>
+    {% elif usage.rates %}
+    <p class="dl-safe">No dashboard, report or goal list uses it, so none will change.</p>
     {% else %}
     <p class="dl-safe">Nothing uses this metric. No dashboard, report or goal list will change.</p>
     {% endif %}

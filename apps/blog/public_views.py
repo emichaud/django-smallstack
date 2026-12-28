@@ -39,6 +39,7 @@ from django.utils import timezone
 from django.views.generic import View
 
 from . import permissions
+from .feeds import MarkupSafeJSONEncoder, cache_control
 from .models import Blog, Post, Tag
 
 # ---------------------------------------------------------------------------
@@ -414,11 +415,14 @@ def _serialize_post(post: Post, *, full: bool = False) -> dict[str, Any]:
     return data
 
 
-def _json(payload: dict[str, Any]) -> JsonResponse:
-    response = JsonResponse(payload)
+def _json(request: HttpRequest, payload: dict[str, Any]) -> JsonResponse:
+    # Text fields (title, excerpt) are plain text; the encoder writes their
+    # "<", ">" and "&" as \u escapes, so the bytes carry no markup.
+    response = JsonResponse(payload, encoder=MarkupSafeJSONEncoder)
     # Published content is cacheable; a minute keeps a popular post cheap
-    # without making an edit feel stuck.
-    response["Cache-Control"] = "public, max-age=60"
+    # without making an edit feel stuck. Only an anonymous answer is the
+    # same for everyone, so only that one may sit in a shared cache.
+    response["Cache-Control"] = cache_control(request, public=True, max_age=60)
     return response
 
 
@@ -431,6 +435,7 @@ def api_blogs(request: HttpRequest) -> JsonResponse:
     _require_public_surface()
     blogs = permissions.viewable_blogs(request.user).order_by("name")
     return _json(
+        request,
         {
             "blogs": [
                 {
@@ -465,6 +470,7 @@ def api_posts(request: HttpRequest, blog_slug: str) -> JsonResponse:
         qs = qs.filter(**{f"author__{get_user_model().USERNAME_FIELD}": author})
     page = _paginate(request, qs)
     return _json(
+        request,
         {
             "blog": {"slug": blog.slug, "name": blog.name},
             "count": page.paginator.count,
@@ -479,7 +485,7 @@ def api_post(request: HttpRequest, blog_slug: str, post_slug: str) -> JsonRespon
     _require_public_surface()
     blog = _visible_blog_for_api(request, blog_slug)
     post = get_object_or_404(_readable_posts(request, blog), slug=post_slug)
-    return _json({"post": _serialize_post(post, full=True)})
+    return _json(request, {"post": _serialize_post(post, full=True)})
 
 
 def api_tags(request: HttpRequest, blog_slug: str) -> JsonResponse:
@@ -492,6 +498,7 @@ def api_tags(request: HttpRequest, blog_slug: str) -> JsonResponse:
         .distinct()
     )
     return _json(
+        request,
         {
             "tags": [
                 {"slug": t.slug, "name": t.name, "count": t.post_count} for t in tags

@@ -175,6 +175,15 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
 - Every JSON response with status 400 or more now has `error: {"code", "message", …}` (`ErrorEnvelopeMiddleware`, added to `MIDDLEWARE` in `config/settings/base.py`). `code` is one of `invalid_argument`, `validation_error`, `not_authenticated`, `not_permitted`, `not_found`, `method_not_allowed`, `conflict`, `rate_limited`, `unsupported`, `internal_error`; a bad form adds `fields`, and `problems` / `retry_after(_seconds)` are copied in. The older keys stay this release: `errors` (`{"__all__": [...]}` or per field) is kept where it was and added where it wasn't, and a top-level `code` is kept. An API client (token or `Accept: application/json`) on an unknown `…/api/…` path, or with a method the route doesn't take, gets the envelope instead of HTML or an empty 405. MCP tool refusals were already `{"error": {"code", "message"}}`; a tool's bare-string refusal is now wrapped the same way, and JSON-RPC errors add `error.data = {"code", "message"}`.
 - *Migration:* where you read `body.error` as a string, read `body.error.message` (a shim that works on both sides of the upgrade: `typeof e === "string" ? e : e && e.message`). A fork that keeps its own `MIDDLEWARE` list adds `"apps.smallstack.error_envelope.ErrorEnvelopeMiddleware"` below the compression middleware. A view of yours whose JSON error body follows another standard (like OAuth's `error_description`, which is left alone) and must not gain these keys answers under `/mcp` or `/.well-known/`, or with a body holding `jsonrpc` or `error_description`.
 
+**The public blog JSON and a blog's feeds are `Cache-Control: private` to a signed-in reader**
+- *Who is affected:* projects with a CDN or shared cache in front of `/blog/` that relied on caching signed-in readers' JSON or feed answers.
+- `/blog/api/…` and `/blog/<slug>/feed.(rss|atom|json)` answered `public` to everyone, members and private blogs included (safe only where the cache honours `Vary: Cookie`). A signed-in reader now gets `private, max-age=60` (`300` for feeds); an anonymous one still gets `public`.
+- *Migration:* none. A cache that only stores `public` answers now stores anonymous traffic only, which is all it could share safely.
+
+**A hand-written image-only link in prose takes `class="media-link"`**
+- *Who is affected:* templates that write an `<a><img></a>` by hand inside `.markdown-body` or `.runbook-content`.
+- The hover-underline exemption was `a:has(> img:only-child)`, which also caught links with text; it is now the `.media-link` class. The markdown renderers add it to image-only links, raw-HTML ones in help pages included, so markdown needs nothing.
+- *Migration:* add `class="media-link"` to such a link in your own template, or it underlines on hover.
 
 ---
 

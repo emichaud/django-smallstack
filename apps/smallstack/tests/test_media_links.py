@@ -70,3 +70,44 @@ def test_the_underline_exemption_names_the_class_not_only_child() -> None:
     css = THEME.read_text(encoding="utf-8")
     assert ":only-child" not in css
     assert f".{MEDIA_LINK_CLASS}" in css
+
+
+# -- evaluation 56 round 2 (H2-5): raw-HTML image-only links in a help page are marked too ------
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        '<a href="https://example.com/x"><img src="/x.png" alt="logo"></a>',
+        'Inline <a href="https://example.com/x"><img src="/x.png" alt="l"> <img src="/y.png" alt="m"></a> here.',
+        '<a href="https://example.com/x">\n  <svg viewBox="0 0 1 1"><path d="M0 0"/></svg>\n</a>',
+    ],
+)
+def test_a_raw_html_image_only_link_is_marked(markdown) -> None:
+    assert MEDIA_LINK_CLASS in _link(_render_help(markdown), "https://example.com/x")
+
+
+def test_a_raw_html_link_keeps_its_own_class() -> None:
+    link = _link(
+        _render_help('<a class="btn" href="https://example.com/x"><img src="/x.png" alt="l"></a>'),
+        "https://example.com/x",
+    )
+    assert f'class="btn {MEDIA_LINK_CLASS}"' in link and link.count("class=") == 1
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        '<a href="https://example.com/x">Read <img src="/x.png" alt="l"></a>',
+        '<a href="https://example.com/x"><img src="/x.png" alt="l"> more</a>',
+        '<a href="https://example.com/x">text only</a>',
+    ],
+)
+def test_a_raw_html_link_with_text_is_not_marked(markdown) -> None:
+    assert MEDIA_LINK_CLASS not in _link(_render_help(markdown), "https://example.com/x")
+
+
+def test_raw_html_in_code_and_in_untrusted_markdown_is_left_alone() -> None:
+    raw = '<a href="https://example.com/x"><img src="/x.png" alt="l"></a>'
+    assert MEDIA_LINK_CLASS not in _render_help(f"```html\n{raw}\n```")
+    assert MEDIA_LINK_CLASS not in _render_runbook(raw)  # escaped as text there

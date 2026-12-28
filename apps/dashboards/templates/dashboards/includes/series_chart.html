@@ -1,9 +1,10 @@
 {% comment %}
 A themed line or bar chart for a computed series: {% series_chart points label=… kind=… fmt=… unit=… height=… %}
 (dashboard_tags; the context is charts.series_chart_context). Theme tokens only, no JavaScript;
-the <title> summary and the hidden table are its text alternative. See docs/skills/dashboard-cards.md.
+the <title> summary and the hidden table are its text alternative (.sr-only is on a wrapper div,
+not the table: a table keeps its content's width whatever width it is given, and widened a phone page). See docs/skills/dashboard-cards.md.
 {% endcomment %}<figure class="series-chart" style="margin: 0 0 0.75rem; min-width: 0;">
-{% if label %}<figcaption style="font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">{{ label }}</figcaption>{% endif %}
+{% if label %}<figcaption style="font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem; overflow-wrap: anywhere;">{{ label }}</figcaption>{% endif %}
 {% if empty %}<p style="margin: 0; color: var(--body-quiet-color); font-size: 0.85rem;">No data to chart.</p>{% else %}
 <div aria-hidden="true" style="font-size: 0.75rem; color: var(--body-quiet-color); margin-bottom: 0.25rem;">Low {{ low }} · High {{ high }} · Last {{ last }}</div>
 <svg role="img" aria-labelledby="{{ id }}-title" viewBox="0 0 {{ width }} {{ height }}" preserveAspectRatio="none" focusable="false" style="display: block; width: 100%; height: {{ height }}px; overflow: visible;">
@@ -12,7 +13,7 @@ the <title> summary and the hidden table are its text alternative. See docs/skil
 {% for seg in lines %}<polyline points="{{ seg }}" vector-effect="non-scaling-stroke" style="fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round;"></polyline>{% endfor %}
 {% for b in bars %}<rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" style="fill: var(--primary);"><title>{{ b.title }}</title></rect>{% endfor %}
 </svg>
-<div aria-hidden="true" style="display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.75rem; color: var(--body-quiet-color);"><span>{{ first_x }}</span><span>{{ last_x }}</span></div>
-<table class="sr-only"><caption>{{ label|default:"Chart" }}</caption><thead><tr><th scope="col">Point</th><th scope="col">Value{% if unit %} ({{ unit }}){% endif %}</th></tr></thead><tbody>{% for r in rows %}<tr><th scope="row">{{ r.x }}</th><td>{{ r.display }}</td></tr>{% endfor %}</tbody></table>
+<div aria-hidden="true" style="display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.75rem; color: var(--body-quiet-color);"><span style="min-width: 0; overflow-wrap: anywhere;">{{ first_x }}</span><span style="min-width: 0; overflow-wrap: anywhere; text-align: right;">{{ last_x }}</span></div>
+<div class="sr-only"><table><caption>{{ label|default:"Chart" }}</caption><thead><tr><th scope="col">Point</th><th scope="col">Value{% if unit %} ({{ unit }}){% endif %}</th></tr></thead><tbody>{% for r in rows %}<tr><th scope="row">{{ r.x }}</th><td>{{ r.display }}</td></tr>{% endfor %}</tbody></table></div>
 {% endif %}
 </figure>

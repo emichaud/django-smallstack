@@ -43,6 +43,8 @@ class ChangelogFeed(Feed):
 register_feed(ChangelogFeed())
 ```
 
+`description` is HTML (RSS `<description>` and Atom `<summary type="html">` hand it to the reader as markup): pass rendered HTML as it is, and plain text through `django.utils.html.escape`, or a `<b>` someone wrote as text arrives as live markup.
+
 Access follows the same three tiers as search. A gated feed answers `401` and accepts an API token in the `Authorization` header or a `?token=` query parameter, because readers cannot send a session cookie.
 
 ### Feeds for things created at runtime

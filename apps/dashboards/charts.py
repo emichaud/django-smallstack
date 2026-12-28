@@ -26,6 +26,7 @@ From Python, :func:`series_chart_context` returns what the template draws, and
 from __future__ import annotations
 
 import itertools
+import math
 from collections.abc import Iterable
 from datetime import date, datetime
 from decimal import Decimal
@@ -60,12 +61,28 @@ def _pair(point: Any) -> tuple[Any, Any]:
     return x, y
 
 
+#: Beyond this a number is shown in scientific notation: a 300-digit figure
+#: is no reading, and float lost the digits long before.
+_HUGE = 1e15
+
+
 def _number(y: Any) -> Optional[float]:
     if isinstance(y, Decimal):
-        y = float(y)
-    if not _is_number(y) or y != y:  # NaN (pandas' missing value) is a gap too
+        y = float(y) if y.is_finite() else None
+    if not _is_number(y):
         return None
-    return float(y)
+    y = float(y)
+    # NaN (pandas' missing value) and ±inf (pct_change over a zero) are gaps:
+    # neither has a place on the axis (evaluation 56 H2-3).
+    return y if math.isfinite(y) else None
+
+
+def _display(y: float, fmt: str, unit: str) -> str:
+    if abs(y) >= _HUGE:
+        sign = "-" if y < 0 else ""
+        lead = (unit or "$") if fmt == "currency" else ""
+        return f"{sign}{lead}{abs(y):.3g}{'%' if fmt == 'percent' else ''}"
+    return format_value(y, fmt, unit)
 
 
 def series_chart_context(
@@ -90,7 +107,7 @@ def series_chart_context(
     xs = [_x_text(x) for x, _y in pairs]
     ys = [_number(y) for _x, y in pairs]
     rows = [
-        {"x": x, "y": y, "display": format_value(y, fmt, unit) if y is not None else "—"} for x, y in zip(xs, ys)
+        {"x": x, "y": y, "display": _display(y, fmt, unit) if y is not None else "—"} for x, y in zip(xs, ys)
     ]
     trail = display_unit(fmt, unit)
     numbers = [y for y in ys if y is not None]
@@ -110,7 +127,10 @@ def series_chart_context(
     if not numbers:
         out["summary"] = f"{label or 'Chart'}: no data."
         return out
-    lo, hi = min(numbers), max(numbers)
+    # Geometry on the values divided by the largest magnitude, so hi - lo
+    # can't overflow to inf (1e308 and -1e308 drew "nan").
+    scale = max(abs(v) for v in numbers) or 1.0
+    lo, hi = min(numbers) / scale, max(numbers) / scale
     if kind == "bar":
         lo, hi = min(lo, 0.0), max(hi, 0.0)
     if lo == hi:  # a flat series sits mid-height
@@ -119,7 +139,7 @@ def series_chart_context(
     usable = height - 2 * pad
 
     def y_at(v: float) -> float:
-        return round(pad + (hi - v) / (hi - lo) * usable, 2)
+        return round(pad + (hi - v / scale) / (hi - lo) * usable, 2)
 
     n = len(rows)
     if kind == "line":
@@ -156,8 +176,8 @@ def series_chart_context(
             )
     shown = [r for r, y in zip(rows, ys) if y is not None]
     tail = f" {trail}" if trail else ""
-    low = format_value(min(numbers), fmt, unit)
-    high = format_value(max(numbers), fmt, unit)
+    low = _display(min(numbers), fmt, unit)
+    high = _display(max(numbers), fmt, unit)
     out["low"], out["high"] = f"{low}{tail}", f"{high}{tail}"
     out["last"] = f"{shown[-1]['display']}{tail}"
     out["first_x"], out["last_x"] = xs[0], xs[-1]
