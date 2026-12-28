@@ -72,16 +72,18 @@ def register_api_path(
     that base and may contain ``{param}`` tokens. The rest is standard OpenAPI
     operation metadata (``parameters``, ``request_body``, ``responses``).
     """
-    _custom_api_registry.append({
-        "url_name": url_name,
-        "subpath": subpath,
-        "methods": [m.upper() for m in methods],
-        "summary": summary,
-        "tags": tags or ["Custom"],
-        "parameters": parameters or [],
-        "request_body": request_body,
-        "responses": responses or {"200": {"description": "Success"}},
-    })
+    _custom_api_registry.append(
+        {
+            "url_name": url_name,
+            "subpath": subpath,
+            "methods": [m.upper() for m in methods],
+            "summary": summary,
+            "tags": tags or ["Custom"],
+            "parameters": parameters or [],
+            "request_body": request_body,
+            "responses": responses or {"200": {"description": "Success"}},
+        }
+    )
 
 
 def _has_write_actions(crud_config) -> bool:
@@ -187,11 +189,7 @@ def _lockout_response(request):
     retry_seconds = int(cooloff.total_seconds()) if cooloff else 900
     resp = JsonResponse(
         {
-            "errors": {
-                "__all__": [
-                    "Too many failed login attempts. Please try again later."
-                ]
-            },
+            "errors": {"__all__": ["Too many failed login attempts. Please try again later."]},
             "retry_after_seconds": retry_seconds,
             "code": "rate_limited",
         },
@@ -314,9 +312,7 @@ def api_view(
             # force-parsing them as JSON turned every file-upload endpoint
             # into a 400 "Invalid JSON".
             content_type = (request.content_type or "").lower()
-            body_is_form = content_type.startswith(
-                ("multipart/form-data", "application/x-www-form-urlencoded")
-            )
+            body_is_form = content_type.startswith(("multipart/form-data", "application/x-www-form-urlencoded"))
             if request.method not in ("GET", "HEAD") and not body_is_form and request.body:
                 request.json, err = _load_json_body(request, require_object=False)
                 if err:
@@ -710,15 +706,25 @@ _MAX_PAGE_SIZE: int = 1000
 _DEFAULT_PAGE_SIZE: int = 25
 
 
-def _paginate(request: HttpRequest, qs, page_size: int = _DEFAULT_PAGE_SIZE) -> tuple[list, dict]:
+def _page_size_param(request: HttpRequest, filter_fields=()) -> str:
+    """The requested page size: ``?page_size=``, or ``?limit=`` as its alias
+    (the MCP ``list_*`` tools' name for it, evaluation 56 H1-8) unless ``limit``
+    is one of the list's own filter fields."""
+    raw = request.GET.get("page_size", "").strip()
+    if not raw and "limit" not in filter_fields:
+        raw = request.GET.get("limit", "").strip()
+    return raw
+
+
+def _paginate(request: HttpRequest, qs, page_size: int = _DEFAULT_PAGE_SIZE, filter_fields=()) -> tuple[list, dict]:
     """Paginate a queryset and return (items, page_meta).
 
-    Respects ?page= and ?page_size= query params.  Preserves all existing
-    query parameters in next/previous URLs so filters aren't lost.
+    Respects ?page= and ?page_size= (alias ?limit=) query params.  Preserves
+    all existing query parameters in next/previous URLs so filters aren't lost.
     """
     from urllib.parse import urlencode
 
-    raw_page_size = request.GET.get("page_size", "").strip()
+    raw_page_size = _page_size_param(request, filter_fields)
     if raw_page_size:
         try:
             page_size = max(1, min(int(raw_page_size), _MAX_PAGE_SIZE))
@@ -1287,7 +1293,7 @@ def _make_api_detail_view(crud_config):
         # Tenancy: get_detail_queryset is the single-object read scoper (it
         # defaults to get_list_queryset). Without it a row hidden from
         # GET /api/<base>/ was readable and editable at /api/<base>/<pk>/.
-        #.
+        # .
         qs = crud_config.get_detail_queryset(crud_config._get_queryset(), request)
         expand_fields = _resolve_expand_fields(request, crud_config)
         if expand_fields:
@@ -1371,9 +1377,10 @@ def _search_term(request, filter_fields=()) -> str:
 
 
 #: Query parameters a client reaches for that this API spells otherwise. Each
-#: was silently ignored, so ``?sort=-created_at`` or ``?limit=5`` answered 200
+#: was silently ignored, so ``?sort=-created_at`` or ``?per_page=5`` answered 200
 #: with the default order or page and nothing said (T2-12). Refused with the
-#: right name, unless the list has a filter field by that name.
+#: right name, unless the list has a filter field by that name. (``limit`` isn't
+#: here: it is an alias of ``page_size``, as ``search`` is of ``q``.)
 _MISSPELT_PARAMS = {
     "sort": "ordering",
     "sort_by": "ordering",
@@ -1381,7 +1388,6 @@ _MISSPELT_PARAMS = {
     "order": "ordering",
     "order_by": "ordering",
     "orderby": "ordering",
-    "limit": "page_size",
     "per_page": "page_size",
     "perpage": "page_size",
     "pagesize": "page_size",
@@ -1540,13 +1546,13 @@ def _api_list(request, crud_config):
     # those still see the full queryset; count() ignores the column set.
     # `expand_fields` is passed in because a select_related'd FK must not be
     # deferred — Django raises FieldError if it is both.
-    only_fields = _resolve_only_fields(
-        crud_config.model, fields, crud_config.api_extra_fields, expand_fields
-    )
+    only_fields = _resolve_only_fields(crud_config.model, fields, crud_config.api_extra_fields, expand_fields)
     if only_fields is not None:
         qs = qs.only(*only_fields)
 
-    items, page_meta = _paginate(request, qs, page_size=crud_config._resolve_paginate_by() or _DEFAULT_PAGE_SIZE)
+    items, page_meta = _paginate(
+        request, qs, page_size=crud_config._resolve_paginate_by() or _DEFAULT_PAGE_SIZE, filter_fields=filter_fields
+    )
     results: list[dict] = [
         _shown(crud_config, request, _serialize(obj, fields, crud_config.api_extra_fields, expand_fields))
         for obj in items
@@ -1900,9 +1906,7 @@ def _make_api_bulk_update_view(crud_config):
                 merged[key] = str(value) if value is not None else ""
 
             form_class = crud_config.form_class or crud_config._make_form_class()
-            form = build_form(
-                form_class, merged, instance=obj, user=getattr(request, "user", None)
-            )
+            form = build_form(form_class, merged, instance=obj, user=getattr(request, "user", None))
             if form.is_valid():
                 from .exceptions import Conflict
 

@@ -619,9 +619,9 @@ Response:
 }
 ```
 
-Supports `?q=` search (alias `?search=`; if `search_fields` set — on a list without them a search is a 400, not every row), django-filter parameters (if `filter_fields` set), `?expand=` for FK expansion, `?count_by=`/`?sum=`/`?avg=` for aggregation, and `?format=csv` or `?format=json` for file downloads (if `export_formats` set).
+Pages with `?page=` and `?page_size=` (alias `?limit=`, the MCP `list_*` tools' name; `page_size` wins if both are sent). Supports `?q=` search (alias `?search=`; if `search_fields` set — on a list without them a search is a 400, not every row), django-filter parameters (if `filter_fields` set), `?expand=` for FK expansion, `?count_by=`/`?sum=`/`?avg=` for aggregation, and `?format=csv` or `?format=json` for file downloads (if `export_formats` set).
 
-A parameter this API spells otherwise is refused with a 400 naming the right one, not ignored: `sort`, `sort_by`, `order`, `order_by` → `ordering`; `limit`, `per_page`, `pagesize` → `page_size`; `page_number` → `page`; `query` → `q` (unless the list has a filter field by that name).
+A parameter this API spells otherwise is refused with a 400 naming the right one, not ignored: `sort`, `sort_by`, `order`, `order_by` → `ordering`; `per_page`, `pagesize` → `page_size`; `page_number` → `page`; `query` → `q` (unless the list has a filter field by that name).
 
 #### Filter Value Formats
 

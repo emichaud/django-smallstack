@@ -12,7 +12,7 @@ server (proxy, middleware, WSGI, network) serves a working endpoint.
 
 Mints a temp readonly APIToken, hits /api/schema/ (always available if
 the API surface is registered), picks the first endpoint with GET in
-methods, calls it with ?limit=3, revokes the token. Token revocation is
+methods, calls it with ?page_size=3, revokes the token. Token revocation is
 in a finally so Ctrl-C mid-run doesn't leak credentials.
 """
 
@@ -32,8 +32,7 @@ from apps.smallstack.models import APIToken
 
 class Command(BaseCommand):
     help = (
-        "End-to-end REST API smoke test: mint readonly token, hit "
-        "/api/schema/ + a sample endpoint, revoke the token."
+        "End-to-end REST API smoke test: mint readonly token, hit /api/schema/ + a sample endpoint, revoke the token."
     )
 
     EXIT_CONNECT = 2
@@ -93,7 +92,8 @@ class Command(BaseCommand):
         }
         try:
             self._step(
-                result, "GET /api/schema/",
+                result,
+                "GET /api/schema/",
                 lambda: self._http_get(f"{base_url}/api/schema/", raw_key),
                 options=options,
             )
@@ -110,11 +110,13 @@ class Command(BaseCommand):
                         }
                     )
                 else:
-                    # Append ?limit=3 so we don't pull a huge response.
+                    # A small page so we don't pull a huge response (``page_size``
+                    # is REST's name; ``limit`` is its alias).
                     sep = "&" if "?" in endpoint_url else "?"
-                    full = f"{base_url}{endpoint_url}{sep}limit=3"
+                    full = f"{base_url}{endpoint_url}{sep}page_size=3"
                     self._step(
-                        result, f"GET {endpoint_url}",
+                        result,
+                        f"GET {endpoint_url}",
                         lambda: self._http_get(full, raw_key),
                         options=options,
                     )
@@ -158,9 +160,7 @@ class Command(BaseCommand):
 
     def _mint_token(self, user):
         name = f"api-smoke-{int(time.time())}"
-        return APIToken.create_token(
-            user=user, name=name, token_type="manual", access_level="readonly"
-        )
+        return APIToken.create_token(user=user, name=name, token_type="manual", access_level="readonly")
 
     # ---- HTTP -------------------------------------------------------------
 
@@ -196,9 +196,7 @@ class Command(BaseCommand):
             raise CommandError(f"HTTP {exc.code} from {url}: {body}") from exc
         except urllib.error.URLError as exc:
             # Real connection-level failure (refused, DNS, timeout).
-            raise CommandError(
-                f"Could not reach {url}: {exc.reason}. Is the dev server running? (`make run`)"
-            ) from exc
+            raise CommandError(f"Could not reach {url}: {exc.reason}. Is the dev server running? (`make run`)") from exc
 
         if status != 200:
             raise CommandError(f"HTTP {status} from {url}: {payload[:200]}")

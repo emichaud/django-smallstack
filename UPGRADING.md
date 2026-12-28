@@ -149,7 +149,7 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
 
 **REST lists refuse what they used to ignore**
 - *Who is affected:* REST clients that sent a list parameter the API doesn't spell that way and got the default answer.
-- `?sort=`, `?sort_by=`, `?order=`, `?order_by=`, `?orderby=` (use `ordering`), `?limit=`, `?per_page=`, `?perpage=`, `?pagesize=`, `?pageSize=` (use `page_size`), `?page_number=` (use `page`) and `?query=` (use `q`) are a `400` naming the right one, unless the list has a filter field of that name. A search (`?q=` or `?search=`) on a list with no `search_fields` is a `400` too. `?search=` is now the same as `?q=`, on the CRUD lists and `/api/auth/users/`.
+- `?sort=`, `?sort_by=`, `?order=`, `?order_by=`, `?orderby=` (use `ordering`), `?per_page=`, `?perpage=`, `?pagesize=`, `?pageSize=` (use `page_size`), `?page_number=` (use `page`) and `?query=` (use `q`) are a `400` naming the right one, unless the list has a filter field of that name. A search (`?q=` or `?search=`) on a list with no `search_fields` is a `400` too. `?search=` is now the same as `?q=`, and `?limit=` the same as `?page_size=` (as the MCP `list_*` tools spell it; `page_size` wins if both are sent), on the CRUD lists and `/api/auth/users/`. A client that sent `?limit=` and got the default page now gets the page it asked for.
 - *Migration:* send the parameter the error names. A client that passed `?q=` to every list whatever it supports sends it only where the OpenAPI schema lists `q`.
 
 **Every JSON error carries `{"error": {"code", "message"}}`**

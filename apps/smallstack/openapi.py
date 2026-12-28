@@ -36,6 +36,15 @@ _TYPE_MAP: dict[str, dict[str, str]] = {
 }
 
 
+#: ``?limit=`` pages a REST list as ``?page_size=`` does (the MCP ``list_*`` tools' name).
+_LIMIT_ALIAS_PARAM: dict = {
+    "name": "limit",
+    "in": "query",
+    "schema": {"type": "integer"},
+    "description": "Alias of page_size",
+}
+
+
 def _smallstack_type_to_openapi(field_schema: dict[str, Any]) -> dict[str, Any]:
     """Convert a SmallStack field schema dict to an OpenAPI property dict."""
     st = field_schema.get("type", "string")
@@ -277,6 +286,7 @@ def _build_crud_paths(crud_config, list_url_name: str) -> dict[str, dict]:
         parameters: list[dict] = [
             {"name": "page", "in": "query", "schema": {"type": "integer"}},
             {"name": "page_size", "in": "query", "schema": {"type": "integer"}},
+            *([] if "limit" in crud_config._resolve_filter_fields() else [_LIMIT_ALIAS_PARAM]),
             {
                 "name": "ordering",
                 "in": "query",
@@ -524,9 +534,7 @@ def _build_auth_paths() -> dict[str, dict]:
                 "tags": [tag],
                 "summary": "Refresh a login token",
                 "security": bearer,
-                "requestBody": _request_body(
-                    _object_schema({"expires_hours": {"type": "integer"}})
-                ),
+                "requestBody": _request_body(_object_schema({"expires_hours": {"type": "integer"}})),
                 "responses": {
                     "200": _response("Token refreshed", token_response_schema),
                 },
@@ -613,6 +621,7 @@ def _build_auth_paths() -> dict[str, dict]:
                     {"name": "q", "in": "query", "schema": {"type": "string"}},
                     {"name": "page", "in": "query", "schema": {"type": "integer"}},
                     {"name": "page_size", "in": "query", "schema": {"type": "integer"}},
+                    _LIMIT_ALIAS_PARAM,
                     {
                         "name": "ordering",
                         "in": "query",
