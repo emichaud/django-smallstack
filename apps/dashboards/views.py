@@ -193,10 +193,17 @@ from .reports import (
 )
 
 
+def not_found(model: Any) -> Http404:
+    """The 404 ``get_object_or_404`` raises for a missing *model* row, word for
+    word. A row the user may not see is answered with it, so not even the
+    DEBUG page tells it from a key that doesn't exist (evaluation 56, G1-2)."""
+    return Http404(f"No {model._meta.object_name} matches the given query.")
+
+
 def visible_or_404(qs: QuerySet, request: HttpRequest, **lookup: Any) -> Any:
     obj = get_object_or_404(qs, **lookup)
     if not obj.can_view(request.user):
-        raise Http404
+        raise not_found(qs.model)
     return obj
 
 
@@ -1476,7 +1483,7 @@ class MetricRowsView(LoginRequiredMixin, View):
         """The fragment (or CSV) for *metric*: a saved one, or a card's own
         source (:class:`CellRowsView`), which has no page of its own."""
         if not may_read(metric, request.user):
-            raise Http404
+            raise not_found(Metric)
         if metric.is_rate and request.GET.get("format") != "csv":
             # Cards open this modal whatever the metric: a rate points at its parts.
             parts = [p for p in rate_parts(metric) if p is not None]
@@ -3247,7 +3254,7 @@ class ArchiveToggleView(LoginRequiredMixin, View):
             raise Http404
         obj = get_object_or_404(model, pk=pk)
         if not obj.can_edit(request.user):
-            raise Http404
+            raise not_found(model)
         return obj
 
     def get(self, request: HttpRequest, kind: str, pk: int) -> HttpResponse:
@@ -3310,7 +3317,7 @@ class DuplicateConfirmView(LoginRequiredMixin, View):
             raise Http404
         obj: Any = get_object_or_404(model, pk=pk)
         if not obj.can_view(request.user):
-            raise Http404
+            raise not_found(model)
         context = confirm_context(kind, obj, request.user, "Duplicate")
         handle = obj.key if kind in ("metric", "component") else obj.slug
         context["form_url"] = f"{reverse(CONFIRM_KINDS[kind]['create'])}?{urlencode({'from': handle})}"

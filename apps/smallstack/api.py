@@ -403,6 +403,32 @@ def _token_from_authorization(auth_header: str) -> str | None:
     return None
 
 
+def authorization_authenticates(request: HttpRequest) -> bool:
+    """Whether *request*'s ``Authorization`` header holds a live API token, read
+    exactly as :func:`authenticate_api_request` reads it (``Bearer`` or
+    ``Basic``, any case), without counting a use of the token.
+
+    View-as asks this: a request a token authenticates is answered as the
+    token's owner and steps out of the session's view; a junk, revoked or
+    expired one stays in it (evaluation 56, G6-5).
+    """
+    raw_key = _token_from_authorization(request.META.get("HTTP_AUTHORIZATION", ""))
+    if raw_key is None:
+        return False
+    import hashlib
+
+    from .models import APIToken
+
+    if len(raw_key) < APIToken.PREFIX_LENGTH:
+        return False
+    token = (
+        APIToken.objects.select_related("user")
+        .filter(prefix=raw_key[: APIToken.PREFIX_LENGTH], hashed_key=hashlib.sha256(raw_key.encode()).hexdigest())
+        .first()
+    )
+    return token is not None and token.rejection_reason() is None
+
+
 def _rate_limited(request: HttpRequest, token: Any) -> JsonResponse | None:
     """Count this call against ``token``'s rate limit (rate_limits.py); a 429
     with ``Retry-After`` when it's over, else None. Once per request, however
@@ -1888,10 +1914,14 @@ def api_auth_token(request: HttpRequest) -> JsonResponse:
     """Exchange username + password for a Bearer token (upsert).
 
     POST /api/auth/token/
-    {"username": "alice", "password": "secret123", "expires_hours": 24}
+    {"username": "alice", "password": "secret123", "expires_hours": 24, "client": "ios"}
 
-    Upserts: finds existing active login token for the user, regenerates key
-    and updates expiry. Old raw key immediately stops working.
+    Upserts one login token per user *and client*: the active login token for
+    that ``client`` (none named: the user's default one) gets a new key and
+    expiry, and its old raw key stops working at once. A second client that
+    names itself keeps its own token, so its login doesn't sign the first out
+    (evaluation 56, T5-9). At most ``SMALLSTACK_LOGIN_TOKENS_PER_USER`` named
+    clients are kept; a new one past that revokes the least recently used.
     """
     if request.method != "POST":
         return _error("Method not allowed", 405)
@@ -1904,6 +1934,9 @@ def api_auth_token(request: HttpRequest) -> JsonResponse:
     password = data.get("password", "")
     if not username or not password:
         return _error("username and password are required", 400)
+    client, client_err = _login_client(data.get("client"))
+    if client_err:
+        return _error(client_err, 400)
 
     from datetime import timedelta
 
@@ -1936,12 +1969,9 @@ def api_auth_token(request: HttpRequest) -> JsonResponse:
     expiry_hours = _resolve_token_expiry(data.get("expires_hours"))
     expires_at = timezone.now() + timedelta(hours=expiry_hours)
 
-    # Upsert: find existing active login token for this user
-    existing = APIToken.objects.filter(
-        user=user,
-        token_type="login",
-        is_active=True,
-    ).first()
+    # Upsert: the active login token for this user and client.
+    name = _login_token_name(client)
+    existing = APIToken.objects.filter(user=user, token_type="login", is_active=True, name=name).first()
 
     raw_key, prefix, hashed = APIToken._generate_raw_key()
 
@@ -1954,21 +1984,64 @@ def api_auth_token(request: HttpRequest) -> JsonResponse:
     else:
         APIToken.objects.create(
             user=user,
-            name="Login token",
+            name=name,
             prefix=prefix,
             hashed_key=hashed,
             token_type="login",
             access_level="",
             expires_at=expires_at,
+            last_used_at=timezone.now(),
         )
+        if client:
+            _cap_client_login_tokens(user)
 
-    return JsonResponse(
-        {
-            "token": raw_key,
-            "user": _user_json(user),
-            "expires_at": expires_at.isoformat(),
-        }
+    body = {
+        "token": raw_key,
+        "user": _user_json(user),
+        "expires_at": expires_at.isoformat(),
+    }
+    if client:
+        body["client"] = client
+    return JsonResponse(body)
+
+
+#: The default login token's name, and the prefix of a named client's.
+LOGIN_TOKEN_NAME = "Login token"
+LOGIN_CLIENT_MAX_LENGTH = 60
+
+
+def _login_client(value: Any) -> tuple[str, str]:
+    """``(client, "")`` for the optional ``client`` of a login, or ``("", why)``."""
+    if value is None:
+        return "", ""
+    if not isinstance(value, str):
+        return "", "client must be a string"
+    if any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in value):
+        return "", "client must not contain control characters"
+    client = " ".join(value.split())
+    if len(client) > LOGIN_CLIENT_MAX_LENGTH:
+        return "", f"client must be at most {LOGIN_CLIENT_MAX_LENGTH} characters"
+    return client, ""
+
+
+def _login_token_name(client: str) -> str:
+    return f"{LOGIN_TOKEN_NAME} ({client})" if client else LOGIN_TOKEN_NAME
+
+
+def _cap_client_login_tokens(user: Any) -> None:
+    """Revoke a user's least recently used named-client login tokens past
+    ``SMALLSTACK_LOGIN_TOKENS_PER_USER`` (default 10), so a script inventing a
+    client per call can't pile up live tokens. The default one isn't counted."""
+    from .models import APIToken
+
+    cap = max(1, int(getattr(settings, "SMALLSTACK_LOGIN_TOKENS_PER_USER", 10)))
+    named = (
+        APIToken.objects.filter(user=user, token_type="login", is_active=True)
+        .exclude(name=LOGIN_TOKEN_NAME)
+        .order_by("-last_used_at", "-pk")
     )
+    for token in named[cap:]:
+        token.revoke()
 
 
 @csrf_exempt

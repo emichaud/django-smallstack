@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
+from django.apps import apps as django_apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -188,6 +189,22 @@ def _split_name(name: str) -> tuple[str, str]:
     return first[:150], last.strip()[:150]
 
 
+def _fill_display_name(user: Any, name: str) -> None:
+    """Give a first-seen account the provider's name as its profile display
+    name, only when it has none: without it the topbar and profile showed the
+    email-derived username (evaluation 56, T1-10). A name the person set is
+    never overwritten, and later sign-ins don't touch it."""
+    name = (name or "").strip()
+    if not name or not django_apps.is_installed("apps.profile"):
+        return
+    from apps.profile.models import UserProfile
+
+    max_length = UserProfile._meta.get_field("display_name").max_length or 100
+    profile, _ = UserProfile.objects.get_or_create(user=user)
+    if not profile.display_name:
+        UserProfile.objects.filter(pk=profile.pk, display_name="").update(display_name=name[:max_length])
+
+
 def resolve_identity(
     provider: str,
     subject: str,
@@ -250,6 +267,7 @@ def resolve_identity(
                         last_name=last,
                     )
                 logger.info("access: %s created account %s", source, user.get_username())
+            _fill_display_name(user, name)
             identity = DirectoryIdentity(
                 user=user, provider=provider, subject=subject, last_seen_at=timezone.now(), last_roles=[]
             )

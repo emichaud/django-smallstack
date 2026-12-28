@@ -79,13 +79,14 @@ For SPAs and mobile apps that need programmatic login:
 POST /api/auth/token/
 Content-Type: application/json
 
-{"username": "alice", "password": "secret123", "expires_hours": 24}
+{"username": "alice", "password": "secret123", "expires_hours": 24, "client": "ios"}
 
 Success → 200:
 {
     "token": "aBcD1234...",
     "user": {"id": 1, "username": "alice", "is_staff": true},
-    "expires_at": "2026-03-27T14:00:00+00:00"
+    "expires_at": "2026-03-27T14:00:00+00:00",
+    "client": "ios"
 }
 
 Bad credentials → 401: {"errors": {"__all__": ["Invalid credentials"]}}
@@ -100,7 +101,7 @@ Locked out → 403:
 The 403 lockout response also includes a `Retry-After` HTTP header (seconds).
 
 This endpoint:
-- **Upserts** — finds existing active login token for the user, regenerates the key, and updates expiry. The old raw key immediately stops working. One login token per user.
+- **Upserts one login token per user and client** — finds the user's active login token for that `client`, regenerates the key, and updates expiry. The old raw key immediately stops working. `client` is optional (a device or app name, at most 60 characters, no control characters; `400` otherwise): without it a login rotates the user's one default token, as before, so two clients that both leave it out sign each other out. Send a `client` from each app (`"web"`, `"ios"`, `"cli"`) and each keeps its own token, refreshed and logged out on its own. The response echoes `client` when one was sent. A user keeps at most `SMALLSTACK_LOGIN_TOKENS_PER_USER` (default 10) named-client tokens; a new client past that revokes the least recently used. The token shows in the token manager as `Login token (<client>)`.
 - `expires_hours` is optional (default: `SMALLSTACK_LOGIN_TOKEN_EXPIRY_HOURS`, capped at `SMALLSTACK_LOGIN_TOKEN_MAX_HOURS`)
 - Response includes `expires_at` (ISO 8601)
 - Validates credentials via Django's `authenticate()`
@@ -194,7 +195,7 @@ sends the header or moves to a token.
 
 | Type | Created By | Purpose |
 |------|-----------|---------|
-| `login` | `POST /api/auth/token/` or `POST /api/auth/register/` | User session token. One per user (upserted). Has expiry. No access level — inherits user permissions. |
+| `login` | `POST /api/auth/token/` or `POST /api/auth/register/` | User session token. One per user and `client` (upserted; one default when no `client` is sent). Has expiry. No access level — inherits user permissions. |
 | `manual` | Token Manager UI or `create_token()` management command | System/service tokens. Can have an access level. No expiry unless explicitly set. |
 
 ### Access Levels (Manual Tokens Only)
@@ -970,6 +971,7 @@ The API layer calls these CRUDView methods:
 | `SMALLSTACK_API_PREFIX` | `"api/"` | URL prefix for all API endpoints |
 | `SMALLSTACK_LOGIN_TOKEN_EXPIRY_HOURS` | `24` | Default expiry for login tokens |
 | `SMALLSTACK_LOGIN_TOKEN_MAX_HOURS` | `168` | Maximum expiry hours (caps `expires_hours` parameter) |
+| `SMALLSTACK_LOGIN_TOKENS_PER_USER` | `10` | Named-client login tokens a user keeps (`client` on `POST /api/auth/token/`); past it the least recently used is revoked |
 | `SMALLSTACK_API_REGISTER_ENABLED` | `False` | Enable `POST /api/auth/register/` endpoint |
 
 ### CRUDView API Attributes

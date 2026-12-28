@@ -35,6 +35,7 @@ from __future__ import annotations
 import contextvars
 import json
 import logging
+import re
 import time
 from typing import Any
 
@@ -46,6 +47,7 @@ __all__ = [
     "RequestContextFilter",
     "bind_request_id",
     "bind_trace_id",
+    "escape_control_chars",
     "extract_extra",
     "get_request_id",
     "get_trace_id",
@@ -222,6 +224,19 @@ _STANDARD_ATTRS = frozenset(
 _CONTEXT_ATTRS = frozenset({"request_id", "trace_id"})
 
 
+# Characters that end or rewrite a line in a text log: the C0 and C1 controls,
+# DEL, and the Unicode line and paragraph separators.
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+
+def escape_control_chars(text: str) -> str:
+    """``text`` with each control character written as its escape (``\\n``,
+    ``\\x00``, ``\\u2028``), so one log message stays on one line however the
+    values interpolated into it were made. Printable text, non-ASCII letters
+    included, is left as it is."""
+    return _CONTROL_CHARS_RE.sub(lambda m: repr(m.group())[1:-1], text)
+
+
 def safe_message(record: logging.LogRecord) -> str:
     """Interpolate the record's message, surviving a bad call site.
 
@@ -369,6 +384,15 @@ class TextFormatter(logging.Formatter):
     last keeps the left edge scannable while still letting you correlate a
     console line to an ``X-Request-ID`` from the browser's network tab.
     """
+
+    def formatMessage(self, record: logging.LogRecord) -> str:  # noqa: N802 - logging.Formatter's name
+        # The message is escaped, not the traceback the base class appends
+        # after it: a value logged from a request (an OAuth client_id, a
+        # header) that carries a newline would otherwise start a second,
+        # forged line in the console log (evaluation 56, G6-4). The JSON
+        # formatter is already safe, since json.dumps escapes it.
+        record.message = escape_control_chars(record.message)
+        return super().formatMessage(record)
 
     def format(self, record: logging.LogRecord) -> str:
         line = redact_text(super().format(record))

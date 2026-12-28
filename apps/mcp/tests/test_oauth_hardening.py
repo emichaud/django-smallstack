@@ -368,3 +368,65 @@ def test_each_redirect_refusal_says_why_at_authorize_post_and_registration(clien
     assert reason in said.pop()
     if reason not in ("loopback host",):
         assert "loopback host" not in get.json()["error_description"]
+
+
+# --- evaluation 56, G6-4: control characters in client_id / state / scope -------
+
+CONTROL_VALUES = ["mcp_x\n2026-12-28 08:00:00,000 INFO forged", "mcp_x\x00", "mcp_x\r", "mcp_x\x7f", "mcp_x\x85"]
+
+
+@pytest.mark.parametrize("field", ["client_id", "state", "scope"])
+@pytest.mark.parametrize("value", CONTROL_VALUES)
+def test_control_characters_are_refused_at_authorize_get_and_post(client, field, value):
+    get = _get(client, "https://claude.ai/cb", **{field: value})
+    allow = _post(client, **{field: value})
+    deny = _post(client, decision="deny", **{field: value})
+    for resp in (get, allow, deny):
+        assert resp.status_code == 400
+        assert resp.json() == {
+            "error": "invalid_request",
+            "error_description": f"{field} must not contain control characters",
+        }
+    # Read back: nothing was minted.
+    assert not OAuthAuthorizationCode.objects.exists()
+    assert not APIToken.objects.filter(user=client.user).exists()
+
+
+@pytest.mark.parametrize("field", ["code", "code_verifier", "client_id", "redirect_uri"])
+def test_control_characters_are_refused_at_token_and_the_code_stays_redeemable(client, field):
+    code = _code(_post(client))
+    resp = _token(client, code, **{field: "a\nb"})
+    assert resp.status_code == 400
+    assert resp.json()["error_description"] == f"{field} must not contain control characters"
+    assert OAuthAuthorizationCode.objects.get(code=code).used_at is None
+    assert _token(client, code).status_code == 200
+
+
+def test_a_forged_client_id_cannot_write_a_second_line_in_the_text_log(client):
+    """The round-1 repro, through the dev console's formatter."""
+    import io
+    import logging
+
+    from apps.smallstack.logging import TextFormatter
+
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(TextFormatter(fmt="{levelname} {name} {message}", style="{"))
+    oauth_logger = logging.getLogger("apps.mcp.oauth_views")
+    oauth_logger.addHandler(handler)
+    old_level = oauth_logger.level
+    oauth_logger.setLevel(logging.INFO)
+    forged = "INFO apps.mcp.oauth_views OAUTH AUTHORIZE allowed user_pk=1 client_id=FORGED"
+    try:
+        client.post(
+            "/mcp/oauth/token",
+            {"grant_type": "authorization_code", "code": "nope", "client_id": f"x\n{forged}"},
+        )
+        client.post("/mcp/oauth/authorize", {"client_id": f"x\n{forged}", "redirect_uri": "https://claude.ai/cb"})
+    finally:
+        oauth_logger.removeHandler(handler)
+        oauth_logger.setLevel(old_level)
+    lines = stream.getvalue().splitlines()
+    assert lines, "the refusal is logged"
+    assert not any(line.startswith(forged) for line in lines)
+    assert "FORGED" not in stream.getvalue()

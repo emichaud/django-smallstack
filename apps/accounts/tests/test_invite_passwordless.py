@@ -250,6 +250,54 @@ class TestQueuedAccountEmails:
         assert send_login_code_now(lc.pk, "http://testserver") == 0
         assert len(mail.outbox) == 0
 
+    def test_a_code_that_expires_in_the_queue_is_logged_and_a_new_one_can_be_asked(
+        self, client, settings, queued, caplog
+    ):
+        """Evaluation 56, REF24: dropped with no log line before."""
+        import logging
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.accounts.emails import send_login_code_now
+        from apps.accounts.models import LoginCode
+
+        settings.SMALLSTACK_PASSWORDLESS_LOGIN = True
+        user = User.objects.create_user("q5", email="q5@acme.com", password="pw")
+        client.post(reverse("accounts:passwordless_login"), {"action": "request", "email": "q5@acme.com"})
+        (args, _), = queued["code"].calls
+        # The worker reaches it after the TTL (backoff, or behind a newsletter).
+        LoginCode.objects.filter(pk=args[0]).update(
+            created_at=timezone.now() - timedelta(seconds=700), expires_at=timezone.now() - timedelta(seconds=100)
+        )
+        with caplog.at_level(logging.WARNING, logger="apps.accounts.emails"):
+            assert send_login_code_now(*args) == 0
+        assert len(mail.outbox) == 0
+        assert f"sign-in code {args[0]} for user pk={user.pk} not sent: it expired before it could be sent (700s" in (
+            caplog.text
+        )
+        # The code page's Resend code asks for a fresh one, which the worker sends.
+        page = client.post(reverse("accounts:passwordless_login"), {"action": "request", "email": "q5@acme.com"})
+        assert b"Resend code" in page.content
+        assert len(queued["code"].calls) == 2
+        assert send_login_code_now(*queued["code"].calls[-1][0]) == 1
+        assert len(mail.outbox) == 1
+
+    def test_a_spent_or_missing_code_is_logged(self, caplog):
+        import logging
+
+        from apps.accounts.emails import send_login_code_now
+        from apps.accounts.models import LoginCode
+
+        user = User.objects.create_user("q6", email="q6@acme.com", password="pw")
+        lc, _ = LoginCode.issue(user)
+        LoginCode.objects.filter(pk=lc.pk).update(consumed=True)
+        with caplog.at_level(logging.WARNING, logger="apps.accounts.emails"):
+            assert send_login_code_now(lc.pk, "http://testserver") == 0
+            assert send_login_code_now(987654, "http://testserver") == 0
+        assert "not sent: it was already used" in caplog.text
+        assert "code 987654 no longer exists" in caplog.text
+
     def test_inline_setting_sends_in_the_request(self, client, settings, queued):
         settings.SMALLSTACK_PASSWORDLESS_LOGIN = True
         settings.SMALLSTACK_ACCOUNTS_EMAILS_INLINE = True
