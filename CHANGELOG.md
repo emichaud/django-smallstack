@@ -73,6 +73,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **Accent text in Python and JavaScript reaches 4.5:1.** The request log's *Last 24h* stat (`"color": "var(--primary)"`, 3.79:1 on orange light) and the *Copied!* state of six copy buttons use `--primary-text`. The contrast scan reads SmallStack's `.js` and `.py` too, and any spelling (`color : var( --primary )`, upper case, `style.color =`, `setProperty`, a dict key). Reported in evaluation 56 (G5-3).
 - **`modern-dark-theme.md`'s button and test notes match the theme.** `.btn-primary`'s foreground is `--btn-primary-fg` (near-black on the light accents), not white, and *How to test your work* lists all six palettes, Gold included. Reported in evaluation 56 (G5-4).
 - **Heading permalinks don't underline on hover.** The prose-link hover underline reached the help pages' ¶ and any icon-only link; they're excluded. Reported in evaluation 56 (G5-5).
+- **REST can remove a hand-entered value.** `DELETE /smallstack/dashboards/api/metrics/<key>/entries/<YYYY-MM-DD>/` answers `{key, date, deleted}`, with the rules of MCP `metric_delete_value` and the page's Remove (you can edit the metric, it is entered by hand, a read-only token or a session without the CSRF header is refused); it is in the OpenAPI schema. Removing a value from MCP or the page now records who did it on the recapture, as recording one did. Reported in evaluation 56 (OPS52).
 
 ## [0.42.0] - 2026-12-27
 

@@ -141,6 +141,11 @@ urlpatterns = [
         name="dashboards_api_metric_entries",
     ),
     path(
+        "dashboards/api/metrics/<slug:key>/entries/<str:day>/",
+        api.MetricEntryApiView.as_view(),
+        name="dashboards_api_metric_entry",
+    ),
+    path(
         "dashboards/api/metrics/<slug:key>/trend/",
         api.MetricTrendApiView.as_view(),
         name="dashboards_api_metric_trend",

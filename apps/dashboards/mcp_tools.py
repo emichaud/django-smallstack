@@ -873,7 +873,7 @@ def _delete_value(args: dict[str, Any]) -> DeleteValueResult | ToolError:
         day = date.fromisoformat(str(args.get("date") or ""))
     except ValueError:
         return tool_error("invalid_argument", "date must be YYYY-MM-DD")
-    return {"key": metric.key, "date": day.isoformat(), "deleted": delete_entry(metric, day)}
+    return {"key": metric.key, "date": day.isoformat(), "deleted": delete_entry(metric, day, by=user)}
 
 
 def _metric_rows(args: dict[str, Any]) -> MetricRowsResult | ToolError:

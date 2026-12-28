@@ -1422,7 +1422,7 @@ class MetricEntryDeleteView(LoginRequiredMixin, View):
     def post(self, request: HttpRequest, key: str, day: str) -> HttpResponse:
         metric = _editable_manual_metric(request, key)
         parsed = parse_day(day)
-        if parsed is None or not delete_entry(metric, parsed):
+        if parsed is None or not delete_entry(metric, parsed, by=request.user):
             raise Http404("No value for that date.")
         messages.success(request, f"Removed the value for {parsed:%b} {parsed.day}, {parsed.year}.")
         return redirect(metric.get_absolute_url())

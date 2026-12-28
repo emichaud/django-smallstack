@@ -12,7 +12,8 @@ and edits what you can edit.
 
 A metric's `source` is `dataset` (the default), `manual` or `rate`. For `manual`, set values with
 `metric_record_value {"key", "date", "value", "note"}` or `POST
-/smallstack/dashboards/api/metrics/<key>/entries/`. For `rate`, set `numerator` and `denominator`
+/smallstack/dashboards/api/metrics/<key>/entries/`; remove one with `metric_delete_value {"key", "date"}` or `DELETE
+/smallstack/dashboards/api/metrics/<key>/entries/<date>/`. For `rate`, set `numerator` and `denominator`
 to metric keys.
 
 To track a goal list over time, set its cadences with `goal_list_tracking`, read them back with
@@ -110,6 +111,7 @@ GET  /smallstack/dashboards/api/goals/<slug>/snapshots/?cadence=weekly
 POST /smallstack/dashboards/api/goals/<slug>/snapshots/   {"cadence": "weekly", "fill": 4}
 GET  /smallstack/dashboards/api/metrics/<key>/entries/
 POST /smallstack/dashboards/api/metrics/<key>/entries/    {"date": …, "value": …, "note": …}
+DELETE /smallstack/dashboards/api/metrics/<key>/entries/<YYYY-MM-DD>/   → {"deleted": true|false}
 GET  /smallstack/dashboards/api/playlists/<slug>/slides/
 GET  /smallstack/dashboards/api/components/
 ```
