@@ -60,7 +60,7 @@ a.ds-keep-btn:link,
 a.ds-keep-btn:visited {
     background: var(--accent-band-bg);
     border-color: var(--primary);
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 600;
 }
 .ds-keep-btn:hover,
@@ -79,7 +79,7 @@ a.ds-keep-btn:hover,
 /* More conditions: the shared filter-tree editor inside the filter form. */
 .ds-more { flex-basis: 100%; border-top: 1px solid var(--card-border); padding-top: 8px; margin-top: 2px; }
 .ds-more > summary { cursor: pointer; font-size: 0.78rem; font-weight: 600; color: var(--body-quiet-color); }
-.ds-more > summary:hover, .ds-more > summary:focus-visible { color: var(--primary); }
+.ds-more > summary:hover, .ds-more > summary:focus-visible { color: var(--primary-text); }
 .ds-more-on { display: inline-block; margin-left: 0.4rem; padding: 0 0.45rem; border-radius: 999px; background: var(--primary); color: var(--button-fg); font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .ds-more-help { margin: 6px 0 2px; }
 .ds-more .vTextField { width: 100%; max-width: none; }
@@ -107,7 +107,7 @@ a.ds-tile:hover, .ds-tile:focus-visible { border-color: var(--primary); backgrou
     border-radius: 5px; background: color-mix(in srgb, var(--body-fg) 5%, var(--card-bg)); overflow: hidden;
 }
 /* a grouped stat: the total, and the two largest groups beside it */
-.ds-art-total { font-size: 1.35rem; font-weight: 750; line-height: 1; letter-spacing: -0.02em; color: var(--primary); font-feature-settings: "tnum"; }
+.ds-art-total { font-size: 1.35rem; font-weight: 750; line-height: 1; letter-spacing: -0.02em; color: var(--primary-text); font-feature-settings: "tnum"; }
 .ds-art-groups { display: grid; gap: 2px; min-width: 0; }
 .ds-art-group { display: flex; justify-content: space-between; gap: 6px; font-size: 0.58rem; line-height: 1.1; min-width: 0; }
 .ds-art-group-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--body-quiet-color); max-width: 3.6rem; }

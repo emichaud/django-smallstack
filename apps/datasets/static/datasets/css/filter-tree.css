@@ -87,7 +87,7 @@
     font: inherit;
     font-size: 0.78rem;
 }
-.ft-btn:hover, .ft-btn:focus-visible { color: var(--primary); border-color: var(--primary); }
+.ft-btn:hover, .ft-btn:focus-visible { color: var(--primary-text); border-color: var(--primary); }
 .ft-btn.ft-danger:hover, .ft-btn.ft-danger:focus-visible { color: var(--error-fg); border-color: var(--error-fg); }
 
 /* Toggle buttons: the ALL/ANY joiner, a segmented bar (one value), chips

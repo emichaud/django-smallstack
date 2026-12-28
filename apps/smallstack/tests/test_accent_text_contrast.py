@@ -99,20 +99,15 @@ def test_consent_allow_button_uses_the_primary_button_foreground() -> None:
     assert re.search(r"(^|[;\s])color: var\(--btn-primary-fg", allow.group(1)), allow.group(1)
 
 
-# apps/datasets was being changed by a parallel branch when this landed; its five
-# ``color: var(--primary)`` lines move to --primary-text after the merge.
-_NOT_YET = ("apps/datasets/",)
-
-
 def test_text_never_takes_the_accent_fill_colour() -> None:
     """Body text uses --primary-text; ``color: var(--primary)`` is the fill tone,
     under 4.5:1 as text on orange and gold light and purple dark."""
     pattern = re.compile(r"(^|[^-\w])color:\s*var\(--primary[,)]")
     offenders = [
         f"{path.relative_to(ROOT)}:{n}"
-        for glob in ("apps/*/static/**/*.css", "apps/*/templates/**/*.html", "templates/**/*.html")
+        for glob in ("apps/*/static/**/*.css", "apps/*/templates/**/*.html", "templates/**/*.html", "static/**/*.css")
         for path in ROOT.glob(glob)
         for n, line in enumerate(path.read_text().splitlines(), start=1)
-        if pattern.search(line) and not str(path.relative_to(ROOT)).startswith(_NOT_YET)
+        if pattern.search(line)
     ]
     assert not offenders, "Use color: var(--primary-text):\n" + "\n".join(offenders)

@@ -54,7 +54,7 @@
 .trend-latest--muted { color: var(--body-quiet-color); }
 /* A chosen colour paints the whole series and the headline; "state" keeps per-bucket colours. */
 .trend.cs-color-accent { --line: var(--primary); }
-.trend.cs-color-accent .trend-col, .trend.cs-color-accent .trend-latest { --bar: var(--primary); color: var(--primary); }
+.trend.cs-color-accent .trend-col, .trend.cs-color-accent .trend-latest { --bar: var(--primary); color: var(--primary-text); }
 .trend.cs-color-plain { --line: var(--body-fg); }
 .trend.cs-color-plain .trend-col { --bar: var(--body-fg); }
 .trend.cs-color-plain .trend-latest { color: var(--body-fg); }
@@ -73,7 +73,7 @@
 .trend.cs-title-s .trend-label { font-size: 0.7rem; }
 .trend.cs-title-l .trend-label { font-size: 0.98rem; }
 .trend.cs-title-color-quiet .trend-label { color: var(--body-quiet-color); }
-.trend.cs-title-color-accent .trend-label { color: var(--primary); }
+.trend.cs-title-color-accent .trend-label { color: var(--primary-text); }
 .trend.cs-align-center .trend-head { flex-direction: column; align-items: center; gap: 0.1rem; }
 .trend.cs-align-center .trend-latest { margin-left: 0; }
 .trend.cs-align-end .trend-head { flex-direction: row-reverse; }
@@ -183,7 +183,7 @@ button.gauge-dial:focus-visible { outline: 2px solid var(--input-focus-border); 
 .gauge.cs-title-s .gauge-label { font-size: 0.7rem; }
 .gauge.cs-title-l .gauge-label { font-size: 0.98rem; }
 .gauge.cs-title-color-quiet .gauge-label { color: var(--body-quiet-color); }
-.gauge.cs-title-color-accent .gauge-label { color: var(--primary); }
+.gauge.cs-title-color-accent .gauge-label { color: var(--primary-text); }
 .gauge.cs-align-center .gauge-label { text-align: center; }
 .gauge.cs-align-end .gauge-label { text-align: right; }
 
@@ -207,7 +207,7 @@ button.gauge-dial:focus-visible { outline: 2px solid var(--input-focus-border); 
 .tbl .tbl-table tfoot td { padding: 4px 10px; border-top: 1px solid var(--card-border); font-weight: 600; font-feature-settings: "tnum"; white-space: nowrap; position: sticky; bottom: 0; background: var(--card-header-bg); }
 .tbl-totals-label { color: var(--body-quiet-color); font-weight: 500; }
 .tbl-open, a.tbl-open:link, a.tbl-open:visited { color: var(--body-fg); text-decoration: none; border-bottom: 1px dotted var(--body-quiet-color); }
-.tbl-open:hover { color: var(--primary); }
+.tbl-open:hover { color: var(--primary-text); }
 .tbl-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 3px 12px 6px; border-top: 1px solid var(--card-border); font-size: 0.72rem; color: var(--body-quiet-color); font-feature-settings: "tnum"; }
 .tbl-links { display: inline-flex; align-items: center; gap: 0.6rem; }
 .tbl-links a { font-size: 0.8rem; }
