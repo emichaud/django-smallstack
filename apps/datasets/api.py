@@ -226,6 +226,9 @@ class _DatasetApiView(View):
     data surface), enforced as a JSON 403.
     """
 
+    #: An API route (authorization.API_ROUTE_ATTR): reads tokens itself, answers JSON.
+    smallstack_api_route = True
+
     require_staff = True
     api_user: Any = None
 

@@ -511,13 +511,21 @@ the whole view; the bar (`access/includes/view_as_bar.html`) is in
 adds it to any other HTML page (Django admin, Swagger, the blog, the status
 page, error pages).
 
-**Tokens never see a view.** A request a live API token authenticates
-(`Authorization: Bearer`, or `Basic` with the token, as REST reads it) is never
-in the view, even when the browser also sends the admin's session cookie
-(Swagger's Authorize, a same-origin script): it acts as the token's owner, with
-the owner's rights, and isn't read-only. A header that doesn't authenticate
-(`Bearer junk`, a revoked or expired token) stays in the view: REST answers it
-401, and a page answers as the viewed account, read-only.
+**Tokens never see a view.** A request to an API route (REST, the dashboards,
+datasets and calendar JSON routes, `/mcp`: any view marked with
+`apps.smallstack.authorization.api_route`, which `@api_view` does for you) that
+a live API token authenticates (`Authorization: Bearer`, or `Basic` with the
+token, as REST reads it) is never in the view, even when the browser also sends
+the admin's session cookie (Swagger's Authorize, a same-origin script): REST
+acts as the token's owner, with the owner's rights (a group-limited token's
+groups), and it isn't read-only. A header that doesn't authenticate
+(`Bearer junk`, a revoked or expired token) stays in the view, and REST answers
+it 401. **HTML pages never read tokens:** a page sent any token, live or not,
+answers as the viewed account, read-only, with the bar, never as the token's
+owner or the admin. A JSON view of your own that calls
+`authenticate_api_request` without `@api_view` marks itself with `@api_route`
+(or a class attribute `smallstack_api_route = True`), or a token write to it
+while its caller's browser views is refused as read-only.
 
 **It shows group-only content.** The view is the account's view, so a page
 gated on `group_has_perm` (named people only, superusers excluded) opens for

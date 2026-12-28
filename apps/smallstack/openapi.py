@@ -534,7 +534,9 @@ def _build_auth_paths() -> dict[str, dict]:
                 "tags": [tag],
                 "summary": "Refresh a login token",
                 "security": bearer,
-                "requestBody": _request_body(_object_schema({"expires_hours": {"type": "integer"}})),
+                "requestBody": _request_body(
+                    _object_schema({"expires_hours": {"type": "integer"}})
+                ),
                 "responses": {
                     "200": _response("Token refreshed", token_response_schema),
                 },

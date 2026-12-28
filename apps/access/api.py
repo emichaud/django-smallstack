@@ -43,6 +43,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from apps.smallstack.api import api_error, api_view, register_api_path
+from apps.smallstack.authorization import api_route
 from apps.smallstack.token_groups import needs
 
 from . import services
@@ -296,6 +297,7 @@ def _allow(*methods: str) -> HttpResponse:
     return resp
 
 
+@api_route
 @csrf_exempt  # the api_view it dispatches to runs the session CSRF check itself
 def api_groups(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
     """GET lists; POST creates."""
@@ -374,6 +376,7 @@ def _group_write(request: HttpRequest, group: str) -> ApiResult:
     return {**services.group_payload(grp, members=False), "changed": changed}
 
 
+@api_route
 @csrf_exempt  # as api_groups
 def api_group(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
     """GET reads; PATCH renames; DELETE deletes."""

@@ -260,3 +260,24 @@ view the same Bearer-or-session answer (`(user, None)` or `(None, 401)`), and
 checks the CSRF token on a session write. Pass `check_csrf=False` only for a
 **dry run** — a POST that computes and saves nothing (a preview), whose answer a
 cross-site page can't read anyway. Anything that writes keeps the check.
+
+Mark such a view as an **API route**, as `@api_view` marks its own:
+
+```python
+from apps.smallstack.authorization import api_route
+
+@api_route            # a function view (above @csrf_exempt)
+@csrf_exempt
+def my_json(request): ...
+
+class MyJsonView(View):
+    smallstack_api_route = True   # a class-based view
+```
+
+Two things read the mark: view-as steps aside only on an API route for a live
+token (so a token write isn't refused as read-only while the caller's browser
+views as someone), and a token or JSON client gets an unknown key's 404 (and a
+wrong method's 405) in the error envelope rather than Django's HTML page. A
+route under `…/api/…` gets the envelope by its path anyway.
+`apps/smallstack/tests/test_api_routes_walk.py` walks the URLconf and fails on
+a route that reads tokens but isn't marked.

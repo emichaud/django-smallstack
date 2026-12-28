@@ -28,6 +28,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import row_versions
 from .audit import ADDITION, CHANGE, DELETION, log_write
+from .authorization import api_route
 from .crud import Action, BulkAction, _apply_admin_filters, _apply_ordering_fields
 from .exceptions import FeatureDisabled
 from .model_permissions import METHOD_PERMISSION, PermissionGate, passes_gate
@@ -72,18 +73,16 @@ def register_api_path(
     that base and may contain ``{param}`` tokens. The rest is standard OpenAPI
     operation metadata (``parameters``, ``request_body``, ``responses``).
     """
-    _custom_api_registry.append(
-        {
-            "url_name": url_name,
-            "subpath": subpath,
-            "methods": [m.upper() for m in methods],
-            "summary": summary,
-            "tags": tags or ["Custom"],
-            "parameters": parameters or [],
-            "request_body": request_body,
-            "responses": responses or {"200": {"description": "Success"}},
-        }
-    )
+    _custom_api_registry.append({
+        "url_name": url_name,
+        "subpath": subpath,
+        "methods": [m.upper() for m in methods],
+        "summary": summary,
+        "tags": tags or ["Custom"],
+        "parameters": parameters or [],
+        "request_body": request_body,
+        "responses": responses or {"200": {"description": "Success"}},
+    })
 
 
 def _has_write_actions(crud_config) -> bool:
@@ -189,7 +188,11 @@ def _lockout_response(request):
     retry_seconds = int(cooloff.total_seconds()) if cooloff else 900
     resp = JsonResponse(
         {
-            "errors": {"__all__": ["Too many failed login attempts. Please try again later."]},
+            "errors": {
+                "__all__": [
+                    "Too many failed login attempts. Please try again later."
+                ]
+            },
             "retry_after_seconds": retry_seconds,
             "code": "rate_limited",
         },
@@ -255,6 +258,7 @@ def api_view(
     methods_upper = [m.upper() for m in methods]
 
     def decorator(fn):
+        @api_route
         @csrf_exempt
         @functools.wraps(fn)
         def wrapper(request, *args, **kwargs):
@@ -312,7 +316,9 @@ def api_view(
             # force-parsing them as JSON turned every file-upload endpoint
             # into a 400 "Invalid JSON".
             content_type = (request.content_type or "").lower()
-            body_is_form = content_type.startswith(("multipart/form-data", "application/x-www-form-urlencoded"))
+            body_is_form = content_type.startswith(
+                ("multipart/form-data", "application/x-www-form-urlencoded")
+            )
             if request.method not in ("GET", "HEAD") and not body_is_form and request.body:
                 request.json, err = _load_json_body(request, require_object=False)
                 if err:
@@ -409,9 +415,9 @@ def authorization_authenticates(request: HttpRequest) -> bool:
     exactly as :func:`authenticate_api_request` reads it (``Bearer`` or
     ``Basic``, any case), without counting a use of the token.
 
-    View-as asks this: a request a token authenticates is answered as the
-    token's owner and steps out of the session's view; a junk, revoked or
-    expired one stays in it (evaluation 56, G6-5).
+    View-as asks this, on an API route only: a request a token authenticates is
+    answered as the token's owner and steps out of the session's view; a junk,
+    revoked or expired one stays in it (evaluation 56, G6-5).
     """
     raw_key = _token_from_authorization(request.META.get("HTTP_AUTHORIZATION", ""))
     if raw_key is None:
@@ -427,7 +433,15 @@ def authorization_authenticates(request: HttpRequest) -> bool:
         .filter(prefix=raw_key[: APIToken.PREFIX_LENGTH], hashed_key=hashlib.sha256(raw_key.encode()).hexdigest())
         .first()
     )
-    return token is not None and token.rejection_reason() is None
+    if token is None or token.rejection_reason() is not None:
+        return False
+    if token.group_limited:
+        # As APIToken.authenticate: a limited token can't be held to its groups
+        # (and is refused everywhere) without the mixin on the User model.
+        from .token_groups import TokenLimitedUserMixin
+
+        return isinstance(token.user, TokenLimitedUserMixin)
+    return True
 
 
 def _rate_limited(request: HttpRequest, token: Any) -> JsonResponse | None:
@@ -1075,6 +1089,7 @@ def _build_endpoint_schema(crud_config, list_url_name: str) -> dict:
     }
 
 
+@api_route
 @csrf_exempt
 def api_schema(request: HttpRequest) -> JsonResponse:
     """Return schema of all registered API endpoints.
@@ -1252,6 +1267,7 @@ def _build_options_response(crud_config, user=None) -> JsonResponse:
 def _make_api_list_view(crud_config):
     """Create a list+create API view for the given CRUDView config."""
 
+    @api_route
     @csrf_exempt
     def api_list_view(request):
         if request.method == "OPTIONS":
@@ -1278,6 +1294,7 @@ def _make_api_list_view(crud_config):
 def _make_api_detail_view(crud_config):
     """Create a detail+update+delete API view for the given CRUDView config."""
 
+    @api_route
     @csrf_exempt
     def api_detail_view(request, pk):
         if request.method == "OPTIONS":
@@ -1293,7 +1310,7 @@ def _make_api_detail_view(crud_config):
         # Tenancy: get_detail_queryset is the single-object read scoper (it
         # defaults to get_list_queryset). Without it a row hidden from
         # GET /api/<base>/ was readable and editable at /api/<base>/<pk>/.
-        # .
+        #.
         qs = crud_config.get_detail_queryset(crud_config._get_queryset(), request)
         expand_fields = _resolve_expand_fields(request, crud_config)
         if expand_fields:
@@ -1546,7 +1563,9 @@ def _api_list(request, crud_config):
     # those still see the full queryset; count() ignores the column set.
     # `expand_fields` is passed in because a select_related'd FK must not be
     # deferred — Django raises FieldError if it is both.
-    only_fields = _resolve_only_fields(crud_config.model, fields, crud_config.api_extra_fields, expand_fields)
+    only_fields = _resolve_only_fields(
+        crud_config.model, fields, crud_config.api_extra_fields, expand_fields
+    )
     if only_fields is not None:
         qs = qs.only(*only_fields)
 
@@ -1753,6 +1772,7 @@ def _make_api_bulk_delete_view(crud_config):
     from django.db import IntegrityError
     from django.db.models import ProtectedError, RestrictedError
 
+    @api_route
     @csrf_exempt
     def api_bulk_delete(request):
         if request.method != "POST":
@@ -1834,6 +1854,7 @@ def _make_api_bulk_delete_view(crud_config):
 def _make_api_bulk_update_view(crud_config):
     """POST /api/{url_base}/bulk-update/ — update multiple objects."""
 
+    @api_route
     @csrf_exempt
     def api_bulk_update(request):
         if request.method != "POST":
@@ -1906,7 +1927,9 @@ def _make_api_bulk_update_view(crud_config):
                 merged[key] = str(value) if value is not None else ""
 
             form_class = crud_config.form_class or crud_config._make_form_class()
-            form = build_form(form_class, merged, instance=obj, user=getattr(request, "user", None))
+            form = build_form(
+                form_class, merged, instance=obj, user=getattr(request, "user", None)
+            )
             if form.is_valid():
                 from .exceptions import Conflict
 
@@ -1971,6 +1994,7 @@ def _user_json(user, extended=False):
     return data
 
 
+@api_route
 @csrf_exempt
 def api_auth_token(request: HttpRequest) -> JsonResponse:
     """Exchange username + password for a Bearer token (upsert).
@@ -2106,6 +2130,7 @@ def _cap_client_login_tokens(user: Any) -> None:
         token.revoke()
 
 
+@api_route
 @csrf_exempt
 def api_auth_register(request: HttpRequest) -> JsonResponse:
     """Create a new user and return a login token.
@@ -2207,6 +2232,7 @@ def api_auth_register(request: HttpRequest) -> JsonResponse:
     )
 
 
+@api_route
 @csrf_exempt
 def api_auth_me(request: HttpRequest) -> JsonResponse:
     """Return the authenticated user's profile.
@@ -2223,6 +2249,7 @@ def api_auth_me(request: HttpRequest) -> JsonResponse:
     return JsonResponse(_user_json(user))
 
 
+@api_route
 @csrf_exempt
 def api_auth_password(request: HttpRequest) -> JsonResponse:
     """User changes their own password.
@@ -2264,6 +2291,7 @@ def api_auth_password(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"message": "Password updated"})
 
 
+@api_route
 @csrf_exempt
 def api_auth_user_password(request: HttpRequest, user_id: int) -> JsonResponse:
     """System changes a user's password (no current password required).
@@ -2328,6 +2356,7 @@ def api_auth_password_requirements(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"requirements": password_validators_help_texts()})
 
 
+@api_route
 @csrf_exempt
 def api_auth_user_deactivate(request: HttpRequest, user_id: int) -> JsonResponse:
     """System deactivates a user account and revokes all their tokens.
@@ -2372,6 +2401,7 @@ def api_auth_user_deactivate(request: HttpRequest, user_id: int) -> JsonResponse
     return JsonResponse({"message": "User deactivated"})
 
 
+@api_route
 @csrf_exempt
 def api_auth_users(request: HttpRequest) -> JsonResponse:
     """List and search users.
@@ -2416,6 +2446,7 @@ def api_auth_users(request: HttpRequest) -> JsonResponse:
     return JsonResponse({**page_meta, "results": results})
 
 
+@api_route
 @csrf_exempt
 def api_auth_user_detail(request: HttpRequest, user_id: int) -> JsonResponse:
     """User detail and update.
@@ -2487,6 +2518,7 @@ def api_auth_user_detail(request: HttpRequest, user_id: int) -> JsonResponse:
     return JsonResponse(_user_json(target, extended=True))
 
 
+@api_route
 @csrf_exempt
 def api_auth_token_refresh(request: HttpRequest) -> JsonResponse:
     """Refresh a login token — regenerates key, extends expiry.
@@ -2542,6 +2574,7 @@ def api_auth_token_refresh(request: HttpRequest) -> JsonResponse:
     )
 
 
+@api_route
 @csrf_exempt
 def api_auth_logout(request: HttpRequest) -> JsonResponse:
     """Revoke the caller's login token.
@@ -2562,6 +2595,7 @@ def api_auth_logout(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"message": "Logged out"})
 
 
+@api_route
 @csrf_exempt
 def api_openapi_schema(request: HttpRequest) -> JsonResponse:
     """Return an OpenAPI 3.0.3 spec for all registered API endpoints.
