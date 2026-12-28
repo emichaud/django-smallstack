@@ -61,18 +61,59 @@ def _smallstack_type_to_openapi(field_schema: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def _build_crud_schema(crud_config) -> dict:
-    """Generate OpenAPI component schema for a model's fields."""
+#: An FK the response expands (``api_expand_fields``, or ``?expand=``): the
+#: related row's id and its display name, as ``_serialize`` writes it.
+_EXPANDED_FK = {
+    "type": "object",
+    "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
+}
+
+
+def _model_field(model, name: str):
+    try:
+        return model._meta.get_field(name)
+    except Exception:
+        return None
+
+
+def _as_read(model, name: str, prop: dict, expanded: set[str]) -> dict:
+    """*prop* as a response carries it (REF26): an FK named in the view's
+    ``api_expand_fields`` is ``{"id", "name"}``, not an integer, and a column
+    that may be NULL is ``nullable`` (``_serialize`` writes ``None`` as null)."""
+    field = _model_field(model, name)
+    if field is not None and getattr(field, "is_relation", False) and name in expanded:
+        prop = {**_EXPANDED_FK, **({"description": prop["description"]} if "description" in prop else {})}
+    # A file with none attached is written as null too (``_serialize``), and a
+    # file read back is its URL, not the upload's binary.
+    is_file = field is not None and field.get_internal_type() in ("FileField", "ImageField")
+    if is_file:
+        prop = {k: v for k, v in prop.items() if k != "format"} | {"format": "uri"}
+    if field is not None and (getattr(field, "null", False) or is_file) and prop:
+        prop = {**prop, "nullable": True}
+    return prop
+
+
+def _build_crud_schema(crud_config, *, write: bool = False) -> dict:
+    """Generate an OpenAPI component schema for a model's fields.
+
+    Two schemas per model (REF26), because a row read and a row written are not
+    the same shape: ``<Model>`` is what a response carries (an expanded FK is an
+    object, a NULL column is ``nullable``, a list row carries only the list
+    columns, so nothing is ``required``), and ``<Model>Input`` is what a write
+    takes (FKs as ids, the form's required fields).
+    """
     from .api import _field_to_schema, _model_field_type
 
     form_class = crud_config.form_class or crud_config._make_form_class()
     form = form_class()
+    model = crud_config.model
+    expanded = set(getattr(crud_config, "api_expand_fields", None) or ())
 
     properties: dict[str, dict] = {"id": {"type": "integer", "readOnly": True}}
     required: list[str] = []
 
     for name, form_field in form.fields.items():
-        field_info = _field_to_schema(name, form_field, crud_config.model)
+        field_info = _field_to_schema(name, form_field, model)
         prop = _smallstack_type_to_openapi(field_info)
         if field_info.get("max_length"):
             prop["maxLength"] = field_info["max_length"]
@@ -83,9 +124,15 @@ def _build_crud_schema(crud_config) -> dict:
         if form_field.help_text and "description" not in prop:
             # The form's own help: for a JSON field it is the only word on its shape.
             prop["description"] = str(form_field.help_text)
-        properties[name] = prop
+        properties[name] = prop if write else _as_read(model, name, prop, expanded)
         if field_info.get("required"):
             required.append(name)
+
+    if write:
+        schema: dict = {"type": "object", "properties": properties}
+        if required:
+            schema["required"] = required
+        return schema
 
     # Append api_extra_fields as read-only
     for name in getattr(crud_config, "api_extra_fields", []):
@@ -93,15 +140,20 @@ def _build_crud_schema(crud_config) -> dict:
             # Already a form field: writable, with its own description. Listing it
             # as an extra only puts it on list rows too; it isn't read-only.
             continue
-        st = _model_field_type(crud_config.model, name)
-        prop = dict(_TYPE_MAP.get(st, {"type": "string"}))
+        field = _model_field(model, name)
+        if field is None:
+            # A property or method (a dashboard's ``sharing``): its value can be
+            # any JSON, and saying "string" was wrong for every one that isn't.
+            prop = {}
+        elif field.get_internal_type() == "JSONField":
+            prop = {}
+        else:
+            prop = dict(_TYPE_MAP.get(_model_field_type(model, name), {"type": "string"}))
+        prop = _as_read(model, name, prop, expanded)
         prop["readOnly"] = True
         properties[name] = prop
 
-    schema: dict = {"type": "object", "properties": properties}
-    if required:
-        schema["required"] = required
-    return schema
+    return {"type": "object", "properties": properties}
 
 
 def _build_list_response_schema(ref_name: str) -> dict:
@@ -191,6 +243,7 @@ def _build_crud_paths(crud_config, list_url_name: str) -> dict[str, dict]:
     model_name = crud_config.model.__name__
     ref = f"#/components/schemas/{model_name}"
     ref_schema = {"$ref": ref}
+    input_schema = {"$ref": f"#/components/schemas/{model_name}Input"}
     error_ref = {"$ref": "#/components/schemas/Error"}
     methods = _get_methods_from_actions(crud_config)
     actions = set(crud_config.actions)
@@ -295,7 +348,7 @@ def _build_crud_paths(crud_config, list_url_name: str) -> dict[str, dict]:
             "tags": [tag],
             "summary": f"Create a {model_name}",
             "security": [{"bearerAuth": []}],
-            "requestBody": _request_body(ref_schema, required=True),
+            "requestBody": _request_body(input_schema, required=True),
             "responses": {
                 "201": _response("Created", ref_schema),
                 "400": _response("Validation error", error_ref),
@@ -355,7 +408,7 @@ def _build_crud_paths(crud_config, list_url_name: str) -> dict[str, dict]:
             "summary": f"Update a {model_name}",
             "parameters": write_params,
             "security": [{"bearerAuth": []}],
-            "requestBody": _request_body(ref_schema, required=True),
+            "requestBody": _request_body(input_schema, required=True),
             "responses": {
                 "200": _versioned(_response("Updated", ref_schema)),
                 "400": _response("Validation error", error_ref),
@@ -368,7 +421,7 @@ def _build_crud_paths(crud_config, list_url_name: str) -> dict[str, dict]:
             "summary": f"Partially update a {model_name}",
             "parameters": write_params,
             "security": [{"bearerAuth": []}],
-            "requestBody": _request_body(ref_schema, required=True),
+            "requestBody": _request_body(input_schema, required=True),
             "responses": {
                 "200": _versioned(_response("Updated", ref_schema)),
                 "412": changed,
@@ -459,7 +512,7 @@ def _build_auth_paths() -> dict[str, dict]:
                         {
                             "username": {"type": "string"},
                             "password": {"type": "string"},
-                            "email": {"type": "string", "format": "email"},
+                            "email": {"type": "string", "format": "email", "nullable": True},
                         },
                         required=["username", "password"],
                     ),
@@ -576,7 +629,7 @@ def _build_auth_paths() -> dict[str, dict]:
                 "requestBody": _request_body(
                     _object_schema(
                         {
-                            "email": {"type": "string", "format": "email"},
+                            "email": {"type": "string", "format": "email", "nullable": True},
                             "first_name": {"type": "string"},
                             "last_name": {"type": "string"},
                             "is_staff": {"type": "boolean"},
@@ -721,6 +774,7 @@ def build_openapi_spec(
         crud_paths = _build_crud_paths(crud_config, list_url_name)
         paths.update(crud_paths)
         schemas[model_name] = _build_crud_schema(crud_config)
+        schemas[f"{model_name}Input"] = _build_crud_schema(crud_config, write=True)
 
     # Auth paths
     paths.update(_build_auth_paths())
@@ -735,7 +789,7 @@ def build_openapi_spec(
         "properties": {
             "id": {"type": "integer"},
             "username": {"type": "string"},
-            "email": {"type": "string", "format": "email"},
+            "email": {"type": "string", "format": "email", "nullable": True},
             "is_staff": {"type": "boolean"},
         },
     }
@@ -744,7 +798,7 @@ def build_openapi_spec(
         "properties": {
             "id": {"type": "integer"},
             "username": {"type": "string"},
-            "email": {"type": "string", "format": "email"},
+            "email": {"type": "string", "format": "email", "nullable": True},
             "is_staff": {"type": "boolean"},
             "first_name": {"type": "string"},
             "last_name": {"type": "string"},
