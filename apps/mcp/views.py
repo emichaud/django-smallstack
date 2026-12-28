@@ -65,14 +65,19 @@ def _truncate(value: str | bytes, limit: int = 256) -> str:
     return value
 
 
+#: JSON-RPC bodies go without the spaces ``json.dumps`` puts after ``,`` and
+#: ``:`` by default: nobody reads them by eye, and they were ~5% of tools/list (OPS27).
+_COMPACT = {"separators": (",", ":")}
+
+
 def _rpc_error(rpc_id: Any, code: int, message: str, status: int = 200) -> JsonResponse:
     body = {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": code, "message": message}}
-    return JsonResponse(body, status=status)
+    return JsonResponse(body, status=status, json_dumps_params=_COMPACT)
 
 
 def _rpc_result(rpc_id: Any, result: Any, status: int = 200) -> JsonResponse:
     body = {"jsonrpc": "2.0", "id": rpc_id, "result": result}
-    return JsonResponse(body, status=status)
+    return JsonResponse(body, status=status, json_dumps_params=_COMPACT)
 
 
 def _is_type(value: Any, kind: str) -> bool:

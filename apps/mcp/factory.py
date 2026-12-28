@@ -106,7 +106,7 @@ _ACTION_VERB = {
 _SINGLE_OBJECT_ACTIONS = frozenset({Action.DETAIL, Action.UPDATE, Action.DELETE})
 
 
-def _action_description(view_cls, action: Action) -> str:
+def _action_description(view_cls, action: Action, described_by: str | None = None) -> str:
     """Build the grammatically-correct per-action description for an MCP tool.
 
     LIST uses the plural noun; every other action uses singular. The user's
@@ -133,8 +133,16 @@ def _action_description(view_cls, action: Action) -> str:
         noun = view_cls.mcp_singular or str(view_cls.model._meta.verbose_name)
 
     head = f"{verb}{noun}"
-    if view_cls.mcp_description:
-        out = f"{head} — {view_cls.mcp_description}"
+    about = view_cls.mcp_description
+    if about and described_by and action in (Action.LIST, Action.DELETE):
+        # A listing or a delete needs what the row is, not how to write each
+        # field: the first sentence, and get_<x> carries the rest (OPS27: a
+        # model's whole description was sent on all five of its tools).
+        first, sep, rest = str(about).partition(". ")
+        if rest:
+            about = f"{first} ({described_by} describes it in full)"
+    if about:
+        out = f"{head} — {about}"
     else:
         out = head
     # Name the identifier in prose, not only in inputSchema. A model reasoning
@@ -143,7 +151,7 @@ def _action_description(view_cls, action: Action) -> str:
     # call while `pk` was the only accepted key and the only place it was
     # written down.
     if action in _SINGLE_OBJECT_ACTIONS:
-        out = f"{out}. Identify the row by 'id' — the value list/get/create returns ('pk' is accepted as an alias)"
+        out = f"{out}. Identify the row by its 'id' from list/get/create (alias 'pk')"
     return out
 
 
@@ -323,8 +331,15 @@ def _field_label(model: Any, name: str) -> str:
     return f"{label}: {help_text}" if label and help_text else label
 
 
-def _row_schema(view_cls: Any, *, detail: bool) -> dict[str, Any]:
-    """The schema for one serialized row of ``view_cls``."""
+def _row_schema(view_cls: Any, *, detail: bool, described_by: str | None = None) -> dict[str, Any]:
+    """The schema for one serialized row of ``view_cls``.
+
+    ``described_by`` names the tool whose outputSchema carries the fields'
+    descriptions (the model's ``get_<x>``): list/create/update return the same
+    row, so they name its fields and point there instead of repeating every
+    label (OPS27: the same ~60 field descriptions were sent three or four times
+    per model, a fifth of tools/list).
+    """
     props: dict[str, Any] = {"id": {"description": "Row id; pass it as `id` to the other tools."}}
     try:
         fields = (view_cls._get_detail_fields() or view_cls.fields) if detail else view_cls._get_list_fields()
@@ -335,27 +350,37 @@ def _row_schema(view_cls: Any, *, detail: bool) -> dict[str, Any]:
     for name in names:
         if name in props:
             continue
-        label = _field_label(view_cls.model, name)
+        label = "" if described_by else _field_label(view_cls.model, name)
         props[name] = {"description": label} if label else {}
     if detail:
         props.setdefault(
             row_versions.RESULT_KEY,
-            {
+            {"type": "string"}
+            if described_by
+            else {
                 "type": "string",
                 "description": "The row's version: pass it as if_version to update or delete only this version.",
             },
         )
+    if described_by:
+        props["id"] = {}
+        return {
+            "type": "object",
+            "description": f"A row, as {described_by} returns it: its outputSchema describes each field.",
+            "properties": props,
+            "additionalProperties": True,
+        }
     return {"type": "object", "properties": props, "additionalProperties": True}
 
 
-def _list_output_schema(view_cls: Any) -> dict[str, Any]:
+def _list_output_schema(view_cls: Any, described_by: str | None = None) -> dict[str, Any]:
     return {
         "type": "object",
         "properties": {
             "count": {"type": "integer", "description": "Rows in this page."},
             "total": {"type": "integer", "description": "Rows matching the filters, across all pages."},
             "limit": {"type": "integer", "description": "The page size applied."},
-            "results": {"type": "array", "items": _row_schema(view_cls, detail=False)},
+            "results": {"type": "array", "items": _row_schema(view_cls, detail=False, described_by=described_by)},
         },
         "required": ["count", "total", "limit", "results"],
     }
@@ -384,7 +409,7 @@ def _shown(view_cls, request, data: dict) -> dict:
     return hook(request, data) if hook is not None else data
 
 
-def _build_list_tool(view_cls, *, base: str):
+def _build_list_tool(view_cls, *, base: str, described_by: str | None = None):
     name = f"list_{base}"
 
     def handler(args: dict[str, Any]):
@@ -446,7 +471,7 @@ def _build_list_tool(view_cls, *, base: str):
             "results": [_shown(view_cls, request, serialize(obj, fields, extra, expand)) for obj in rows],
         }
 
-    desc = _action_description(view_cls, Action.LIST)
+    desc = _action_description(view_cls, Action.LIST, described_by)
     schema = _build_list_input_schema(view_cls)
     requires = "staff" if _has_staff_mixin(view_cls) else None
     return tool(
@@ -454,7 +479,7 @@ def _build_list_tool(view_cls, *, base: str):
         desc,
         schema,
         requires_access=requires,
-        output_schema=_list_output_schema(view_cls),
+        output_schema=_list_output_schema(view_cls, described_by),
         limited_gate=_limited_gate(view_cls, "view"),
     )(handler)
 
@@ -493,11 +518,11 @@ def _tool_error(code: str, message: str, **extra: Any) -> dict[str, Any]:
 _OBJECT_ID_SCHEMA = {
     "id": {
         "type": "integer",
-        "description": "Row id — the `id` returned by list/get/create.",
+        "description": "Row id (from list/get/create).",
     },
     "pk": {
         "type": "integer",
-        "description": "Alias for `id` (Django's primary-key name). Pass either.",
+        "description": "Alias of id.",
     },
 }
 
@@ -506,8 +531,7 @@ _IF_VERSION_SCHEMA = {
     row_versions.ARGUMENT: {
         "type": "string",
         "description": (
-            "Optional: the row_version you read. The change is made only if the row hasn't "
-            "changed since; otherwise nothing is saved and you get a 'conflict' to re-read it."
+            "The row_version you read: saved only if the row is unchanged since, else 'conflict'."
         ),
     },
 }
@@ -621,7 +645,7 @@ def _build_get_tool(view_cls, *, singular: str):
     )(handler)
 
 
-def _build_create_tool(view_cls, *, singular: str):
+def _build_create_tool(view_cls, *, singular: str, described_by: str | None = None):
     name = f"create_{singular}"
 
     def handler(args: dict[str, Any]):
@@ -658,7 +682,7 @@ def _build_create_tool(view_cls, *, singular: str):
     schema = _build_form_input_schema(view_cls)
     desc = _action_description(view_cls, Action.CREATE)
     requires = "staff" if _has_staff_mixin(view_cls) else None
-    out = _row_schema(view_cls, detail=True)
+    out = _row_schema(view_cls, detail=True, described_by=described_by)
     # Adds a row, changing none (MCP annotations: server.tool_annotations).
     return tool(
         name,
@@ -672,7 +696,7 @@ def _build_create_tool(view_cls, *, singular: str):
     )(handler)
 
 
-def _build_update_tool(view_cls, *, singular: str):
+def _build_update_tool(view_cls, *, singular: str, described_by: str | None = None):
     name = f"update_{singular}"
 
     def handler(args: dict[str, Any]):
@@ -703,7 +727,7 @@ def _build_update_tool(view_cls, *, singular: str):
     schema = _build_form_input_schema(view_cls, include_pk=True)
     desc = _action_description(view_cls, Action.UPDATE)
     requires = "staff" if _has_staff_mixin(view_cls) else None
-    out = _row_schema(view_cls, detail=True)
+    out = _row_schema(view_cls, detail=True, described_by=described_by)
     return tool(
         name,
         desc,
@@ -754,7 +778,7 @@ def _update(view_cls, obj: Any, args: dict[str, Any], request, ctx) -> dict[str,
     return {**result, "ignored": ignored} if ignored else result
 
 
-def _build_delete_tool(view_cls, *, singular: str):
+def _build_delete_tool(view_cls, *, singular: str, described_by: str | None = None):
     name = f"delete_{singular}"
 
     def handler(args: dict[str, Any]):
@@ -793,7 +817,7 @@ def _build_delete_tool(view_cls, *, singular: str):
         return out
 
     schema = _object_id_schema(view_cls, versioned=True)
-    desc = _action_description(view_cls, Action.DELETE)
+    desc = _action_description(view_cls, Action.DELETE, described_by)
     requires = "staff" if _has_staff_mixin(view_cls) else None
     # Gone after the first call; a second changes nothing (it answers not_found).
     return tool(
@@ -844,8 +868,12 @@ def register_mcp_tools_from_crudview(view_cls) -> list[str]:
     selected_set = set(selected)
     registered: list[str] = []
 
+    wants_get = Action.DETAIL in view_cls.actions or view_cls.mcp_actions is not None
+    has_get = wants_get and Action.DETAIL in selected_set
+    # The row's fields are described once, on get_<x>; the others point there.
+    described_by = f"get_{singular}" if has_get else None
     if Action.LIST in view_cls.actions and Action.LIST in selected_set:
-        _build_list_tool(view_cls, base=base)
+        _build_list_tool(view_cls, base=base, described_by=described_by)
         # Append the registered tool name (``list_<base>``), not the inner
         # handler's ``__name__`` — they differ, which previously dropped the list
         # tool from this function's reported names even though it registered fine.
@@ -853,18 +881,17 @@ def register_mcp_tools_from_crudview(view_cls) -> list[str]:
     # An explicit mcp_actions may ask for get_<singular> on a view with no HTML
     # detail page (its own page lives elsewhere); the REST detail GET has the
     # same read contract and doesn't depend on that page either.
-    wants_get = Action.DETAIL in view_cls.actions or view_cls.mcp_actions is not None
-    if wants_get and Action.DETAIL in selected_set:
+    if has_get:
         _build_get_tool(view_cls, singular=singular)
         registered.append(f"get_{singular}")
     if Action.CREATE in view_cls.actions and Action.CREATE in selected_set:
-        _build_create_tool(view_cls, singular=singular)
+        _build_create_tool(view_cls, singular=singular, described_by=described_by)
         registered.append(f"create_{singular}")
     if Action.UPDATE in view_cls.actions and Action.UPDATE in selected_set:
-        _build_update_tool(view_cls, singular=singular)
+        _build_update_tool(view_cls, singular=singular, described_by=described_by)
         registered.append(f"update_{singular}")
     if Action.DELETE in view_cls.actions and Action.DELETE in selected_set:
-        _build_delete_tool(view_cls, singular=singular)
+        _build_delete_tool(view_cls, singular=singular, described_by=described_by)
         registered.append(f"delete_{singular}")
 
     # Filter out duplicates that the decorator skipped (already in registry
