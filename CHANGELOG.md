@@ -9,6 +9,22 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Upgrading from 0.42.0
+- **A scoped write is judged as the person making it, not the row's maker.** The signed-in user of the request (the token's owner on REST and MCP, the form's `user`) is the "writer" `full_clean` checks scopes for; a shell, a seed command or a job still uses the row's owner, else its `created_by`. Code that saves rows for someone else inside a request and relied on the maker's view wraps it in `with scopes.writing_as(None):` (or `writing_as(user)` to name one).
+- **Scope refusals are keyed `__all__`.** `OwnedModel.full_clean` raised them as a plain `ValidationError("…")`; they are now `ValidationError({"__all__": […]})`, as Django's own row errors are. `exc.messages` is unchanged; a test that matched `str(exc)` sees the dict form.
+
+### Fixed
+- **Another scope's dataset no longer shows in MCP.** Its `query_dataset_<key>` tool, with its label and every column and filter, was in `tools/list` for everyone and offered by an unknown tool's "did you mean". It now exists only for people who may see its scope: unlisted, never suggested, "Unknown tool" when called, and off the `/smallstack/mcp/` admin pages. A tool of your own can do the same with the new `@tool(exists_for=)`. Test Lab evaluation 56.
+- **The dataset browse page answers another scope's key as a missing one** (the same 404), not with a 403 that confirmed the dataset exists.
+- **Dashboard writes and previews refuse another scope's metric or saved card as a missing key, word for word.** `create_dashboard`, `update_dashboard`, `dashboard_add_card`, `dashboard_update_card`, the REST cells route and the page's Save said "would draw data you can't open"; `card_preview` (MCP and REST) drew the other scope's metric name; `metric_preview` of a rate gave one problem instead of two. The checks that run before the model's now look things up as the person sees them (`scopes.seen_by`).
+- **Staff outside a scope can't pull an everyone's goal list, report or playlist into it.** The scope check took the row's maker as the writer, so a superuser's everyone's row accepted another scope's keys from anyone who could edit it (confirming they exist) and then moved into that scope, out of everyone else's sight. The writer is now whoever makes the change (`scopes.writing_as`, the request's user, an MCP tool's caller); someone who can see the scope still moves the row into it, as documented.
+- **A scope refusal no longer crashes three write paths.** The dashboard layout save and *Add goal* answered 500, and `goal_list_add_goal` a JSON-RPC -32603, because the refusal had no `message_dict`; they answer 400, a form error and `validation_error` with the refusal's words.
+- **Sharing a dashboard with someone outside its scope reports them as unknown**, worded as a name nobody has; they were left out of both `added` and `unknown`, which told the sharer the account exists.
+- **A dataset resolver that raises or returns junk is logged and skipped.** It took down the dashboards and goals index pages, the datasets list and the dashboards dataset API with a 500; now only its own datasets go missing.
+- **Startup no longer asks a resolver.** Building the metric and card MCP tools' input schemas listed every dataset, so each command printed Django's "accessing the database during app initialization" warning, and a resolver that failed at boot left `create_metric`, `update_metric`, `create_component` and `update_component` without their input schemas until restart.
+- **The log writer never reads the capture window while apps are still loading.** A startup slower than its wait drew the same warning on every command.
+- **`labels=` names a declared ratio measure in `schema()`**, as `column_label()` already did; builders and `describe_dataset` showed the key-derived label.
+
 ## [0.42.0] - 2026-12-27
 
 ### Upgrading from 0.41.0

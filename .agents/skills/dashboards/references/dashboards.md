@@ -204,7 +204,9 @@ scope is the project's `set_scope_policy` (see [Scoped datasets](datasets.md#sco
   another scope's rows, staff included (the policy returns `None` for whoever
   sees everything). The report builder's metric choices too.
 - **Sharing stays inside.** `set_sharing` skips (and doesn't notify) a person
-  outside the dashboard's scope, and the share dialog doesn't find them.
+  outside the dashboard's scope, and the share dialog doesn't find them. The
+  answer lists them under `unknown`, worded as a name nobody has, so it doesn't
+  confirm the account exists.
 - **A row can't mix scopes.** `full_clean` (so every surface: forms, REST, MCP,
   `save()`) works out the scopes of what the row draws on
   (`referenced_scopes()`: datasets, metrics, cards, goal lists, dashboards) and
@@ -216,14 +218,27 @@ scope is the project's `set_scope_policy` (see [Scoped datasets](datasets.md#sco
   | is scope A's and draws on scope B | "This belongs to one scope, so it can't use data from another." |
   | is everyone's and can't take the scope (below) | "Everyone can see this, so it can't use data that only some people may see. Make a new one for that data instead." |
 
-- **Another scope's key reads as missing.** When the writer (a personal row's
-  owner, else its `created_by`) can't see a scope the row draws on, the row is
-  validated with that scope's rows and datasets hidden (`scopes.hiding`, honoured
-  by the models' `objects` manager and by `get_def`). The refusal is then the one a
-  key that doesn't exist gets, word for word ("layout[0].metric: no metric with
-  key 'acme_revenue'"), not a scope message that would confirm the key exists.
-  Code that validates with no writer (a shell, a seed command) gets the scope
-  messages above. **Still visible:** keys and slugs are unique across every scope,
+  Each is keyed `__all__` (`exc.message_dict` works on it like any other).
+- **The writer is whoever makes the change.** The signed-in user of the request
+  (an API token's owner on REST and MCP; the form's `user`), or whoever
+  `with scopes.writing_as(user):` names; with nobody (a shell, a seed command, a
+  job), a personal row's owner, else its `created_by`. A personal row also stays
+  within what its owner sees. So staff outside `acme` editing an everyone's
+  report the superuser made can't add an `acme` metric to it (it reads as
+  missing), and the report stays everyone's; someone in `acme` adding one moves
+  it into `acme` (the adoption rule below). A cascade the system makes, not the
+  editor (a saved card's edit re-saving the boards that place it), runs under
+  `writing_as(None)`: each row as its own maker's.
+- **Another scope's key reads as missing.** When the writer can't see a scope
+  the row draws on, the row is validated with that scope's rows and datasets
+  hidden (`scopes.hiding`, honoured by the models' `objects` manager and by
+  `get_def`). The refusal is then the one a key that doesn't exist gets, word for
+  word ("layout[0].metric: no metric with key 'acme_revenue'"), not a scope
+  message that would confirm the key exists. The checks that run before the
+  model's (a dashboard card "over data you can't open", `card_preview`,
+  `metric_preview`) look things up as the person sees them (`scopes.seen_by`), so
+  they answer the same: a preview never draws another scope's metric name. Code
+  that validates with no writer gets the scope messages above. **Still visible:** keys and slugs are unique across every scope,
   so creating a metric with a key another scope already uses says "already
   exists". Don't put a customer's name in a key if customers mustn't learn of
   each other.
@@ -232,7 +247,7 @@ scope is the project's `set_scope_policy` (see [Scoped datasets](datasets.md#sco
 
 1. `with working_in("acme"):` around the request or job that creates it
    (`apps.smallstack.scopes.current_scope()`): "the customer being worked on".
-2. The owner's, or else the creator's, scope when they have exactly one.
+2. The owner's, or else the writer's (above), scope when they have exactly one.
 3. The scope of what it draws on (a metric over a scoped dataset is that scope's).
 4. Otherwise blank: everyone's.
 
