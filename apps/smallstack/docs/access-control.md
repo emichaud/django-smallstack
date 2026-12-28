@@ -66,7 +66,8 @@ whose view it is, with **Exit view**, which takes you back to where you
 started.
 
 The view is **read-only**. Saving, deleting, approving or signing is refused
-with a message, and a page that would normally change something as it loads
+with a message (a write to an API route, such as a page's `fetch`, gets a JSON
+`403` in the error envelope instead of a redirect back to the page), and a page that would normally change something as it loads
 (marking a notification read, for instance) changes nothing. The other
 account isn't touched: its last sign-in, sessions and notifications stay as
 they were, and it isn't signed out.

@@ -427,11 +427,27 @@ def _with_bar(request: HttpRequest, response: HttpResponse) -> HttpResponse:
     return response
 
 
+def _answers_json(request: HttpRequest) -> bool:
+    """Whether a refusal goes back as JSON: the request is for an API route
+    (``authorization.api_route``, whatever its path), an ``/api/`` path, or
+    the client asked for JSON."""
+    if request.path_info.startswith("/api/") or "application/json" in request.headers.get("Accept", ""):
+        return True
+    from apps.smallstack.authorization import request_is_api_route
+
+    return request_is_api_route(request)
+
+
 def _refuse(request: HttpRequest, view: ViewAs) -> HttpResponse:
     """A change attempted while viewing: say why, and change nothing."""
     text = f"You're viewing as {view.user.get_username()}, read-only. Exit the view to make changes."
-    if request.path_info.startswith("/api/") or "application/json" in request.headers.get("Accept", ""):
-        return JsonResponse({"detail": text}, status=403)
+    if _answers_json(request):
+        # The error envelope, built here as well: the envelope middleware
+        # leaves /mcp alone, and an API client must see a refusal, not a 302
+        # its fetch() follows to a 200 page (evaluation 56, H3-1).
+        from apps.smallstack.error_envelope import envelope
+
+        return JsonResponse(envelope({"detail": text}, 403), status=403)
     if request.headers.get("HX-Request"):
         # A bare 403: htmx swaps nothing. No refresh and no flash message, as
         # pages post in the background too (theme.js saves the theme on every
