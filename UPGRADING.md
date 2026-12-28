@@ -10,7 +10,7 @@ listed, no downstream migration is required.
 
 ## Unreleased — scoped writes judged as the writer; MCP OAuth checks a code's client and a redirect_uri as redirected
 
-The CHANGELOG's *Upgrading from 0.42.0* says the same in brief. No settings, migrations or
+The CHANGELOG's *Upgrading from 0.42.0* says the same in brief. One new table (`smallstack_dashboards` 0019, `RenamedSlug`; `migrate` makes it). No settings or
 `INSTALLED_APPS` changes. Claude.ai, Claude Desktop, Claude Code and the MCP SDKs already behave
 the OAuth way; only a hand-written OAuth client or test is affected there.
 

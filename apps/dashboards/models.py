@@ -1887,3 +1887,23 @@ def _dataset_scopes(keys: Any) -> set[str]:
     from apps.datasets.registry import get_def
 
     return {dfn.scope for key in keys if key and (dfn := get_def(key)) is not None}
+
+
+class RenamedSlug(models.Model):
+    """An address (``slug``) a dashboard, report, goal list or playlist had
+    before it was renamed, so a link or a script holding the old one is sent on
+    to the new one instead of a bare 404 (REF26). ``model`` is the row's
+    ``app_label.ModelName``; the row may be renamed again, so the redirect goes
+    to its *current* slug, read when it is followed. A live row that takes the
+    old slug later wins (the redirect is only consulted on a 404)."""
+
+    model = models.CharField(max_length=100)
+    old_slug = models.SlugField(max_length=80)
+    object_id = models.PositiveBigIntegerField()
+    renamed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["model", "old_slug"], name="renamed_slug_unique")]
+
+    def __str__(self) -> str:
+        return f"{self.model}:{self.old_slug} → #{self.object_id}"

@@ -61,7 +61,12 @@ change it (`models.can_change_address`: a superuser, or a member of the `admin` 
 validation error, not a silent no-op. The forms show the address read-only
 (`partials/address_field.html`, the `can_change_address` filter) with **Change the address** for
 administrators only; `signals.py`
-carries a changed slug into playlists and Goals cards.
+carries a changed slug into playlists and Goals cards. The old address keeps answering
+(`renames.py`, the `RenamedSlug` table): the pages (`d|r|g|p/<old>/…`) and the JSON routes
+(`dashboards/api/boards|reports|goals|playlists/<old>/…`) redirect a request for it to the same
+route under the current slug, `302` for GET/HEAD and `307` (method and body kept) otherwise; a
+JSON route's redirect body is `{"slug", "location"}`. Only someone who may open the row is sent
+on; to anyone else it is the 404 it was. A row that later takes the old slug answers instead.
 
 **Keeping the pile small: tags and archive.** Every owned row (metrics, dashboards, cards,
 playlists, reports, goal lists) has `tags` and `archived_at`.
