@@ -22,7 +22,7 @@
         navigator.clipboard.writeText(code.textContent).then(function() {
             var orig = btn.textContent;
             btn.textContent = 'Copied!';
-            btn.style.color = 'var(--primary)';
+            btn.style.color = 'var(--primary-text)';
             btn.style.borderColor = 'var(--primary)';
             setTimeout(function() {
                 btn.textContent = orig;

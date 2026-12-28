@@ -90,7 +90,10 @@ html[data-palette="django"][data-theme="dark"] {
        with the primary saturated emerald. */
     --link-fg: #34d399;
     --link-color: #34d399;
-    --link-hover: #6ee7b7;
+    /* Hover is a clear step lighter than both resting tones: links rest at
+       --link-color, other accent text at --primary-text (eval 56 G5-2). */
+    --link-hover: #a7f3d0;
+    --primary-text-hover: #a7f3d0;
     --breadcrumb-link: #e4e4e7;
 
     /* Surfaces — pushed MORE cool than the dark-blue/purple/orange
@@ -148,6 +151,8 @@ html[data-palette="high-contrast"] {
     --link-color: #000000;
     --link-fg: #000000;
     --link-hover: #333333;
+    /* --primary-hover (#000) is the resting link colour here (eval 56 G5-2). */
+    --primary-text-hover: #333333;
     --breadcrumb-fg: #333333;
     --breadcrumb-link: #000000;
     --breadcrumb-separator: #666666;
@@ -221,6 +226,7 @@ html[data-palette="high-contrast"][data-theme="dark"] {
     --link-fg: #ffffff;
     --link-color: #ffffff;
     --link-hover: #cccccc;
+    --primary-text-hover: #cccccc;  /* #e0e0e0 was a 1.3:1 step from white (eval 56 G5-2) */
     --breadcrumb-link: #ffffff;
 
     /* Surfaces — pure neutral grays, no hue bias */
@@ -443,6 +449,8 @@ html[data-palette="orange"][data-theme="dark"] {
     --link-fg: #fb923c;
     --link-color: #fb923c;
     --link-hover: #fdba74;
+    /* --primary-hover (#fb923c) is the resting link colour (eval 56 G5-2). */
+    --primary-text-hover: #fdba74;
     --breadcrumb-link: #e4e4e7;
 
     /* Surfaces — WARM near-black (R>G>B), the inverse of the cool family bias. */
@@ -559,7 +567,10 @@ html[data-palette="gold"][data-theme="dark"] {
        the primary accent. */
     --link-fg: #e0c876;
     --link-color: #e0c876;
-    --link-hover: #ecd9a0;
+    /* A clear step lighter than both resting tones; --primary-hover (#e0c876)
+       is the resting link colour (eval 56 G5-2). */
+    --link-hover: #f5e8c0;
+    --primary-text-hover: #f5e8c0;
     --breadcrumb-link: #e4e4e7;
 
     /* Surfaces — same cool-biased near-black as orange / dark-blue */

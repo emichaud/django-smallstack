@@ -75,10 +75,15 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
   `static/website` aren't scanned, so nothing goes red on merge; a new app of yours is yours too
   unless you add it to `FRAMEWORK_APPS`. Its token tests do read `palettes.css`, so a palette you
   added there must pass them.
-- *Migration:* optional but recommended: `grep -rn "color: var(--primary)" apps templates static`
-  and change each hit to `var(--primary-text)`, and a `:hover { color: var(--primary-hover) }` to
-  `var(--primary-text-hover)`. A custom palette whose accent is under 4.5:1 as text sets
-  `--primary-text` (and, if that equals its `--primary-hover`, `--primary-text-hover`); see
+- *Migration:* optional but recommended:
+  `grep -rniE "(^|[^-a-z])color['\"]?\s*[:=]\s*['\"]?\s*var\(\s*--primary\s*[,)]" apps templates static`
+  (it catches `color:var(--primary)`, `style.color = 'var(--primary)'` and a Python
+  `"color": "var(--primary)"` too) and change each hit to `var(--primary-text)`. A `:hover` on text
+  that rests at `--primary-text` or `--link-color` takes `var(--primary-text-hover)`, never
+  `--primary-hover` or `--primary-text`; remember that an `<a>` rests at `--link-color` whatever its
+  one-class rule says, because the global `a:link` outranks it. A custom palette whose accent is
+  under 4.5:1 as text sets `--primary-text`, and if its `--primary-hover` is one of its resting
+  tones, `--primary-text-hover` and `--link-hover` a clear step further; see
   `docs/skills/modify-palettes.md`.
 
 ---

@@ -106,3 +106,40 @@ def test_a_primary_button_link_changes_on_hover_and_stays_aa(staff_page):
         if ratio < 4.5:
             failures.append((combo, "hover text", round(ratio, 2)))
     assert not failures, failures
+
+
+def test_links_that_rest_at_the_link_colour_change_on_hover(staff_page):
+    """G5-1, G5-2: a one-class ``<a>`` rests at --link-color (``a:link`` outranks
+    its class), so a hover to --primary-text (its colour on 10 of 12 combos) or a
+    --primary-text-hover equal to --link-color (4 combos) showed nothing."""
+    page, base, _ = staff_page
+    failures = []
+    for path, selector in [
+        ("/", ".ss-btn-link"),
+        ("/", ".ss-next-link"),
+        ("/smallstack/help/smallstack/cli-reference/", ".help-back-link"),
+    ]:
+        page.goto(base + path)
+        Quiet(page).settle()
+        page.evaluate("document.getElementById('cookie-banner')?.remove()")  # it covers the sidebar's foot
+        for combo, (rest, hover, _) in _hover_states(page, selector).items():
+            if rest[0] == hover[0]:
+                failures.append((path, selector, combo, rest[0]))
+    assert not failures, f"no hover change: {failures}"
+
+
+def test_a_heading_permalink_does_not_underline_on_hover(staff_page):
+    """G5-5: the prose-link underline reached the help pages' ¶."""
+    page, base, _ = staff_page
+    page.goto(base + "/smallstack/help/smallstack/cli-reference/")
+    Quiet(page).settle()
+    page.evaluate("document.getElementById('cookie-banner')?.remove()")
+    link = page.locator(".markdown-body .header-link").first
+    page.locator(".markdown-body h2").first.hover()
+    link.hover()
+    page.wait_for_timeout(300)
+    assert link.evaluate(STYLE)[1] == "none"
+    prose = page.locator(".markdown-body p a[href]").first
+    prose.hover()
+    page.wait_for_timeout(300)
+    assert prose.evaluate(STYLE)[1] == "underline"

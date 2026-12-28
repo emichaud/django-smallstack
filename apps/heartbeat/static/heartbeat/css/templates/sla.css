@@ -126,7 +126,7 @@
 .maint-table .maint-when { white-space: nowrap; color: var(--body-quiet-color); font-variant-numeric: tabular-nums; }
 .maint-actions { display: inline-flex; gap: 12px; align-items: center; }
 .maint-actions a, .maint-actions button { display: inline-flex; align-items: center; padding: 0; background: none; border: none; cursor: pointer; color: var(--primary-text); }
-.maint-actions a:hover { color: var(--primary-text); opacity: 0.8; text-decoration: none; }
+.maint-actions a:hover { color: var(--primary-text-hover); text-decoration: none; }
 .maint-actions .maint-delete { color: var(--error-fg); }
 .maint-actions .maint-delete:hover { opacity: 0.8; }
 .maint-actions svg { width: 16px; height: 16px; }

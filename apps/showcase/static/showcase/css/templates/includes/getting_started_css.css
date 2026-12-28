@@ -70,7 +70,7 @@
   font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
   font-size: 0.85rem; padding: 0.5rem 0.75rem; transition: color 0.15s;
 }
-.gs-btn-link:hover { color: var(--primary-text); }
+.gs-btn-link:hover { color: var(--primary-text-hover); }
 .gs-btn-link .arrow { transition: transform 0.18s; display: inline-block; }
 .gs-btn-link:hover .arrow { transform: translateX(3px); }
 
@@ -161,7 +161,7 @@
 }
 .gs-link svg { width: 13px; height: 13px; fill: currentColor; opacity: 0.8; }
 .gs-link .arrow { transition: transform 0.18s; display: inline-block; color: var(--primary-text); opacity: 0; }
-.gs-link:hover { color: var(--primary-text); }
+.gs-link:hover { color: var(--primary-text-hover); }
 .gs-link:hover .arrow { opacity: 1; transform: translateX(2px); }
 
 /* ── Build bridge (one model → every surface) ───────────── */
@@ -210,7 +210,7 @@
   border-bottom: 1px solid color-mix(in srgb, var(--body-fg) 8%, transparent);
   transition: padding 0.15s, color 0.15s;
 }
-.gs-next-link:hover { color: var(--primary-text); padding-left: 0.4rem; }
+.gs-next-link:hover { color: var(--primary-text-hover); padding-left: 0.4rem; }
 .gs-next-link .ll { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .gs-next-link .ll strong { font-weight: 600; font-size: 1rem; }
 .gs-next-link .ll span { font-size: 0.82rem; color: var(--body-quiet-color); }
@@ -225,7 +225,7 @@
   background: color-mix(in srgb, var(--body-fg) 3%, var(--card-bg));
   color: var(--body-fg); font-size: 0.9rem; transition: border-color 0.15s, color 0.15s;
 }
-.gs-search-cta:hover { border-color: color-mix(in srgb, var(--primary) 50%, transparent); color: var(--primary-text); }
+.gs-search-cta:hover { border-color: color-mix(in srgb, var(--primary) 50%, transparent); color: var(--primary-text-hover); }
 .gs-search-cta svg { width: 15px; height: 15px; fill: currentColor; }
 .gs-search-cta .arrow { color: var(--body-quiet-color); transition: transform 0.18s, color 0.15s; }
 .gs-search-cta:hover .arrow { color: var(--primary-text); transform: translateX(3px); }

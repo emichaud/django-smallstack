@@ -160,7 +160,7 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
 }
 
 .blog-tag-chip:hover,
-.blog-tag-chip:focus-visible { color: var(--primary-text); border-color: var(--primary); }
+.blog-tag-chip:focus-visible { color: var(--primary-text-hover); border-color: var(--primary); }
 
 /* --- notices ------------------------------------------------------------- */
 

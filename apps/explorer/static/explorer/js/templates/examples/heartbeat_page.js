@@ -18,7 +18,7 @@
             navigator.clipboard.writeText(code.textContent).then(() => {
                 const orig = this.textContent;
                 this.textContent = 'Copied!';
-                this.style.color = 'var(--primary)';
+                this.style.color = 'var(--primary-text)';
                 this.style.borderColor = 'var(--primary)';
                 setTimeout(() => {
                     this.textContent = orig;

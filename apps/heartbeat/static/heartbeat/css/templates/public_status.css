@@ -12,7 +12,7 @@ body { background: var(--body-bg); color: var(--body-fg); margin: 0; }
 .status-brand-title.muted { color: var(--body-quiet-color, #8b949e); }
 /* Secondary text is 0.875rem (12.25px): under 12px fails Lighthouse's legible-font check on a phone. */
 .status-admin-link { color: var(--body-quiet-color, #8b949e); text-decoration: none; font-size: 0.875rem; font-weight: 500; white-space: nowrap; padding: 6px 12px; border: 1px solid var(--card-border); border-radius: 8px; }
-.status-admin-link:hover { color: var(--primary-text); border-color: var(--primary); }
+.status-admin-link:hover { color: var(--primary-text-hover); border-color: var(--primary); }
 
 /* Overall status banner */
 .status-overall { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-radius: 10px; margin-bottom: 36px; font-size: 1.05rem; font-weight: 600; border: 1px solid; }

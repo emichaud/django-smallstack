@@ -56,7 +56,7 @@
   padding: 0.5rem 0.75rem;
   transition: color 0.15s;
 }
-.ss-btn-link:hover { color: var(--primary-text); }
+.ss-btn-link:hover { color: var(--primary-text-hover); }
 .ss-btn-link .arrow { transition: transform 0.18s; display: inline-block; }
 .ss-btn-link:hover .arrow { transform: translateX(3px); }
 
@@ -303,7 +303,7 @@
   transition: padding 0.15s, color 0.15s;
 }
 .ss-next-link:hover {
-  color: var(--primary-text);
+  color: var(--primary-text-hover);
   padding-left: 0.4rem;
 }
 .ss-next-link .ll {

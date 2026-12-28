@@ -30,6 +30,10 @@ from apps.smallstack.tests.test_topbar_contrast import PALETTES, _dark_tokens, _
 
 ROOT = Path(__file__).resolve().parents[3]
 THEMES = ["light", "dark"]
+#: The least luminance ratio between a resting accent tone and its hover tone:
+#: #60a5fa -> #93c5fd (blue dark) is 1.41, #fb923c -> #fdba74 (orange dark) 1.34.
+#: A 1% nudge is about 1.02 and reads as no change.
+HOVER_STEP = 1.3
 
 
 def _tokens(palette: str, theme: str) -> dict[str, str]:
@@ -116,17 +120,81 @@ def _framework_files(*suffixes: str) -> list[Path]:
     return sorted({path for glob in globs for path in ROOT.glob(glob) if path.suffix in suffixes and path.is_file()})
 
 
+def _framework_python() -> list[Path]:
+    """SmallStack's own Python (not its tests or migrations): a StatsAccessory or
+    format_html can carry a colour too (G5-3)."""
+    files = [path for app in FRAMEWORK_APPS for path in ROOT.glob(f"apps/{app}/**/*.py")]
+    return sorted(p for p in files if not {"tests", "migrations"} & set(p.relative_to(ROOT).parts))
+
+
+#: The accent fill as a text colour, in any spelling: CSS (``color : var( --primary )``,
+#: any case), a JS ``el.style.color = 'var(--primary)'`` or ``setProperty('color', …)``,
+#: and a Python ``{"color": "var(--primary)"}`` (a StatsAccessory, G5-3).
+_ACCENT_FILL_AS_TEXT = re.compile(
+    r"(?:^|[^-\w])color[\"']?\s*[:=,]\s*[\"']?\s*var\(\s*--primary\s*[,)]",
+    re.IGNORECASE,
+)
+
+
 def test_text_never_takes_the_accent_fill_colour() -> None:
     """Body text uses --primary-text; ``color: var(--primary)`` is the fill tone,
-    under 4.5:1 as text on orange and gold light and purple dark."""
-    pattern = re.compile(r"(^|[^-\w])color:\s*var\(--primary[,)]")
+    under 4.5:1 as text on orange and gold light and purple dark. Read in the
+    stylesheets, templates and scripts, and in SmallStack's Python (G5-3: the
+    request log's "Last 24h" stat was 3.79:1 on orange light)."""
     offenders = [
         f"{path.relative_to(ROOT)}:{n}"
-        for path in _framework_files(".css", ".html")
-        for n, line in enumerate(path.read_text().splitlines(), start=1)
-        if pattern.search(line)
+        for path in [*_framework_files(".css", ".html", ".js"), *_framework_python()]
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1)
+        if _ACCENT_FILL_AS_TEXT.search(line)
     ]
     assert not offenders, "Use color: var(--primary-text):\n" + "\n".join(offenders)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        ".a { color: var(--primary); }",
+        ".a { color : var(--primary); }",
+        ".a { color: var( --primary ); }",
+        ".a { color:var(--primary , #fff); }",
+        ".a { COLOR: var(--primary); }",
+        "el.style.color = 'var(--primary)';",
+        "el.style.setProperty('color', 'var(--primary)');",
+        '{"label": "Last 24h", "color": "var(--primary)"},',
+        'style="color:var(--primary)"',
+    ],
+)
+def test_the_fill_scan_reads_every_spelling(line) -> None:
+    assert _ACCENT_FILL_AS_TEXT.search(line), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        ".a { color: var(--primary-text); }",
+        ".a { background-color: var(--primary); }",
+        ".a { border-color: var(--primary); }",
+        ".a { --link-color: var(--primary); }",
+        ".a { color: var(--link-color, var(--primary)); }",
+        ".a { accent-color: var(--primary); }",
+    ],
+)
+def test_the_fill_scan_leaves_other_uses_alone(line) -> None:
+    assert not _ACCENT_FILL_AS_TEXT.search(line), line
+
+
+def test_no_link_pins_its_colour_inline() -> None:
+    """An inline ``style="color: …"`` on an ``<a>`` outranks every ``:hover``, so
+    the link never changes on hover (G5-1: the maintenance page's *Calendar
+    view*, the empty state's *Clear them*). Links take the theme's link colours."""
+    accent = r"var\(--(?:primary|primary-text|link-color|link-fg)\s*[,)]"
+    inline = re.compile(r"<a\b[^>]*\sstyle=\"(?:[^\"]*[\s;])?color:\s*" + accent, re.S)
+    offenders = [
+        str(path.relative_to(ROOT))
+        for path in _framework_files(".html")
+        if "templates/email/" not in str(path) and inline.search(path.read_text(encoding="utf-8"))
+    ]
+    assert not offenders, "\n".join(offenders)
 
 
 def test_the_scan_leaves_a_projects_own_files_alone() -> None:
@@ -145,13 +213,22 @@ def test_the_scan_leaves_a_projects_own_files_alone() -> None:
 def test_accent_text_hover_is_distinct_and_aa(palette, theme) -> None:
     """G3-3: on orange and gold light and purple and dark-blue dark, --primary-text
     was set to the palette's --primary-hover, so a link going to --primary-hover
-    on :hover didn't change at all."""
+    on :hover didn't change at all. G5-2: a link rests at --link-color (the global
+    ``a:link`` outranks a single class), and --primary-text-hover was that colour
+    on django, orange and gold dark and high-contrast light. So the hover tones
+    step clearly (a luminance ratio of at least HOVER_STEP, not a 1% nudge) from
+    both resting tones, and every one of them passes 4.5:1."""
     t = _tokens(palette, theme)
-    text, hover = _hex(t, "--primary-text"), _hex(t, "--primary-text-hover")
-    assert text.lower() != hover.lower(), (palette, theme, "hover == resting", text)
-    for surface in ("--body-bg", "--card-bg", "--card-header-bg"):
-        bg = _hex(t, surface)
-        assert _ratio(hover, bg) >= 4.5, (palette, theme, surface, hover, bg, round(_ratio(hover, bg), 2))
+    rests = {name: _hex(t, name) for name in ("--primary-text", "--link-color")}
+    hovers = {name: _hex(t, name) for name in ("--primary-text-hover", "--link-hover")}
+    for hover_name, hover in hovers.items():
+        for rest_name, rest in rests.items():
+            step = _ratio(hover, rest)
+            assert step >= HOVER_STEP, (palette, theme, hover_name, rest_name, hover, rest, round(step, 2))
+    for name, colour in {**rests, **hovers}.items():
+        for surface in ("--body-bg", "--card-bg", "--card-header-bg"):
+            bg = _hex(t, surface)
+            assert _ratio(colour, bg) >= 4.5, (palette, theme, name, surface, colour, bg, round(_ratio(colour, bg), 2))
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -183,6 +260,111 @@ def test_hover_rules_use_the_hover_tokens() -> None:
             if "--btn-primary-fg" in body and re.search(r"background(-color)?:\s*var\(--primary-hover[,)]", body):
                 offenders.append(f"{path.relative_to(ROOT)}: {selector.strip()} (fill)")
     assert not offenders, "\n".join(offenders)
+
+
+_STATE = re.compile(r":(?:hover|focus-visible|focus-within|focus|active)\b|:not\(:disabled\)")
+_COLOR = re.compile(r"(?:^|[;\s])color:\s*([^;]+?)\s*(?:;|$)")
+#: Accent text at rest: equal to each other on 10 of 12 combos (a link rests at
+#: --link-color, the global ``a:link`` rule). And its hover tones.
+_ACCENT_REST = {"var(--primary-text)", "var(--link-color)", "var(--link-fg)"}
+_ACCENT_HOVER = {"var(--primary-text-hover)", "var(--link-hover)"}
+
+
+def _specificity(selector: str) -> tuple[int, int, int]:
+    """CSS specificity, enough for SmallStack's selectors: :where() counts
+    nothing, :is()/:not() count their first argument."""
+    s = re.sub(r":where\((?:[^()]|\([^()]*\))*\)", "", selector)
+    s = re.sub(r":(?:is|not)\(((?:[^()]|\([^()]*\))*)\)", lambda m: " " + m.group(1).split(",")[0], s)
+    ids = len(re.findall(r"#[\w-]+", s))
+    classes = len(re.findall(r"\.[\w-]+|\[[^\]]*\]|(?<!:):[\w-]+", s))
+    rest = re.sub(r"#[\w-]+|\.[\w-]+|\[[^\]]*\]|::?[\w-]+", "", s)
+    types = len(re.findall(r"(?:^|[\s>+~])[a-zA-Z][\w-]*", rest))
+    return (ids, classes, types)
+
+
+def _anchor_classes() -> set[str]:
+    """Classes SmallStack puts on an ``<a>``: in its templates, in markup its
+    Python and JS write, and the help renderer's heading permalink."""
+    found: set[str] = set()
+    for path in [*_framework_files(".html", ".js"), *_framework_python()]:
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"<a\b[^>]*?\bclass=\\?[\"']([^\"'\\]*)", text):
+            found.update(c for c in m.group(1).split() if re.fullmatch(r"[\w-]+", c))
+        found.update(re.findall(r"[\"']permalink_class[\"']:\s*[\"']([\w-]+)", text))
+    return found
+
+
+def _hover_rests(path: Path, anchors: set[str]):
+    """(selector, hover colour, resting colour) for each :hover/:focus selector
+    in ``path`` that sets a colour and whose resting colour can be read
+    statically: the same selector's own rule (or its ``:link``/``:visited``, or
+    its last compound's), else, for an ``<a>`` whose rule loses to the global
+    ``a:link, a:visited`` (0,1,1), ``--link-color``."""
+    css = re.sub(r"/\*.*?\*/", "", path.read_text(), flags=re.S)
+    rules = [(" ".join(sel.split()), body) for sel, body in _RULE.findall(css)]
+    resting: dict[str, str] = {}
+    for sel, body in rules:
+        if colour := _COLOR.search(body):
+            for part in (p.strip() for p in sel.split(",")):
+                if not _STATE.search(part):
+                    resting[part] = colour.group(1)
+    for sel, body in rules:
+        if not (colour := _COLOR.search(body)):
+            continue
+        for part in (p.strip() for p in sel.split(",")):
+            if not re.search(r":(?:hover|focus)", part):
+                continue
+            base = " ".join(_STATE.sub("", part).split())
+            subject = base.split(" ")[-1]
+            names = [base, f"{base}:link", f"{base}:visited"]
+            names += [f"a{base}:link", f"a{base}:visited"] if base.startswith(".") else []
+            names += [subject] if subject != base else []
+            found = max(((_specificity(n), n) for n in names if n in resting), default=None)
+            is_anchor = bool(re.match(r"a(?![\w-])", subject) or set(re.findall(r"\.([\w-]+)", subject)) & anchors)
+            hovered_itself = bool(re.search(r":(?:hover|focus)", part.split(" ")[-1]))
+            if is_anchor and hovered_itself and (found is None or found[0] < (0, 1, 1)):
+                rest = "var(--link-color)"
+            elif found:
+                rest = resting[found[1]]
+            else:
+                continue
+            yield part, colour.group(1), rest
+
+
+def test_an_accent_hover_differs_from_where_the_text_rests() -> None:
+    """G5-1: C3 rewrote ``.ss-btn-link:hover { color: var(--primary) }`` to
+    ``--primary-text``. The link rests at --link-color (``a:link`` outranks
+    ``.ss-btn-link``), which is --primary-text on 10 of 12 combos, so it stopped
+    changing on hover. Text resting at --primary-text or --link-color hovers to
+    --primary-text-hover; text resting in another colour may hover to
+    --primary-text."""
+    anchors = _anchor_classes()
+    offenders = []
+    for path in _framework_files(".css"):
+        for selector, hover, rest in _hover_rests(path, anchors):
+            same = hover == rest or {hover, rest} <= _ACCENT_REST or {hover, rest} <= _ACCENT_HOVER
+            if same and (hover in _ACCENT_REST or hover in _ACCENT_HOVER):
+                offenders.append(f"{path.relative_to(ROOT)}: {selector} hovers to {hover}, rests at {rest}")
+    assert not offenders, "the hover colour is the resting colour:\n" + "\n".join(offenders)
+
+
+def test_the_hover_scan_sees_a_link_resting_at_the_link_colour() -> None:
+    """The scan reads a single-class ``<a>`` as resting at --link-color, and a
+    rule at (0,1,1) or above as resting at its own colour."""
+    css = (
+        ".x-link { color: var(--body-quiet-color); } .x-link:hover { color: var(--primary-text); }\n"
+        "a.y-link { color: var(--body-fg); } a.y-link:hover { color: var(--primary-text); }\n"
+        ".z-btn { color: var(--primary-text); } .z-btn:hover { color: var(--primary-text-hover); }\n"
+    )
+    path = ROOT / "apps/smallstack/tests/_hover_scan_probe.css"
+    path.write_text(css)
+    try:
+        got = {sel: (hover, rest) for sel, hover, rest in _hover_rests(path, {"x-link"})}
+    finally:
+        path.unlink()
+    assert got[".x-link:hover"] == ("var(--primary-text)", "var(--link-color)")
+    assert got["a.y-link:hover"] == ("var(--primary-text)", "var(--body-fg)")
+    assert got[".z-btn:hover"] == ("var(--primary-text-hover)", "var(--primary-text)")
 
 
 def test_the_theme_docs_say_never_the_fill_colour_for_text() -> None:

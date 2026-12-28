@@ -77,6 +77,28 @@ a:not(
     text-decoration: underline;
 }
 
+/* ...but not a heading's permalink (the help pages' ¶) or a link that is only
+   an icon or an image: a glyph doesn't take an underline (eval 56 G5-5). The
+   :has() rule stands alone, so a browser without :has() keeps the others. */
+a:not(
+    [role="button"],
+    #header a,
+    #nav-sidebar a,
+    #content-main.app-list a,
+    .object-tools a
+):is(.markdown-body a, .runbook-content a, .auth-footer-links a):is(.header-link, .headerlink):hover {
+    text-decoration: none;
+}
+a:not(
+    [role="button"],
+    #header a,
+    #nav-sidebar a,
+    #content-main.app-list a,
+    .object-tools a
+):is(.markdown-body a, .runbook-content a, .auth-footer-links a):is(:has(> img:only-child), :has(> svg:only-child)):hover {
+    text-decoration: none;
+}
+
 a:hover {
     color: var(--link-hover);
 }
@@ -390,7 +412,7 @@ body.sidebar-closed .main-content {
 }
 
 .apps-dropdown-settings:hover {
-    color: var(--primary-text);
+    color: var(--primary-text-hover);
     transform: rotate(45deg);
 }
 
@@ -601,7 +623,6 @@ body.sidebar-closed .main-content {
 }
 
 .dropdown-item:hover svg {
-    color: var(--primary-text);
     opacity: 1;
 }
 
@@ -3576,7 +3597,7 @@ a.paginator-btn:hover {
     background: color-mix(in srgb, var(--body-fg) 4%, transparent);
 }
 a.mono-pill:hover {
-    color: var(--primary-text);
+    color: var(--primary-text-hover);
     border-color: color-mix(in srgb, var(--primary) 45%, transparent);
 }
 

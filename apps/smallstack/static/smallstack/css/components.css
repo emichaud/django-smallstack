@@ -1718,7 +1718,8 @@ a.btn-outline:visited {
     transition: border-color 0.15s, color 0.15s;
 }
 
-.btn-outline:hover {
+.btn-outline:hover,
+a.btn-outline:hover {
     border-color: var(--primary);
     color: var(--primary-text);
     text-decoration: none;
@@ -1746,10 +1747,14 @@ a.btn-tint:visited {
     transition: background 0.15s, color 0.15s;
 }
 
+/* The fill is the hover cue; the text keeps its resting --primary-text.
+   a.btn-tint:hover matches a.btn-tint:link (0,2,1), which .btn-tint:hover
+   (0,2,0) loses to, so a link styled as this button changes too (eval 56 G5-1). */
 .btn-tint:hover,
-.btn-tint:focus-visible {
+.btn-tint:focus-visible,
+a.btn-tint:hover,
+a.btn-tint:focus-visible {
     background: color-mix(in srgb, var(--primary) 35%, var(--body-bg));
-    color: var(--primary-text);
     text-decoration: none;
 }
 .btn-tint:focus:not(:focus-visible) {
@@ -1794,9 +1799,9 @@ a.btn-secondary:visited {
     transition: background 0.15s;
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover,
+a.btn-secondary:hover {
     background: color-mix(in srgb, var(--primary) 25%, var(--body-bg));
-    color: var(--primary-text);
     text-decoration: none;
 }
 
@@ -2016,7 +2021,7 @@ button.btn-danger {
 
 .empty-state-secondary:hover,
 .empty-state-secondary:focus-visible {
-    color: var(--primary-text);
+    color: var(--primary-text-hover);
     border-bottom-color: var(--primary);
 }
 .empty-state-secondary:focus:not(:focus-visible) {
@@ -3378,7 +3383,7 @@ a.dashboard-widget.widget-status-error,
 }
 .icon-link:hover,
 .icon-link:focus-visible {
-    color: var(--primary-text);
+    color: var(--primary-text-hover);
 }
 /* Keep the global :focus-visible ring — an icon-only link must not rely on a
    colour change alone (WCAG 1.4.1). Only the mouse-focus outline is suppressed. */
@@ -3599,7 +3604,7 @@ a.dashboard-widget.widget-status-error,
     text-decoration: none;
     color: var(--body-quiet-color);
 }
-a.resource-path-open:hover, a.resource-path-open:focus-visible { color: var(--primary-text); }
+a.resource-path-open:hover, a.resource-path-open:focus-visible { color: var(--primary-text-hover); }
 
 /* Header tools (the right side of page-header-bleed): ONE row — a compact
    inline stat strip and the window picker — so the header stays one line

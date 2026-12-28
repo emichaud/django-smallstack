@@ -99,7 +99,7 @@
           {% for d in recent_deliveries %}
           <tr>
             <td style="padding: 8px 16px;">
-              <a href="{% url 'webhooks/deliveries-detail' d.pk %}" style="color: var(--link-color); text-decoration: none;">{{ d.event_type }}</a>
+              <a href="{% url 'webhooks/deliveries-detail' d.pk %}" style="text-decoration: none;">{{ d.event_type }}</a>
               <div style="font-size: 0.75rem; color: var(--body-quiet-color);">{{ d.endpoint.name }}</div>
             </td>
             <td style="padding: 8px 16px;">
@@ -134,7 +134,7 @@
           {% for r in recent_receipts %}
           <tr>
             <td style="padding: 8px 16px;">
-              <a href="{% url 'webhooks/receipts-detail' r.pk %}" style="color: var(--link-color); text-decoration: none;">{{ r.receiver.name }}</a>
+              <a href="{% url 'webhooks/receipts-detail' r.pk %}" style="text-decoration: none;">{{ r.receiver.name }}</a>
             </td>
             <td style="padding: 8px 16px;">
               <span style="color: {% if r.status == 'processed' %}var(--success-fg){% elif r.status == 'failed' or r.status == 'rejected' %}var(--error-fg){% else %}var(--body-quiet-color){% endif %};">{{ r.get_status_display }}</span>
