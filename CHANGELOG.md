@@ -57,6 +57,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **The calendar's Weekends and calendar toggles are links a keyboard can use.** They were links with `role="checkbox"`, which Space doesn't activate; they are plain links now, and the state (*shown, select to hide*) is in their accessible name.
 - **The upgrade notes name v0.41.0's migration.** `smallstack_dashboards 0017` (the `scope` column) shipped with no *Upgrading* entry, though UPGRADING.md says an unlisted release needs no migration; v0.41.0 now has a section there and an *Upgrading from 0.40.1* block in this file.
 - **`cli-reference.md`'s `--group` example names a real group.** It passed a group named *Blog editor*, which fails with `No such group`; it is *Blog writer*. A test checks that every `--group` example in the bundled docs names a group SmallStack ships.
+- **The test suite undoes a dataset a test declares.** The repo-root `conftest.py` restores the dataset registry and its resolvers after each test, as it already did the MCP tool registry, so a `@dataset` declared in one test (`t_domain_people`) no longer showed up in another on the same xdist worker and failed `test_datasets_open_one_at_a_time` under `pytest -n auto`. Reported in evaluation 56 (G1).
 - **`datasets.md` on resolvers**: the MCP tool that shows `query_tool: null` is `list_datasets` (not `dataset_list`), and adding a resolver twice is a no-op only for the same instance, so keep one.
 
 ## [0.42.0] - 2026-12-27

@@ -123,6 +123,27 @@ def _restore_mcp_tool_registry():
         yield
 
 
+@pytest.fixture(autouse=True)
+def _restore_dataset_registry():
+    """Undo whatever a test registered with ``@dataset`` or ``add_resolver``.
+
+    A dataset declared inside a test (``@dataset("t_domain_people")``) used to
+    stay registered for every later test on the same xdist worker, so a test
+    that lists datasets saw it or not depending on test order. Its
+    ``query_dataset_<key>`` tool is undone by ``_restore_mcp_tool_registry``.
+    """
+    from apps.datasets import registry
+
+    datasets = dict(registry._dataset_registry)
+    resolvers = list(registry._resolvers)
+    yield
+    if registry._dataset_registry != datasets:
+        registry._dataset_registry.clear()
+        registry._dataset_registry.update(datasets)
+    if registry._resolvers != resolvers:
+        registry._resolvers[:] = resolvers
+
+
 @pytest.fixture(scope="session")
 def _crud_views_loaded():
     """Import every real CRUDView before any test snapshots the registry, by
