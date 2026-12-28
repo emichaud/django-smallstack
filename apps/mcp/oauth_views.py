@@ -365,6 +365,24 @@ def _invalid_redirect_response(redirect_uri: str, client_id: str) -> JsonRespons
     )
 
 
+# C0 and C1 controls and DEL. Refused in every value /authorize and /token take
+# from the request: a NUL is refused by Postgres (a 500), and a newline would
+# start a forged line in a text log.
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def _control_char_refusal(**params: str) -> JsonResponse | None:
+    """A 400 naming the first parameter that holds a control character, or ``None``."""
+    for name, value in params.items():
+        if _CONTROL_RE.search(value):
+            logger.warning("OAUTH reject reason=control_chars param=%s", name)
+            return JsonResponse(
+                {"error": "invalid_request", "error_description": f"{name} must not contain control characters"},
+                status=400,
+            )
+    return None
+
+
 # RFC 7636 §4.2: an S256 challenge is BASE64URL(SHA256(verifier)) with no
 # padding, exactly 43 characters of the base64url alphabet. ``plain`` isn't
 # offered (``code_challenge_methods_supported`` is ``["S256"]``).
@@ -486,6 +504,9 @@ class AuthorizeView(View):
                 {"error": "invalid_request", "error_description": "missing required params"},
                 status=400,
             )
+        refusal = _control_char_refusal(client_id=client_id, state=state, scope=scope)
+        if refusal is not None:
+            return refusal
         target = _parse_redirect_uri(redirect_uri)
         if target is None:
             return _invalid_redirect_response(redirect_uri, client_id)
@@ -546,6 +567,10 @@ class AuthorizeView(View):
         scope = post.get("scope", "read")
         decision = post.get("decision", "deny")
 
+        # Checked first, so nothing below logs, mints or redirects with them.
+        refusal = _control_char_refusal(client_id=client_id, state=state, scope=scope)
+        if refusal is not None:
+            return refusal
         # Never 302 to an unvalidated redirect_uri — not even the deny path.
         target = _parse_redirect_uri(redirect_uri)
         if target is None:
@@ -650,9 +675,13 @@ def token(request: HttpRequest) -> JsonResponse:
     client_id = request.POST.get("client_id", "")
     req_redirect = request.POST.get("redirect_uri", "")
 
-    # Bad input is a 400, never a 500: a NUL is refused by some databases.
-    if any("\x00" in value for value in (code, code_verifier, client_id, req_redirect)):
-        return JsonResponse({"error": "invalid_request", "error_description": "NUL in a parameter"}, status=400)
+    # Bad input is a 400, never a 500 (a NUL is refused by some databases), and
+    # never a raw newline in the log lines below.
+    refusal = _control_char_refusal(
+        code=code, code_verifier=code_verifier, client_id=client_id, redirect_uri=req_redirect
+    )
+    if refusal is not None:
+        return refusal
     # A public client identifies itself here (RFC 6749 §4.1.3).
     if not client_id:
         logger.warning("OAUTH TOKEN reject reason=missing_client_id")
