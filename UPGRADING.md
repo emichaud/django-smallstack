@@ -86,6 +86,17 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
   tones, `--primary-text-hover` and `--link-hover` a clear step further; see
   `docs/skills/modify-palettes.md`.
 
+**Derived blog excerpts are plain text; `blog_rerender` re-derives the stored ones.**
+- *Who is affected:* blogs with posts whose excerpt was left blank, so SmallStack derived and
+  stored it from the body; and code that relied on that excerpt keeping its markdown.
+- A new or edited post's derived excerpt is the first paragraph as it renders, not its source.
+  Stored excerpts are not touched by `migrate`; the blog's `RENDERER_VERSION` is now 2 (migration
+  `smallstack_blog.0003` only moves the column's default), so they show as stale.
+- *Migration:* run `uv run python manage.py blog_rerender` (`--dry-run` first says how many). It
+  re-renders each older post through the service, so the search index and webhooks see the new
+  excerpt; an excerpt that is exactly what the old rule derived is replaced, and one an author
+  wrote is kept as written.
+
 ---
 
 ## v0.42.0 — API tokens limited to groups, a declared measure's decimal places

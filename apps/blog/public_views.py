@@ -28,10 +28,13 @@ from __future__ import annotations
 from typing import Any
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ObjectDoesNotExist
 from django.core.paginator import Paginator
 from django.db.models import Count, QuerySet
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.views.generic import View
 
@@ -158,7 +161,7 @@ def _readable_posts(request: HttpRequest, blog: Blog) -> QuerySet[Post]:
     """
     return (
         permissions.viewable_posts(request.user, Post.objects.filter(blog=blog))
-        .select_related("blog", "author")
+        .select_related("blog", "author", "author__profile")
         .prefetch_related("tags")
     )
 
@@ -346,6 +349,46 @@ class BlogSearchView(_BlogScopedView):
 # without a token. Same gate, same scoper, no other logic.
 
 
+def _author_detail(post: Post) -> dict[str, Any] | None:
+    """Who wrote the post, as much as a public reader may know.
+
+    ``display_name`` is the profile's "name to display publicly", else the
+    account's full name, else the username (the feeds' rule plus the profile).
+    ``avatar_url`` and ``profile_url`` point at what the public profile page
+    shows, so both are ``None`` when ``SMALLSTACK_PUBLIC_PROFILES`` is off.
+    Never the email: this is the anonymous surface.
+    """
+    author = post.author
+    if author is None:
+        return None
+    try:
+        profile = author.profile
+    except ObjectDoesNotExist:
+        profile = None
+    username = author.get_username()
+    display_name = (
+        (getattr(profile, "display_name", "") or "").strip()
+        or author.get_full_name().strip()
+        or username
+    )
+    public = getattr(settings, "SMALLSTACK_PUBLIC_PROFILES", True)
+    avatar_url = None
+    profile_url = None
+    if public:
+        if profile is not None and profile.profile_photo:
+            avatar_url = profile.profile_photo.url
+        try:
+            profile_url = reverse("profile_detail", args=[username])
+        except NoReverseMatch:
+            profile_url = None
+    return {
+        "username": username,
+        "display_name": display_name,
+        "avatar_url": avatar_url,
+        "profile_url": profile_url,
+    }
+
+
 def _serialize_post(post: Post, *, full: bool = False) -> dict[str, Any]:
     data: dict[str, Any] = {
         "uid": str(post.uid),
@@ -358,6 +401,7 @@ def _serialize_post(post: Post, *, full: bool = False) -> dict[str, Any]:
         "updated_at": post.updated_at.isoformat(),
         "tags": [{"slug": t.slug, "name": t.name} for t in post.tags.all()],
         "author": post.author.get_username() if post.author is not None else None,
+        "author_detail": _author_detail(post),
         "cover": (
             {"url": post.cover_image.url, "alt": post.cover_alt}
             if post.cover_image
@@ -414,6 +458,11 @@ def api_posts(request: HttpRequest, blog_slug: str) -> JsonResponse:
     tag = request.GET.get("tag")
     if tag:
         qs = qs.filter(tags__slug=tag)
+    author = (request.GET.get("author") or "").strip()
+    if author:
+        # Exact username, as ``author`` reads back. An unknown one is an
+        # empty page, not a 404: the list is a filter, not a lookup.
+        qs = qs.filter(**{f"author__{get_user_model().USERNAME_FIELD}": author})
     page = _paginate(request, qs)
     return _json(
         {
