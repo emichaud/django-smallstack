@@ -100,6 +100,24 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
   excerpt; an excerpt that is exactly what the old rule derived is replaced, and one an author
   wrote is kept as written.
 
+**`.env` sets the REST API and login-token settings**
+- *Who is affected:* projects whose `.env` sets `SMALLSTACK_API_PREFIX`,
+  `SMALLSTACK_API_REGISTER_ENABLED`, `SMALLSTACK_LOGIN_TOKEN_EXPIRY_HOURS`,
+  `SMALLSTACK_LOGIN_TOKEN_MAX_HOURS` or `SMALLSTACK_LOGIN_TOKENS_PER_USER`.
+- `config/settings/smallstack.py` now reads them from the environment (defaults `api/`, off, 24,
+  168, 10). Before, no settings file read them, so a value in `.env` was ignored and the default
+  applied; now it applies.
+- *Migration:* check those lines in `.env` say what you want (`.env.example` lists them). A project
+  that sets them in its own settings file after `smallstack.py` is unaffected.
+
+**A derived blog excerpt follows the body when it is edited**
+- *Who is affected:* blogs whose posts had a derived (left blank) excerpt.
+- An edit re-derives an excerpt that is exactly what the body before the edit derived, on every
+  edit path (Studio, console, REST, MCP, runbook sync). One an author wrote is kept, unless it is
+  word for word the old body's first paragraph.
+- *Migration:* none. Code that calls `render_body(post)` after saving the new body passes
+  `previous_body=` (the CRUD `on_form_valid` does), else the stored row is read as the old body.
+
 **The title band's content stops where the page body does**
 - *Who is affected:* projects that widened the page body with their own
   `.content-wrapper { max-width: … }` (or `none`) and use `.page-header-bleed`.
