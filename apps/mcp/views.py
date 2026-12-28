@@ -39,6 +39,7 @@ from .server import (
     set_context,
     tool_annotations,
     tool_error,
+    tool_exists_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -394,6 +395,8 @@ class McpHttpView(View):
                 #    functional to non-staff callers in v0.11.10).
                 tools = []
                 for td in TOOL_REGISTRY.values():
+                    if not tool_exists_for(td, user):
+                        continue
                     if check_tool_access(token, td, mixins=None) is not None:
                         continue
                     if td.visible_to is not None:
@@ -425,8 +428,13 @@ class McpHttpView(View):
                 name = (params.get("name") or "").strip()
                 tool_args = params.get("arguments") or {}
                 tdef = TOOL_REGISTRY.get(name)
+                if tdef is not None and not tool_exists_for(tdef, user):
+                    tdef = None  # absent for this caller: answered as a name nobody registered
                 if tdef is None:
-                    close = difflib.get_close_matches(str(name), TOOL_REGISTRY, n=3)
+                    # Suggest only tools that exist for this caller: a scoped
+                    # dataset's tool name would say what another scope has (T2-1).
+                    names = [n for n, td in TOOL_REGISTRY.items() if tool_exists_for(td, user)]
+                    close = difflib.get_close_matches(str(name), names, n=3)
                     hint = f"; did you mean {', '.join(close)}?" if close else "; tools/list has them all"
                     return _rpc_error(rpc_id, _RPC_METHOD_NOT_FOUND, f"Unknown tool: {name}{hint}")
 

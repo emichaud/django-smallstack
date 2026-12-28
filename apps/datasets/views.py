@@ -31,6 +31,7 @@ from django.views.generic import TemplateView
 from apps.smallstack.exceptions import Refusal
 from apps.smallstack.mixins import StaffRequiredMixin
 from apps.smallstack.pagination import PAGE_SIZE_CHOICES, paginate_queryset
+from apps.smallstack.scopes import may_see_scope
 from apps.smallstack.sorting import build_sort_headers
 
 from .core import Dataset, get_dataset, list_datasets, schema_choice_labels
@@ -132,6 +133,9 @@ class DatasetBrowseView(StaffRequiredMixin, TemplateView):
 
     def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         dfn = get_def(kwargs["key"])
+        if dfn is not None and not may_see_scope(request.user, dfn.scope):
+            # Another scope's dataset answers exactly as a key nobody declared.
+            raise Http404(f"No dataset {kwargs['key']!r}")
         if dfn is not None and not user_may_view_model(dfn, request.user):
             raise Refusal("You need the view permission on this dataset's model.")
         # "Start from a metric" without JavaScript sends ?metric=<key> alone:
