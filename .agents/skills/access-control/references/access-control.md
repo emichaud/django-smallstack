@@ -56,7 +56,7 @@ Ask `has_perm`, not `user.groups.filter(...)`: the relation still lists all of t
 
 A project with its own User model adds `apps.smallstack.token_groups.TokenLimitedUserMixin` as the model's first base. Without it no token can be limited: minting one is refused (naming the mixin), the token page offers no groups, one minted earlier gets `401` `"code": "token_limited"` (MCP: `token_limited_unsupported`), and `manage.py check` warns `smallstack.W005`.
 
-A refusal through a limited token says it is the token: "This token's groups don't grant `app.codename`" (REST `"code": "permission_denied"`, MCP `not_permitted`), on CRUDView routes and on access changes (an approved membership request) alike.
+A REST refusal through a limited token says it is the token: "This token's groups don't grant `app.codename`" (`"code": "permission_denied"`), on CRUDView routes and on access changes (an approved membership request, on MCP too) alike. MCP hides a tool the token's groups don't allow, and a call to it anyway answers `-32600 Forbidden: permission_required` without naming the permission.
 
 ## Start from user, staff and admin; add groups only where they earn it
 

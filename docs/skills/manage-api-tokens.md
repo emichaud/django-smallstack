@@ -51,7 +51,7 @@ Don't suggest workarounds like fetching the hash and reversing — it can't be d
 
 ### "My limited token gets 403 / sees no tools"
 
-`token_limited` means the endpoint or tool names no permission, so it refuses every group-limited token: add `limited_gate=` (or `permission=`) to it (`access-control.md`). The token's groups lack the permission when REST answers `"code": "permission_denied"` with "This token's groups don't grant …", an MCP tool answers `not_permitted` with that sentence, or MCP answers `-32600 Forbidden: permission_required`. The token's page lists what it holds.
+`token_limited` means the endpoint or tool names no permission, so it refuses every group-limited token: add `limited_gate=` (or `permission=`) to it (`access-control.md`). The token's groups lack the permission when REST answers `"code": "permission_denied"` with "This token's groups don't grant …", or MCP leaves the tool out of `tools/list` and answers a call to it with `-32600 Forbidden: permission_required` (which doesn't name the permission). The token's page lists what it holds.
 
 A *Metric recorder* token records only metrics its owner may edit: ones they own, and shared ones only when the owner is staff ("You can't edit this metric." otherwise).
 

@@ -81,14 +81,14 @@ Being staff opens a lot in SmallStack that asks for no permission, so a limited 
 
 | Surface | A limited token |
 |---|---|
-| CRUDView REST routes, and their MCP tools | needs the model's `view` / `add` / `change` / `delete` permission, whether or not the view sets `model_permissions`; refused with "This token's groups don't grant `app.codename`". A read-only token can't use staff MCP tools, limited or not |
+| CRUDView REST routes, and their MCP tools | needs the model's `view` / `add` / `change` / `delete` permission, whether or not the view sets `model_permissions`. REST refuses with "This token's groups don't grant `app.codename`"; MCP doesn't list the tool, and a call to it anyway answers `-32600` `Forbidden: permission_required`. A read-only token can't use staff MCP tools, limited or not |
 | The other bundled MCP tools and REST endpoints | needs the permission for the job: `blog_draft_post` asks for `add` on posts, `blog_publish_post` for `change`, `runbook_delete_document` for `delete` on documents |
 | Your own `@api_view`, `@tool` | needs the `permission=` or `limited_gate=` it declares; refused (`token_limited`) when there is neither |
 | Help search | any limited token whose groups grant something |
 | Feeds, MCP resources, `/api/auth/`, dashboard widgets | refused |
 | The API schema (`/api/schema/`, `/api/schema/openapi.json`) | answered, as to anyone: it is public and lists endpoints, not data |
 
-A refusal says it is the token: REST answers `403` with `"code": "permission_denied"` and "This token's groups don't grant `app.codename`", or `"code": "token_limited"` where nothing names a permission; MCP tool calls answer `not_permitted` with the same sentence, and a hidden tool called anyway gets JSON-RPC `-32600` `Forbidden: permission_required` (or `token_limited`). Access changes made through a limited token (an approved membership request, say) name the permission the token's groups don't grant, not the account.
+A REST refusal says it is the token: `403` with `"code": "permission_denied"` and "This token's groups don't grant `app.codename`", or `"code": "token_limited"` where nothing names a permission. MCP decides before a tool runs: a tool the token's groups don't allow isn't in `tools/list`, and calling it anyway gets JSON-RPC `-32600` `Forbidden: permission_required` (or `Forbidden: token_limited` where the tool names no permission), which doesn't name the permission; the token's page lists what it holds. Access changes made through a limited token (an approved membership request, say, over REST or MCP `decide_approval`) name the permission the token's groups don't grant, not the account.
 
 One permission doesn't open another model's data. *Dashboard viewer* opens a dashboard, but a card's number also needs `view` on the model its dataset reads; without it the card says it is restricted. Search returns only models the token may view, and an approval request can point only at a row it may view.
 
