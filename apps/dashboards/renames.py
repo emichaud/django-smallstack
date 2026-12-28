@@ -92,17 +92,18 @@ def following_renames(view: Callable[..., Any], model: type[Model], url_name: st
 
     @functools.wraps(view)
     def wrapped(request: HttpRequest, *args: Any, **kwargs: Any) -> Any:
+        missing: Http404 | None = None
         try:
             response = view(request, *args, **kwargs)
-        except Http404:
-            response = None
+        except Http404 as exc:
+            response, missing = None, exc
         if response is not None and getattr(response, "status_code", None) != 404:
             return response
         slug = current_slug(model, str(kwargs.get(SLUG_KWARG, "")), getattr(request, "user", None))
         if slug is not None:
             return _redirect(request, url_name, kwargs, slug, as_json)
-        if response is None:
-            raise Http404
+        if missing is not None:
+            raise missing  # the view's own 404, message and all (G1-2's parity)
         return response
 
     return wrapped
