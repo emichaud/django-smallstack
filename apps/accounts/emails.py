@@ -17,6 +17,7 @@ from typing import Any
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
+from django.utils import timezone
 from django.utils.crypto import get_random_string
 
 logger = logging.getLogger(__name__)
@@ -278,16 +279,33 @@ def send_login_code_message(user: Any, code: str, site_url: str = "") -> int:
 def send_login_code_now(login_code_id: int, site_url: str) -> int:
     """Re-key a live LoginCode and email the fresh code. Returns the sent count.
 
-    A spent, expired or missing code sends nothing. A retry after an ambiguous
-    SMTP failure re-keys again, so at worst the user gets two emails and the
-    newer code is the one that works.
+    A spent, expired or missing code sends nothing, and says so in the log: a
+    code can expire while its task waits (retry backoff, or behind a newsletter
+    on the ``email`` queue), and the user then sees no email. The code page's
+    *Resend code* asks for a fresh one. A retry after an ambiguous SMTP failure
+    re-keys again, so at worst the user gets two emails and the newer code is
+    the one that works.
     """
     from .models import LoginCode
 
     lc = LoginCode.objects.select_related("user").filter(pk=login_code_id).first()
-    if lc is None or not lc.user.email:
+    if lc is None:
+        logger.warning("accounts: sign-in code not sent: code %s no longer exists", login_code_id)
+        return 0
+    if not lc.user.email:
+        logger.warning("accounts: sign-in code not sent: user pk=%s has no email address", lc.user_id)
         return 0
     code = lc.rekey()
     if code is None:
+        lc.refresh_from_db()
+        if lc.consumed:
+            why = "it was already used"
+        else:
+            waited = int((timezone.now() - lc.created_at).total_seconds())
+            why = f"it expired before it could be sent ({waited}s after it was asked for)"
+        logger.warning(
+            "accounts: sign-in code %s for user pk=%s not sent: %s; the user can ask for a new one",
+            lc.pk, lc.user_id, why,
+        )
         return 0
     return send_login_code_message(lc.user, code, site_url)
