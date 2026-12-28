@@ -75,6 +75,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **Heading permalinks don't underline on hover.** The prose-link hover underline reached the help pages' ¶ and any icon-only link; they're excluded. Reported in evaluation 56 (G5-5).
 - **MCP OAuth refuses control characters in `client_id`, `state` and `scope`** at `/authorize`, the consent POST and `/token` (and in `code`, `code_verifier` and `redirect_uri` there), `400 invalid_request` "<name> must not contain control characters", before anything is logged, minted or redirected. The consent POST minted with a NUL (a 500 on Postgres), and an unauthenticated `/token` with a newline in `client_id` wrote a forged line in the development log. Reported in evaluation 56 (G6-4).
 - **The text log formatter keeps each message on one line.** `TextFormatter` (the development console) writes control characters in a message as escapes (`\n`, `\x00`, `\u2028`), so no value a request supplies can start a forged log line from any logger; tracebacks still print on their own lines. Production's JSON formatter already escaped them. Reported in evaluation 56 (G6-4).
+- **View-as steps aside only for a token that authenticates.** Any `Bearer` or `Basic` header, even `Bearer junk`, took a page out of the view, so it answered as the admin and wasn't read-only. A header that doesn't authenticate (junk, revoked, expired) now stays in the view; a live token still acts as its owner, and the check doesn't count a use of it. Reported in evaluation 56 (G6-5).
 
 ## [0.42.0] - 2026-12-27
 

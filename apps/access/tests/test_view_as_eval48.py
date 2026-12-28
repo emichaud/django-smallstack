@@ -238,6 +238,52 @@ def test_a_basic_token_request_is_not_read_only_while_the_session_views(client, 
     assert _viewing(client)
 
 
+def _basic(secret: str) -> str:
+    import base64
+
+    return "Basic " + base64.b64encode(f":{secret}".encode()).decode()
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["Bearer junk", "bearer ssk_not_a_real_token_000000", _basic("junk"), "Basic Zm9vOmJhcg==", "Basic !!!", "Bearer"],
+)
+def test_a_header_that_does_not_authenticate_stays_in_the_view(client, admin, alice, header):
+    """Evaluation 56, G6-5: only a token that authenticates steps out of the
+    view; junk left an HTML page answering as the admin, out of read-only."""
+    _start(client, alice)
+    page = client.get("/profile/", HTTP_AUTHORIZATION=header)
+    assert BAR in page.content.decode()
+    assert page.wsgi_request.user == alice  # read back: the viewed account answered
+    assert page.wsgi_request.view_as is not None
+    write = client.post("/profile/edit/", {"display_name": "nope"}, HTTP_AUTHORIZATION=header)
+    assert write.wsgi_request.user == alice
+    assert _viewing(client)
+
+
+def test_a_revoked_or_expired_token_stays_in_the_view(client, admin, alice):
+    revoked, raw_revoked = APIToken.create_token(user=admin, name="v48r", access_level="auth")
+    revoked.revoke()
+    expired, raw_expired = APIToken.create_token(user=admin, name="v48e", access_level="auth")
+    APIToken.objects.filter(pk=expired.pk).update(expires_at=timezone.now() - timedelta(minutes=1))
+    _start(client, alice)
+    for raw in (raw_revoked, raw_expired):
+        page = client.get("/profile/", HTTP_AUTHORIZATION=f"Bearer {raw}")
+        assert page.wsgi_request.user == alice
+        assert client.get("/api/auth/me/", HTTP_AUTHORIZATION=f"Bearer {raw}").status_code == 401
+
+
+def test_a_live_token_still_steps_out_of_the_view_and_counts_one_use(client, admin, alice):
+    token, raw = APIToken.create_token(user=admin, name="v48l", access_level="auth")
+    _start(client, alice)
+    page = client.get("/profile/", HTTP_AUTHORIZATION=_basic(raw))
+    assert page.wsgi_request.user == admin
+    assert BAR not in page.content.decode()
+    client.get("/api/auth/me/", HTTP_AUTHORIZATION=f"Bearer {raw}")
+    token.refresh_from_db()
+    assert token.request_count == 1  # view-as's check didn't count a use
+
+
 # --- T1-6: the middleware order is checked ------------------------------------------
 
 

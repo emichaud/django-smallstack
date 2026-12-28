@@ -330,11 +330,18 @@ class ViewAsMiddleware:
 def token_request(request: HttpRequest) -> bool:
     """Whether an API token authenticates *request* (``Authorization: Bearer``
     or ``Basic``, the scheme in any case, exactly as REST reads it).
-    The API then acts as the token's owner and never falls back to the session
-    (a bad token is a 401), so the session's view has no part in it."""
+    The API then acts as the token's owner, so the session's view has no part
+    in it. A header that doesn't authenticate (``Bearer junk``, a revoked
+    token) leaves the request in the view: REST answers it 401 either way, and
+    an HTML page stays read-only as the viewed account rather than answering
+    as the admin (evaluation 56, G6-5)."""
     from apps.smallstack.authorization import carries_token
 
-    return carries_token(request)
+    if not carries_token(request):
+        return False
+    from apps.smallstack.api import authorization_authenticates
+
+    return authorization_authenticates(request)
 
 
 #: The sign-out routes: a POST to one is let through as the admin (the site's

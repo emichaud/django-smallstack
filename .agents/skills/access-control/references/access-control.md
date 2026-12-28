@@ -511,10 +511,13 @@ the whole view; the bar (`access/includes/view_as_bar.html`) is in
 adds it to any other HTML page (Django admin, Swagger, the blog, the status
 page, error pages).
 
-**Tokens never see a view.** A request with `Authorization: Bearer` is never in
-the view, even when the browser also sends the admin's session cookie (Swagger's
-Authorize, a same-origin script): it acts as the token's owner, with the
-owner's rights, and isn't read-only.
+**Tokens never see a view.** A request a live API token authenticates
+(`Authorization: Bearer`, or `Basic` with the token, as REST reads it) is never
+in the view, even when the browser also sends the admin's session cookie
+(Swagger's Authorize, a same-origin script): it acts as the token's owner, with
+the owner's rights, and isn't read-only. A header that doesn't authenticate
+(`Bearer junk`, a revoked or expired token) stays in the view: REST answers it
+401, and a page answers as the viewed account, read-only.
 
 **It shows group-only content.** The view is the account's view, so a page
 gated on `group_has_perm` (named people only, superusers excluded) opens for

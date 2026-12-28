@@ -403,6 +403,32 @@ def _token_from_authorization(auth_header: str) -> str | None:
     return None
 
 
+def authorization_authenticates(request: HttpRequest) -> bool:
+    """Whether *request*'s ``Authorization`` header holds a live API token, read
+    exactly as :func:`authenticate_api_request` reads it (``Bearer`` or
+    ``Basic``, any case), without counting a use of the token.
+
+    View-as asks this: a request a token authenticates is answered as the
+    token's owner and steps out of the session's view; a junk, revoked or
+    expired one stays in it (evaluation 56, G6-5).
+    """
+    raw_key = _token_from_authorization(request.META.get("HTTP_AUTHORIZATION", ""))
+    if raw_key is None:
+        return False
+    import hashlib
+
+    from .models import APIToken
+
+    if len(raw_key) < APIToken.PREFIX_LENGTH:
+        return False
+    token = (
+        APIToken.objects.select_related("user")
+        .filter(prefix=raw_key[: APIToken.PREFIX_LENGTH], hashed_key=hashlib.sha256(raw_key.encode()).hexdigest())
+        .first()
+    )
+    return token is not None and token.rejection_reason() is None
+
+
 def _rate_limited(request: HttpRequest, token: Any) -> JsonResponse | None:
     """Count this call against ``token``'s rate limit (rate_limits.py); a 429
     with ``Retry-After`` when it's over, else None. Once per request, however
