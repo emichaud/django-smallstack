@@ -383,6 +383,14 @@ CONTROL_VALUES = [
     "mcp_x\u2028b",
     "mcp_x\u2029b",
     "mcp_x\u202egnp.exe",
+    # H3-3: invisible format characters (Unicode Cf); "mcp_h3client\U000e0041"
+    # was accepted and became the token's name.
+    "mcp_h3client\U000e0041",
+    "mcp_x\u200b",
+    "mcp_x\u200d",
+    "mcp_x\ufeff",
+    "mcp_x\u00ad",
+    "mcp_x\u2060",
 ]
 
 
@@ -454,3 +462,29 @@ def test_oauth_refuses_exactly_what_the_log_formatter_escapes(client):
         assert _post(client, state=f"s{ch}").status_code == 400, repr(ch)
     assert not OAuthAuthorizationCode.objects.exists()
     assert _post(client, state="ünï-状态").status_code == 302  # letters aren't controls
+
+
+def test_an_invisible_client_id_mints_no_token_and_redeems_nothing(client):
+    """H3-3, the repro: the consent POST with a tag character in client_id."""
+    resp = _post(client, client_id="mcp_h3client\U000e0041")
+    assert resp.status_code == 400
+    assert not APIToken.objects.filter(user=client.user).exists()
+    # A plain client_id still mints, under its own name (read back).
+    assert _post(client, client_id="mcp_h3client").status_code == 302
+    assert list(APIToken.objects.filter(user=client.user).values_list("name", flat=True)) == ["MCP — mcp_h3client"]
+
+
+@pytest.mark.parametrize("name", ["a\nb", "a\x00", "a\x1b[31m", "a\u2028b", "a\u202eb"])
+def test_registration_refuses_control_characters_in_client_name(name):
+    resp = _register({"client_name": name, "redirect_uris": ["https://claude.ai/cb"]})
+    assert resp.status_code == 400
+    assert resp.json() == {
+        "error": "invalid_client_metadata",
+        "error_description": "client_name must not contain control characters",
+    }
+
+
+def test_registration_keeps_a_plain_non_ascii_client_name():
+    resp = _register({"client_name": "Zoë's 客户端 👩\u200d💻", "redirect_uris": ["https://claude.ai/cb"]})
+    assert resp.status_code == 201
+    assert resp.json()["client_name"] == "Zoë's 客户端 👩\u200d💻"

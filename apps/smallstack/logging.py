@@ -37,6 +37,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from typing import Any
 
 from .redaction import redact_path, redact_text
@@ -50,6 +51,8 @@ __all__ = [
     "CONTROL_CHARS_RE",
     "escape_control_chars",
     "has_control_chars",
+    "has_control_or_format_chars",
+    "clean_display_text",
     "extract_extra",
     "get_request_id",
     "get_trace_id",
@@ -239,6 +242,40 @@ CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028\u202
 def has_control_chars(text: str) -> bool:
     """Whether *text* holds a character of :data:`CONTROL_CHARS_RE`."""
     return CONTROL_CHARS_RE.search(text) is not None
+
+
+def has_control_or_format_chars(text: str) -> bool:
+    """Whether *text* holds a control character (:data:`CONTROL_CHARS_RE`) or
+    an invisible format character (Unicode category Cf: the zero-width space
+    and joiners, the BOM, soft hyphen, the tag characters U+E0000-U+E007F, …).
+
+    For an identifier taken from a request and shown to people (an OAuth
+    ``client_id`` becomes a token's name, a login's ``client``): two values
+    that look the same must be the same (evaluation 56, H3-3). The log
+    formatter escapes only :data:`CONTROL_CHARS_RE`; format characters don't
+    break a line."""
+    return has_control_chars(text) or any(unicodedata.category(ch) == "Cf" for ch in text)
+
+
+#: Format characters a name in some scripts needs: the zero-width non-joiner
+#: (Persian, Indic) and joiner (also emoji sequences). Kept by
+#: :func:`clean_display_text`.
+_NAME_JOINERS = frozenset("\u200c\u200d")
+
+
+def clean_display_text(text: str, max_length: int) -> str:
+    """*text* made fit to store as a name shown to people: control characters
+    (:data:`CONTROL_CHARS_RE`) and format characters (Cf, but the joiners in
+    :data:`_NAME_JOINERS`) removed, runs of space made one, and at most
+    *max_length* characters (evaluation 56, H3-4)."""
+    kept = "".join(
+        " " if ch in "\t\n\r\v\f" else ch
+        for ch in unicodedata.normalize("NFC", text)
+        if ch in "\t\n\r\v\f"
+        or ch in _NAME_JOINERS
+        or not (CONTROL_CHARS_RE.match(ch) or unicodedata.category(ch) == "Cf")
+    )
+    return " ".join(kept.split())[:max_length].rstrip()
 
 
 def escape_control_chars(text: str) -> str:

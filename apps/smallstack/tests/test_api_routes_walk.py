@@ -94,3 +94,62 @@ def test_an_api_route_answers_an_unknown_key_with_the_envelope():
             bad.append((path, resp.status_code, resp.get("Content-Type")))
     assert checked > 40  # the walk reached the API's keyed routes
     assert not bad, f"API routes that answered an unknown key outside the envelope: {bad}"
+
+
+#: JSON routes that read no API token, so aren't API routes (evaluation 56
+#: H3-5): they answer the session or anyone, and view-as must not step aside
+#: for a token sent to them (it would answer as the admin's own session, H1-3).
+#: A new JSON route fails the walk below until it is marked (it reads tokens)
+#: or listed here (it doesn't).
+SESSION_JSON_ROUTES = {
+    "/api/auth/password-requirements/": "public: the password rules a sign-up form shows",
+    "/blog/api/blogs/": "the public blog's JSON, anonymous or the session",
+    "/blog/api/blogs/nope-h1x/posts/": "the public blog's JSON",
+    "/blog/api/blogs/nope-h1x/posts/nope-h1x/": "the public blog's JSON",
+    "/blog/api/blogs/nope-h1x/tags/": "the public blog's JSON",
+    "/blog/feed.json": "a JSON Feed, public",
+    "/health/": "the load balancer's health check",
+    "/status/json/": "the public status page's JSON",
+    "/smallstack/status/json/": "the status page's JSON",
+    "/smallstack/help/search-index.json": "the help search index",
+    "/smallstack/search/omnibar/": "the omnibar's session lookups",
+    "/smallstack/access/export/access.json": "a staff download",
+    "/smallstack/access/evidence.json": "a staff download",
+    "/smallstack/api/health/stats/nope-h1x/": "a staff page's htmx/JSON helper",
+    "/smallstack/api/self-test/": "a staff page's htmx/JSON helper",
+    "/smallstack/datasets/browse/nope-h1x/search/nope-h1x/": "the dataset browser's filter lookup",
+}
+
+
+def test_every_json_route_is_marked_or_listed_as_session_json():
+    """H3-5: the public blog API answered JSON but was in no list, so nothing
+    asked whether it should be an API route. Every route that answers JSON (to
+    anyone, or a signed-in superuser asking for JSON) is now either marked or
+    in :data:`SESSION_JSON_ROUTES`."""
+    admin = get_user_model().objects.create_superuser("walk-admin", "w@example.com", "pw")
+    session = Client(raise_request_exception=False)
+    session.force_login(admin)
+    anonymous = Client(raise_request_exception=False)
+    found = set()
+    for path, callback, _ in _routes():
+        if is_api_route(callback) or path.startswith(("/mcp/oauth", "/.well-known/")):
+            continue
+        for client in (anonymous, session):
+            if _is_json(client.get(path, HTTP_ACCEPT="application/json")):
+                found.add(path)
+                break
+    assert found - set(SESSION_JSON_ROUTES) == set(), "JSON routes neither marked nor listed"
+    assert set(SESSION_JSON_ROUTES) - found == set(), "listed routes that no longer answer JSON"
+
+
+def test_a_routed_404_says_not_found_and_an_unrouted_one_says_no_route():
+    """H3-5: an unknown blog on the public blog API (a route, unmarked) is
+    "Not found.", not the wording for a path no route matches."""
+    client = Client(HTTP_ACCEPT="application/json")
+    for path in ("/blog/api/blogs/nope-h3/posts/", "/blog/api/blogs/nope-h3/tags/"):
+        resp = client.get(path)
+        assert resp.status_code == 404
+        assert resp.json()["error"] == {"code": "not_found", "message": "Not found."}, path
+    resp = client.get("/api/nothing-routes-here/")
+    assert resp.status_code == 404
+    assert resp.json()["error"]["message"] == "Not found: no API route here."

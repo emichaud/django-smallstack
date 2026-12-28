@@ -185,6 +185,21 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
 - The hover-underline exemption was `a:has(> img:only-child)`, which also caught links with text; it is now the `.media-link` class. The markdown renderers add it to image-only links, raw-HTML ones in help pages included, so markdown needs nothing.
 - *Migration:* add `class="media-link"` to such a link in your own template, or it underlines on hover.
 
+**While viewing as someone, a session write to an API route is a JSON 403**
+- *Who is affected:* front-end code that posts to an API route with the session (no token) and handled view-as's refusal by following the redirect.
+- A write view-as refuses on a route marked `authorization.api_route` (`/smallstack/api/…`, the dashboards, datasets and calendar JSON routes, `/mcp`), whatever its path and `Accept`, is now `403` with `{"error": {"code": "not_permitted", "message": "You're viewing as …"}}`, not a 302 to the `Referer`. HTML form posts are unchanged.
+- *Migration:* none; treat a 403 as the refusal it is.
+
+**MCP OAuth and the login `client` refuse invisible format characters; registration refuses control characters in `client_name`**
+- *Who is affected:* scripts or tests that send a zero-width or other format character (Unicode category Cf: U+200B-U+200D, U+2060, U+FEFF, U+00AD, the tag characters) in an OAuth parameter or a login `client`, or a control character in a registered `client_name`. No known client does.
+- `/authorize`, the consent POST and `/token` answer `400 invalid_request` "<name> must not contain control characters", `POST /api/auth/token/` `400` "client must not contain control characters", and `/mcp/oauth/register` `400 invalid_client_metadata`.
+- *Migration:* send plain values.
+
+**A directory display name is cleaned before it is stored**
+- *Who is affected:* projects signing in through a proxy or Easy Auth whose names carry control or format characters, or non-ASCII names sent as UTF-8 in a plain header.
+- `resolve_identity` drops control and format characters (keeping the zero-width joiner and non-joiner), makes runs of space one and caps the name at 150 characters; the plain-headers reader reads the name header as UTF-8 when its bytes are UTF-8, else as latin-1. Names already stored are left as they are until the next sign-in refreshes `DirectoryIdentity.display_name` (a profile display name is only filled when empty).
+- *Migration:* none.
+
 ---
 
 ## v0.42.0 — API tokens limited to groups, a declared measure's decimal places

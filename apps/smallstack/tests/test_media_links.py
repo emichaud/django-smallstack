@@ -111,3 +111,43 @@ def test_raw_html_in_code_and_in_untrusted_markdown_is_left_alone() -> None:
     raw = '<a href="https://example.com/x"><img src="/x.png" alt="l"></a>'
     assert MEDIA_LINK_CLASS not in _render_help(f"```html\n{raw}\n```")
     assert MEDIA_LINK_CLASS not in _render_runbook(raw)  # escaped as text there
+
+
+# -- evaluation 56 round 2 (H3-2): the raw-HTML link is read with the HTML parser, not regexes ---
+
+
+def test_a_data_class_attribute_is_left_alone() -> None:
+    link = _link(
+        _render_help('<a href="https://example.com/x" data-class="z"><img src="/x.png" alt="l"></a>'),
+        "https://example.com/x",
+    )
+    assert 'data-class="z"' in link
+    assert f' class="{MEDIA_LINK_CLASS}"' in link
+
+
+def test_the_real_class_is_marked_when_a_data_class_comes_first() -> None:
+    link = _link(
+        _render_help('<a data-class="z" class="real" href="https://example.com/x"><img src="/x.png" alt="l"></a>'),
+        "https://example.com/x",
+    )
+    assert 'data-class="z"' in link
+    assert f'class="real {MEDIA_LINK_CLASS}"' in link
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        '<a href="https://example.com/x" title="a > b"><img src="/x.png" alt="l"></a>',
+        '<a href="https://example.com/x"><img src="/x.png" alt="<b>"></a>',
+        '<a href="https://example.com/x"><picture><source srcset="/x.webp"><img src="/x.png" alt="l"></picture></a>',
+        "<A HREF='https://example.com/x' CLASS='q'>\n  <IMG SRC='/x.png' ALT='l'/>\n</A>",
+    ],
+)
+def test_links_the_regex_missed_are_marked(markdown) -> None:
+    html = _render_help(markdown)
+    assert MEDIA_LINK_CLASS in _link(html, "https://example.com/x"), html
+
+
+def test_a_picture_link_with_text_is_not_marked() -> None:
+    html = _render_help('<a href="https://example.com/x"><picture><img src="/x.png" alt="l"></picture> more</a>')
+    assert MEDIA_LINK_CLASS not in _link(html, "https://example.com/x")
