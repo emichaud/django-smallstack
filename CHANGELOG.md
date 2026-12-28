@@ -21,6 +21,7 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **The consent POST re-checks what the GET asks.** A posted form with an empty `code_challenge` or `client_id` minted a live token whose code could never be redeemed; it is now `400 invalid_request` and nothing is minted. Reported in evaluation 56 (T1-7).
 - **MCP takes `Authorization: bearer …` in any case, and leaves the error code off when no token was sent.** The scheme was matched as `Bearer ` only (RFC 7235 makes it case-insensitive), and every 401 said `error="invalid_token"`, also to a request with no credentials (RFC 6750 §3.1 says none). Clients still find `resource_metadata` either way. Reported in evaluation 56 (T1-8).
 - **`GET /mcp` reads `Accept` as media types.** The 405 for an event stream matched `text/event-stream` as a case-sensitive substring, so `TEXT/EVENT-STREAM` got the banner while `text/event-stream;q=0` (not acceptable) and `text/event-streamx` got a 405. Reported in evaluation 56 (T1-1).
+- **The access record logs only removals that happened.** Removing a group someone wasn't in, or a permission a user or group didn't hold, recorded a "Removed from group" / "permission removed" event (with its log line and history entry), from Django admin, a shell, a sync or any surface: Django's `post_remove` names what was asked to be removed, not what was. The receivers now ask which links exist before the removal. Reported in evaluation 56 (T3-2).
 
 ## [0.42.0] - 2026-12-27
 

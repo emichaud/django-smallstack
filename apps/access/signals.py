@@ -39,11 +39,39 @@ def _perm_names(pks: set[Any]) -> list[str]:
     ]
 
 
+#: Where ``pre_remove`` leaves, on the instance, the pks a removal will really
+#: remove, for ``post_remove`` to record.
+_REMOVING = "_access_removing"
+
+
+def _removed_pks(
+    instance: Any, action: str, sender: Any, pk_set: set[Any] | None, related: str
+) -> set[Any] | None:
+    """The pks a ``remove()`` really removes, or ``pk_set`` for any other action.
+
+    Django's ``post_remove`` ``pk_set`` is the set asked to be removed, links
+    that don't exist included (``post_add``'s already leaves out the ones that
+    do), so recording it logged "Removed from group" for a membership that never
+    existed. ``pre_remove`` asks which exist (``related`` is the instance's
+    manager for the other side) and leaves them for ``post_remove``. Returns
+    ``None`` at ``pre_remove``: nothing to record yet."""
+    if action == "pre_remove":
+        existing = set(getattr(instance, related).filter(pk__in=pk_set or ()).values_list("pk", flat=True))
+        instance.__dict__.setdefault(_REMOVING, {})[sender] = existing
+        return None
+    if action == "post_remove":
+        return instance.__dict__.get(_REMOVING, {}).pop(sender, pk_set)
+    return pk_set
+
+
 @receiver(m2m_changed, sender=User.groups.through, dispatch_uid="access_user_groups")
 def _user_groups_changed(
     sender: Any, instance: Any, action: str, reverse: bool, pk_set: set[Any] | None, **kwargs: Any
 ) -> None:
-    if action not in ("post_add", "post_remove", "pre_clear"):
+    if action not in ("pre_remove", "post_add", "post_remove", "pre_clear"):
+        return
+    pk_set = _removed_pks(instance, action, sender, pk_set, "user_set" if reverse else "groups")
+    if action == "pre_remove":
         return
     kind = Kind.GROUP_REMOVED if action in ("post_remove", "pre_clear") else Kind.GROUP_ADDED
     if reverse:  # group.user_set.add(user): instance is the group
@@ -60,7 +88,10 @@ def _user_groups_changed(
 def _user_permissions_changed(
     sender: Any, instance: Any, action: str, reverse: bool, pk_set: set[Any] | None, **kwargs: Any
 ) -> None:
-    if action not in ("post_add", "post_remove", "pre_clear"):
+    if action not in ("pre_remove", "post_add", "post_remove", "pre_clear"):
+        return
+    pk_set = _removed_pks(instance, action, sender, pk_set, "user_set" if reverse else "user_permissions")
+    if action == "pre_remove":
         return
     kind = Kind.PERMISSION_REMOVED if action in ("post_remove", "pre_clear") else Kind.PERMISSION_ADDED
     if reverse:  # perm.user_set.add(user): instance is the permission
@@ -78,7 +109,10 @@ def _user_permissions_changed(
 def _group_permissions_changed(
     sender: Any, instance: Any, action: str, reverse: bool, pk_set: set[Any] | None, **kwargs: Any
 ) -> None:
-    if action not in ("post_add", "post_remove", "pre_clear"):
+    if action not in ("pre_remove", "post_add", "post_remove", "pre_clear"):
+        return
+    pk_set = _removed_pks(instance, action, sender, pk_set, "group_set" if reverse else "permissions")
+    if action == "pre_remove":
         return
     kind = Kind.GROUP_PERMISSION_REMOVED if action in ("post_remove", "pre_clear") else Kind.GROUP_PERMISSION_ADDED
     if reverse:  # perm.group_set.add(group): instance is the permission
