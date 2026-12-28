@@ -32,7 +32,7 @@ Anonymous, no token, published content only:
 
 ```
 GET /blog/api/blogs/
-GET /blog/api/blogs/<slug>/posts/?page=2&tag=ops
+GET /blog/api/blogs/<slug>/posts/?page=2&tag=ops&author=<username>
 GET /blog/api/blogs/<slug>/posts/<post-slug>/     # includes the body
 GET /blog/api/blogs/<slug>/tags/
 ```

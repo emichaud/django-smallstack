@@ -34,6 +34,7 @@ from .models import (
     Post,
     Tag,
     derive_excerpt,
+    legacy_derive_excerpt_v1,
     reserved_slugs_for,
 )
 
@@ -181,12 +182,21 @@ def render_body(post: Post) -> None:
     renderer is the hardened shared one, so raw HTML in a body becomes escaped
     text and ``javascript:`` URLs are blanked.
     """
+    rendered_by = post.html_renderer_version
     source = _strip_duplicate_title(post.body_markdown or "", post.title)
     rendered = render_markdown(source)
     post.body_html = rendered["html"]
     post.body_toc = rendered["toc"]
     post.html_renderer_version = RENDERER_VERSION
-    if not (post.excerpt or "").strip():
+    excerpt = (post.excerpt or "").strip()
+    # Re-derive a blank excerpt, and one that is exactly what renderer v1
+    # derived from this body (raw markdown left in): that one was never
+    # written by a person, so re-rendering may replace it. Anything else is
+    # the author's and stays.
+    if not excerpt or (
+        (rendered_by or 0) < 2
+        and post.excerpt == legacy_derive_excerpt_v1(post.body_markdown or "")
+    ):
         post.excerpt = derive_excerpt(post.body_markdown or "")
 
 

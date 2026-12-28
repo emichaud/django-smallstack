@@ -54,7 +54,7 @@ A per-minute **tick** selects enabled jobs whose next run is due, atomically cla
 | `manage.py run_due_tasks` | system cron / systemd timer |
 | `manage.py scheduler_beat` | foreground 60s loop for local dev |
 
-A run is recorded as **queued** when enqueued; a later reconcile pass (each tick, and every dashboard load) reads the task engine's result and promotes it to **success**/**failed** with the return value or exception on the run row. So a just-fired job showing "queued" for a minute is normal — open the dashboard and it flips.
+A run is recorded as **queued** when enqueued; a later reconcile pass, which runs in each tick (not when a page is viewed), reads the task engine's result and promotes it to **success**/**failed** with the return value or exception on the run row. So a just-fired job showing "queued" until the next tick (a minute, with the default cadence) is normal.
 
 ## Retries
 

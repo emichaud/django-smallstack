@@ -14,6 +14,8 @@ Two conventions worth knowing before you read on:
 
 from __future__ import annotations
 
+import html
+import re
 import uuid
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -265,7 +267,9 @@ class Tag(models.Model):
 # Bumped whenever the shared markdown renderer's output changes, so
 # `service.rerender_posts(stale_only=True)` can find the rows that need
 # re-rendering instead of re-parsing every post in the table.
-RENDERER_VERSION = 1
+# 2: the derived excerpt is the rendered paragraph's text, not its markdown
+#    (re-rendering re-derives excerpts that v1 derived; written ones stay).
+RENDERER_VERSION = 2
 
 
 class Post(models.Model):
@@ -715,11 +719,67 @@ def normalize_email(email: str) -> str:
     return (email or "").strip().lower()
 
 
+_LIST_MARKER = re.compile(r"^(?:[-*+]|\d{1,9}[.)])\s+")
+_RULE = re.compile(r"^([*_])(?:\s*\1){2,}\s*$")
+
+
+def _excerpt_lines(markdown_text: str) -> list[str]:
+    """The first prose paragraph's lines: headings, fences, quotes, tables,
+    rules and image-only lines skipped, a list item's marker dropped."""
+    lines: list[str] = []
+    in_fence = False
+    for raw in (markdown_text or "").splitlines():
+        line = raw.strip()
+        if line.startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if not line:
+            if lines:
+                break
+            continue
+        if line.startswith(("#", ">", "|", "---", "===", "![")) or _RULE.match(line):
+            continue
+        lines.append(_LIST_MARKER.sub("", line).strip())
+    return lines
+
+
 def derive_excerpt(markdown_text: str, *, limit: int = 240) -> str:
     """First prose paragraph of a markdown body, flattened to plain text.
 
     Skips headings, fences, quotes, list markers and images so the excerpt
-    reads as a sentence rather than "# Title".
+    reads as a sentence rather than "# Title". The paragraph is then rendered
+    by the shared hardened renderer and reduced to its text, so inline
+    markdown reads as it does on the page: ``**bold**`` and ``*em*`` lose
+    their asterisks, ``[text](url)`` keeps its text, `` `code` `` its code,
+    and an inline image goes altogether.
+    """
+    # Local import: apps.smallstack.transforms is a leaf module, but keeping
+    # it out of models' import time avoids any app-loading order surprise.
+    from apps.smallstack.transforms import render_markdown
+
+    # strip_tags first, because the excerpt is contractually *plain text*: it
+    # reaches feeds, search snippets and the OpenGraph description, and a
+    # body that opens with raw markup should not put angle brackets in all
+    # three (the hardened renderer would keep raw HTML as escaped *text*).
+    # Consumers must still escape — this is tidiness, not the XSS defence
+    # (that is the hardened renderer, applied to body_html).
+    paragraph = strip_tags(" ".join(_excerpt_lines(markdown_text))).strip()
+    if not paragraph:
+        return ""
+    rendered = render_markdown(paragraph, toc=False)["html"]
+    text = " ".join(html.unescape(strip_tags(rendered)).split())
+    return text[: limit - 1].rstrip() + "…" if len(text) > limit else text
+
+
+def legacy_derive_excerpt_v1(markdown_text: str, *, limit: int = 240) -> str:
+    """The excerpt RENDERER_VERSION 1 derived: inline markdown left in.
+
+    Frozen, not for new callers. :func:`apps.blog.service.render_body` uses
+    it to recognise a stored excerpt that was derived rather than written, so
+    ``blog_rerender`` can re-derive it; an excerpt an author typed never
+    matches and is left alone.
     """
     lines: list[str] = []
     in_fence = False
@@ -737,11 +797,6 @@ def derive_excerpt(markdown_text: str, *, limit: int = 240) -> str:
         if line.startswith(("#", ">", "|", "---", "===")) or line.startswith("!["):
             continue
         lines.append(line.lstrip("-*+ ").strip())
-    # strip_tags because the excerpt is contractually *plain text*: it reaches
-    # feeds, search snippets and the OpenGraph description, and a body that
-    # opens with raw markup should not put angle brackets in all three.
-    # Consumers must still escape — this is tidiness, not the XSS defence
-    # (that is the hardened renderer, applied to body_html).
     text = strip_tags(" ".join(lines)).strip()
     return text[: limit - 1].rstrip() + "…" if len(text) > limit else text
 

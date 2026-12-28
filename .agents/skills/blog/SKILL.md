@@ -28,7 +28,7 @@ published into a blog and optionally kept in sync.
 /blog/<blog>/feed.rss    per-blog feed       .atom and .json too
 /feed/blog.rss           site-wide river
 /smallstack/api/blog/*   REST (authenticated, owner-scoped) — the WRITE API
-/blog/api/blogs/*        JSON (anonymous, published only) — the READ API
+/blog/api/blogs/*        JSON (anonymous, published only) — the READ API (?tag=, ?author=; posts carry author_detail)
 ```
 
 ## Two authoring surfaces, one set of rules
@@ -232,7 +232,7 @@ so an author who adapted the text for readers does not lose it.
 ## Tools
 
 ```bash
-manage.py blog_rerender [--blog slug] [--all] [--dry-run]
+manage.py blog_rerender [--blog slug] [--all] [--dry-run]   # also re-derives excerpts an older renderer derived
 manage.py blog_send [--issue <uid>] [--dry-run] [--reap]
 manage.py blog_import_subscribers <blog> <csv> --consent-note "…" [--confirmed]
 manage.py rebuild_search_index smallstack_blog.Post   # after enabling search
