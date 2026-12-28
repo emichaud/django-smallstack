@@ -42,7 +42,7 @@ function bulkDeleteConfirm() {
     }).then(function(data) {
         var resultEl = document.getElementById('bulk-delete-result');
         if (data.error) {
-            resultEl.innerHTML = '<div style="padding: 0.6rem 0.9rem; border-radius: 4px; background: color-mix(in srgb, #dc3545 12%, var(--body-bg)); color: #dc3545;">' + data.error + '</div>';
+            resultEl.innerHTML = '<div style="padding: 0.6rem 0.9rem; border-radius: 4px; background: color-mix(in srgb, #dc3545 12%, var(--body-bg)); color: #dc3545;">' + (data.error.message || data.error) + '</div>';
             resultEl.style.display = 'block';
             btn.disabled = false;
             btn.textContent = 'Delete All';

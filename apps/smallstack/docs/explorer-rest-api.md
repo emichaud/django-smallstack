@@ -75,9 +75,9 @@ curl -H "Cookie: sessionid=your_session_id" \
 
 | Status | Response | Meaning |
 |--------|----------|---------|
-| `401` | `{"error": "Invalid token"}` | Bearer token not recognized |
-| `401` | `{"error": "Authentication required"}` | No token and no active session |
-| `403` | `{"error": "Staff access required"}` | User authenticated but not staff |
+| `401` | `{"error": {"code": "not_authenticated", "message": "Invalid token"}}` | Bearer token not recognized |
+| `401` | `{"error": {"code": "not_authenticated", "message": "Authentication required"}}` | No token and no active session |
+| `403` | `{"error": {"code": "not_permitted", "message": "Staff access required"}}` | User authenticated but not staff |
 
 ## List Endpoint
 
@@ -582,7 +582,7 @@ urlpatterns = [
 | `{"key": "value"}` | `200` with JSON body |
 | `{"key": "value"}, 201` | `201` with JSON body |
 | `HttpResponse(status=204)` | `204` passed through |
-| `api_error("msg", 400)` | `400` with `{"errors": {"__all__": ["msg"]}}` |
+| `api_error("msg", 400)` | `400` with `{"error": {"code": "invalid_argument", "message": "msg"}, "errors": {"__all__": ["msg"]}}` |
 
 ### Common Patterns
 

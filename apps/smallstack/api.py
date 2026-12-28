@@ -165,10 +165,14 @@ def _error(message, status, code=None):
     same reason the MCP factory names its refusals). It is additive — the
     ``errors`` shape every existing consumer reads is unchanged.
     """
-    payload = {"errors": {"__all__": [message]}}
+    from .error_envelope import envelope
+
+    payload: dict[str, Any] = {"errors": {"__all__": [message]}}
     if code:
         payload["code"] = code
-    return JsonResponse(payload, status=status)
+    # {"error": {"code", "message"}}: the one envelope (error_envelope.py, OPS25);
+    # ``errors`` and the top-level ``code`` stay alongside for existing clients.
+    return JsonResponse(envelope(payload, status), status=status)
 
 
 # Public alias
@@ -189,6 +193,7 @@ def _lockout_response(request):
                 ]
             },
             "retry_after_seconds": retry_seconds,
+            "code": "rate_limited",
         },
         status=403,
     )

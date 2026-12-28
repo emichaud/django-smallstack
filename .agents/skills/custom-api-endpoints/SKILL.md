@@ -68,7 +68,7 @@ from apps.smallstack.api import api_view, api_error
 | `dict` | `JsonResponse(data, status=200)` |
 | `(dict, int)` | `JsonResponse(data, status=int)` |
 | `HttpResponse` | Passed through unchanged |
-| `api_error(msg, status)` | `{"errors": {"__all__": [msg]}}` with given status |
+| `api_error(msg, status, code=None)` | `{"error": {"code", "message": msg}, "errors": {"__all__": [msg]}}` with given status (`code` defaults from the status) |
 
 ## Examples
 
@@ -171,7 +171,7 @@ def clear_cache(request):
 
 ## Error Handling
 
-Use `api_error()` for errors that match the standard SmallStack error envelope:
+Use `api_error()` for errors that match the standard SmallStack error envelope, `{"error": {"code", "message"}}` (see `api.md` → *Error Responses*; any JSON error body you return yourself is put in it too, by `ErrorEnvelopeMiddleware`):
 
 ```python
 from apps.smallstack.api import api_view, api_error

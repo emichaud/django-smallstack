@@ -73,7 +73,7 @@ class InvoiceCRUDView(CRUDView):
 Three things to know about this:
 
 - **MCP tools call `get_list_queryset` for you.** The factory's `_fake_request` carries the token user as `request.user`, so your filter sees the right identity automatically.
-- **`get_<singular>` runs the scoped queryset's `.get(pk=…)`**. If Alice asks for `get_invoice(pk=99)` and invoice 99 belongs to Bob, the scoped queryset's `.get` raises `DoesNotExist`, the framework returns `{"error": "Invoice pk=99 not found"}`, and Alice can't enumerate Bob's row by guessing pks.
+- **`get_<singular>` runs the scoped queryset's `.get(pk=…)`**. If Alice asks for `get_invoice(pk=99)` and invoice 99 belongs to Bob, the scoped queryset's `.get` raises `DoesNotExist`, the framework returns `{"error": {"code": "not_found", "message": "Invoice id=99 not found"}}`, and Alice can't enumerate Bob's row by guessing pks.
 - **Write tools (`create_*`/`update_*`/`delete_*`) still need per-row checks.** `can_update(obj, request)` and `can_delete(obj, request)` guard those. Don't skip them — `LoginRequiredMixin` admits Alice; only the per-row hook stops her from overwriting Bob's row by passing his pk to `update_invoice`.
 
 ### 3. `search_access` + `search_visibility` for findability via MCP
@@ -158,7 +158,7 @@ That one class produces, for Alice (signed in, `access_level=readonly` token):
 | REST list | `GET /billing/api/invoices/` | JSON of her own invoices |
 | REST detail | `GET /billing/api/invoices/<pk>/` | Her invoice, or 404 |
 | MCP `list_invoices` | tools/call | Same JSON, scoped to her rows |
-| MCP `get_invoice` | tools/call | Her invoice, or `{"error": "Invoice pk=99 not found"}` |
+| MCP `get_invoice` | tools/call | Her invoice, or `{"error": {"code": "not_found", "message": "Invoice id=99 not found"}}` |
 | MCP `search_invoices` | tools/call | FTS5 hits, scoped to her rows |
 | Public `/search/` | `?q=…` | Search panel includes her invoices (only) |
 
@@ -170,7 +170,7 @@ By default the MCP factory tags write tools with `write=True` plus the inherited
 
 - **Token must have the `write` scope.** A token minted as `readonly` cannot call any write tool — even if the access level matches.
 - **Token's `access_level` must satisfy the tool's mixin** (`readonly` works for `LoginRequiredMixin` views; `staff` is required for `StaffRequiredMixin` views).
-- **The CRUDView's `can_update(obj, request)` / `can_delete(obj, request)` hooks run for write actions.** If `obj.owner_id != request.user.id`, deny. The MCP tool returns `{"error": "Permission denied"}` instead of the success payload.
+- **The CRUDView's `can_update(obj, request)` / `can_delete(obj, request)` hooks run for write actions.** If `obj.owner_id != request.user.id`, deny. The MCP tool returns `{"error": {"code": "not_permitted", "message": …}}` instead of the success payload.
 
 If you want Alice to be able to CREATE her own invoices via MCP but not modify them through the public surface, leave `create_invoice` with the default behaviour (her token's user becomes the `owner` via the form's `on_form_valid` hook) and skip `update_invoice`/`delete_invoice` by setting:
 

@@ -59,7 +59,14 @@ class ApiError(Exception):
     """
 
     def __init__(self, status: int, data: Any):
-        super().__init__(f"SmallStack API error {status}")
+        # Every error body carries {"error": {"code", "message", ...}} (a
+        # server from before the one envelope sent a string or only ``errors``).
+        error = data.get("error") if isinstance(data, dict) else None
+        self.code: str | None = error.get("code") if isinstance(error, dict) else None
+        self.message: str | None = (
+            error.get("message") if isinstance(error, dict) else error if isinstance(error, str) else None
+        )
+        super().__init__(f"SmallStack API error {status}" + (f": {self.message}" if self.message else ""))
         self.status = status
         self.data = data
         self.field_errors = parse_field_errors(data)
