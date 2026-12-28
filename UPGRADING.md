@@ -87,6 +87,13 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
   tones, `--primary-text-hover` and `--link-hover` a clear step further; see
   `docs/skills/modify-palettes.md`.
 
+**Two new columns: `RequestLog.reads_log` and `Metric.empty_as_no_data`**
+- *Who is affected:* every project (two migrations).
+- `activity 0008` adds `RequestLog.reads_log` (default false); `smallstack_dashboards 0019` adds
+  `Metric.empty_as_no_data` (default false, so every metric reads as before).
+- *Migration:* `make migrate`. A fork with its own migration after `smallstack_dashboards 0018`
+  or `activity 0007` merges them (`makemigrations --merge`).
+
 **A percentage's change reads in points, and every comparison carries `by`**
 - *Who is affected:* clients that parse a comparison's `text` (`comparison` on `metric_value`,
   `GET dashboards/api/metrics/<key>/value/`, a goal row's `change`) or tests that compare the whole
