@@ -109,9 +109,13 @@ def refresh_placed_copies(sender: type[Component], instance: Component, created:
         return
     from django.core.exceptions import ValidationError
 
+    from apps.smallstack.scopes import writing_as
+
     for placing in _boards_placing(instance.key):
         try:
-            with transaction.atomic():
+            # Validated as each board's own (writing_as(None)), not as the person
+            # whose card edit set this off: it isn't their edit of the board.
+            with transaction.atomic(), writing_as(None):
                 # The board as stored now, locked to the write, and only its layout
                 # written (re-expanded with the card's new definition): a settings
                 # change made meanwhile stays (Q2-4).

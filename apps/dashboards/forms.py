@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import json
+from contextlib import nullcontext
 from typing import Any, Optional, cast
 
 from django import forms
@@ -21,6 +22,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.datasets.dateranges import RELATIVE_PERIODS, is_period
+from apps.smallstack.scopes import writing_as
 
 from .metrics import all_aggs_available
 from .models import (
@@ -108,6 +110,16 @@ class _OwnedForm(forms.ModelForm):
             # The row as this writer read it: save writes only what differs (Z1-1, Q3-5).
             self._loaded = {f.name: copy.deepcopy(_column(f, instance)) for f in instance._meta.concrete_fields}
         self.opened_value = ""
+
+    def _post_clean(self) -> None:
+        # The model's validation (scopes: what the writer may confirm, which
+        # scope a row adopts) is this form's user's, whoever made the row.
+        with writing_as(self.user) if self.user is not None else nullcontext():
+            super()._post_clean()  # type: ignore[misc]
+
+    def save(self, commit: bool = True) -> Any:
+        with writing_as(self.user) if self.user is not None else nullcontext():
+            return self._save(commit)
 
     def clean_slug(self) -> str:
         """The address of a dashboard, report, playlist or goal list.
@@ -277,7 +289,7 @@ class _OwnedForm(forms.ModelForm):
         """Columns a subclass's save also writes when *changed* are written."""
         return []
 
-    def save(self, commit: bool = True) -> Any:
+    def _save(self, commit: bool = True) -> Any:
         """Write only the columns this form changed, measured against the row as
         the writer read it (Z1-1; for every kind since Q3-5): a write never puts
         back what it merely carried along from an earlier read, so two writes at

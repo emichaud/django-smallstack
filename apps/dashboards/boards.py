@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+from contextlib import nullcontext
 from typing import Any, Optional
 
 from django.core.files.uploadedfile import UploadedFile
@@ -27,6 +28,7 @@ from django.urls import reverse
 from django.utils.safestring import SafeString, mark_safe
 
 from apps.datasets.filter_tree import FilterTreeError, and_trees
+from apps.smallstack.scopes import seen_by, writing_as
 
 from .components import (
     SOURCE_KEYS,
@@ -157,6 +159,16 @@ def cell_unreadable(cell: Any, user: Any) -> bool:
     return source is not None and not may_read(source, user)
 
 
+def new_source_unreadable(cell: Any, user: Any) -> bool:
+    """For a card being written (new, or given a new source): whether *user*
+    may not read its data. A source in a scope they can't see isn't
+    "unreadable" but missing: it is left to the write's validation, which
+    refuses it word for word as a key that doesn't exist (the write is
+    validated as *user*'s, :func:`apps.smallstack.scopes.writing_as`)."""
+    with seen_by(user):
+        return cell_unreadable(cell, user)
+
+
 def definition_unreadable(obj: Any, user: Any) -> bool:
     """Whether *user* may not read the data behind *obj*: a Metric, a Component,
     or a dashboard cell. The one test every read surface uses (pages, REST,
@@ -254,7 +266,7 @@ def guard_unreadable(stored: Any, incoming: Any, user: Any) -> tuple[Any, list[s
         if cell_id not in hidden:
             before = stored_cells.get(cell_id)
             changed_here = before is None or bare(before) != bare(cell)
-            if isinstance(cell, dict) and changed_here and cell_unreadable(cell, user):
+            if isinstance(cell, dict) and changed_here and new_source_unreadable(cell, user):
                 # A new or re-sourced card over data the writer can't read: refused,
                 # as a metric over it is (X1-8).
                 problems.append(source_problem(cell))
@@ -481,11 +493,12 @@ def update_card(dashboard: Dashboard, cell_id: str, changes: Any, user: Any = No
         if changes.get("dataset") not in (None, ""):
             cell.pop("metric", None)
         resourced = any(k in changes for k in ("type", "metric", *SOURCE_KEYS))
-        if user is not None and resourced and cell_unreadable(cell, user):
+        if user is not None and resourced and new_source_unreadable(cell, user):
             return {"error": source_problem(cell)}  # X1-8
         fresh.layout = [*layout[:index], cell, *layout[index + 1 :]]
         try:
-            fresh.save()
+            with writing_as(user) if user is not None else nullcontext():
+                fresh.save()
         except ValidationError as exc:
             problems = exc.message_dict.get("layout", exc.messages) if hasattr(exc, "error_dict") else exc.messages
             return {
@@ -606,12 +619,13 @@ def add_card(dashboard: Dashboard, args: dict[str, Any], user: Any) -> dict[str,
                 cell[key] = args[key]
         if args.get("use_period") is False:
             cell["use_period"] = False
-        if user is not None and cell_unreadable(cell, user):
+        if user is not None and new_source_unreadable(cell, user):
             return {"error": source_problem(cell)}  # X1-8
         before = {c.get("id") for c in layout if isinstance(c, dict)}
         fresh.layout = [*layout, cell]
         try:
-            fresh.save()
+            with writing_as(user) if user is not None else nullcontext():
+                fresh.save()
         except ValidationError as exc:
             problems = exc.message_dict.get("layout", exc.messages) if hasattr(exc, "error_dict") else exc.messages
             # The new card is the last: name it as "card", not by a position the caller never sent.
@@ -864,33 +878,42 @@ def set_sharing(
         return {"error": "this dashboard is shared with everyone already (it has no owner)"}
     User = get_user_model()
 
-    def people(raw: Any) -> list[Any]:
-        found = []
-        for item in raw or ():
-            if isinstance(item, User):
-                found.append(item)
-                continue
-            lookup = {"pk": item} if isinstance(item, int) or str(item).isdigit() else {"username": str(item)}
-            user = User.objects.filter(is_active=True, **lookup).first()
-            if user is not None:
-                found.append(user)
-        return [u for u in found if u.pk != dashboard.owner_id]
+    unknown: list[str] = []
 
     def allowed(user: Any) -> bool:
         # Sharing sends the dashboard's name: never to someone outside its scope.
         return may_see_scope(user, dashboard.scope)
 
+    def people(raw: Any, *, adding: bool) -> list[Any]:
+        found = []
+        for item in raw or ():
+            user: Any
+            if isinstance(item, User):
+                user = item
+            else:
+                lookup = {"pk": item} if isinstance(item, int) or str(item).isdigit() else {"username": str(item)}
+                user = User.objects.filter(is_active=True, **lookup).first()
+            if user is not None and (allowed(user) or not adding):
+                found.append(user)
+            elif not isinstance(item, User) and str(item) not in unknown:
+                # Someone outside the dashboard's scope reads exactly as a name
+                # nobody has: the answer doesn't confirm the account (T2-10).
+                unknown.append(str(item))
+        return [u for u in found if u.pk != dashboard.owner_id]
+
     if everyone is not None and bool(everyone) != dashboard.shared_with_everyone:
         dashboard.shared_with_everyone = bool(everyone)
         dashboard.save(update_fields=["shared_with_everyone", "updated_at"])
-    added = [u for u in people(add) if allowed(u) and not dashboard.shared_with.filter(pk=u.pk).exists()]
+    added = [u for u in people(add, adding=True) if not dashboard.shared_with.filter(pk=u.pk).exists()]
     if added:
         dashboard.shared_with.add(*added)
         _notify_shared(dashboard, added, actor)
-    gone = people(remove)
+    gone = people(remove, adding=False)
     if gone:
         dashboard.shared_with.remove(*gone)
     out = {**share_payload(dashboard), "added": [u.get_username() for u in added]}
+    if unknown:
+        out["unknown"] = sorted(unknown)
     # Shared "so she can look at it", a person may still read none of it: the
     # data is staff-only, or a metric is the owner's own. Say so now, rather
     # than leave the viewer to find dashes.

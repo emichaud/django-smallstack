@@ -42,14 +42,22 @@ from typing import Any, Optional
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import ValidationError
+from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.core.files import File
 from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator
 from django.db import models
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.smallstack.scopes import current_scope, hidden_scopes, hiding, may_see_scope, only_scope, scope_q
+from apps.smallstack.scopes import (
+    current_scope,
+    current_writer,
+    hiding,
+    lookup_q,
+    may_see_scope,
+    only_scope,
+    scope_q,
+)
 from apps.smallstack.token_groups import limit_of, model_refusal
 
 from .metrics import (
@@ -158,8 +166,14 @@ class OwnedManager(models.Manager.from_queryset(OwnedQuerySet)):  # type: ignore
 
     def get_queryset(self) -> OwnedQuerySet:
         qs = super().get_queryset()
-        hidden = hidden_scopes()
-        return qs.exclude(scope__in=hidden) if hidden else qs
+        limit = lookup_q()
+        return qs.filter(limit) if limit is not None else qs
+
+
+def _row_error(message: str) -> ValidationError:
+    """A refusal of the whole row, shaped as ``full_clean``'s own are (keyed
+    ``__all__``), so every caller that reads ``exc.message_dict`` gets it."""
+    return ValidationError({NON_FIELD_ERRORS: [message]})
 
 
 class OwnedModel(models.Model):
@@ -313,27 +327,33 @@ class OwnedModel(models.Model):
     def full_clean(self, *args: Any, **kwargs: Any) -> None:
         # Every write path validates (forms, REST, MCP, save), so a row can't
         # draw on another scope's data whichever surface wrote it.
+        # The writer: whoever is making this change (the signed-in user of the
+        # request, or scopes.writing_as), else a personal row's owner (only they
+        # edit it), else its maker. Not the maker when someone else edits: what
+        # the editor may confirm, and which scope a row adopts, is the editor's.
+        owner = self.owner if self.owner_id else None
+        writer = current_writer(owner or (self.created_by if self.created_by_id else None))
         if self._state.adding and not self.scope:
-            self.scope = current_scope() or only_scope(self.owner) or only_scope(self.created_by)
+            self.scope = current_scope() or only_scope(owner) or only_scope(writer)
         used = self.referenced_scopes() - {""}
-        # The writer: a personal row's owner (only they edit it), else its maker.
-        writer = self.owner if self.owner_id else (self.created_by if self.created_by_id else None)
-        unseen = frozenset(s for s in used if writer is not None and not may_see_scope(writer, s))
+        # A personal row must stay within what its owner sees too (it is theirs).
+        readers = [w for w in {id(w): w for w in (writer, owner) if w is not None}.values()]
+        unseen = frozenset(s for s in used if any(not may_see_scope(w, s) for w in readers))
         if unseen:
             # What the writer can't see is refused as missing, by the checks
             # that report a missing key, so the answer doesn't say it exists.
             with hiding(unseen):
                 super().full_clean(*args, **kwargs)
-            raise ValidationError("This uses something that doesn't exist.")
+            raise _row_error("This uses something that doesn't exist.")
         if len(used) > 1:
-            raise ValidationError("This uses data from more than one scope; one row can use only one.")
+            raise _row_error("This uses data from more than one scope; one row can use only one.")
         if used and not self.scope and self.may_take_scope(next(iter(used))):
             self.scope = used.pop()
             self._scope_taken = not self._state.adding
         elif used - {self.scope}:
             if self.scope:
-                raise ValidationError("This belongs to one scope, so it can't use data from another.")
-            raise ValidationError(
+                raise _row_error("This belongs to one scope, so it can't use data from another.")
+            raise _row_error(
                 "Everyone can see this, so it can't use data that only some people may see. "
                 "Make a new one for that data instead."
             )

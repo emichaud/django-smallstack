@@ -613,12 +613,10 @@ def _share(args: dict[str, Any]) -> ShareResult | ToolError:
         return cast(ShareResult, share_payload(dashboard))  # just asking
     if not isinstance(add, list) or not isinstance(remove, list):
         return tool_error("invalid_argument", "add and remove are lists of usernames")
-    from django.contrib.auth import get_user_model
-
-    User = get_user_model()
-    known = {u.get_username() for u in User.objects.filter(is_active=True, username__in=[*add, *remove])}
-    unknown = sorted(set(map(str, [*add, *remove])) - known)
     out = set_sharing(dashboard, actor=user, everyone=everyone, add=add, remove=remove)
+    # Names that aren't an active user, and people outside the dashboard's
+    # scope, alike: set_sharing words them the same (T2-10).
+    unknown = out.get("unknown") or []
     if unknown:
         # ok: true with nobody added read as done; say what happened.
         out["unknown"] = unknown

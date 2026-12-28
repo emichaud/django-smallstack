@@ -22,6 +22,11 @@ ScopePolicy = Callable[[Any], "frozenset[str] | None"]
 _policy: ScopePolicy | None = None
 _current: ContextVar[str] = ContextVar("smallstack_scope", default="")
 _hidden: ContextVar[frozenset[str]] = ContextVar("smallstack_hidden_scopes", default=frozenset())
+# The scopes lookups may see just now (see :func:`seen_by`); None = every scope.
+_seen: ContextVar["frozenset[str] | None"] = ContextVar("smallstack_seen_scopes", default=None)
+_UNSET: Any = object()
+# Who is writing just now (see :func:`writing_as`); _UNSET = the request's user.
+_writer: ContextVar[Any] = ContextVar("smallstack_scope_writer", default=_UNSET)
 
 
 def set_scope_policy(policy: ScopePolicy | None) -> None:
@@ -72,6 +77,88 @@ def working_in(scope: str) -> Iterator[None]:
 def hidden_scopes() -> frozenset[str]:
     """Scopes whose rows lookups skip just now (see :func:`hiding`)."""
     return _hidden.get()
+
+
+def looks_missing(scope: str) -> bool:
+    """Whether a row (or dataset) in *scope* should read as missing just now:
+    its scope is being hidden (:func:`hiding`), or lookups are limited to what
+    someone may see (:func:`seen_by`) and it isn't among them."""
+    if not scope:
+        return False
+    if scope in _hidden.get():
+        return True
+    seen = _seen.get()
+    return seen is not None and scope not in seen
+
+
+def lookup_q() -> Q | None:
+    """The filter lookups apply just now (:func:`hiding`, :func:`seen_by`), or
+    None when every row is in view."""
+    hidden, seen = _hidden.get(), _seen.get()
+    if not hidden and seen is None:
+        return None
+    q = Q()
+    if hidden:
+        q &= ~Q(scope__in=hidden)
+    if seen is not None:
+        q &= Q(scope="") | Q(scope__in=seen)
+    return q
+
+
+@contextmanager
+def seen_by(user: Any) -> Iterator[None]:
+    """Look things up as *user* sees them: rows and datasets in a scope they
+    may not see read as missing in the block, exactly as a key that doesn't
+    exist. For checks that run before (or instead of) a write's validation: a
+    preview, or a "can you read this card's data" test, so the answer for
+    another scope's key is the answer for a missing one, word for word."""
+    allowed = scopes_for(user) if user is not None else None
+    outer = _seen.get()
+    if allowed is not None and outer is not None:
+        allowed = allowed & outer
+    token = _seen.set(allowed if allowed is not None else outer)
+    try:
+        yield
+    finally:
+        _seen.reset(token)
+
+
+@contextmanager
+def writing_as(user: Any) -> Iterator[None]:
+    """Validate the writes in the block as *user*'s: what they may not see
+    reads as missing, and a scope is only adopted from what they can see.
+    ``None`` validates each row as its own maker's (a cascade the system makes,
+    not the person whose edit set it off). Outside any block the writer is
+    the signed-in user of the current request (the API token's owner on REST
+    and MCP), else the row's owner or maker."""
+    token = _writer.set(user)
+    try:
+        yield
+    finally:
+        _writer.reset(token)
+
+
+def bind_writer(user: Any) -> Any:
+    """:func:`writing_as` without a block, for a dispatcher that sets and
+    resets its own context: returns a token for :func:`unbind_writer`."""
+    return _writer.set(user)
+
+
+def unbind_writer(token: Any) -> None:
+    _writer.reset(token)
+
+
+def current_writer(default: Any = None) -> Any:
+    """Who a write is validated as (see :func:`writing_as`); *default* (the
+    row's owner or maker) when nobody is."""
+    writer = _writer.get()
+    if writer is _UNSET:
+        try:
+            from apps.access.context import current_actor
+        except ImportError:  # pragma: no cover -- a project without apps.access
+            return default
+        writer = current_actor()
+    return default if writer is None else writer
 
 
 @contextmanager

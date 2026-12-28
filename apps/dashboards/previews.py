@@ -16,6 +16,7 @@ from django.http import HttpRequest
 from apps.datasets.core import get_dataset
 from apps.datasets.dateranges import is_period
 from apps.datasets.registry import get_def, user_may_read
+from apps.smallstack.scopes import seen_by
 
 from .metrics import FORMATS, MANUAL_AGGS, all_aggs_available, effective_tree, evaluate, request_for
 from .models import SOURCE_DATASET, SOURCE_MANUAL, SOURCE_RATE, SOURCES, Metric, Report
@@ -27,7 +28,14 @@ def unsaved_metric(user: Any, payload: dict[str, Any]) -> tuple[Optional[Metric]
     """A ``Metric`` built from *payload* without saving it, plus every
     validation problem (``"field: message"``). The metric is None when its
     dataset is unknown to *user* — an unreadable dataset is reported as
-    unknown, so a preview never confirms that it exists."""
+    unknown, so a preview never confirms that it exists. Checked as *user*
+    sees things (``scopes.seen_by``): another scope's metric is missing, word
+    for word as a key nobody has (T2-5)."""
+    with seen_by(user):
+        return _unsaved_metric(user, payload)
+
+
+def _unsaved_metric(user: Any, payload: dict[str, Any]) -> tuple[Optional[Metric], list[str]]:
     source = str(payload.get("source") or SOURCE_DATASET)
     if source not in {key for key, _label in SOURCES}:
         return None, [f"source: use one of {[key for key, _label in SOURCES]}"]
@@ -159,7 +167,10 @@ def preview_card(user: Any, payload: dict[str, Any], request: HttpRequest) -> di
         cell["metric"] = payload["metric"]
     elif payload.get("dataset"):
         cell.update({k: payload.get(k) for k in SOURCE_KEYS if payload.get(k) not in (None, "")})
-    layout, problems = normalize_layout([cell], owner_id=owner_id)
+    with seen_by(user):
+        # As *user* sees things: another scope's metric or saved card is a key
+        # nobody has, and its name is never drawn (T2-3).
+        layout, problems = normalize_layout([cell], owner_id=owner_id)
     if problems:
         return {"html": "", "problems": [p.replace("layout[0]", "card").replace("card: ", "") for p in problems]}
     placed = {**layout[0], "name": payload.get("name") or ""}

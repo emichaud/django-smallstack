@@ -82,6 +82,30 @@ class ToolDef:
     # ``(user) -> bool``, asked of a group-limited token only: for a tool whose
     # handler already decides for everyone else (a CRUDView's, the bundled ones).
     limited_gate: Optional[Callable[[Any], bool]] = None
+    # ``(user) -> bool``: whether the tool exists at all for this user. For a
+    # tool whose name names something only some people may know about (a
+    # scoped dataset's ``query_dataset_<key>``): False and the tool is absent
+    # for them everywhere: not listed, not suggested by an unknown tool's "did
+    # you mean", and calling it answers "Unknown tool" exactly as for a name
+    # nobody registered. Fails closed (an exception = absent).
+    exists_for: Optional[Callable[[Any], bool]] = None
+
+
+def tool_exists_for(td: ToolDef, user: Any) -> bool:
+    """Whether *td* exists for *user* (``ToolDef.exists_for``)."""
+    if td.exists_for is None:
+        return True
+    try:
+        return bool(td.exists_for(user))
+    except Exception:  # noqa: BLE001 -- fail closed: absent, as for an unknown name
+        logger.exception("MCP tool %r exists_for callback raised; treating it as absent", td.name)
+        return False
+
+
+def tools_for(user: Any) -> dict[str, ToolDef]:
+    """``{name: ToolDef}`` of the registered tools that exist for *user*
+    (``ToolDef.exists_for``): what any page or answer naming tools may name."""
+    return {name: td for name, td in TOOL_REGISTRY.items() if tool_exists_for(td, user)}
 
 
 def tool_annotations(td: ToolDef) -> dict[str, Any]:
@@ -232,6 +256,7 @@ def tool(
     annotations: dict[str, Any] | None = None,
     permission: PermissionGate | None = None,
     limited_gate: Callable[[Any], bool] | None = None,
+    exists_for: Callable[[Any], bool] | None = None,
 ) -> Callable[[Callable], Callable]:
     """Register a tool callback with the MCP server.
 
@@ -264,6 +289,11 @@ def tool(
     ``limited_gate`` (``token_groups.needs("tickets.change_ticket")``) asks it
     only of a token limited to groups, leaving everyone else to the handler's
     own checks. Declare one: a tool with neither refuses every limited token.
+
+    ``exists_for`` (``(user) -> bool``) makes the tool absent for a user it
+    refuses: unlisted, never suggested, and "Unknown tool" when called (see
+    ``ToolDef.exists_for``). For a tool whose very name would tell someone
+    what another scope has.
     """
     if output_schema is not None and output_schema.get("type") != "object":
         raise ValueError(f"MCP tool {name!r}: output_schema must have type 'object' at its root")
@@ -296,6 +326,7 @@ def tool(
             annotations=annotations,
             permission=permission,
             limited_gate=limited_gate,
+            exists_for=exists_for,
         )
         TOOL_HANDLERS[name] = fn
         logger.debug("MCP registered tool %r (write=%s, requires=%s)", name, write, requires_access)
@@ -482,12 +513,23 @@ _context_var: ContextVar[ToolContext | None] = ContextVar("mcp_tool_context", de
 
 
 def set_context(ctx: ToolContext | None) -> Any:
-    """Set the current tool context. Returns a token usable with reset_context."""
-    return _context_var.set(ctx)
+    """Set the current tool context. Returns a token usable with reset_context.
+
+    Also makes the caller the writer of every row a tool saves
+    (``apps.smallstack.scopes.writing_as``): what they may not see reads as
+    missing, and a row adopts a scope only from what they can see (T2-7)."""
+    from apps.smallstack.scopes import bind_writer
+
+    return (_context_var.set(ctx), bind_writer(ctx.user) if ctx is not None else None)
 
 
 def reset_context(token: Any) -> None:
-    _context_var.reset(token)
+    from apps.smallstack.scopes import unbind_writer
+
+    ctx_token, writer_token = token
+    if writer_token is not None:
+        unbind_writer(writer_token)
+    _context_var.reset(ctx_token)
 
 
 def current_context() -> ToolContext:
