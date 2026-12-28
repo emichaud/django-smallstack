@@ -264,6 +264,10 @@ def test_a_card_with_its_own_source_draws_and_opens_its_rows(client, staff, metr
     """Placed on a dashboard, a card with its own source renders through the
     same build as one over a metric, formats itself from its style, and opens
     its rows by its place on the dashboard (it has no metric page)."""
+    from apps.activity.models import RequestLog
+
+    # A row to group: reading the cards doesn't add one of its own (OPS26).
+    RequestLog.objects.create(path="/a", method="GET", status_code=200, response_time_ms=5)
     board = Dashboard(
         name="Own",
         slug="own",

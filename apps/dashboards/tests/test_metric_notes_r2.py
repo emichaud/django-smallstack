@@ -292,3 +292,34 @@ class TestPercentChangesInPoints:
         week = (this_week() - timedelta(weeks=1)).isoformat()
         html = client.get(f"/smallstack/dashboards/g/r2-goals/weeks/?week={week}").content.decode()
         assert "0.6 pts" in html and "21%" not in html
+
+
+# -- OPS26: reading a request count doesn't move it -----------------------------------------
+
+
+class TestReadingTheLogDoesntCountItself:
+    def test_polling_a_requests_metric_leaves_it_still(self, staff):
+        from apps.activity.models import RequestLog
+
+        Metric(key="r2_total", name="Total requests", dataset="smallstack_requests", period_field="timestamp").save()
+        call, rest = _mcp(staff), _bearer(staff)
+        rest.get("/smallstack/api/")  # ordinary traffic, counted
+        readings = []
+        for _ in range(3):
+            _err, out = call("metric_value", key="r2_total", period="today")
+            readings.append(out["value"])
+            readings.append(rest.get("/smallstack/dashboards/api/metrics/r2_total/value/?period=today").json()["value"])
+        assert len(set(readings)) == 1, readings
+        # The polls are still in the log, marked, for the Activity pages and the admin.
+        assert RequestLog.objects.filter(path="/mcp", reads_log=True).count() == 3
+        assert RequestLog.objects.filter(path__endswith="/r2_total/value/", reads_log=True).count() == 3
+        # Other traffic is counted as before.
+        before = readings[0]
+        rest.get("/smallstack/api/")
+        assert rest.get("/smallstack/dashboards/api/metrics/r2_total/value/?period=today").json()["value"] == before + 1
+
+    def test_a_request_that_doesnt_read_it_isnt_marked(self, staff):
+        from apps.activity.models import RequestLog
+
+        _mcp(staff)("list_metrics")
+        assert RequestLog.objects.filter(path="/mcp").get().reads_log is False
