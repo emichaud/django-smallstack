@@ -49,7 +49,7 @@ def test_the_browsers_one_line_labels_shorten_with_an_ellipsis():
 def test_every_sortable_header_wraps_its_label(client):
     client.force_login(get_user_model().objects.create_superuser("thl", "thl@example.com", "x"))
     html = client.get("/smallstack/datasets/browse/smallstack_api_tokens/?ordering=request_count").content.decode()
-    assert '<a href="?ordering=-request_count" class="th-link"' in html
+    assert '<a href="?ordering=-request_count" class="th-link table-link"' in html
     assert '<span class="th-label">Request count</span>' in html
     crud = client.get("/smallstack/manage/users/").content.decode()
     assert 'class="th-sort"' in crud and '<span class="th-label">' in crud

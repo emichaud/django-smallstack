@@ -279,7 +279,7 @@ The `color-mix(... 15%, var(--card-bg))` pattern is the canonical "tinted badge"
 </div>
 ```
 
-`.table-plain` wires up the neutral zebra striping and the subtle header band automatically. **Don't manually set row backgrounds.** A plain `<a>` in a cell rests at `--primary-text` and on hover steps to `--primary-text-hover` and underlines; don't add an inline `text-decoration`, which would cancel the underline. A link with a class of its own (a button, a sort header) keeps its class's hover.
+`.table-plain` wires up the neutral zebra striping and the subtle header band automatically. **Don't manually set row backgrounds.** A plain `<a>` in a cell rests at `--primary-text` and on hover steps to `--primary-text-hover` and underlines; don't add an inline `text-decoration`, which would cancel the underline. A link with a class of its own (a button, an icon button) keeps its class's hover; a classed *text* link (a sort header, a row's name) adds `table-link` to take the plain link's hover while keeping its own resting look, and one that rests off the link colour sets `--table-link-hover` (the datasets sort header: `--primary-text`).
 
 ### Pattern: A hero band on a landing-style page
 

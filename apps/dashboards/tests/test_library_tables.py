@@ -31,7 +31,7 @@ def rows():
 
 def _order(client, url: str) -> list[str]:
     html = client.get(url).content.decode()
-    return sorted(NAMES, key=lambda n: html.index(f'class="lib-name">{n}<'))
+    return sorted(NAMES, key=lambda n: html.index(f'class="lib-name table-link">{n}<'))
 
 
 @pytest.mark.parametrize(

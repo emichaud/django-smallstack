@@ -25,7 +25,7 @@
                 </a>
             </td>
             <td class="lib-name-cell">
-                <a href="{{ r.url }}" class="lib-name">{{ d.name }}</a>
+                <a href="{{ r.url }}" class="lib-name table-link">{{ d.name }}</a>
                 <span class="dash-badge{% if d.is_shared or d.is_shared_out %} dash-badge--shared{% endif %}">{% dash_audience d %}</span>
                 {% include "dashboards/partials/tags.html" with obj=d base=request.path tag=request.GET.tag %}
                 <span class="lib-sub" title="{{ d.description }}">{% if d.description %}{{ d.description }}{% else %}{{ r.count }} card{{ r.count|pluralize }}{% endif %}</span>

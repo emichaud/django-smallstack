@@ -86,9 +86,9 @@ def test_an_html_crud_list_and_the_dataset_browser_too(client, tokens):
         Metric(key=f"ci2_{name.lower()}", name=name, dataset="smallstack_requests").save()
     html = client.get(reverse("dashboards/metrics-list"), {"ordering": "name"}).content.decode()
     assert (
-        html.index('class="lib-name">alpha<')
-        < html.index('class="lib-name">Bravo<')
-        < html.index('class="lib-name">charlie<')
+        html.index('class="lib-name table-link">alpha<')
+        < html.index('class="lib-name table-link">Bravo<')
+        < html.index('class="lib-name table-link">charlie<')
     )
 
     for path in ("/ci-b", "/CI-A", "/ci-c"):
