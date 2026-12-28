@@ -2102,9 +2102,9 @@ def _login_client(value: Any) -> tuple[str, str]:
         return "", ""
     if not isinstance(value, str):
         return "", "client must be a string"
-    from .logging import has_control_chars
+    from .logging import has_control_or_format_chars
 
-    if has_control_chars(value):
+    if has_control_or_format_chars(value):
         return "", "client must not contain control characters"
     client = " ".join(value.split())
     if len(client) > LOGIN_CLIENT_MAX_LENGTH:

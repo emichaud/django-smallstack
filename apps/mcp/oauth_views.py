@@ -38,7 +38,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from apps.accounts.models import User
-from apps.smallstack.logging import CONTROL_CHARS_RE
+from apps.smallstack.logging import has_control_chars, has_control_or_format_chars
 from apps.smallstack.models import APIToken
 
 from .forms import ConsentForm
@@ -116,6 +116,8 @@ def register(request: HttpRequest) -> JsonResponse:
     raw_name = payload.get("client_name")
     if raw_name is not None and not isinstance(raw_name, str):
         return _metadata_error("client_name must be a string")
+    if raw_name and has_control_chars(raw_name):  # echoed back and logged (H3-3)
+        return _metadata_error("client_name must not contain control characters")
     client_name = (raw_name or "").strip()[:200] or "anonymous"
     redirect_uris = payload.get("redirect_uris")
     if redirect_uris is None:
@@ -366,15 +368,18 @@ def _invalid_redirect_response(redirect_uri: str, client_id: str) -> JsonRespons
     )
 
 
-# C0 and C1 controls and DEL. Refused in every value /authorize and /token take
-# from the request: a NUL is refused by Postgres (a 500), and a newline would
-# start a forged line in a text log.
+# Control characters (the log formatter's set, H1-7) and invisible format
+# characters (H3-3) are refused in every value /authorize and /token take from
+# the request: a NUL is refused by Postgres (a 500), a newline would start a
+# forged line in a text log, and a client_id becomes the name of the token
+# people see in the token manager, where a zero-width or tag character would
+# make two clients look the same.
 
 
 def _control_char_refusal(**params: str) -> JsonResponse | None:
-    """A 400 naming the first parameter that holds a control character, or ``None``."""
+    """A 400 naming the first parameter that holds a control or format character, or ``None``."""
     for name, value in params.items():
-        if CONTROL_CHARS_RE.search(value):  # the log formatter's set (H1-7)
+        if has_control_or_format_chars(value):
             logger.warning("OAUTH reject reason=control_chars param=%s", name)
             return JsonResponse(
                 {"error": "invalid_request", "error_description": f"{name} must not contain control characters"},
