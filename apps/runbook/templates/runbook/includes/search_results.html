@@ -5,7 +5,7 @@
     </div>
     <div class="card-body" style="padding: 0;">
         {% for doc in results %}
-        <a href="{{ doc.get_absolute_url }}" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; text-decoration: none; color: var(--body-fg); border-bottom: 1px solid var(--hairline-color);">
+        <a href="{{ doc.get_absolute_url }}" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; color: var(--body-fg); border-bottom: 1px solid var(--hairline-color);">
             <div>
                 <span style="font-weight: 600;">{{ doc.title }}</span>
                 <span class="badge badge-secondary" style="margin-left: 6px;">.{{ doc.file_type }}</span>

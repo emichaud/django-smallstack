@@ -16,7 +16,7 @@
         <h1>Logs</h1>
         <p class="page-subtitle">Log records captured from this deployment.</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;" aria-label="Breadcrumb">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">Logs</span>
         </nav>
@@ -117,15 +117,15 @@
         <button type="submit" class="btn-outline btn-sm">Search</button>
 
         {% if has_filters %}
-        <a href="{% url 'telemetry:logs' %}" class="btn-outline btn-sm" style="text-decoration: none;">Clear</a>
+        <a href="{% url 'telemetry:logs' %}" class="btn-outline btn-sm">Clear</a>
         {% endif %}
 
         {% if live %}
-        <a href="?{{ querystring }}" class="btn-primary btn-sm" style="text-decoration: none;" title="Stop refreshing">
+        <a href="?{{ querystring }}" class="btn-primary btn-sm" title="Stop refreshing">
             <span class="log-dot" style="background: var(--button-fg); display: inline-block; margin-right: 6px;"></span>Live
         </a>
         {% else %}
-        <a href="?{% if querystring %}{{ querystring }}&{% endif %}live=1" class="btn-outline btn-sm" style="text-decoration: none;">Live</a>
+        <a href="?{% if querystring %}{{ querystring }}&{% endif %}live=1" class="btn-outline btn-sm">Live</a>
         {% endif %}
     </form>
 </div>

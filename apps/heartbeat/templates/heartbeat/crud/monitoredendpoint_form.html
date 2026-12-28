@@ -10,11 +10,11 @@
     <div class="page-header-content">
         <h1>{% if object %}Edit monitor{% else %}Add monitor{% endif %}</h1>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'heartbeat:status_overview' %}" style="color: var(--body-quiet-color); text-decoration: none;">Status</a>
+            <a href="{% url 'heartbeat:status_overview' %}" style="color: var(--body-quiet-color);">Status</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url list_view_url_name %}" style="color: var(--body-quiet-color); text-decoration: none;">Monitored endpoints</a>
+            <a href="{% url list_view_url_name %}" style="color: var(--body-quiet-color);">Monitored endpoints</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{% if object %}Edit{% else %}Add{% endif %}</span>
         </nav>

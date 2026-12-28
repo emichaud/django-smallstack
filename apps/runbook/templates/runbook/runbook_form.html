@@ -16,10 +16,10 @@
         <h1>{% if object %}Edit Runbook{% else %}New Runbook{% endif %}</h1>
         <p class="page-subtitle">{% if object %}{{ object.name }}{% else %}Create a new runbook — optionally from a template{% endif %}</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color); text-decoration: none;">Runbook</a>
+            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color);">Runbook</a>
             {% if object %}
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{{ object.get_absolute_url }}" style="color: var(--body-quiet-color); text-decoration: none;">{{ object.name }}</a>
+            <a href="{{ object.get_absolute_url }}" style="color: var(--body-quiet-color);">{{ object.name }}</a>
             {% endif %}
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{% if object %}Edit{% else %}New{% endif %}</span>

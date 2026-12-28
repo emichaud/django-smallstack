@@ -11,11 +11,11 @@
         <h1>{{ action }} {{ object.name }}?</h1>
         {% if action == "Delete" %}<p class="page-subtitle">This can't be undone.</p>{% endif %}
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;" aria-label="Breadcrumb">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{{ section_url }}" style="color: var(--body-quiet-color); text-decoration: none;">{{ section }}</a>
+            <a href="{{ section_url }}" style="color: var(--body-quiet-color);">{{ section }}</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{{ object.get_absolute_url }}" style="color: var(--body-quiet-color); text-decoration: none;">{{ object.name }}</a>
+            <a href="{{ object.get_absolute_url }}" style="color: var(--body-quiet-color);">{{ object.name }}</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{{ action }}</span>
         </nav>

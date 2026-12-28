@@ -12,11 +12,11 @@
         <div class="title-with-help"><h1>{% if object %}Playlist settings{% else %}New playlist{% endif %}</h1>{% help_bubble "dashboards" "playlist" %}</div>
         <p class="page-subtitle">Dashboards and goal lists shown one after another. Page through them like slides, or let them rotate on a timer.</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;" aria-label="Breadcrumb">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'dashboards/playlists-list' %}" style="color: var(--body-quiet-color); text-decoration: none;">Playlists</a>
+            <a href="{% url 'dashboards/playlists-list' %}" style="color: var(--body-quiet-color);">Playlists</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            {% if object %}<a href="{{ object.get_absolute_url }}" style="color: var(--body-quiet-color); text-decoration: none;">{{ object.name }}</a>
+            {% if object %}<a href="{{ object.get_absolute_url }}" style="color: var(--body-quiet-color);">{{ object.name }}</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">Settings</span>{% else %}<span style="color: var(--body-fg);">New</span>{% endif %}
         </nav>

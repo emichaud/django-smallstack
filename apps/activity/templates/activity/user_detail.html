@@ -16,11 +16,11 @@
         </h1>
         <p class="page-subtitle">{% if target.get_full_name %}{{ target.get_full_name }} &middot; {% endif %}{{ target.email|default:"no email" }} &middot; joined {{ target.date_joined|date:"M d, Y" }} &middot; last login {% if target.last_login %}{{ target.last_login|timesince }} ago{% else %}never{% endif %}</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'activity:dashboard' %}?window={{ window.key }}" style="color: var(--body-quiet-color); text-decoration: none;">Activity</a>
+            <a href="{% url 'activity:dashboard' %}?window={{ window.key }}" style="color: var(--body-quiet-color);">Activity</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'activity:users' %}?window={{ window.key }}" style="color: var(--body-quiet-color); text-decoration: none;">Users</a>
+            <a href="{% url 'activity:users' %}?window={{ window.key }}" style="color: var(--body-quiet-color);">Users</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{{ target.username }}</span>
         </nav>

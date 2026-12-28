@@ -11,7 +11,7 @@
         <h1>Activity</h1>
         <p class="page-subtitle">{{ summary.total }} request{{ summary.total|pluralize }} {{ window.phrase }} &middot; {{ summary.users }} signed-in user{{ summary.users|pluralize }} &middot; {{ max_rows }}-row retention cap</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">Activity</span>
         </nav>
@@ -90,7 +90,7 @@
         </div>
         <div class="card-body" style="flex: 1; padding: 10px 16px;">
             {% for u in top_users %}
-            <a href="{% url 'activity:user_detail' u.user__pk %}?window={{ window.key }}" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; text-decoration: none; color: inherit;">
+            <a href="{% url 'activity:user_detail' u.user__pk %}?window={{ window.key }}" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; color: inherit;">
                 <span style="display: flex; align-items: center; gap: 10px; min-width: 0;">
                     <span style="width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: var(--button-fg); display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 0.75rem; flex: 0 0 auto;">{{ u.user__username|slice:":1"|upper }}</span>
                     <span style="font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ u.user__username }}</span>

@@ -41,9 +41,7 @@ def test_the_admin_page_fits_a_phone(live_server, monkeypatch, path):
         quiet = Quiet(page)
         quiet.settle()
         try:
-            width = page.evaluate(
-                "() => Math.max(document.scrollingElement.scrollWidth, window.innerWidth)"
-            )
+            width = page.evaluate("() => Math.max(document.scrollingElement.scrollWidth, window.innerWidth)")
             tabs = page.evaluate("() => document.querySelectorAll('.tab-bar .tab-btn').length")
             assert width <= 360, f"{path} is {width}px wide at 360"
             assert tabs >= 3  # the tabs are there, in their own scroll box
@@ -244,6 +242,79 @@ def test_the_dataset_browse_page_fits_a_phone(live_server, monkeypatch):
         width = page.evaluate("() => Math.max(document.scrollingElement.scrollWidth, window.innerWidth)")
         assert ranges >= 1  # the page draws the date-range filters this test is about
         assert width <= 360, f"the dataset browse page is {width}px wide at 360"
+    finally:
+        quiet.stop()
+        context.close()
+        browser.close()
+        pw.stop()
+
+
+def test_a_long_group_name_fits_a_phone(live_server, monkeypatch):
+    """Eval 56 G2-4 (AC-N): a group named with one long word made its Access
+    page 708px wide at 360 (1843 with a 142-character name): on a phone the
+    title band stacks into a column whose items size to their min-content,
+    and the name had no break. The token page's and the consent page's group
+    lists had the same overflow, and so did the group's *Add members* line."""
+    from django.contrib.auth.models import Group
+
+    pw, browser, context, user = _staff_page(live_server, monkeypatch, width=360, mobile=True)
+    group = Group.objects.create(name="Fit" + "x" * 140)
+    user.groups.add(group)
+    page = context.new_page()
+    quiet = Quiet(page)
+    try:
+        wide = {}
+        for path in (f"/smallstack/access/groups/{group.pk}/", "/smallstack/tokens/create/"):
+            page.goto(f"{live_server.url}{path}")
+            quiet.settle()
+            page.evaluate("document.querySelector('input[name=reach][value=groups]')?.click()")
+            page.evaluate("document.querySelectorAll('main details').forEach(d => { d.open = true; })")  # Add members
+            width = page.evaluate("() => Math.max(document.scrollingElement.scrollWidth, window.innerWidth)")
+            title = page.evaluate("() => document.querySelector('main h1, main label')?.textContent || ''")
+            if width > 360:
+                wide[path] = width
+            assert title, path
+        assert not wide, f"wider than a 360px phone: {wide}"
+        assert page.locator(f"label:has-text('{group.name}')").count()  # the name is shown, wrapped
+    finally:
+        quiet.stop()
+        context.close()
+        browser.close()
+        pw.stop()
+
+
+#: Built-in pages with a title band and actions (T1-6).
+BAND_PAGES = ["/smallstack/scheduler/", "/smallstack/tokens/", "/smallstack/access/", "/smallstack/backups/"]
+
+
+@pytest.mark.parametrize("width", [1920, 2560])
+def test_the_title_band_lines_up_with_the_body_on_a_wide_screen(live_server, monkeypatch, width):
+    """Eval 56 T1-6 (carried 1201): the body stops at 1200px but the band's
+    title and actions ran to the window's edge, so at 1920 the buttons sat
+    ~430px right of the content. The band's content now ends where the body
+    does; its background still runs the full width."""
+    pw, browser, context, _ = _staff_page(live_server, monkeypatch, width=width, mobile=False)
+    page = context.new_page()
+    quiet = Quiet(page)
+    try:
+        off = {}
+        for path in BAND_PAGES:
+            page.goto(f"{live_server.url}{path}")
+            quiet.settle()
+            g = page.evaluate(
+                """() => {
+                  const band = document.querySelector('.page-header-bleed');
+                  const main = document.querySelector('.main-content').getBoundingClientRect();
+                  const body = document.querySelector('.content-wrapper').getBoundingClientRect();
+                  let right = 0;
+                  band.querySelectorAll('*').forEach(e => { const r = e.getBoundingClientRect();
+                    if (r.width && r.height) right = Math.max(right, r.right); });
+                  return {right, body: body.right, band: band.getBoundingClientRect().right, main: main.right};
+                }"""
+            )
+            if not (g["body"] - 8 <= g["right"] <= g["body"]) or g["band"] != g["main"]:
+                off[path] = g
+        assert not off, off
     finally:
         quiet.stop()
         context.close()

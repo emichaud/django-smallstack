@@ -178,7 +178,7 @@
 .picker-item code { font-size: 0.76rem; }
 .picker-list .perm-app h3 { position: static; }
 .picker-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.picker-bar .quiet { font-size: 0.78rem; }
+.picker-bar .quiet { font-size: 0.78rem; min-width: 0; overflow-wrap: anywhere; }  /* the group's name can be one long word (eval 56 G2-4) */
 .picker-note { padding: 8px 12px; margin: 0; }
 .perm-list--pick li[hidden] { display: none; }
 .perm-list--pick li { grid-template-columns: auto minmax(12rem, 1fr) minmax(0, 1.4fr); }

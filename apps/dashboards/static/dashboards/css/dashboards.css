@@ -1073,6 +1073,7 @@ body.dash-wall .cookie-banner,
 body.dash-wall .skip-link { display: none !important; }
 body.dash-wall .main-container { padding-top: 0; }   /* the room kept for the top bar */
 body.dash-wall .main-content { margin-left: 0; padding-top: 0; }
+body.dash-wall .main-content { --content-max-width: 100%; }  /* the title band follows the body (theme.css) */
 body.dash-wall .content-wrapper { max-width: none; padding: 0.6rem 0.9rem 0.75rem; }
 body.dash-wall { background: var(--body-bg); }
 body.dash-wall .dash-wall-bar {

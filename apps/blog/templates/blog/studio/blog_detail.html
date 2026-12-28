@@ -8,9 +8,9 @@
     <h1>{{ blog.name }}</h1>
     <p class="page-subtitle">{% if public_url %}<a href="{{ public_url }}">Public page</a>{% elif blog.visibility == "members" %}Visible to anyone signed in{% else %}Only you can see this blog{% endif %} · <a href="{% url 'myblogs:blog_settings' blog.slug %}">Settings</a></p>
     <nav style="margin-top: 0.5rem; font-size: 0.8rem;" aria-label="Breadcrumb">
-      <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+      <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
       <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-      <a href="{% url 'myblogs:dashboard' %}" style="color: var(--body-quiet-color); text-decoration: none;">My blogs</a>
+      <a href="{% url 'myblogs:dashboard' %}" style="color: var(--body-quiet-color);">My blogs</a>
       <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
       <span style="color: var(--body-fg);">{{ blog.name }}</span>
     </nav>

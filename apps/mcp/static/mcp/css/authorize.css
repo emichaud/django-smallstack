@@ -29,6 +29,7 @@
 
 .mcp-reach-groups {
     margin: 0.25rem 0 0 1.5rem;
+    overflow-wrap: anywhere;  /* a long group name with no spaces wraps on a phone (eval 56 G2-4) */
 }
 
 .mcp-reach-groups details {

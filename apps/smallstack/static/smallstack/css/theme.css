@@ -78,29 +78,38 @@ a:not(
 }
 
 /* ...but not a heading's permalink (the help pages' ¶) or a link that is only
-   an icon or an image: a glyph doesn't take an underline (eval 56 G5-5). The
-   :has() rule stands alone, so a browser without :has() keeps the others. */
+   an image: a glyph or a picture doesn't take an underline (eval 56 G5-5).
+   The markdown renderers mark an image-only link `.media-link` (a link with
+   text and an image is not one: it underlines, G6-3); give a hand-written
+   icon-only link the class too. */
 a:not(
     [role="button"],
     #header a,
     #nav-sidebar a,
     #content-main.app-list a,
     .object-tools a
-):is(.markdown-body a, .runbook-content a, .auth-footer-links a):is(.header-link, .headerlink):hover {
-    text-decoration: none;
-}
-a:not(
-    [role="button"],
-    #header a,
-    #nav-sidebar a,
-    #content-main.app-list a,
-    .object-tools a
-):is(.markdown-body a, .runbook-content a, .auth-footer-links a):is(:has(> img:only-child), :has(> svg:only-child)):hover {
+):is(.markdown-body a, .runbook-content a, .auth-footer-links a):is(.header-link, .headerlink, .media-link):hover {
     text-decoration: none;
 }
 
 a:hover {
     color: var(--link-hover);
+}
+
+/* A plain link in a table: a colour step and an underline on hover. The
+   table-link rule in components.css (0,2,2) loses its underline to the
+   `a:not(…)` rule above (1,1,2), so no table link changed on hover on any
+   palette (evaluation 56 G6-2). A link with a class of its own keeps the
+   hover its class gives it. */
+a:not(
+    [role="button"],
+    #header a,
+    #nav-sidebar a,
+    #content-main.app-list a,
+    .object-tools a
+):is(.crud-table a, .table-plain a, .main-content table a):not([class]):hover {
+    color: var(--primary-text-hover);
+    text-decoration: underline;
 }
 
 /* ============================================
@@ -137,8 +146,17 @@ body.sidebar-closed .main-content {
     margin-left: 0;
 }
 
+/* The body's reading width. The title band (.page-header-bleed) keeps its
+   background full-bleed but holds its title and actions to the same width,
+   so on a wide screen its buttons sit over the body's right edge, not the
+   window's (evaluation 56 T1-6). A page that widens its body sets this
+   variable rather than the wrapper's max-width, and the band follows. */
+.main-content {
+    --content-max-width: 1200px;
+}
+
 .content-wrapper {
-    max-width: 1200px;
+    max-width: var(--content-max-width);
 }
 
 /* ============================================
@@ -2152,10 +2170,24 @@ body.sidebar-closed .site-footer {
 }
 
 /* Full-bleed header — lives outside .content-wrapper, inside .main-content */
+/* padding-right: the band is the main column plus 20px each side; 100% is the
+   main column, so its content box ends where .content-wrapper ends (less the
+   4px the left edge also sits in). At or under the max width it is 24px. */
 .page-header-bleed {
     background: var(--accent-band-bg);
     margin: -20px -20px 20px -20px;
     padding: 24px;
+    padding-right: max(24px, calc(100% - var(--content-max-width) + 24px));
+}
+
+/* A title is often a record's name (a group, a user, a document): one long
+   word with no spaces breaks rather than run the page off a phone (eval 56
+   G2-4). `anywhere`, not `break-word`: on a phone the band stacks into a
+   column whose items size to their min-content, which `break-word` leaves at
+   the whole word. min-width 0 lets the title shrink beside the actions. */
+.page-header-content {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .page-header-content h1 {

@@ -12,13 +12,13 @@
         <div class="title-with-help"><h1>{% if object %}Edit goals{% else %}New goal list{% endif %}</h1>{% help_bubble "dashboards" "goal-list" %}</div>
         <p class="page-subtitle">Your key numbers and the targets they should reach, in sections, in the order you'll read them.</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;" aria-label="Breadcrumb">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'goals_index' %}" style="color: var(--body-quiet-color); text-decoration: none;">Goals</a>
+            <a href="{% url 'goals_index' %}" style="color: var(--body-quiet-color);">Goals</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'dashboards/goals-list' %}" style="color: var(--body-quiet-color); text-decoration: none;">Goal lists</a>
+            <a href="{% url 'dashboards/goals-list' %}" style="color: var(--body-quiet-color);">Goal lists</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            {% if object %}<a href="{{ object.get_absolute_url }}" style="color: var(--body-quiet-color); text-decoration: none;">{{ object.name }}</a>
+            {% if object %}<a href="{{ object.get_absolute_url }}" style="color: var(--body-quiet-color);">{{ object.name }}</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">Edit</span>{% else %}<span style="color: var(--body-fg);">New</span>{% endif %}
         </nav>

@@ -37,7 +37,7 @@ Expects in context:
     <span class="search-spinner htmx-indicator" style="font-size: 0.8rem; color: var(--body-quiet-color);">Searching...</span>
     {% if search_query %}
     {# Clear search but keep the active sort/filters; drop pagination. #}
-    <a href="{% querystring q=None page=None %}" style="font-size: 0.8rem; color: var(--body-quiet-color); text-decoration: none;"
+    <a href="{% querystring q=None page=None %}" style="font-size: 0.8rem; color: var(--body-quiet-color);"
        hx-get="{% querystring q=None page=None %}" hx-target="{{ target|default:'#search-results' }}" hx-push-url="true">Clear</a>
     {% endif %}
 </form>

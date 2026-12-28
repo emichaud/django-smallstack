@@ -10,7 +10,7 @@
         <h1>Search Runbook</h1>
         <p class="page-subtitle">Find documents by title, description, and content</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color); text-decoration: none;">Runbook</a>
+            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color);">Runbook</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">Search</span>
         </nav>
@@ -36,7 +36,7 @@
     <div class="card-body" style="padding: 0;">
         {% if results %}
         {% for doc in results %}
-        <a href="{{ doc.get_absolute_url }}" style="display: block; padding: 12px 16px; text-decoration: none; color: var(--body-fg); border-bottom: 1px solid var(--hairline-color);">
+        <a href="{{ doc.get_absolute_url }}" style="display: block; padding: 12px 16px; color: var(--body-fg); border-bottom: 1px solid var(--hairline-color);">
             <div style="display: flex; justify-content: space-between; align-items: center;">
                 <div>
                     <strong>{{ doc.title }}</strong>

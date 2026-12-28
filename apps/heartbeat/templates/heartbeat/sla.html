@@ -16,12 +16,12 @@
         <h1>SLA{% if not is_site_sla %} &middot; {{ monitor_title }}{% endif %}</h1>
         <p class="page-subtitle">{% if epoch %}Monitoring since {{ epoch|date:"M d, Y g:i A T" }}{% if monitoring_days %} ({{ monitoring_days }} day{{ monitoring_days|pluralize }}){% endif %}{% else %}No monitoring data{% endif %}</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'heartbeat:status_overview' %}" style="color: var(--body-quiet-color); text-decoration: none;">Status</a>
+            <a href="{% url 'heartbeat:status_overview' %}" style="color: var(--body-quiet-color);">Status</a>
             {% if not is_site_sla %}
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'heartbeat:monitor_detail' monitor_key %}" style="color: var(--body-quiet-color); text-decoration: none;">{{ monitor_title }}</a>
+            <a href="{% url 'heartbeat:monitor_detail' monitor_key %}" style="color: var(--body-quiet-color);">{{ monitor_title }}</a>
             {% endif %}
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">SLA</span>

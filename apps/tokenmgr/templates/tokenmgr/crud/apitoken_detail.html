@@ -14,9 +14,9 @@
       · {{ object.user.username }} · {{ object.access_level }}
     </p>
     <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-      <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+      <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
       <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-      <a href="{% url 'tokenmgr:tokens-list' %}" style="color: var(--body-quiet-color); text-decoration: none;">API Tokens</a>
+      <a href="{% url 'tokenmgr:tokens-list' %}" style="color: var(--body-quiet-color);">API Tokens</a>
       <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
       <span style="color: var(--body-fg);">{{ object.name|truncatechars:30 }}</span>
     </nav>

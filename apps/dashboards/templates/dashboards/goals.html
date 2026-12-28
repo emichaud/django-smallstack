@@ -20,11 +20,11 @@ chrome and sets everything larger, for the screen everyone is looking at.
         <div class="title-with-help"><h1>{{ goal_list.name }}</h1>{% help_bubble "dashboards" "goal-list" %}</div>
         {% if goal_list.description %}<p class="page-subtitle">{{ goal_list.description }}</p>{% endif %}
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;" aria-label="Breadcrumb">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'goals_index' %}" style="color: var(--body-quiet-color); text-decoration: none;">Goals</a>
+            <a href="{% url 'goals_index' %}" style="color: var(--body-quiet-color);">Goals</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'dashboards/goals-list' %}" style="color: var(--body-quiet-color); text-decoration: none;">Goal lists</a>
+            <a href="{% url 'dashboards/goals-list' %}" style="color: var(--body-quiet-color);">Goal lists</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{{ goal_list.name }}</span>
         </nav>

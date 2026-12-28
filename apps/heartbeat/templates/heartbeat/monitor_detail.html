@@ -12,9 +12,9 @@
             {% if not monitor.public %}&middot; <span title="Private — not shown on the public status board">private</span>{% endif %}
         </p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'heartbeat:status_overview' %}" style="color: var(--body-quiet-color); text-decoration: none;">Status</a>
+            <a href="{% url 'heartbeat:status_overview' %}" style="color: var(--body-quiet-color);">Status</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            {% if parent_url %}<a href="{{ parent_url }}" style="color: var(--body-quiet-color); text-decoration: none;">{{ parent_label }}</a>
+            {% if parent_url %}<a href="{{ parent_url }}" style="color: var(--body-quiet-color);">{{ parent_label }}</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>{% endif %}
             <span style="color: var(--body-fg);">{{ monitor.title }}</span>
         </nav>

@@ -11,7 +11,7 @@
     <h1>API</h1>
     <p class="page-subtitle">Services and the models exposed over the REST API.</p>
     <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-      <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+      <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
       <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
       <span style="color: var(--body-fg);">API</span>
       <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
@@ -37,7 +37,7 @@
            style="display: flex; flex-direction: column; gap: 3px; padding: 12px 14px;
                   background: var(--card-bg); border: 1px solid var(--card-border);
                   {% if svc.kind == 'primary' %}border-left: 3px solid var(--primary);{% endif %}
-                  border-radius: 8px; text-decoration: none;">
+                  border-radius: 8px;">
           <span style="font-weight: 600; color: var(--body-fg);">{{ svc.label }} <span style="color: var(--primary-text);">↗</span></span>
           <span style="font-size: 0.78rem; color: var(--body-quiet-color);">{{ svc.desc }}</span>
           <code style="font-size: 0.75rem; color: var(--primary-text); margin-top: 2px;">{{ svc.url }}</code>

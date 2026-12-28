@@ -197,6 +197,52 @@ def test_no_link_pins_its_colour_inline() -> None:
     assert not offenders, "\n".join(offenders)
 
 
+#: An ``<a …>`` start tag whose inline style sets text-decoration (any value).
+_INLINE_LINK_DECORATION = re.compile(r"<a\b[^>]*\sstyle=\"(?:[^\"]*[\s;])?text-decoration(?:-line)?\s*:", re.S | re.I)
+
+
+def test_no_link_pins_its_text_decoration_inline() -> None:
+    """G6-2: an inline ``style="text-decoration: none"`` on an ``<a>`` outranks
+    every ``:hover { text-decoration: underline }`` just as an inline colour
+    outranks a hover colour: the scheduler's and webhooks' table links never
+    changed on hover. The theme already rests links undecorated
+    (theme.css's ``a:not(…)``), so the inline one did nothing else. Emails
+    keep theirs: a mail client has no stylesheet."""
+    offenders = [
+        f"{path.relative_to(ROOT)}: {m.group(0)[:90]!r}"
+        for path in _framework_files(".html")
+        if "email" not in path.parts and not path.name.endswith("_email_html.html")
+        for m in _INLINE_LINK_DECORATION.finditer(path.read_text(encoding="utf-8"))
+    ]
+    assert not offenders, "\n".join(offenders)
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        '<a href="x" style="text-decoration: none">',
+        '<a href="x" style="color: var(--body-fg); text-decoration:none;">',
+        '<a href="x"\n   style="font-size: 0.8rem;\n text-decoration: underline">',
+        '<a class="y" STYLE="TEXT-DECORATION-LINE: none">',
+    ],
+)
+def test_the_decoration_scan_reads_every_spelling(tag) -> None:
+    assert _INLINE_LINK_DECORATION.search(tag), tag
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        '<a href="x" style="color: var(--body-fg)">',
+        '<a href="x" data-style="text-decoration: none">',
+        '<abbr style="text-decoration: none">',
+        '<span style="text-decoration: none">',
+    ],
+)
+def test_the_decoration_scan_leaves_other_markup_alone(tag) -> None:
+    assert not _INLINE_LINK_DECORATION.search(tag), tag
+
+
 def test_the_scan_leaves_a_projects_own_files_alone() -> None:
     """G3-4: a fork's own apps (smallstack_web's portfolio, testlab) and
     apps/website aren't SmallStack's, so the scan doesn't fail a fork's suite

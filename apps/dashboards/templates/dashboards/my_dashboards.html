@@ -12,9 +12,9 @@
         <div class="title-with-help"><h1>My dashboards</h1>{% help_bubble "dashboards" "dashboard" %}</div>
         <p class="page-subtitle">{% if boards %}The {{ board_count }} dashboard{{ board_count|pluralize }} you made{% if tag %} tagged {{ tag }}{% endif %}{% if not ordering %}, most recently changed first{% endif %}.{% else %}Dashboards you make for yourself show up here.{% endif %}</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;" aria-label="Breadcrumb">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'dashboards_index' %}" style="color: var(--body-quiet-color); text-decoration: none;">Dashboards</a>
+            <a href="{% url 'dashboards_index' %}" style="color: var(--body-quiet-color);">Dashboards</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">Mine</span>
         </nav>
