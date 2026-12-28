@@ -118,8 +118,24 @@ class Monitor:
         ``items`` is the list revealed when a core service is expanded (the
         endpoints / tools / models behind it). Must be CHEAP + in-process — it runs
         on page render, not in the per-minute loop. Default: nothing to expand.
+
+        An override may take ``user=`` (the viewer, passed by the status pages
+        through :func:`monitor_inventory`) to list only what that person may
+        know about, as the MCP monitor does for a scoped dataset's tool.
         """
         return {"ok": True, "summary": "", "items": []}
+
+
+def monitor_inventory(monitor: Monitor, user: Any = None) -> dict[str, Any]:
+    """``monitor.inventory()``, passing ``user=`` (the viewer) to a monitor whose
+    ``inventory`` accepts it, so the items it lists are the viewer's own."""
+    import inspect
+
+    try:
+        takes_user = "user" in inspect.signature(monitor.inventory).parameters
+    except (TypeError, ValueError):
+        takes_user = False
+    return monitor.inventory(user=user) if takes_user else monitor.inventory()  # type: ignore[call-arg]
 
 
 # --- category taxonomy (the three overview tiers) -----------------------------

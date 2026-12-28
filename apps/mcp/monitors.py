@@ -6,6 +6,8 @@ self-test, which stays on the Health page. Registered from ``apps.py:ready()``.
 
 from __future__ import annotations
 
+from typing import Any
+
 from apps.smallstack.monitors import CheckResult, Monitor, Service
 
 _ICON = (
@@ -40,13 +42,19 @@ class McpMonitor(Monitor):
 
         if not TOOL_REGISTRY:
             return CheckResult.down("No MCP tools registered")
-        count = len(TOOL_REGISTRY)
+        # The recorded note is read by every staff member, so it counts only the
+        # tools that exist for everyone: a tool with ``exists_for`` (a scoped
+        # dataset's ``query_dataset_<key>``) isn't counted (G1-1).
+        count = sum(1 for td in TOOL_REGISTRY.values() if td.exists_for is None)
         return CheckResult.up(note=f"{count} tool{'' if count == 1 else 's'}")
 
-    def inventory(self) -> dict:
-        """Live: the registered MCP tools behind the server."""
-        from apps.mcp.server import TOOL_REGISTRY
+    def inventory(self, user: Any = None) -> dict[str, Any]:
+        """Live: the registered MCP tools behind the server, as *user* may know
+        them (``tools_for``): a scoped dataset's tool is absent for anyone
+        outside its scope (G1-1). Without a user, the whole registry."""
+        from apps.mcp.server import TOOL_REGISTRY, tools_for
 
-        items = [{"label": name, "meta": (td.description or "")[:90]} for name, td in sorted(TOOL_REGISTRY.items())]
+        tools = TOOL_REGISTRY if user is None else tools_for(user)
+        items = [{"label": name, "meta": (td.description or "")[:90]} for name, td in sorted(tools.items())]
         n = len(items)
         return {"ok": bool(TOOL_REGISTRY), "summary": f"{n} tool{'' if n == 1 else 's'}", "items": items}

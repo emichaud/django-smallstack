@@ -1745,7 +1745,7 @@ class TestSiteMonitors:
         import apps.heartbeat.surfaces as surfaces_mod
         from apps.heartbeat.forms import MonitoredSurfaceForm
 
-        monkeypatch.setattr(surfaces_mod, "get_exposed_surfaces", lambda: [self._surface()])
+        monkeypatch.setattr(surfaces_mod, "get_exposed_surfaces", lambda *a: [self._surface()])
         form = MonitoredSurfaceForm()
         values = [v for group, opts in form.fields["surface"].choices for v, _ in opts]
         assert values == ["mcp:demo_tool"]
@@ -1755,8 +1755,8 @@ class TestSiteMonitors:
         from apps.heartbeat.forms import MonitoredSurfaceForm
 
         s = self._surface()
-        monkeypatch.setattr(surfaces_mod, "get_exposed_surfaces", lambda: [s])
-        monkeypatch.setattr(surfaces_mod, "get_surface", lambda k, t: s if (k, t) == ("mcp", "demo_tool") else None)
+        monkeypatch.setattr(surfaces_mod, "get_exposed_surfaces", lambda *a: [s])
+        monkeypatch.setattr(surfaces_mod, "get_surface", lambda k, t, *a: s if (k, t) == ("mcp", "demo_tool") else None)
         form = MonitoredSurfaceForm({"surface": "mcp:demo_tool", "name": "", "enabled": "on"})
         assert form.is_valid(), form.errors
         obj = form.save()
@@ -1769,8 +1769,8 @@ class TestSiteMonitors:
         from apps.heartbeat.models import MonitoredSurface
 
         s = self._surface()
-        monkeypatch.setattr(surfaces_mod, "get_exposed_surfaces", lambda: [s])
-        monkeypatch.setattr(surfaces_mod, "get_surface", lambda k, t: s if (k, t) == ("mcp", "demo_tool") else None)
+        monkeypatch.setattr(surfaces_mod, "get_exposed_surfaces", lambda *a: [s])
+        monkeypatch.setattr(surfaces_mod, "get_surface", lambda k, t, *a: s if (k, t) == ("mcp", "demo_tool") else None)
         resp = staff_client.post(
             reverse("heartbeat:status/site-monitors-create"),
             {"surface": "mcp:demo_tool", "name": "", "enabled": "on"},

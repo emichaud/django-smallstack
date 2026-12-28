@@ -21,6 +21,15 @@ from typing import Any
 from apps.smallstack.displays import DashboardWidget
 
 
+def _tools(user: Any) -> dict[str, Any]:
+    """The tools the viewer may know about (``tools_for``): a scoped dataset's
+    ``query_dataset_<key>`` isn't counted for anyone outside its scope (G1-1).
+    Without a viewer, the whole registry."""
+    from apps.mcp.server import TOOL_REGISTRY, tools_for
+
+    return dict(TOOL_REGISTRY) if user is None else tools_for(user)
+
+
 class MCPDashboardWidget(DashboardWidget):
     title = "MCP"
     # Globe-with-orbit icon — evokes "protocol" / "AI" without being a
@@ -33,10 +42,8 @@ class MCPDashboardWidget(DashboardWidget):
     order = 35  # between Backups (40) and a future Activity widget
     url_name = "mcp_admin:health"
 
-    def get_data(self, model_class: type | None = None) -> dict[str, Any]:
-        from apps.mcp.server import TOOL_REGISTRY
-
-        tool_count = len(TOOL_REGISTRY)
+    def get_data(self, model_class: type | None = None, user: Any = None) -> dict[str, Any]:
+        tool_count = len(_tools(user))
         orphan_count = self._orphan_count()
 
         # Headline: tool count is the single most actionable number on
@@ -67,16 +74,14 @@ class MCPDashboardWidget(DashboardWidget):
             "status": status,
         }
 
-    def get_api_extras(self, model_class: type | None = None) -> dict[str, Any] | None:
+    def get_api_extras(self, model_class: type | None = None, user: Any = None) -> dict[str, Any] | None:
         """Richer payload for API consumers (/api/dashboard/widgets/).
 
         The HTML widget renders the headline + detail only; everything
         below surfaces to anyone polling the JSON endpoint without
         running mcp_doctor themselves.
         """
-        from apps.mcp.server import TOOL_REGISTRY
-
-        tools = list(TOOL_REGISTRY.values())
+        tools = list(_tools(user).values())
         return {
             "tool_count": len(tools),
             "write_tool_count": sum(1 for t in tools if t.write),

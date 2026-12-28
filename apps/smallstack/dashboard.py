@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from apps.explorer.registry import ModelInfo
 
     from .displays import DashboardWidget
-from .displays import widget_data
+from .displays import widget_api_extras, widget_data
 
 logger = logging.getLogger(__name__)
 
@@ -195,17 +195,18 @@ def get_widget_contexts(
     return contexts
 
 
-def serialize_widget_context(ctx: dict) -> dict:
+def serialize_widget_context(ctx: dict, user: Any = None) -> dict:
     """Convert a widget context into a JSON-serializable dict (for API use).
 
     Merges any get_api_extras() output into the "data" field, so API
     consumers get both the display-ready fields and any richer extras.
+    ``user`` (the caller) goes to a ``get_api_extras`` that takes it.
     """
     w = ctx["widget"]
     data = dict(ctx["data"])
     info = ctx["model_info"]
     try:
-        extras = w.get_api_extras(model_class=info.model_class if info else None)
+        extras = widget_api_extras(w, user, info.model_class if info else None)
     except Exception:
         logger.warning("Dashboard widget %s get_api_extras failed", w.title, exc_info=True)
         extras = None
@@ -242,7 +243,7 @@ def _build_api_view():
         app = request.GET.get("app") or None
         dashboard_only = request.GET.get("dashboard_only") == "1"
         contexts = get_widget_contexts(group=group, app=app, dashboard_only=dashboard_only, user=request.user)
-        return {"widgets": [serialize_widget_context(c) for c in contexts]}
+        return {"widgets": [serialize_widget_context(c, request.user) for c in contexts]}
 
     return api_widgets
 

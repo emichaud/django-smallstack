@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -107,3 +108,99 @@ def test_browse_page_answers_another_scopes_key_as_missing(red: Any) -> None:
     assert blue.status_code == missing.status_code == 404
     assert blue.content.replace(b"x_blue_orders", b"K") == missing.content.replace(b"x_nope_orders", b"K")
     assert web.get("/smallstack/datasets/browse/x_red_orders/").status_code == 200
+
+
+# --- every other per-person view of the registry (evaluation 56, G1-1) -------
+
+
+def test_status_overview_lists_only_the_viewers_tools(red: Any) -> None:
+    web = Client(SERVER_NAME="localhost")
+    web.force_login(red)
+    page = web.get("/smallstack/status/overview/")
+    assert page.status_code == 200
+    assert b"query_dataset_x_red_orders" in page.content
+    assert b"query_dataset_x_blue_orders" not in page.content
+    assert b"Blue Orders" not in page.content
+
+
+def test_mcp_monitor_inventory_and_note_name_only_the_viewers_tools(red: Any) -> None:
+    from apps.mcp.monitors import McpMonitor
+    from apps.mcp.server import TOOL_REGISTRY, tools_for
+    from apps.smallstack.monitors import monitor_inventory
+
+    inv = monitor_inventory(McpMonitor(), red)
+    labels = {item["label"] for item in inv["items"]}
+    assert "query_dataset_x_red_orders" in labels and "query_dataset_x_blue_orders" not in labels
+    assert inv["summary"] == f"{len(tools_for(red))} tools"
+    # The recorded note is read by every staff member: it counts no tool that
+    # exists only for some people.
+    everyone = sum(1 for td in TOOL_REGISTRY.values() if td.exists_for is None)
+    assert McpMonitor().check().note == f"{everyone} tools"
+
+
+def test_site_monitor_picker_offers_only_the_viewers_tools(red: Any) -> None:
+    web = Client(SERVER_NAME="localhost")
+    web.force_login(red)
+    page = web.get("/smallstack/status/site-monitors/new/")
+    assert page.status_code == 200
+    assert b"query_dataset_x_red_orders" in page.content
+    assert b"query_dataset_x_blue_orders" not in page.content
+    # Posting it anyway is the answer for a tool nobody registered.
+    new = "/smallstack/status/site-monitors/new/"
+    blue = web.post(new, {"surface": "mcp:query_dataset_x_blue_orders", "enabled": "on"})
+    nope = web.post(new, {"surface": "mcp:query_dataset_x_bluf_orders", "enabled": "on"})
+    assert blue.status_code == nope.status_code == 200
+
+    def norm(body: bytes, key: bytes) -> bytes:
+        body = re.sub(rb'name="csrfmiddlewaretoken" value="[^"]*"', b"", body.replace(key, b"K"))
+        return re.sub(rb'"X-CSRFToken": "[^"]*"', b"", body)
+
+    assert norm(blue.content, b"x_blue_orders") == norm(nope.content, b"x_bluf_orders")
+    assert b"not one of the available choices" in blue.content
+
+
+def test_tool_counts_are_the_viewers(red: Any) -> None:
+    from apps.mcp.server import TOOL_REGISTRY, tools_for
+
+    mine = len(tools_for(red))
+    assert mine < len(TOOL_REGISTRY)
+    web = Client(SERVER_NAME="localhost")
+    web.force_login(red)
+    health = web.get("/smallstack/mcp/")
+    assert health.status_code == 200
+    assert f"{mine} tools registered".encode() in health.content
+    assert f"{len(TOOL_REGISTRY)} tools registered".encode() not in health.content
+    widgets = web.get("/api/dashboard/widgets/").json()["widgets"]
+    mcp = next(w for w in widgets if w["title"] == "MCP")
+    assert mcp["data"]["tool_count"] == mine
+    assert mcp["data"]["headline"] == f"{mine} tools"
+    assert mcp["data"]["read_tool_count"] + mcp["data"]["write_tool_count"] == mine
+
+
+# Modules that may read ``TOOL_REGISTRY`` directly, and why. Anything that renders
+# tools to a person goes through ``tools_for(user)``; a new reader must be added
+# here on purpose (G1-1).
+_REGISTRY_READERS = {
+    "apps/mcp/server.py": "defines it; tools_for() filters it",
+    "apps/mcp/views.py": "tools/list and tools/call, filtered per caller with tool_exists_for",
+    "apps/mcp/factory.py": "registration bookkeeping, no output",
+    "apps/mcp/monitors.py": "inventory(user) uses tools_for; check() counts only tools for everyone",
+    "apps/mcp/dashboard_widgets.py": "the viewer's tools_for; the registry only with no viewer",
+    "apps/mcp/management/commands/mcp_doctor.py": "CLI (the local operator); the Health page passes its viewer",
+    "apps/heartbeat/surfaces.py": "the picker passes its viewer; the orphan check needs every tool",
+    "apps/search/management/commands/search_doctor.py": "CLI, search_* tools only",
+}
+
+
+def test_every_reader_of_the_tool_registry_is_known() -> None:
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[3]
+    readers = {
+        str(path.relative_to(root))
+        for path in (root / "apps").rglob("*.py")
+        if "/tests/" not in str(path) and "TOOL_REGISTRY" in path.read_text(encoding="utf-8")
+        and "/migrations/" not in str(path)
+    }
+    readers.discard("apps/search/mcp_tools.py")  # a docstring mention only
+    assert readers <= set(_REGISTRY_READERS), sorted(readers - set(_REGISTRY_READERS))

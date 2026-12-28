@@ -30,19 +30,20 @@ from apps.smallstack.mixins import StaffRequiredMixin
 from apps.smallstack.stat_lists import render_stat_list, stat_list_row
 
 
-def _build_mcp_report() -> list[dict]:
+def _build_mcp_report(user: Any = None) -> list[dict]:
     """Run the mcp_doctor checks and return the report list.
 
     Same ``_check_*`` methods, same report shape the CLI prints — minus the
     self-test (which mints DB rows / makes HTTP calls). Shared by the health
-    page and its stat-card drill-downs.
+    page and its stat-card drill-downs. ``user`` is the viewer: the registry
+    check counts only the tools that exist for them (G1-1).
     """
     from apps.mcp.management.commands.mcp_doctor import Command
 
     cmd = Command()
     report: list[dict] = []
     cmd._check_settings(report)
-    cmd._check_registry(report)
+    cmd._check_registry(report, user)
     cmd._check_urls(report)
     cmd._check_tokens(report)
     cmd._check_apitoken_admin(report)
@@ -73,7 +74,7 @@ class MCPAdminHealthView(_AdminBase):
         ctx = super().get_context_data(**kwargs)
         ctx["page"] = "health"
 
-        report = _build_mcp_report()
+        report = _build_mcp_report(self.request.user)
         ctx["report"] = report
 
         # Coarse summary numbers for the page header strip.
@@ -108,7 +109,7 @@ class MCPAdminStatDetailView(StaffRequiredMixin, View):
         status = {"pass": "PASS", "warn": "WARN", "fail": "FAIL"}.get(stat_type)
         if status is None:
             raise Http404("Unknown stat type")
-        report = _build_mcp_report()
+        report = _build_mcp_report(request.user)
         rows = [
             stat_list_row(r["name"], meta=_detail_summary(r.get("detail")))
             for r in report

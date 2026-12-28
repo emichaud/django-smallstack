@@ -760,8 +760,13 @@ set_scope_policy(scopes_for)
   answers exactly as a key nobody declared: the browse page is the same 404,
   and its `query_dataset_<key>` MCP tool isn't in `tools/list`, isn't offered
   by an unknown tool's "did you mean", answers "Unknown tool" when called, and
-  isn't on the `/smallstack/mcp/` admin pages (`@tool(exists_for=...)`; use it
-  for a tool of your own whose name names something only some people may know).
+  isn't on any page a person sees: the `/smallstack/mcp/` admin pages, the
+  status overview, the Site Monitor picker, and every tool count (the MCP
+  dashboard widget, `/api/dashboard/widgets/`, the Health page) are the
+  viewer's own (`tools_for(user)`). `manage.py mcp_doctor` is the local
+  operator and counts every tool, and the MCP monitor's recorded note counts
+  only the tools that exist for everyone. Use `@tool(exists_for=...)` for a tool
+  of your own whose name names something only some people may know.
 - **A policy that raises opens nothing** (it's logged, and the user sees no
   scope at all). It runs on every check, so keep it cheap or cache per request.
 - A scope is the whole dataset's. Rows inside one dataset are still narrowed
