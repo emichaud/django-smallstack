@@ -463,6 +463,12 @@ def authenticate_api_request(
                     # Offboarding (is_active=False) invalidates every token the
                     # account holds, even un-revoked ones.
                     return None, _error("Account is deactivated", 401)
+                if reason is None and token.group_limited:
+                    # Usable, but its limit can't be applied: the project's User
+                    # model lacks TokenLimitedUserMixin (T4-3).
+                    from .token_groups import NO_MIXIN
+
+                    return None, _error(NO_MIXIN, 401, code="token_limited")
                 # Found but rejected for some other reason — treat as inactive.
                 return None, _error("Token inactive", 401)
             return None, _error("Invalid token", 401)
@@ -538,13 +544,14 @@ def _check_api_permissions(request, crud_config, method="GET"):
     # Django model permissions, when the view opts in: the method names the
     # action (GET view, POST add, PUT/PATCH change, DELETE delete).
     needed = METHOD_PERMISSION.get((method or "GET").upper(), "view")
-    if not crud_config.has_model_permission(request, needed):
-        return _error(f"You need the {needed} permission on this model", 403)
-    # Again for a group-limited token, whatever a has_model_permission override
-    # above decided for everyone else.
+    # A group-limited token hears that it's the token, and which permission
+    # (asked first: has_model_permission refuses it too, in account words).
+    # Then again whatever a has_model_permission override decides for everyone.
     limited = model_refusal(request.user, crud_config._model(), needed)
     if limited:
-        return _error(limited, 403)
+        return _error(limited, 403, code="permission_denied")
+    if not crud_config.has_model_permission(request, needed):
+        return _error(f"You need the {needed} permission on this model", 403)
 
     # Enforce read-only regardless of token_type. OAuth tokens minted with
     # scope=read carry token_type="oauth", access_level="readonly" — they must

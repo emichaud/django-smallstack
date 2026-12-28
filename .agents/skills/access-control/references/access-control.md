@@ -54,6 +54,10 @@ def wiki_append(args): ...
 
 Ask `has_perm`, not `user.groups.filter(...)`: the relation still lists all of the owner's groups.
 
+A project with its own User model adds `apps.smallstack.token_groups.TokenLimitedUserMixin` as the model's first base. Without it no token can be limited: minting one is refused (naming the mixin), the token page offers no groups, one minted earlier gets `401` `"code": "token_limited"` (MCP: `token_limited_unsupported`), and `manage.py check` warns `smallstack.W005`.
+
+A refusal through a limited token says it is the token: "This token's groups don't grant `app.codename`" (REST `"code": "permission_denied"`, MCP `not_permitted`), on CRUDView routes and on access changes (an approved membership request) alike.
+
 ## Start from user, staff and admin; add groups only where they earn it
 
 Every SmallStack app already has three tiers, and most access questions fit
@@ -233,7 +237,8 @@ surface made it (Django admin, the Access pages, the User Manager, a shell, a
 | An API token deleted while live | `token_revoked` first (the delete revokes it), on any surface |
 
 Either side of a relation counts: `user.groups.add(g)` and `g.user_set.add(user)`,
-`user.user_permissions.add(p)` and `p.user_set.add(user)`. **Not recorded**,
+`user.user_permissions.add(p)` and `p.user_set.add(user)`. Removing a link that
+doesn't exist (a group the account isn't in) records nothing. **Not recorded**,
 because Django sends no signal for them: `QuerySet.update()` (for example
 `User.objects.filter(...).update(is_staff=True)`, which also skips the token
 revocation on `is_active=False`), bulk writes to the through tables

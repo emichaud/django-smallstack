@@ -57,6 +57,10 @@ def authenticate(request: HttpRequest) -> tuple[Optional[Any], Optional[APIToken
             elif rejected == APIToken.REJECT_USER_INACTIVE:
                 # Offboarding invalidates the credential, not just web login.
                 reason = "account_deactivated"
+            elif rejected is None and token.group_limited:
+                # Its limit can't be applied: the User model lacks
+                # TokenLimitedUserMixin (token_groups.NO_MIXIN).
+                reason = "token_limited_unsupported"
             else:
                 reason = "token_inactive"
         else:
