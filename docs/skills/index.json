@@ -987,7 +987,7 @@
       "id": "dashboard-cards",
       "file": "dashboard-cards.md",
       "name": "Dashboard Cards",
-      "description": "**The stat-card standard**: the `{% stat_card %}` tag, the global drill-down modal, and the `render_stat_list` helper for the metric tiles atop dashboard pages",
+      "description": "**The stat-card standard**: the `{% stat_card %}` tag, the global drill-down modal, and the `render_stat_list` helper for the metric tiles atop dashboard pages; `{% series_chart %}` for a themed chart of a series you computed",
       "section": "Available Skills",
       "keywords": [
         "stat card",

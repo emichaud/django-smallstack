@@ -22,6 +22,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **A metric change that would break a rate built on it is refused** by `Metric.clean()`, naming the rate. Change or delete the rate first.
 - **`Metric.empty_as_no_data`** (migration `smallstack_dashboards 0019`, off by default): run `make migrate`.
 
+### Added
+- **`{% series_chart %}`: a themed chart for a series you computed.** Dashboards chart metrics; a pandas result, a moving average or a post-processed trend needed about 70 lines of hand-built SVG. `{% load dashboard_tags %}{% series_chart points label=… kind="line"|"bar" fmt=… unit=… height=… %}` takes `(x, y)` pairs (or a metric trend's points) and renders an inline SVG in theme tokens only, with no JavaScript, a `<title>` summary and a hidden table of every point; `None`/NaN is a gap. `apps.dashboards.charts.series_chart_context` gives the same from Python. Documented, with an example a test runs, in `dashboard-cards.md`. Reported in evaluation 56 (T1-2, note 1197).
+
 ### Fixed
 - **A trailing newline no longer passes the MCP OAuth checks.** `code_challenge` and `redirect_uri` were matched with `$`, which also matches before a final `\n`, so a valid challenge plus a newline minted a token no verifier could redeem, and an `http://[::1]` redirect plus a newline answered 500 after minting. Both are now `400 invalid_request`, and nothing is minted. Reported in evaluation 56 (G4-2).
 - **A `redirect_uri` that can't be parsed is told its authority is wrong**, not its port (`http://[::1]@evil.com`, `https://[1.2.3.4]`). Reported in evaluation 56 (G4-3).

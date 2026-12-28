@@ -72,6 +72,23 @@ def dashboard(
     return {"embed": board_embed(obj, request, period=chosen, lazy=lazy), "title": title, "request": request}
 
 
+@register.inclusion_tag("dashboards/includes/series_chart.html")
+def series_chart(
+    points: Any,
+    label: str = "",
+    kind: str = "line",
+    fmt: str = "number",
+    unit: str = "",
+    height: int = 120,
+) -> dict[str, Any]:
+    """A themed line or bar chart for a series you computed: ``points`` is a list
+    of ``(x, y)`` pairs or of dicts with ``label``/``value`` (a metric trend's
+    points). See :mod:`apps.dashboards.charts`."""
+    from ..charts import series_chart_context
+
+    return series_chart_context(points, label=label, kind=kind, fmt=fmt, unit=unit, height=height)
+
+
 @register.filter
 def change_in_words(change: Any) -> str:
     """A comparison with its direction as a word, for paper: the arrow beside it on
