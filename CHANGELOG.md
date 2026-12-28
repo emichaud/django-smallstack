@@ -9,6 +9,11 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Fixed
+- **The upgrade notes name v0.41.0's migration.** `smallstack_dashboards 0017` (the `scope` column) shipped with no *Upgrading* entry, though UPGRADING.md says an unlisted release needs no migration; v0.41.0 now has a section there and an *Upgrading from 0.40.1* block in this file.
+- **`cli-reference.md`'s `--group` example names a real group.** It showed `--group "Blog editor"`, which fails with `No such group`; it is `Blog writer`. A test checks every `--group "NAME"` in the bundled docs names a group SmallStack ships.
+- **`datasets.md` on resolvers**: the MCP tool that shows `query_tool: null` is `list_datasets` (not `dataset_list`), and adding a resolver twice is a no-op only for the same instance, so keep one.
+
 ## [0.42.0] - 2026-12-27
 
 ### Upgrading from 0.41.0
@@ -30,6 +35,9 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **A `decimal3` number format** (*Decimal, 3 places — 0.241*) for metrics, cards and drill-down columns, and in the `create_metric` MCP tool's `format`: the `number` and `decimal` formats show 2 places.
 
 ## [0.41.0] - 2026-12-27
+
+### Upgrading from 0.40.1
+- **`make migrate` adds a `scope` column to the six dashboard kinds**: `smallstack_dashboards 0017` (blank, so every existing row stays everyone's; no data changes).
 
 ### Added
 - **Scopes: rows only some people may see** (`apps.smallstack.scopes`). A project whose data belongs to separate groups (customers, sites) says who may see which with `set_scope_policy(fn)`; without a policy nothing changes. `@dataset(scope="acme")` hides a dataset from everyone outside it on every surface (it's checked in `user_may_view_model`), and the six dashboard kinds (metric, saved card, dashboard, goal list, report, playlist) get a `scope` column (migration `smallstack_dashboards.0017`), filtered in `can_view`/`can_edit` and every `visible_to`-style queryset. A row takes its scope from `working_in(scope)`, its owner's single scope, or what it draws on, and can't draw on two scopes or on a scope it isn't in; a key in a scope the writer can't see is refused exactly as a key that doesn't exist is, so a refusal never confirms what another scope has (keys stay unique across scopes, so "already exists" still can). An everyone's dashboard, goal list, report or playlist takes the scope of the first scoped data an edit gives it, unless it's an app's default, a system dashboard, or used by another everyone's row. Sharing a dashboard doesn't reach people outside its scope. A policy that raises opens nothing. Documented in `datasets.md` and `dashboards.md`.

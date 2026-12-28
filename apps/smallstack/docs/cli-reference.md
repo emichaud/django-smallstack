@@ -118,7 +118,7 @@ uv run python manage.py create_api_token alice --name "CI deploy key"
 uv run python manage.py create_api_token alice --access-level readonly
 uv run python manage.py create_api_token alice --access-level staff
 uv run python manage.py create_api_token bot --access-level auth   # mint+manage tokens
-uv run python manage.py create_api_token alice --group "Blog editor"  # only what the group grants
+uv run python manage.py create_api_token alice --group "Blog writer"  # only what the group grants
 ```
 
 | Argument | What it does |
