@@ -31,11 +31,13 @@ def authenticate(request: HttpRequest) -> tuple[Optional[Any], Optional[APIToken
     on failure user and token are None. The view layer maps the reason
     onto a JSON-RPC error + HTTP 401 with WWW-Authenticate.
     """
-    auth_header = request.META.get("HTTP_AUTHORIZATION", "")
-    if not auth_header.startswith("Bearer "):
+    auth_header = request.META.get("HTTP_AUTHORIZATION", "").strip()
+    scheme, _, credentials = auth_header.partition(" ")
+    # The scheme is case-insensitive (RFC 7235 §2.1): "bearer" is "Bearer".
+    if scheme.lower() != "bearer":
         return None, None, "missing_bearer"
 
-    raw_key = auth_header[7:].strip()
+    raw_key = credentials.strip()
     if not raw_key:
         return None, None, "empty_bearer"
 

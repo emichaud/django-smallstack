@@ -19,6 +19,8 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 - **`/mcp/oauth/token` answers bad input with a 400, never a 500.** A non-ASCII `code_verifier` raised `UnicodeEncodeError` (500); it, a non-ASCII stored challenge and a NUL in any field are now `invalid_grant` / `invalid_request`. Reported in evaluation 56 (T1-5).
 - **A code is redeemed only by the client it was issued to.** `/token` read `client_id` and only logged it; a wrong or missing one got the token (PKCE still bound the code to the verifier). Reported in evaluation 56 (T1-6).
 - **The consent POST re-checks what the GET asks.** A posted form with an empty `code_challenge` or `client_id` minted a live token whose code could never be redeemed; it is now `400 invalid_request` and nothing is minted. Reported in evaluation 56 (T1-7).
+- **MCP takes `Authorization: bearer …` in any case, and leaves the error code off when no token was sent.** The scheme was matched as `Bearer ` only (RFC 7235 makes it case-insensitive), and every 401 said `error="invalid_token"`, also to a request with no credentials (RFC 6750 §3.1 says none). Clients still find `resource_metadata` either way. Reported in evaluation 56 (T1-8).
+- **`GET /mcp` reads `Accept` as media types.** The 405 for an event stream matched `text/event-stream` as a case-sensitive substring, so `TEXT/EVENT-STREAM` got the banner while `text/event-stream;q=0` (not acceptable) and `text/event-streamx` got a 405. Reported in evaluation 56 (T1-1).
 
 ## [0.42.0] - 2026-12-27
 
