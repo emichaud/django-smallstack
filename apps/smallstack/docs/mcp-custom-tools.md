@@ -4,9 +4,16 @@ The factory covers CRUD. For aggregation, summary, or cross-cutting lookups, use
 
 ## Skeleton
 
+Put the tool in the app that owns the data, in a module named `mcp_tools.py`.
+The MCP app imports every installed app's `mcp_tools.py` at startup
+(`MCP_AUTODISCOVER`, on by default), and the `@tool` decorator self-registers:
+nothing to list in settings.
+
 ```python
-# apps/mcp_tools/summary.py
-from apps.mcp.server import tool, current_context
+# apps/tickets/mcp_tools.py
+from typing import Any
+
+from apps.mcp.server import current_context, tool
 from apps.tickets.models import Ticket
 
 
@@ -15,17 +22,24 @@ from apps.tickets.models import Ticket
     "Counts of tickets by status for the current user — use this instead of list_tickets when only counts matter.",
     input_schema={"type": "object", "properties": {}, "additionalProperties": False},
 )
-def ticket_summary(args):
+def ticket_summary(args: dict[str, Any]) -> dict[str, int]:
     user = current_context().user
     qs = Ticket.objects.filter(owner=user)
     return {
-        "open":     qs.filter(status="open").count(),
-        "pending":  qs.filter(status="pending").count(),
-        "closed":   qs.filter(status="closed").count(),
+        "open": qs.filter(status="open").count(),
+        "pending": qs.filter(status="pending").count(),
+        "closed": qs.filter(status="closed").count(),
     }
 ```
 
-## Register the module
+Restart the server, then `uv run python manage.py mcp_doctor --explain ticket_summary`
+shows it. A module that fails to import is logged (`autodiscover failed to import …`) with its
+traceback, and its tools are simply absent.
+
+## Modules outside an app's `mcp_tools.py`
+
+Cross-cutting tools in a plain package (`apps/mcp_tools/summary.py`), or with
+`MCP_AUTODISCOVER = False`, are imported by listing the module:
 
 ```python
 # config/settings/smallstack.py
