@@ -321,3 +321,29 @@ def test_the_topbar_shows_the_display_name_not_the_email_username(client, truste
     page = client.get("/profile/").content.decode()
     assert '<span class="user-name">Sam Ops</span>' in page
     assert f'<span class="user-name">{user.username}</span>' not in page
+
+
+def test_the_first_page_after_the_sign_in_that_creates_the_account_shows_the_name(client, trusted, ops_group, settings):
+    """Evaluation 56, H1-6: the page the creating sign-in rendered still showed
+    the email username (the profile cached on the user, made by the post_save
+    signal, had the empty name); only the next request showed the name. Driven
+    through the real middleware stack, with the proxy middleware where the docs
+    put it (after AuthenticationMiddleware)."""
+    auth = "django.contrib.auth.middleware.AuthenticationMiddleware"
+    proxy_mw = "apps.access.providers.proxy.TrustedProxyMiddleware"
+    at = settings.MIDDLEWARE.index(auth) + 1
+    settings.MIDDLEWARE = [*settings.MIDDLEWARE[:at], proxy_mw, *settings.MIDDLEWARE[at:]]
+    name = "Sam <b>Ops</b> Ünï"
+    claims = [("name", name), ("preferred_username", "sam@example.com"), ("roles", "Ops.Team")]
+    headers = {
+        "HTTP_X_MS_CLIENT_PRINCIPAL": encode(claims),
+        "HTTP_X_MS_CLIENT_PRINCIPAL_ID": OID,
+        "HTTP_X_MS_CLIENT_PRINCIPAL_IDP": "aad",
+    }
+    assert not DirectoryIdentity.objects.exists()
+    page = client.get("/profile/", **headers)
+    assert page.status_code == 200
+    html = page.content.decode()
+    assert '<span class="user-name">Sam &lt;b&gt;Ops&lt;/b&gt; Ünï</span>' in html  # escaped, on the first page
+    assert '<span class="user-name">sam@example.com</span>' not in html
+    assert DirectoryIdentity.objects.get().user.profile.display_name == name  # read back

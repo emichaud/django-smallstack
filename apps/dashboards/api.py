@@ -100,6 +100,9 @@ class _ApiView(View):
     can't read the response) sets ``dry_run = True`` and skips that check.
     The picture upload also runs the check itself."""
 
+    #: An API route (authorization.API_ROUTE_ATTR): reads tokens itself, answers JSON.
+    smallstack_api_route = True
+
     dry_run = False
     #: What a group-limited token needs, per method; None refuses it.
     limited_gate: LimitedGate | None = None

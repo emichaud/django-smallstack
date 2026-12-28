@@ -273,15 +273,62 @@ def test_a_revoked_or_expired_token_stays_in_the_view(client, admin, alice):
         assert client.get("/api/auth/me/", HTTP_AUTHORIZATION=f"Bearer {raw}").status_code == 401
 
 
-def test_a_live_token_still_steps_out_of_the_view_and_counts_one_use(client, admin, alice):
+def test_a_live_token_steps_out_on_an_api_route_and_counts_one_use(client, admin, alice):
     token, raw = APIToken.create_token(user=admin, name="v48l", access_level="auth")
     _start(client, alice)
-    page = client.get("/profile/", HTTP_AUTHORIZATION=_basic(raw))
-    assert page.wsgi_request.user == admin
-    assert BAR not in page.content.decode()
-    client.get("/api/auth/me/", HTTP_AUTHORIZATION=f"Bearer {raw}")
+    me = client.get("/api/auth/me/", HTTP_AUTHORIZATION=_basic(raw))
+    assert me.json()["username"] == admin.username
+    assert me.wsgi_request.view_as is None
     token.refresh_from_db()
     assert token.request_count == 1  # view-as's check didn't count a use
+
+
+# --- evaluation 56 H1-3/H1-4: a page never reads a token, so it stays in the view ----
+
+
+def _limited_token(user, name):
+    from django.contrib.auth.models import Group
+
+    group, _ = Group.objects.get_or_create(name="v56-limited")
+    user.groups.add(group)
+    return APIToken.create_token(user=user, name=name, access_level="staff", groups=[group])
+
+
+@pytest.mark.parametrize("kind", ["live", "limited", "other user's"])
+def test_a_token_on_an_html_page_stays_in_the_view(client, admin, alice, kind):
+    """A live token took an HTML page out of the view, and the page then answered
+    as the admin's own session (the doc said "as the token's owner"), writes and
+    all, even for a group-limited token REST refuses there (H1-3, H1-4)."""
+    if kind == "live":
+        raw = APIToken.create_token(user=admin, name="v56p", access_level="auth")[1]
+    elif kind == "limited":
+        raw = _limited_token(admin, "v56lim")[1]
+    else:
+        bob = User.objects.create_user("v56-bob", "b@example.com", "pw")
+        raw = APIToken.create_token(user=bob, name="v56b", access_level="auth")[1]
+    _start(client, alice)
+    for header in (f"Bearer {raw}", _basic(raw)):
+        page = client.get("/profile/", HTTP_AUTHORIZATION=header)
+        assert page.wsgi_request.user == alice and page.wsgi_request.view_as is not None
+        assert BAR in page.content.decode()
+        write = client.post("/profile/edit/", {"display_name": "v56-escaped"}, HTTP_AUTHORIZATION=header)
+        assert write.wsgi_request.user == alice
+    # read back: nobody's display name was written
+    from apps.profile.models import UserProfile
+
+    assert not UserProfile.objects.filter(display_name="v56-escaped").exists()
+    assert _viewing(client)
+
+
+def test_a_limited_token_still_answers_as_itself_on_an_api_route_it_may_use(client, admin, alice):
+    """The step-aside on API routes holds for a group-limited token too: the
+    REST route asks the token's groups, not the view."""
+    token, raw = _limited_token(admin, "v56lim-api")
+    _start(client, alice)
+    resp = client.get("/smallstack/api/dashboards/metrics/", HTTP_AUTHORIZATION=f"Bearer {raw}")
+    assert resp.wsgi_request.view_as is None
+    # the token's groups grant nothing, so REST refuses it as the token, not as the view
+    assert resp.status_code == 403 and "token's groups" in resp.json()["error"]["message"]
 
 
 # --- T1-6: the middleware order is checked ------------------------------------------

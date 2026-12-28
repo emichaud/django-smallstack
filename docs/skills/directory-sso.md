@@ -295,6 +295,11 @@ What `sync_roles` guarantees:
   above still flags it.
 - Every change is recorded from `directory:<provider>` through the same
   signals as any other access change.
+- **The display name is taken once.** An account `resolve_identity` creates or
+  links takes the provider's `name` as its profile display name when that is
+  empty, from the first page on. Later sign-ins never change it (a name its
+  owner set stands), so an account first seen without a name keeps the
+  username until someone sets one on the profile page.
 
 ### Marking a group directory-managed: code, page, REST, CLI
 

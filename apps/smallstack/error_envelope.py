@@ -138,8 +138,9 @@ class ErrorEnvelopeMiddleware:
     """Put every JSON error response in the one envelope (see the module doc).
 
     Also answers an API client (a token, or ``Accept: application/json``) on an
-    ``…/api/…`` path with the envelope where Django would have sent an HTML
-    404 page or an empty 405 (a method the route doesn't take).
+    API route (``authorization.api_route``) or an ``…/api/…`` path with the
+    envelope where Django would have sent an HTML 404 page or an empty 405 (a
+    method the route doesn't take, an unknown key).
     """
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
@@ -155,8 +156,15 @@ class ErrorEnvelopeMiddleware:
         content_type = response.get("Content-Type", "")
         if "json" in content_type:
             return self._rewrite_json(response, status)
-        if _is_api_path(request.path) and _wants_json(request) and status in (404, 405):
-            return self._replace(response, status)
+        if status in (404, 405) and _wants_json(request):
+            # A route that declares itself an API route (authorization.api_route:
+            # the datasets JSON routes have no /api/ in their path, H1-5), or any
+            # …/api/… path, a route or not.
+            from .authorization import request_is_api_route
+
+            routed = getattr(request, "resolver_match", None) is not None and request_is_api_route(request)
+            if routed or _is_api_path(request.path):
+                return self._replace(response, status, routed=routed)
         return response
 
     @staticmethod
@@ -178,10 +186,13 @@ class ErrorEnvelopeMiddleware:
         return response
 
     @staticmethod
-    def _replace(response: HttpResponse, status: int) -> HttpResponse:
+    def _replace(response: HttpResponse, status: int, *, routed: bool = False) -> HttpResponse:
         from django.http import JsonResponse
 
-        message = {404: "Not found: no API route here.", 405: "Method not allowed."}[status]
+        # An API route's own 404 (an unknown key) is "Not found."; a path no
+        # route matches is "no API route here".
+        not_found = "Not found." if routed else "Not found: no API route here."
+        message = {404: not_found, 405: "Method not allowed."}[status]
         replacement = JsonResponse(envelope({"errors": {"__all__": [message]}}, status), status=status)
         for header in ("Allow", "X-Request-ID", "Retry-After"):
             if response.has_header(header):

@@ -273,6 +273,9 @@ def _capabilities() -> dict[str, Any]:
 class McpHttpView(View):
     """JSON-RPC over HTTP for MCP. Mounted at both /mcp and /mcp/."""
 
+    #: An API route (authorization.API_ROUTE_ATTR): reads tokens itself, answers JSON.
+    smallstack_api_route = True
+
     http_method_names = ["get", "post", "options"]
 
     def get(self, request: HttpRequest, *args, **kwargs) -> HttpResponse:

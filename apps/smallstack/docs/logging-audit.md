@@ -31,7 +31,7 @@ Every HTTP response includes an `X-Request-ID` header — a unique identifier fo
 
 You don't have to pass it around. The middleware binds it to a `contextvar`, and a logging filter copies it onto each record, so a `logger.info()` five call frames deep inside a service function is tagged automatically.
 
-If a load balancer or reverse proxy already sets `X-Request-ID`, SmallStack reuses it — so your request IDs stay consistent across your entire infrastructure.
+If a load balancer or reverse proxy already sets `X-Request-ID`, SmallStack reuses it — so your request IDs stay consistent across your entire infrastructure. It is reused when it is 1–128 characters of letters, digits and `. _ : @ / + = -` (UUIDs, hex ids, `Root=1-…`); anything else — a space, a newline, a terminal escape — is replaced by a fresh `req_<uuid>`, so a client can't write into your log lines.
 
 **Reading it from a cross-origin frontend:** "your frontend can log it automatically" only works if `response.headers.get("X-Request-ID")` actually returns the value — which requires `CORS_EXPOSE_HEADERS = ["X-Request-ID"]` (already set in `config/settings/base.py`) for any frontend running on a different origin than the API. See the CORS section of `docs/skills/api.md` / `docs/skills/frontend-integration.md`.
 

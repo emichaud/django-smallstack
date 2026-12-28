@@ -328,16 +328,20 @@ class ViewAsMiddleware:
 
 
 def token_request(request: HttpRequest) -> bool:
-    """Whether an API token authenticates *request* (``Authorization: Bearer``
-    or ``Basic``, the scheme in any case, exactly as REST reads it).
-    The API then acts as the token's owner, so the session's view has no part
-    in it. A header that doesn't authenticate (``Bearer junk``, a revoked
-    token) leaves the request in the view: REST answers it 401 either way, and
-    an HTML page stays read-only as the viewed account rather than answering
-    as the admin (evaluation 56, G6-5)."""
-    from apps.smallstack.authorization import carries_token
+    """Whether the API answers *request* as an API token's owner: it goes to an
+    API route (``authorization.api_route``: REST, the dashboards, datasets and
+    calendar JSON routes, ``/mcp``), and its ``Authorization: Bearer`` or
+    ``Basic`` header (the scheme in any case) holds a live token, read as REST
+    reads it. The session's view then has no part in it.
 
-    if not carries_token(request):
+    Anything else stays in the view (evaluation 56, G6-5, H1-3): a header that
+    doesn't authenticate (``Bearer junk``, a revoked token), which REST answers
+    401 either way; and **any** token on an HTML page, which never reads
+    tokens and would otherwise answer as the admin's own session, out of
+    read-only."""
+    from apps.smallstack.authorization import carries_token, request_is_api_route
+
+    if not carries_token(request) or not request_is_api_route(request):
         return False
     from apps.smallstack.api import authorization_authenticates
 
