@@ -67,6 +67,10 @@ carries a changed slug into playlists and Goals cards. The old address keeps ans
 route under the current slug, `302` for GET/HEAD and `307` (method and body kept) otherwise; a
 JSON route's redirect body is `{"slug", "location"}`. Only someone who may open the row is sent
 on; to anyone else it is the 404 it was. A row that later takes the old slug answers instead.
+Over MCP a tool given the old slug (`get_dashboard`, `dashboard_snapshot`, `report_values`,
+`goal_list_values`, `playlist_slides`, …) answers `not_found` naming the current one
+(`… it was renamed to 'new'; call again with slug='new'`), to the same people; to anyone else
+it is word for word a missing key's.
 
 **Keeping the pile small: tags and archive.** Every owned row (metrics, dashboards, cards,
 playlists, reports, goal lists) has `tags` and `archived_at`.

@@ -2215,6 +2215,14 @@ class CRUDView:
     # A natural key (a slug field) get_/update_/delete_ tools also accept in place
     # of id, for rows other tools already refer to by that name.
     mcp_lookup_field: str | None = None
+
+    @classmethod
+    def mcp_not_found_hint(cls, value: Any, request: Any) -> str:
+        """Text appended to a get_/update_/delete_ tool's ``not_found`` when it was
+        asked for ``mcp_lookup_field=value``: e.g. the row's new key after a
+        rename. Return ``""`` (the default) unless the caller may open the row,
+        so a not-found never tells anyone more than a missing key does."""
+        return ""
     # Per-action description overrides for finer-grained tool descriptions.
     # Default is f"<verb> {mcp_description or model._meta.verbose_name}".
     # Example: {Action.CREATE: "File a brand-new support ticket."}

@@ -601,7 +601,10 @@ def _fetch_one(view_cls, args: dict[str, Any], request) -> Any:
     try:
         obj = qs.get(**where)
     except (view_cls.model.DoesNotExist, ValueError, TypeError, ValidationError):
-        return _tool_error("not_found", f"{view_cls.model.__name__} {named} not found")
+        hint = ""
+        if pk is None and hasattr(view_cls, "mcp_not_found_hint"):
+            hint = view_cls.mcp_not_found_hint(natural, request) or ""
+        return _tool_error("not_found", f"{view_cls.model.__name__} {named} not found{hint}")
     try:
         view_cls.check_object_permission(obj, request)
     except (PermissionDenied, Http404):
