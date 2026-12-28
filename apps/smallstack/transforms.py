@@ -29,6 +29,7 @@ Custom transforms register via AppConfig.ready():
 import json
 import re
 from collections.abc import Sequence
+from html.parser import HTMLParser
 from typing import Any, TypedDict
 
 import markdown
@@ -408,26 +409,125 @@ class _MediaLinkTreeprocessor(Treeprocessor):
         return root
 
 
-#: A raw-HTML ``<a …>`` holding only ``<img>``/``<svg>`` elements and space.
-_RAW_MEDIA_LINK = re.compile(
-    r"<a\b(?P<attrs>[^<>]*)>(?P<body>\s*(?:(?:<img\b[^<>]*>|<svg\b[^<>]*>.*?</svg>)\s*)+)</a>",
-    re.IGNORECASE | re.DOTALL,
-)
-_CLASS_ATTR = re.compile(r"""\bclass\s*=\s*(?:"(?P<dq>[^"]*)"|'(?P<sq>[^']*)')""", re.IGNORECASE)
+#: Elements an image-only link may hold (with what's inside them): pictures,
+#: not text.
+_MEDIA_ELEMENTS = frozenset({"img", "svg", "picture"})
 
 
-def _mark_raw_media_link(match: "re.Match[str]") -> str:
-    attrs = match.group("attrs")
-    found = _CLASS_ATTR.search(attrs)
-    if found is None:
-        attrs = f'{attrs} class="{MEDIA_LINK_CLASS}"'
-    else:
-        classes = (found.group("dq") if found.group("dq") is not None else found.group("sq")).split()
-        if MEDIA_LINK_CLASS in classes:
-            return match.group(0)
-        marked = " ".join([*classes, MEDIA_LINK_CLASS])
-        attrs = f'{attrs[: found.start()]}class="{marked}"{attrs[found.end() :]}'
-    return f"<a{attrs}>{match.group('body')}</a>"
+def _start_tag(tag: str, attrs: list[tuple[str, str | None]]) -> str:
+    parts = [tag]
+    for name, value in attrs:
+        parts.append(name if value is None else f'{name}="{escape(value)}"')
+    return "<" + " ".join(parts) + ">"
+
+
+class _MediaLinkFinder(HTMLParser):
+    """Find each ``<a>`` whose content is only ``<img>``, ``<svg>`` and
+    ``<picture>`` elements and space, with the HTML parser: attribute values
+    with ``<`` or ``>`` in them, ``data-class`` beside ``class``, and pictures
+    are read as a browser reads them (evaluation 56 H3-2)."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(convert_charrefs=True)
+        # getpos() counts lines by "\n", as this does.
+        self._line_starts = [0, *(m.end() for m in re.finditer("\n", text))]
+        #: ``(start, end, rebuilt start tag)`` of each link to mark.
+        self.edits: list[tuple[int, int, str]] = []
+        self._link: dict[str, Any] | None = None
+
+    def _offset(self) -> int:
+        line, column = self.getpos()
+        return self._line_starts[line - 1] + column
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        link = self._link
+        if tag == "a":
+            # A link inside a link isn't valid HTML: neither is marked.
+            if link is not None:
+                link["media"] = False
+                self._link = None
+                return
+            raw = self.get_starttag_text() or ""
+            start = self._offset()
+            self._link = {
+                "start": start,
+                "end": start + len(raw),
+                "attrs": attrs,
+                "media": True,
+                "seen": False,
+                "inside": None,
+                "depth": 0,
+            }
+            return
+        if link is None:
+            return
+        if link["inside"] is not None:  # within an <svg> or <picture>: anything goes
+            if tag == link["inside"]:
+                link["depth"] += 1
+            return
+        if tag in _MEDIA_ELEMENTS:
+            link["seen"] = True
+            if tag != "img":  # img is void; svg and picture wait for their end tag
+                link["inside"], link["depth"] = tag, 1
+        else:
+            link["media"] = False
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        link = self._link
+        if link is None or link["inside"] is not None or tag == "a":
+            return
+        if tag in _MEDIA_ELEMENTS:
+            link["seen"] = True
+        else:
+            link["media"] = False
+
+    def handle_endtag(self, tag: str) -> None:
+        link = self._link
+        if link is None:
+            return
+        if link["inside"] is not None:
+            if tag == link["inside"]:
+                link["depth"] -= 1
+                if link["depth"] == 0:
+                    link["inside"] = None
+            return
+        if tag != "a":
+            return
+        self._link = None
+        if link["media"] and link["seen"]:
+            self._mark(link)
+
+    def handle_data(self, data: str) -> None:
+        link = self._link
+        if link is not None and link["inside"] is None and data.strip():
+            link["media"] = False
+
+    def _mark(self, link: dict[str, Any]) -> None:
+        attrs = list(link["attrs"])
+        for at, (name, value) in enumerate(attrs):
+            if name == "class":
+                classes = (value or "").split()
+                if MEDIA_LINK_CLASS in classes:
+                    return
+                attrs[at] = (name, " ".join([*classes, MEDIA_LINK_CLASS]))
+                break
+        else:
+            attrs.append(("class", MEDIA_LINK_CLASS))
+        self.edits.append((link["start"], link["end"], _start_tag("a", attrs)))
+
+
+def mark_raw_media_links(html: str) -> str:
+    """*html* with :data:`MEDIA_LINK_CLASS` added to each image-only ``<a>``
+    (:class:`_MediaLinkFinder`); only those start tags are rewritten, the rest
+    of the text is kept as it was."""
+    if "<a" not in html and "<A" not in html:
+        return html
+    finder = _MediaLinkFinder(html)
+    finder.feed(html)
+    finder.close()
+    for start, end, tag in reversed(finder.edits):
+        html = html[:start] + tag + html[end:]
+    return html
 
 
 class _RawMediaLinkPostprocessor(Postprocessor):
@@ -437,7 +537,7 @@ class _RawMediaLinkPostprocessor(Postprocessor):
     HTML, so there this finds nothing to mark."""
 
     def run(self, text: str) -> str:
-        return _RAW_MEDIA_LINK.sub(_mark_raw_media_link, text)
+        return mark_raw_media_links(text)
 
 
 class MediaLinksExtension(Extension):
