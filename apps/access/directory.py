@@ -54,6 +54,8 @@ from django.contrib.auth.models import Group
 from django.db import transaction
 from django.utils import timezone
 
+from apps.smallstack.logging import clean_display_text
+
 from .context import acting_as
 from .models import AccessEvent, DirectoryIdentity, ManagedGroup
 from .record import record
@@ -254,6 +256,9 @@ def resolve_identity(
     if not provider or not subject:
         raise ValueError("resolve_identity needs a provider and the provider's subject for the user.")
     email = (email or "").strip()
+    # A name from a header or a claim is shown on every page: no control or
+    # invisible format characters, at most what DirectoryIdentity holds (H3-4).
+    name = clean_display_text(name or "", DirectoryIdentity._meta.get_field("display_name").max_length or 150)
     source = f"directory:{provider}"
     linked_by_email = False
     with transaction.atomic():

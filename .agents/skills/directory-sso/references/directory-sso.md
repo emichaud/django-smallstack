@@ -123,7 +123,9 @@ refused); `[]` means the provider said "none". Two ship:
 The headers reader: no subject header is no principal; a roles header
 without a subject, or an empty subject, is `InvalidPrincipal`; no roles header
 at all is `roles=None`, an empty one `[]`. Point `_SUBJECT` at the provider's
-stable id, not an email the person can change. Your own reader, for a proxy
+stable id, not an email the person can change. A UTF-8 name in `_NAME` is read
+as UTF-8 (headers arrive as latin-1), and every reader's name is stored without
+control or invisible format characters, at most 150 characters. Your own reader, for a proxy
 that forwards a signed JWT (Cloudflare's `Cf-Access-Jwt-Assertion`), verifies
 the token and returns a `Principal`; raising `InvalidPrincipal` on a bad
 signature gives the 403.
