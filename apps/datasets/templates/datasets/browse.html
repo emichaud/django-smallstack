@@ -269,7 +269,7 @@ when there are some.
                 <tr>
                     {% for h in headers %}
                     <th scope="col" data-field="{{ h.key }}"{% if h.type == "integer" or h.type == "float" or h.type == "decimal" %} class="num"{% endif %} style="text-align: {% if h.type == "integer" or h.type == "float" or h.type == "decimal" %}right{% else %}left{% endif %};">
-                        <a href="{% querystring ordering=h.next_ordering page=None %}" class="th-link"
+                        <a href="{% querystring ordering=h.next_ordering page=None %}" class="th-link table-link"
                            hx-get="{% querystring ordering=h.next_ordering page=None %}" hx-select="#ds-rows" hx-target="#ds-rows" hx-swap="outerHTML" hx-push-url="true"
                            {% if h.direction %}aria-sort="{% if h.direction == 'desc' %}descending{% else %}ascending{% endif %}"{% endif %}>
                             <span class="th-label">{{ h.label }}</span>

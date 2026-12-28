@@ -320,3 +320,59 @@ def test_the_title_band_lines_up_with_the_body_on_a_wide_screen(live_server, mon
         context.close()
         browser.close()
         pw.stop()
+
+
+#: D2-1 (evaluation 56): a help popover opened near the right edge of a phone ran
+#: past it (/smallstack/webhooks/ was 537px wide with it open). Every one on the
+#: page is opened by its "?", plus one placed against the right edge, as a page
+#: of an adopter's could.
+HELP_POP_PAGES = ["/smallstack/webhooks/", "/smallstack/webhooks/endpoints/new/"]
+
+_EDGE_POP = """() => {
+  const wrap = document.createElement('div');
+  wrap.style.textAlign = 'right';
+  wrap.innerHTML = '<details class="help-pop" id="edge-pop"><summary aria-label="Help">?</summary>'
+    + '<div class="help-pop-panel"><p>' + 'A long explainer. '.repeat(12) + '</p></div></details>';
+  document.querySelector('main, .main-content, body').appendChild(wrap);
+}"""
+
+_CLOSE_ALL = "() => document.querySelectorAll('details.help-pop[open]').forEach(d => { d.open = false; })"
+_OPEN_PARENTS = """p => {
+  for (let d = p.parentElement.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+}"""
+
+
+def test_a_help_popover_stays_on_a_phone_screen(live_server, monkeypatch):
+    pw, browser, context, _ = _staff_page(live_server, monkeypatch, width=360, mobile=True)
+    page = context.new_page()
+    quiet = Quiet(page)
+    try:
+        bad, opened = {}, 0
+        for path in HELP_POP_PAGES:
+            page.goto(f"{live_server.url}{path}")
+            quiet.settle()
+            page.evaluate(_EDGE_POP)
+            for i in range(page.locator("details.help-pop").count()):
+                page.evaluate(_CLOSE_ALL)
+                pop = page.locator("details.help-pop").nth(i)
+                # One inside a collapsed section is opened the way a person would get to it.
+                pop.evaluate(_OPEN_PARENTS)
+                if not pop.locator("summary").is_visible():
+                    continue  # in a closed dialog: not on screen to open
+                pop.scroll_into_view_if_needed()
+                # The keyboard opens it (the cookie banner can sit over a "?" low on a phone).
+                pop.locator("summary").focus()
+                page.keyboard.press("Enter")
+                page.wait_for_timeout(50)
+                box = pop.locator(".help-pop-panel").bounding_box()
+                width = page.evaluate("() => Math.max(document.scrollingElement.scrollWidth, window.innerWidth)")
+                opened += 1
+                if box is None or box["x"] < 0 or box["x"] + box["width"] > 360 or width > 360:
+                    bad[f"{path}#{i}"] = (box, width)
+        assert opened >= 3, "the pages lost their help popovers"
+        assert not bad, f"help panel off a 360px screen: {bad}"
+    finally:
+        quiet.stop()
+        context.close()
+        browser.close()
+        pw.stop()

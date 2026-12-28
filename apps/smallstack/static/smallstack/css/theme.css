@@ -100,15 +100,18 @@ a:hover {
    table-link rule in components.css (0,2,2) loses its underline to the
    `a:not(…)` rule above (1,1,2), so no table link changed on hover on any
    palette (evaluation 56 G6-2). A link with a class of its own keeps the
-   hover its class gives it. */
+   hover its class gives it, unless it adds `.table-link`: a classed text link
+   (a sort header, a library row's name) takes this hover too, with its own
+   resting look (D2-2). One that rests off the link colour (a sort header, in
+   the header's quiet colour) names its hover colour in --table-link-hover. */
 a:not(
     [role="button"],
     #header a,
     #nav-sidebar a,
     #content-main.app-list a,
     .object-tools a
-):is(.crud-table a, .table-plain a, .main-content table a):not([class]):hover {
-    color: var(--primary-text-hover);
+):is(.crud-table a, .table-plain a, .main-content table a):is(:not([class]), .table-link):hover {
+    color: var(--table-link-hover, var(--primary-text-hover));
     text-decoration: underline;
 }
 

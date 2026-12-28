@@ -37,6 +37,9 @@
 .ds-table a.th-link:visited { display: inline-flex; align-items: center; gap: 0.3rem; max-width: 100%; min-width: 0; color: inherit; text-decoration: none; }
 .ds-table .th-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ds-table .th-link > [aria-hidden] { flex: none; }
+/* Hover (theme.css, .table-link): an underline, and from the header's quiet
+   colour up to the link colour, a step on every palette (D2-2). */
+.ds-table .th-link { --table-link-hover: var(--primary-text); }
 .ds-table .th-link:focus-visible { outline-offset: -2px; }
 .ds-table td { padding: 6px 12px; vertical-align: top; max-width: 20rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ds-table td.num, .ds-table th.num { text-align: right; font-variant-numeric: tabular-nums; }

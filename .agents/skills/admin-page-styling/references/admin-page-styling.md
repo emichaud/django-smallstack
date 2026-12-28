@@ -385,7 +385,7 @@ For status indicators, tags, and labels:
 ## Help Popup
 
 A small "?" beside a label that opens an explainer panel. `<details>`-based —
-no JavaScript, keyboard-operable out of the box (the summary is focusable,
+no JavaScript needed to open it, keyboard-operable out of the box (the summary is focusable,
 Enter/Space toggles), palette-correct. Use it where a form control needs more
 explanation than a `help_text` line carries (grammar, examples), not for a
 sentence that fits inline. First shipped on the webhooks event-filter picker.
@@ -406,7 +406,9 @@ sentence that fits inline. First shipped on the webhooks event-filter picker.
 - Always give the `<summary>` an `aria-label` — the visible "?" is not a name.
 - `.help-pop-panel` is absolutely positioned below the trigger (`z-index: 30`,
   `width: min(330px, 80vw)`); place the component at the END of a label row so
-  the panel opens over content, not off-screen.
+  the panel opens over content. Where that would still run it off the screen
+  (near the right edge of a phone), `theme.js` moves the open panel back inside
+  the viewport, with an 8px gutter.
 - `.help-pop-examples` renders `<code>` + `<span>` pairs as an aligned
   pattern/description list.
 

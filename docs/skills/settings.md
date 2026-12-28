@@ -167,6 +167,7 @@ SMALLSTACK_API_PREFIX = config("SMALLSTACK_API_PREFIX", default="api/")
 SMALLSTACK_API_REGISTER_ENABLED = config("SMALLSTACK_API_REGISTER_ENABLED", default=False, cast=bool)
 SMALLSTACK_LOGIN_TOKEN_EXPIRY_HOURS = config("SMALLSTACK_LOGIN_TOKEN_EXPIRY_HOURS", default=24, cast=int)
 SMALLSTACK_LOGIN_TOKEN_MAX_HOURS = config("SMALLSTACK_LOGIN_TOKEN_MAX_HOURS", default=168, cast=int)
+SMALLSTACK_LOGIN_TOKENS_PER_USER = config("SMALLSTACK_LOGIN_TOKENS_PER_USER", default=10, cast=int)
 # See "Surface toggles" above for SMALLSTACK_API_ENABLED (disables the whole API).
 ```
 
@@ -196,7 +197,6 @@ Referenced by both `development.py` and `production.py` as `"OPTIONS": SQLITE_OP
 
 ```python
 ACTIVITY_MAX_ROWS = config("ACTIVITY_MAX_ROWS", default=10000, cast=int)
-ACTIVITY_PRUNE_INTERVAL = config("ACTIVITY_PRUNE_INTERVAL", default=100, cast=int)
 ACTIVITY_EXCLUDE_PATHS = ["/static/", "/media/", "/favicon.ico", "/health/", "/admin/jsi18n/", "/__debug__/"]
 ```
 

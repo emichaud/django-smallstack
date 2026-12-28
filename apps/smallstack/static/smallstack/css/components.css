@@ -167,13 +167,14 @@
 
 /* A plain table link also steps its colour on hover, the cue that doesn't
    depend on the underline alone (evaluation 56 G6-2). A link with a class of
-   its own (a button, a sort header, an icon button) keeps its class's hover.
+   its own (a button, a sort header, an icon button) keeps its class's hover,
+   unless it adds `.table-link` to opt in (D2-2).
    On SmallStack's own pages theme.css repeats both at the specificity of its
    `a:not(…) { text-decoration: none }`, which this rule loses to. */
-.crud-table a:not([class]):hover,
-.table-plain a:not([class]):hover,
-.main-content table a:not([class]):hover {
-    color: var(--primary-text-hover);
+.crud-table a:is(:not([class]), .table-link):hover,
+.table-plain a:is(:not([class]), .table-link):hover,
+.main-content table a:is(:not([class]), .table-link):hover {
+    color: var(--table-link-hover, var(--primary-text-hover));
 }
 
 /* Table action cells */
@@ -2649,8 +2650,9 @@ a.calendar-day-panel-close:visited {
 .help-pop > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .help-pop-panel {
     position: absolute; z-index: 30;
-    top: calc(100% + 6px); left: 0;
-    width: min(330px, 80vw);
+    /* --help-pop-shift: set by theme.js so an open panel stays on screen (D2-1). */
+    top: calc(100% + 6px); left: var(--help-pop-shift, 0);
+    width: min(330px, 80vw, calc(100vw - 16px));
     padding: 0.7rem 0.85rem;
     background: var(--card-bg);
     border: 1px solid var(--card-border);

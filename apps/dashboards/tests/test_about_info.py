@@ -57,10 +57,10 @@ def goal_list(metrics):
 
 def test_the_metric_library_names_carry_their_description(client, staff, metrics):
     html = client.get(reverse("dashboards/metrics-list")).content.decode()
-    assert f'class="lib-name" data-about="{ABOUT}">Requests</a>' in html
+    assert f'class="lib-name table-link" data-about="{ABOUT}">Requests</a>' in html
     assert "dashboards/js/about-info.js" in html
     # No description, no hover box: an empty one would only be noise.
-    assert 'class="lib-name">Bare</a>' in html
+    assert 'class="lib-name table-link">Bare</a>' in html
 
 
 def test_the_goals_overview_lists_metrics_with_their_description(client, staff, metrics):

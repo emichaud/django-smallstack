@@ -509,7 +509,7 @@ def test_my_dashboards_as_a_sortable_resizable_table(client, staff):
 
     def order(query: str) -> list[str]:
         page = client.get(f"/smallstack/dashboards/mine/?view=table&{query}").content.decode()
-        return sorted(("Alpha", "bravo", "charlie"), key=lambda n: page.index(f'class="lib-name">{n}<'))
+        return sorted(("Alpha", "bravo", "charlie"), key=lambda n: page.index(f'class="lib-name table-link">{n}<'))
 
     html = client.get("/smallstack/dashboards/mine/?view=table").content.decode()
     assert 'data-table-key="dashboards/mine:' in html and html.count('class="col-resizer"') == 6

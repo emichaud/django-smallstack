@@ -200,3 +200,34 @@ def test_a_link_with_text_and_an_image_underlines_but_an_image_only_link_does_no
         seen[href] = link.evaluate(STYLE)[1]
         page.mouse.move(0, 0)
     assert seen == {"https://example.com/b": "underline", "https://example.com/c": "none"}, seen
+
+
+def test_a_classed_table_link_opted_in_changes_on_hover_and_keeps_its_resting_look(staff_page):
+    """D2-2: a sort header (datasets' ``th-link``) and a library row's name
+    (``lib-name``) kept their class's look on hover, which was none: the theme's
+    ``a:not(…)`` rule swallows the underline and the classes set no hover colour.
+    They opt in with ``.table-link``: a colour step and an underline on hover,
+    resting as before (no underline; the header in its own colour)."""
+    from apps.dashboards.models import Dashboard, Metric
+
+    page, base, _ = staff_page
+    owner = get_user_model().objects.get(username="hover-ui")
+    Metric.objects.create(name="Hover metric", key="hover_metric", dataset="smallstack_users", created_by=owner)
+    Dashboard.objects.create(name="Hover board", slug="hover-board", owner=owner)
+    failures = []
+    for path, selector in (
+        ("/smallstack/datasets/browse/smallstack_users/", "main table a.th-link"),
+        ("/smallstack/dashboards/metrics/", "main table a.lib-name"),
+        ("/smallstack/dashboards/boards/", "main table a.lib-name"),
+    ):
+        page.goto(base + path)
+        Quiet(page).settle()
+        page.evaluate("document.getElementById('cookie-banner')?.remove()")
+        for combo, (rest, hover, _) in _hover_states(page, selector).items():
+            if rest[1] != "none":
+                failures.append((path, combo, "underlined at rest", rest[1]))
+            if rest[0] == hover[0]:
+                failures.append((path, combo, "colour unchanged", rest[0]))
+            if hover[1] != "underline":
+                failures.append((path, combo, "no underline", hover[1]))
+    assert not failures, failures

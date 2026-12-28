@@ -72,6 +72,15 @@ def current_slug(model: type[Model], old_slug: str, user: Any) -> str | None:
     return slug if slug and slug != old_slug else None
 
 
+def renamed_note(model: type[Model], old_slug: Any, user: Any) -> str:
+    """For an MCP not-found: `` — renamed to 'new'; call again with slug='new'``
+    when *old_slug* is a renamed address of a row *user* may open, else ``""``
+    (the same not-found as a missing key, so the new slug isn't told to anyone
+    else). The MCP twin of the pages' and REST's redirect (D4-3, evaluation 56)."""
+    slug = current_slug(model, str(old_slug or ""), user)
+    return f" — it was renamed to {slug!r}; call again with slug={slug!r}" if slug else ""
+
+
 def _redirect(request: HttpRequest, url_name: str, kwargs: dict[str, Any], slug: str, as_json: bool) -> HttpResponse:
     location = reverse(url_name, kwargs={**kwargs, SLUG_KWARG: slug})
     if request.META.get("QUERY_STRING"):

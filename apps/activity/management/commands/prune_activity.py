@@ -12,7 +12,7 @@ class Command(BaseCommand):
     def handle(self, **options: Any) -> None:
         from apps.activity.models import RequestLog
 
-        max_rows = getattr(settings, "ACTIVITY_MAX_ROWS", 5000)
+        max_rows = getattr(settings, "ACTIVITY_MAX_ROWS", 10000)
         count = RequestLog.objects.count()
 
         if count <= max_rows:

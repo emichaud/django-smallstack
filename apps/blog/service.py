@@ -173,9 +173,13 @@ def _strip_duplicate_title(markdown_text: str, title: str) -> str:
     return rest.lstrip("\n")
 
 
-def render_body(post: Post) -> None:
+def render_body(post: Post, *, previous_body: Optional[str] = None) -> None:
     """Populate ``body_html``, ``body_toc``, ``html_renderer_version`` and —
-    when blank — ``excerpt``, in place. Does **not** save.
+    when the author didn't write one — ``excerpt``, in place. Does **not**
+    save. A derived excerpt follows the body: see :func:`_excerpt_is_derived`.
+    ``previous_body`` is the body before this edit, for a caller that has
+    already saved the new one (a CRUD form's ``on_form_valid``); otherwise
+    the stored row is read.
 
     Rendering is cached rather than done per request because a long post would
     otherwise be re-parsed on every anonymous hit and on every feed build. The
@@ -188,16 +192,40 @@ def render_body(post: Post) -> None:
     post.body_html = rendered["html"]
     post.body_toc = rendered["toc"]
     post.html_renderer_version = RENDERER_VERSION
-    excerpt = (post.excerpt or "").strip()
-    # Re-derive a blank excerpt, and one that is exactly what renderer v1
-    # derived from this body (raw markdown left in): that one was never
-    # written by a person, so re-rendering may replace it. Anything else is
-    # the author's and stays.
-    if not excerpt or (
-        (rendered_by or 0) < 2
-        and post.excerpt == legacy_derive_excerpt_v1(post.body_markdown or "")
-    ):
+    if _excerpt_is_derived(post, rendered_by, previous_body):
         post.excerpt = derive_excerpt(post.body_markdown or "")
+
+
+def _excerpt_is_derived(
+    post: Post, rendered_by: Optional[int], previous_body: Optional[str] = None
+) -> bool:
+    """Whether ``post.excerpt`` is one the author didn't write, so it follows the body.
+
+    That is a blank excerpt, or one exactly equal to what the body derives —
+    the body being edited *or the one stored before this edit*. The second
+    case is the stale one: a derived excerpt is stored on create, and every
+    edit surface (studio, console, REST, MCP, the runbook sync) submits it
+    back unchanged with the new body. Comparing against the stored body is
+    what tells it from an author's, so the check lives here, the one place
+    every path renders through (evaluation 56, D5-2). Renderer v1's derivation
+    (raw markdown left in) counts too, for rows rendered before v2.
+    """
+    excerpt = post.excerpt or ""
+    if not excerpt.strip():
+        return True
+    bodies = [post.body_markdown or ""]
+    if previous_body is None and post.pk is not None:
+        previous_body = (
+            Post.objects.filter(pk=post.pk).values_list("body_markdown", flat=True).first()
+        )
+    if previous_body is not None and previous_body != bodies[0]:
+        bodies.append(previous_body)
+    for body in bodies:
+        if excerpt == derive_excerpt(body):
+            return True
+        if (rendered_by or 0) < 2 and excerpt == legacy_derive_excerpt_v1(body):
+            return True
+    return False
 
 
 def render_markdown_preview(markdown_text: str) -> dict:

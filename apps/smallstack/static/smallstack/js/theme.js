@@ -998,6 +998,32 @@
         });
     });
 
+    // --- Help popovers (<details class="help-pop">) ---
+    // The panel opens from its "?" (left: 0). Near the right edge of a phone
+    // that runs it off the screen and the whole page scrolls sideways (D2-1,
+    // evaluation 56), so an open panel is shifted back inside the viewport,
+    // keeping an 8px gutter, and re-placed when the window resizes.
+    function placeHelpPop(pop) {
+        var panel = pop.querySelector('.help-pop-panel');
+        if (!panel) return;
+        panel.style.removeProperty('--help-pop-shift');
+        if (!pop.open) return;
+        // clientWidth, not innerWidth: on a phone an overflowing panel widens
+        // innerWidth (the browser zooms out to show it), so it would fit itself.
+        var gutter = 8, vw = document.documentElement.clientWidth, r = panel.getBoundingClientRect();
+        var shift = 0;
+        if (r.right > vw - gutter) shift = vw - gutter - r.right;
+        if (r.left + shift < gutter) shift = gutter - r.left;
+        if (shift) panel.style.setProperty('--help-pop-shift', shift + 'px');
+    }
+    document.addEventListener('toggle', function (e) {
+        var pop = e.target;
+        if (pop && pop.classList && pop.classList.contains('help-pop')) placeHelpPop(pop);
+    }, true);
+    window.addEventListener('resize', function () {
+        document.querySelectorAll('details.help-pop[open]').forEach(placeHelpPop);
+    });
+
     // --- Tab bars ---
     // A .tab-bar scrolls sideways when its tabs don't fit (a phone). On load the
     // active tab is scrolled into view (the bar only, not the page), a link tab

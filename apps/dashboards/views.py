@@ -1986,6 +1986,17 @@ class _OwnedCRUD(CRUDView):
     # read one back: get_metric, get_dashboard, get_goal_list…
     mcp_actions = [Action.LIST, Action.DETAIL, Action.CREATE, Action.UPDATE, Action.DELETE]
     mcp_lookup_field = "slug"
+
+    @classmethod
+    def mcp_not_found_hint(cls, value: Any, request: Any) -> str:
+        """A renamed slug names the current one, to someone who may open the row
+        (as the pages and REST redirect it); anyone else gets the plain not-found."""
+        from .renames import renamed_note
+
+        if cls.model is None:
+            return ""
+        return renamed_note(cls.model, value, getattr(request, "user", None))
+
     # provided_by: the app that ships the row as a default (blank = made here).
     api_extra_fields = ["visibility", "owner", "created_by", "created_at", "updated_at", "provided_by"]
     api_expand_fields = ["owner", "created_by"]

@@ -380,6 +380,17 @@ SMALLSTACK_EXPLORER_MODEL_PERMISSIONS = config(
 # Default on.
 SMALLSTACK_API_ENABLED = config("SMALLSTACK_API_ENABLED", default=True, cast=bool)
 
+# URL prefix every CRUDView's REST endpoints sit under (read when the URLconf loads).
+SMALLSTACK_API_PREFIX = config("SMALLSTACK_API_PREFIX", default="api/")
+# POST /api/auth/register/ (needs an auth-level token). Off: it answers 403.
+SMALLSTACK_API_REGISTER_ENABLED = config("SMALLSTACK_API_REGISTER_ENABLED", default=False, cast=bool)
+# Login tokens (POST /api/auth/token/): the default lifetime, the cap on a
+# caller's expires_hours, and how many named-client tokens a user keeps before
+# the least recently used is revoked.
+SMALLSTACK_LOGIN_TOKEN_EXPIRY_HOURS = config("SMALLSTACK_LOGIN_TOKEN_EXPIRY_HOURS", default=24, cast=int)
+SMALLSTACK_LOGIN_TOKEN_MAX_HOURS = config("SMALLSTACK_LOGIN_TOKEN_MAX_HOURS", default=168, cast=int)
+SMALLSTACK_LOGIN_TOKENS_PER_USER = config("SMALLSTACK_LOGIN_TOKENS_PER_USER", default=10, cast=int)
+
 # API rate limits: requests a minute per API token, counted separately for reads
 # (GET, read-only MCP tools) and writes. A staff account's tokens get
 # staff_multiplier times both. 0 means no limit. These are the defaults: staff

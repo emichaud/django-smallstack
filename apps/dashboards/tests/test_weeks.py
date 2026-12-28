@@ -429,7 +429,7 @@ def test_the_reports_list_sorts_by_movement(client, staff, metric):
     def order(query: str) -> list[str]:
         page = client.get(f"/smallstack/dashboards/reports/?{query}").content.decode()
         names = ["Falling", "Rising", "Steady", "Single"]
-        return sorted(names, key=lambda n: page.index(f'class="lib-name">{n}<'))
+        return sorted(names, key=lambda n: page.index(f'class="lib-name table-link">{n}<'))
 
     html = client.get("/smallstack/dashboards/reports/").content.decode()
     assert (
