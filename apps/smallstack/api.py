@@ -445,12 +445,12 @@ def authenticate_api_request(
     (``token_groups.needs("blog.add_post")``, or one per HTTP method), asked
     here of limited tokens only.
     """
-    from .authorization import parse_authorization
+    from .authorization import TOKEN_SCHEMES, parse_authorization
 
     auth_header = request.META.get("HTTP_AUTHORIZATION", "")
     raw_key = _token_from_authorization(auth_header)
 
-    if raw_key is not None or parse_authorization(auth_header)[0] in ("bearer", "basic"):
+    if raw_key is not None or parse_authorization(auth_header)[0] in TOKEN_SCHEMES:
         from .models import APIToken
 
         user, token = APIToken.authenticate(raw_key or "", allow_group_limited=True)

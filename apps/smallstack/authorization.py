@@ -32,3 +32,15 @@ def bearer_token(request: Any) -> str:
 def has_bearer(request: Any) -> bool:
     """Whether *request* sends the ``Bearer`` scheme (with or without a token)."""
     return request_authorization(request)[0] == "bearer"
+
+
+#: The schemes that carry an API token: ``Bearer <token>``, and ``Basic`` with
+#: the token in the password (or user) slot for clients that can't set a header.
+TOKEN_SCHEMES = ("bearer", "basic")
+
+
+def carries_token(request: Any) -> bool:
+    """Whether *request* sends a scheme that carries an API token (any case).
+    REST answers such a request as the token's owner (or 401) and never falls
+    back to the session, so view-as must treat it the same way (G4-1)."""
+    return request_authorization(request)[0] in TOKEN_SCHEMES

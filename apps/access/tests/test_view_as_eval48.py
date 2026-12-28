@@ -215,6 +215,29 @@ def test_a_bearer_request_is_not_read_only_while_the_session_views(client, admin
     assert _viewing(client)  # the browser's view goes on
 
 
+@pytest.mark.parametrize("scheme", ["Basic", "basic"])
+def test_a_basic_token_request_is_not_read_only_while_the_session_views(client, admin, alice, scheme):
+    """REST reads a Basic header as a token (password slot), so view-as must
+    too: it read as the token's owner but its writes were refused as view-as
+    (evaluation 56, G4-1)."""
+    import base64
+
+    _, raw = APIToken.create_token(user=admin, name="v48b", access_level="auth")
+    _start(client, alice)
+    auth = {"HTTP_AUTHORIZATION": f"{scheme} " + base64.b64encode(f":{raw}".encode()).decode()}
+
+    me = client.get("/api/auth/me/", **auth)
+    patch = client.patch(
+        f"/api/auth/users/{alice.pk}/", json.dumps({"first_name": "Basic"}), content_type="application/json", **auth
+    )
+
+    assert me.json()["username"] == "v48-admin"
+    assert patch.status_code == 200, patch.content
+    alice.refresh_from_db()
+    assert alice.first_name == "Basic"
+    assert _viewing(client)
+
+
 # --- T1-6: the middleware order is checked ------------------------------------------
 
 

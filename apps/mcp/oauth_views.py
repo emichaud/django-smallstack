@@ -166,7 +166,7 @@ _NEVER_NATIVE_SCHEMES = frozenset(
 )
 # RFC 3986 scheme syntax, two characters or more: a lone letter is a Windows
 # drive (``c:/Windows``), never an app's scheme.
-_SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]+$")
+_SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]+\Z")
 
 
 def native_redirect_schemes() -> tuple[frozenset[str], list[str]]:
@@ -207,14 +207,14 @@ def _native_redirect_schemes() -> frozenset[str]:
 # the raw string, before ``urlparse`` — which strips leading control characters
 # and removes tabs and newlines — so what is validated is exactly what is
 # redirected to.
-_URI_CHARS_RE = re.compile(r"^[!-~]+$")
+_URI_CHARS_RE = re.compile(r"^[!-~]+\Z")
 # The authority, once checked: a host (a DNS name or IPv4 address, or a
 # bracketed IPv6 literal) and an optional port. No userinfo (``user@``), so the
 # destination shown on the consent page is the one the code goes to; nothing a
 # CSP would read as another source or directive (whitespace, ``;``, ``,``, ``*``).
 _AUTHORITY_RE = re.compile(
     r"^(?P<host>[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])"
-    r"(?::(?P<port>[0-9]{1,5}))?$"
+    r"(?::(?P<port>[0-9]{1,5}))?\Z"
 )
 
 
@@ -297,9 +297,14 @@ def _check_redirect_uri(redirect_uri: str) -> _RedirectTarget | str:
         return _WHY_FRAGMENT
     try:
         parsed = urlparse(redirect_uri)
-        port = parsed.port  # raises on a port out of range
     except ValueError:
-        return _WHY_PORT
+        # "Invalid IPv6 URL": a bracket urlparse can't place (``https://[1.2.3.4]``).
+        return _WHY_AUTHORITY
+    try:
+        port = parsed.port  # raises on a port out of range or not a number
+    except ValueError:
+        # ``http://[::1]@evil.com`` parses with "evil.com" as its port: say userinfo.
+        return _WHY_USERINFO if "@" in parsed.netloc else _WHY_PORT
     scheme = parsed.scheme.lower()
     if not scheme:
         return _WHY_SCHEME
@@ -363,7 +368,7 @@ def _invalid_redirect_response(redirect_uri: str, client_id: str) -> JsonRespons
 # RFC 7636 §4.2: an S256 challenge is BASE64URL(SHA256(verifier)) with no
 # padding, exactly 43 characters of the base64url alphabet. ``plain`` isn't
 # offered (``code_challenge_methods_supported`` is ``["S256"]``).
-_S256_CHALLENGE_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
+_S256_CHALLENGE_RE = re.compile(r"^[A-Za-z0-9_-]{43}\Z")
 
 
 def _challenge_refusal(code_challenge: str, method: str) -> JsonResponse | None:

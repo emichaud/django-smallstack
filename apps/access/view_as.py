@@ -29,7 +29,7 @@ notices it, at the time it actually ended (an expired view ends at its
 expiry); one whose session died first is closed when the admin next signs in
 or starts another view.
 
-A request authenticated by an API token (``Authorization: Bearer``) is never
+A request authenticated by an API token (``Authorization: Bearer`` or ``Basic``) is never
 in the view, even when the browser also sends the admin's session: the token
 acts as its owner, with its owner's rights.
 
@@ -328,13 +328,13 @@ class ViewAsMiddleware:
 
 
 def token_request(request: HttpRequest) -> bool:
-    """Whether an API token authenticates *request* (``Authorization: Bearer``,
-    the scheme in any case, as REST and MCP read it).
+    """Whether an API token authenticates *request* (``Authorization: Bearer``
+    or ``Basic``, the scheme in any case, exactly as REST reads it).
     The API then acts as the token's owner and never falls back to the session
     (a bad token is a 401), so the session's view has no part in it."""
-    from apps.smallstack.authorization import has_bearer
+    from apps.smallstack.authorization import carries_token
 
-    return has_bearer(request)
+    return carries_token(request)
 
 
 #: The sign-out routes: a POST to one is let through as the admin (the site's

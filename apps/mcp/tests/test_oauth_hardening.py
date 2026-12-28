@@ -188,7 +188,16 @@ def test_consent_post_without_required_params_mints_nothing(client, missing):
 
 # --- G2-2 (T1-7 rest): the challenge is checked by its RFC 7636 shape ------------
 
-BAD_CHALLENGES = [" ", "abc", "é" * 43, CHALLENGE[:-1], CHALLENGE + "A", CHALLENGE[:-1] + "=", CHALLENGE[:-1] + "+"]
+BAD_CHALLENGES = [
+    " ",
+    "abc",
+    "é" * 43,
+    CHALLENGE[:-1],
+    CHALLENGE + "A",
+    CHALLENGE[:-1] + "=",
+    CHALLENGE[:-1] + "+",
+    CHALLENGE + "\n",  # ``$`` matched before a trailing newline (G4-2)
+]
 
 
 @pytest.mark.parametrize("challenge", BAD_CHALLENGES)
@@ -339,6 +348,10 @@ REASONS = [
     ("https://a.com,evil.com/cb", "plain host[:port]"),
     ("http://evil.com/cb", "loopback host"),
     ("javascript:alert(1)", "loopback host"),
+    ("http://[::1]:8765/cb\n", "spaces, control characters"),  # G4-2: no ``$``-before-newline pass
+    ("claude://claude.ai/cb\n", "spaces, control characters"),
+    ("http://[::1]@evil.com/cb", "plain host[:port]"),  # G4-3: was told its port was wrong
+    ("https://[1.2.3.4]/cb", "plain host[:port]"),
 ]
 
 
