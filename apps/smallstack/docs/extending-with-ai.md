@@ -111,7 +111,7 @@ Number cards in the title bar use this pattern:
      background: color-mix(in srgb, var(--primary) 10%, var(--body-bg));
      border-radius: var(--radius-sm, 6px);">
     <div style="font-size: 1.5rem; font-weight: 700;
-         color: var(--primary);">{{ count }}</div>
+         color: var(--primary-text);">{{ count }}</div>
     <div style="font-size: 0.7rem; color: var(--body-quiet-color);
          text-transform: uppercase;">Label</div>
 </div>

@@ -42,7 +42,7 @@
 .verify-row input { flex: 1; }
 .verify-btn { flex: 0 0 auto; background: var(--card-bg); color: var(--body-fg); border: 1px solid var(--card-border);
     border-radius: 8px; padding: 0 16px; font-size: 0.88rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
-.verify-btn:hover { border-color: var(--primary); color: var(--primary); }
+.verify-btn:hover { border-color: var(--primary); color: var(--primary-text); }
 #verify-result { margin-top: 8px; font-size: 0.82rem; min-height: 1.1em; }
 .verify-ok, .verify-bad { display: inline-flex; align-items: center; gap: 7px; }
 .verify-ok { color: var(--success-fg); }

@@ -11,7 +11,7 @@
         <h1 style="display: flex; align-items: center; gap: 12px;">
             <span style="width: 36px; height: 36px; border-radius: 50%; background: var(--primary); color: var(--button-fg); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.95rem; flex: 0 0 auto;">{{ target.username|slice:":1"|upper }}</span>
             {{ target.username }}
-            {% if target.is_superuser %}<span class="reason-chip" style="background: color-mix(in srgb, var(--primary) 14%, var(--card-bg)); color: var(--primary);">superuser</span>{% elif target.is_staff %}<span class="reason-chip" style="background: color-mix(in srgb, var(--primary) 14%, var(--card-bg)); color: var(--primary);">staff</span>{% endif %}
+            {% if target.is_superuser %}<span class="reason-chip" style="background: color-mix(in srgb, var(--primary) 14%, var(--card-bg)); color: var(--primary-text);">superuser</span>{% elif target.is_staff %}<span class="reason-chip" style="background: color-mix(in srgb, var(--primary) 14%, var(--card-bg)); color: var(--primary-text);">staff</span>{% endif %}
             {% if not target.is_active %}<span class="reason-chip reason-chip--danger">inactive</span>{% endif %}
         </h1>
         <p class="page-subtitle">{% if target.get_full_name %}{{ target.get_full_name }} &middot; {% endif %}{{ target.email|default:"no email" }} &middot; joined {{ target.date_joined|date:"M d, Y" }} &middot; last login {% if target.last_login %}{{ target.last_login|timesince }} ago{% else %}never{% endif %}</p>

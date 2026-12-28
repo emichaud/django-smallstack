@@ -169,7 +169,7 @@
     justify-content: center;
     background-color: var(--sidebar-hover-bg);
     border-radius: var(--radius-md);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .help-card-content {
@@ -201,7 +201,7 @@
 
 .help-card:hover .help-card-arrow {
     transform: translateX(4px);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 /* Dark mode card improvements — palette-aware. The previous version
@@ -297,12 +297,12 @@
 }
 
 .help-nav-link:hover {
-    color: var(--primary);
+    color: var(--primary-text);
     text-decoration: none;
 }
 
 .help-nav-link.active {
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 600;
 }
 
@@ -321,7 +321,7 @@
 }
 
 .help-back-link:hover {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 /* ===========================================
@@ -392,7 +392,7 @@
 
 .help-toc .toc a:hover,
 .help-toc .toc a.active {
-    color: var(--primary);
+    color: var(--primary-text);
     text-decoration: none;
 }
 
@@ -417,7 +417,7 @@
 }
 
 .header-link:hover {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 /* ===========================================
@@ -479,7 +479,7 @@
 }
 
 .markdown-body li::marker {
-    color: var(--primary);
+    color: var(--primary-text);
     font-size: 1.1em;
 }
 
@@ -571,7 +571,7 @@
 }
 
 .markdown-body a {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .markdown-body a:hover {
@@ -639,7 +639,7 @@
 }
 
 [data-theme="dark"] .markdown-body a:hover {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 [data-theme="dark"] .help-nav-link {
@@ -647,7 +647,7 @@
 }
 
 [data-theme="dark"] .help-nav-link.active {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 [data-theme="dark"] .help-toc .toc a {
@@ -656,7 +656,7 @@
 
 [data-theme="dark"] .help-toc .toc a:hover,
 [data-theme="dark"] .help-toc .toc a.active {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 [data-theme="dark"] .help-description {
@@ -746,7 +746,7 @@
 }
 
 .help-nav-footer .help-nav-link:hover {
-    color: var(--primary);
+    color: var(--primary-text);
     text-decoration: none;
     border: none;
     box-shadow: none;
@@ -777,7 +777,7 @@
 }
 
 .help-nav-footer .help-nav-link:hover .help-nav-title {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 /* ===========================================

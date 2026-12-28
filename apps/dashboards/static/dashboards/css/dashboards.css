@@ -34,7 +34,7 @@
 }
 .dash-badge--shared {
     background: color-mix(in srgb, var(--primary) 15%, var(--card-bg));
-    color: var(--primary);
+    color: var(--primary-text);
 }
 .dash-archived {
     display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 0.68rem; font-weight: 650; letter-spacing: 0.02em;
@@ -129,7 +129,7 @@
 }
 .dash-cell-head .dash-spacer { flex: 1; }
 .dash-cell-head a { color: var(--body-quiet-color); text-decoration: none; }
-.dash-cell-head a:hover { color: var(--primary); }
+.dash-cell-head a:hover { color: var(--primary-text); }
 
 /* grouped metric */
 .dash-groups {
@@ -162,7 +162,7 @@
 .dash-group-value {
     font-size: 1.35rem;
     font-weight: 700;
-    color: var(--primary);
+    color: var(--primary-text);
     font-feature-settings: "tnum", "lnum";
     line-height: 1.1;
 }
@@ -189,7 +189,7 @@
 .dash-text.tx-align-center { text-align: center; }
 .dash-text.tx-align-end { text-align: right; }
 .dash-text.tx-color-quiet { color: var(--body-quiet-color); }
-.dash-text.tx-color-accent { color: var(--primary); }
+.dash-text.tx-color-accent { color: var(--primary-text); }
 .dash-text.tx-color-success { color: var(--success-fg); }
 .dash-text.tx-color-warning { color: var(--warning-fg); }
 .dash-text.tx-color-danger { color: var(--error-fg); }
@@ -208,7 +208,7 @@
 .nav-card-links li { min-width: 0; }
 .nav-card-links a, .nav-card-links a:link, .nav-card-links a:visited { display: flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.55rem; border-radius: 6px; color: var(--body-fg); text-decoration: none; font-size: 0.88rem; line-height: 1.3; }
 .nav-card-links a > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nav-card-links a:hover, .nav-card-links a:focus-visible { background: var(--card-header-bg); color: var(--primary); }
+.nav-card-links a:hover, .nav-card-links a:focus-visible { background: var(--card-header-bg); color: var(--primary-text); }
 .nav-card-links a:focus-visible { outline: 2px solid var(--input-focus-border); outline-offset: -2px; }
 .nav-card-ext { flex: none; width: 0.8rem; height: 0.8rem; fill: currentColor; opacity: 0.6; }
 .nav-card--horizontal .nav-card-links { flex-direction: row; flex-wrap: wrap; align-content: flex-start; align-items: center; }
@@ -292,7 +292,7 @@
 .dash-cell-more[aria-expanded="true"] { opacity: 1; }
 .dash-cell-more:hover,
 .dash-cell-more:focus-visible,
-.dash-cell-more[aria-expanded="true"] { color: var(--primary); border-color: var(--primary); }
+.dash-cell-more[aria-expanded="true"] { color: var(--primary-text); border-color: var(--primary); }
 @media (hover: none) { .dash-cell-more { opacity: 1; } }
 /* one menu for the page, placed at the card that opened it (dashboard.js) */
 .dash-menu {
@@ -330,7 +330,7 @@
 .dash-menu > [role="menuitem"]:focus-visible { background: color-mix(in srgb, var(--body-fg) 8%, var(--card-bg)); }
 .dash-menu > .dash-menu-danger:hover,
 .dash-menu > .dash-menu-danger:focus-visible { color: var(--error-fg); }
-.dash-menu-note { margin: 0; padding: 0.35rem 0.65rem 0.4rem; font-size: 0.75rem; color: var(--primary); border-bottom: 1px solid var(--card-border); }
+.dash-menu-note { margin: 0; padding: 0.35rem 0.65rem 0.4rem; font-size: 0.75rem; color: var(--primary-text); border-bottom: 1px solid var(--card-border); }
 /* a question takes the entries' place until it's answered */
 .dash-menu.is-asking { width: 19rem; }
 .dash-menu.is-asking > [role="menuitem"], .dash-menu.is-asking > .dash-menu-note { display: none !important; }
@@ -356,7 +356,7 @@
     border-bottom: 0;
     border-radius: 6px 6px 0 0;
     background: var(--card-bg);
-    color: var(--primary);
+    color: var(--primary-text);
     font-size: 0.68rem;
     font-weight: 650;
     line-height: 1.35;
@@ -474,7 +474,7 @@ a.md-period:visited {
 }
 a.md-period:hover, a.md-period:focus-visible { color: var(--body-fg); background: color-mix(in srgb, var(--body-fg) 6%, var(--card-bg)); }
 a.md-period[aria-current="true"] {
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 14%, var(--card-bg));
     font-weight: 600;
 }
@@ -498,7 +498,7 @@ a.md-period[aria-current="true"] {
    stamp, and cards whose titles sit above their values in sentence case. */
 .dash-toolbar { gap: 0.5rem 1rem; margin-bottom: 1.1rem; }
 .dash-toolbar .md-periods { margin-top: 0; }
-.md-more select.is-current { color: var(--primary); font-weight: 600; }
+.md-more select.is-current { color: var(--primary-text); font-weight: 600; }
 .dash-fresh { font-size: 0.8rem; color: var(--text-muted); gap: 0.35rem; }
 
 .dash-edit-band {
@@ -613,7 +613,7 @@ a.dash-cell-title:hover { color: var(--body-fg); text-decoration: underline; }
     display: inline-block;
     padding: 0.05rem 0.5rem;
     border-radius: 999px;
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 12%, var(--card-bg));
 }
 .dm-scroll { overflow-x: auto; contain: inline-size; }
@@ -681,7 +681,7 @@ a.dash-cell-title:hover { color: var(--body-fg); text-decoration: underline; }
 .dash-embed-head h2 a,
 .dash-embed-head h2 a:link,
 .dash-embed-head h2 a:visited { color: var(--body-fg); text-decoration: none; }
-.dash-embed-head h2 a:hover { color: var(--primary); }
+.dash-embed-head h2 a:hover { color: var(--primary-text); }
 .dash-embed-when { font-size: 0.78rem; color: var(--body-quiet-color); }
 .dash-embed-grid {
     display: grid;
@@ -709,7 +709,7 @@ a.dash-cell-title:hover { color: var(--body-fg); text-decoration: underline; }
     height: 100%;
     container-type: size;
     background: var(--accent-band-bg);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 .board-cover-motif { position: absolute; inset: 8% 6% 8% 0; width: 94%; height: 84%; }
 .board-cover-mono {
@@ -772,7 +772,7 @@ a.dash-cell-title:hover { color: var(--body-fg); text-decoration: underline; }
 .cb-seg-item + input + .cb-seg-item, .cb-seg-item:not(:first-of-type) { border-left: 1px solid var(--card-border); }
 .cb-seg-item svg { width: 1rem; height: 1rem; fill: currentColor; }
 .cb-seg-item:hover { color: var(--body-fg); background: var(--card-header-bg); }
-.cb-choice-radio:checked + .cb-seg-item { color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, var(--card-bg)); }
+.cb-choice-radio:checked + .cb-seg-item { color: var(--primary-text); background: color-mix(in srgb, var(--primary) 16%, var(--card-bg)); }
 .cb-choice-radio:focus-visible + .cb-seg-item { outline: 2px solid var(--input-focus-border); outline-offset: -2px; }
 .cb-swatches { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 0.4rem; padding: 0.3rem 0; }
 .cb-swatch { display: inline-block; width: 1.35rem; height: 1.35rem; border-radius: 50%; border: 1px solid var(--card-border); cursor: pointer; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--body-fg) 10%, transparent); }
@@ -809,7 +809,7 @@ a.dash-cell-title:hover { color: var(--body-fg); text-decoration: underline; }
 .card-style.cs-size-l .dash-group-value { font-size: 2rem; }
 .card-style.cs-size-xl .dash-group-value { font-size: 2.5rem; }
 .card-style.cs-color-accent .stat-card .stat-card-value,
-.card-style.cs-color-accent .dash-group:not(.dash-group--other) .dash-group-value { color: var(--primary); }
+.card-style.cs-color-accent .dash-group:not(.dash-group--other) .dash-group-value { color: var(--primary-text); }
 .card-style.cs-color-plain .stat-card .stat-card-value,
 .card-style.cs-color-plain .dash-group:not(.dash-group--other) .dash-group-value { color: var(--body-fg); }
 .card-style.cs-color-success .stat-card .stat-card-value,
@@ -826,7 +826,7 @@ a.dash-cell-title:hover { color: var(--body-fg); text-decoration: underline; }
 .card-style.cs-title-color-plain .stat-card .stat-card-label,
 .card-style.cs-title-color-plain a.dash-cell-title { color: var(--body-fg); }
 .card-style.cs-title-color-accent .stat-card .stat-card-label,
-.card-style.cs-title-color-accent a.dash-cell-title { color: var(--primary); }
+.card-style.cs-title-color-accent a.dash-cell-title { color: var(--primary-text); }
 .card-style.cs-align-center .stat-card { text-align: center; align-items: center; }
 .card-style.cs-align-end .stat-card { text-align: right; align-items: flex-end; }
 .card-style.cs-align-center .dash-group { text-align: center; align-items: center; }
@@ -837,7 +837,7 @@ a.dash-cell-title:hover { color: var(--body-fg); text-decoration: underline; }
 .card-style.cs-size-s .widget-headline { font-size: 1.05rem; }
 .card-style.cs-size-l .widget-headline { font-size: 1.9rem; }
 .card-style.cs-size-xl .widget-headline { font-size: 2.5rem; }
-.card-style.cs-color-accent .dashboard-widget .widget-headline { color: var(--primary); }
+.card-style.cs-color-accent .dashboard-widget .widget-headline { color: var(--primary-text); }
 .card-style.cs-color-plain .dashboard-widget .widget-headline { color: var(--body-fg); }
 .card-style.cs-color-success .dashboard-widget .widget-headline { color: var(--success-fg); }
 .card-style.cs-color-warning .dashboard-widget .widget-headline { color: var(--warning-fg); }
@@ -847,7 +847,7 @@ a.dash-cell-title:hover { color: var(--body-fg); text-decoration: underline; }
 .card-style.cs-title-s .widget-title { font-size: 0.6rem; }
 .card-style.cs-title-l .widget-title { font-size: 0.8rem; }
 .card-style.cs-title-color-plain .dashboard-widget .widget-title { color: var(--body-fg); }
-.card-style.cs-title-color-accent .dashboard-widget .widget-title { color: var(--primary); }
+.card-style.cs-title-color-accent .dashboard-widget .widget-title { color: var(--primary-text); }
 .card-style.cs-align-center .dashboard-widget { text-align: center; }
 .card-style.cs-align-center .dashboard-widget .widget-header { justify-content: center; }
 .card-style.cs-align-end .dashboard-widget { text-align: right; }
@@ -871,10 +871,10 @@ a.dash-cell-title:hover { color: var(--body-fg); text-decoration: underline; }
     overflow: hidden; text-overflow: ellipsis; color: inherit; text-decoration: none;
 }
 .dm-sort--btn { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
-.dm-sort:hover { color: var(--primary); }
+.dm-sort:hover { color: var(--primary-text); }
 .dm-sort:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 3px; }
 th[aria-sort="ascending"] .dm-sort, th[aria-sort="descending"] .dm-sort { color: var(--body-fg); }
-.dm-sort-ind { font-size: 0.65rem; color: var(--primary); }
+.dm-sort-ind { font-size: 0.65rem; color: var(--primary-text); }
 .stat-modal-panel .dm-table .dm-open-col { width: 4.5rem; }
 .stat-modal-panel .dm-table.crud-table tbody td { max-width: none; }
 
@@ -1010,14 +1010,14 @@ span.gl-card-value { cursor: default; }
     background: none; color: var(--body-quiet-color); cursor: pointer;
 }
 .dash-icon-btn svg { width: 1.05rem; height: 1.05rem; fill: currentColor; }
-.dash-icon-btn:hover { color: var(--primary); background: color-mix(in srgb, var(--body-fg) 8%, transparent); }
+.dash-icon-btn:hover { color: var(--primary-text); background: color-mix(in srgb, var(--body-fg) 8%, transparent); }
 .dash-icon-btn:focus-visible { outline: 2px solid var(--input-focus-border); outline-offset: 1px; }
 .dash-more-menu { position: relative; }
 .dash-more-menu > summary { list-style: none; cursor: pointer; }
 .dash-more-menu > summary::-webkit-details-marker { display: none; }
 .dash-more-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 2.25rem; }
 .dash-more-toggle svg { width: 1.1rem; height: 1.1rem; fill: currentColor; }
-.dash-more-menu[open] > .dash-more-toggle { color: var(--primary); border-color: var(--primary); }
+.dash-more-menu[open] > .dash-more-toggle { color: var(--primary-text); border-color: var(--primary); }
 .dash-header-menu {
     position: absolute;
     top: calc(100% + 6px);
@@ -1132,7 +1132,7 @@ body.dash-wall.is-idle .dash-wall-exit { opacity: 0; }
 }
 .dash-cell-about svg, .dash-about svg { fill: currentColor; }
 .dash-cell-about:hover, .dash-cell-about:focus-visible,
-.dash-about:hover, .dash-about:focus-visible { color: var(--primary); }
+.dash-about:hover, .dash-about:focus-visible { color: var(--primary-text); }
 .dash-cell-about:focus-visible, .dash-about:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .dash-cell-about {
     position: absolute;

@@ -779,7 +779,7 @@ These are the theme variables available in any template. Use `var(--name)` in cu
 ```django
 <!-- BAD: inline secondary button -->
 <a href="..." class="btn" style="background: color-mix(in srgb, var(--primary) 20%, var(--body-bg));
-    color: var(--primary); padding: 0.5rem 1rem;">Docs</a>
+    color: var(--primary-text); padding: 0.5rem 1rem;">Docs</a>
 
 <!-- GOOD: use btn-secondary -->
 <a href="..." class="btn-secondary">Docs</a>
@@ -802,7 +802,7 @@ These are the theme variables available in any template. Use `var(--name)` in cu
     <div class="card-body" style="display: flex; align-items: center; gap: 10px; padding: 12px 16px;">
         <svg viewBox="0 0 24 24" width="28" height="28" fill="var(--primary)">...</svg>
         <div>
-            <div style="font-weight: 700; font-size: 0.95rem; color: var(--primary);">Action</div>
+            <div style="font-weight: 700; font-size: 0.95rem; color: var(--primary-text);">Action</div>
             <div style="color: var(--body-quiet-color); font-size: 0.75rem;">Subtitle</div>
         </div>
     </div>
@@ -824,7 +824,7 @@ These are the theme variables available in any template. Use `var(--name)` in cu
 <!-- BAD: inline stat card -->
 <div class="card">
     <div class="card-body" style="text-align: center; padding: 14px 8px;">
-        <div style="font-size: 1.75rem; font-weight: 700; color: var(--primary);">42</div>
+        <div style="font-size: 1.75rem; font-weight: 700; color: var(--primary-text);">42</div>
         <div style="color: var(--body-quiet-color); font-size: 0.8rem;">Count</div>
     </div>
 </div>

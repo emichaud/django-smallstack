@@ -297,7 +297,7 @@ body.sidebar-closed .main-content {
 .apps-menu:has(.apps-dropdown.show) .apps-menu-toggle {
     background-color: color-mix(in srgb, var(--primary) 16%, transparent);
     border-color: color-mix(in srgb, var(--primary) 45%, transparent);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .apps-dropdown {
@@ -375,7 +375,7 @@ body.sidebar-closed .main-content {
 }
 
 .apps-dropdown-settings:hover {
-    color: var(--primary);
+    color: var(--primary-text);
     transform: rotate(45deg);
 }
 
@@ -423,7 +423,7 @@ body.sidebar-closed .main-content {
 
 .apps-grid-item.active {
     background-color: color-mix(in srgb, var(--primary) 10%, var(--card-bg));
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .apps-grid-icon {
@@ -436,7 +436,7 @@ body.sidebar-closed .main-content {
     /* Neutral lift — palette-agnostic, never muddy-brown on warm palettes. */
     background-color: color-mix(in srgb, var(--body-fg) 7%, var(--card-bg));
     border: 1px solid color-mix(in srgb, var(--body-fg) 12%, transparent);
-    color: var(--primary);
+    color: var(--primary-text);
     transition: background-color var(--transition-fast), border-color var(--transition-fast),
         color var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast);
 }
@@ -456,7 +456,7 @@ body.sidebar-closed .main-content {
 .apps-grid-item.active .apps-grid-icon {
     background-color: color-mix(in srgb, var(--primary) 18%, var(--card-bg));
     border-color: var(--primary);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .apps-grid-icon svg {
@@ -504,7 +504,7 @@ body.sidebar-closed .main-content {
     width: 32px;
     height: 32px;
     background-color: var(--accent);
-    color: var(--primary);
+    color: var(--primary-text);
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -574,7 +574,7 @@ body.sidebar-closed .main-content {
 }
 
 .dropdown-item svg {
-    color: var(--primary);
+    color: var(--primary-text);
     flex-shrink: 0;
     opacity: 0.75;
 }
@@ -582,11 +582,11 @@ body.sidebar-closed .main-content {
 .dropdown-item:hover {
     background-color: var(--sidebar-hover-bg);
     text-decoration: none;
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .dropdown-item:hover svg {
-    color: var(--primary);
+    color: var(--primary-text);
     opacity: 1;
 }
 
@@ -707,7 +707,7 @@ body.sidebar-closed .main-content {
 }
 
 .dropdown-palette-swatches .palette-swatch.active .palette-swatch-label {
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 600;
 }
 
@@ -915,7 +915,7 @@ a.topbar-nav-link.active::after {
 
 .topbar-submenu-link:hover {
     background-color: var(--sidebar-hover-bg);
-    color: var(--primary);
+    color: var(--primary-text);
     text-decoration: none !important;
 }
 
@@ -996,7 +996,7 @@ a.topbar-nav-link.active::after {
 }
 .topbar-menu-list .topbar-nav-link:hover {
     background-color: var(--sidebar-hover-bg);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 .topbar-menu-list .topbar-nav-link.active {
     background-color: var(--sidebar-active-bg);
@@ -1110,7 +1110,7 @@ a.topbar-nav-link.active::after {
 }
 
 .nav-link svg {
-    color: var(--primary);
+    color: var(--primary-text);
     flex-shrink: 0;
     opacity: 0.75;
 }
@@ -1119,7 +1119,7 @@ a.topbar-nav-link.active::after {
 .nav-link:active {
     background-color: var(--sidebar-hover-bg);
     text-decoration: none !important;
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .nav-link:hover svg {
@@ -2065,7 +2065,7 @@ body.sidebar-closed .site-footer {
     margin-bottom: 4px;
     background-color: var(--card-bg);
     border-color: var(--card-bg);
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 600;
 }
 
@@ -2557,7 +2557,7 @@ a.button.button-secondary:hover {
     display: inline;
     margin-top: 0;
     font-size: 0.88rem;
-    color: var(--primary);
+    color: var(--primary-text);
     text-decoration: none;
 }
 
@@ -2860,7 +2860,7 @@ a.button.button-secondary:hover {
 
 .best-practice-item svg {
     flex-shrink: 0;
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 /* ============================================
@@ -2921,7 +2921,7 @@ a.button.button-secondary:hover {
     margin-top: 8px;
     font-size: 0.78rem;
     font-weight: 500;
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .feature-card-footer svg {
@@ -2931,7 +2931,7 @@ a.button.button-secondary:hover {
 
 .feature-icon-primary {
     background-color: rgba(65, 118, 144, 0.12);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .feature-icon-secondary {
@@ -2961,7 +2961,7 @@ a.button.button-secondary:hover {
 
 [data-theme="dark"] .feature-icon-primary {
     background-color: rgba(68, 183, 139, 0.15);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 [data-theme="dark"] .feature-icon-secondary {
@@ -3039,7 +3039,7 @@ a.button.button-secondary:hover {
     height: 48px;
     border-radius: 50%;
     background: color-mix(in srgb, var(--primary) 22%, var(--body-bg));
-    color: var(--primary);
+    color: var(--primary-text);
     flex-shrink: 0;
     animation: customize-sparkle 3s ease-in-out infinite;
 }
@@ -3059,7 +3059,7 @@ a.button.button-secondary:hover {
 
 .customize-banner-body strong {
     font-size: 1.05rem;
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .customize-banner-body span {
@@ -3069,7 +3069,7 @@ a.button.button-secondary:hover {
 }
 
 .customize-banner-arrow {
-    color: var(--primary);
+    color: var(--primary-text);
     flex-shrink: 0;
     opacity: 0.5;
     transition: opacity 0.15s, transform 0.15s;
@@ -3122,12 +3122,12 @@ a.button.button-secondary:hover {
 }
 
 .cta-feature svg {
-    color: var(--primary);
+    color: var(--primary-text);
     flex-shrink: 0;
 }
 
 [data-theme="dark"] .cta-feature svg {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 /* ============================================
@@ -3282,7 +3282,7 @@ a.paginator-btn:visited {
 }
 
 a.paginator-btn:hover {
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 10%, var(--body-bg));
     text-decoration: none;
 }
@@ -3525,7 +3525,7 @@ a.paginator-btn:hover {
     letter-spacing: -0.015em;
 }
 .page-header-bleed.editorial h1 .accent {
-    color: var(--primary);
+    color: var(--primary-text);
     background: linear-gradient(to bottom,
         transparent 0% 64%,
         color-mix(in srgb, var(--primary) 22%, transparent) 64% 96%,
@@ -3552,7 +3552,7 @@ a.paginator-btn:hover {
     transition: border-color 0.15s, background 0.15s, color 0.15s;
 }
 .mono-pill.accent {
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 10%, transparent);
     border-color: color-mix(in srgb, var(--primary) 25%, transparent);
 }
@@ -3561,7 +3561,7 @@ a.paginator-btn:hover {
     background: color-mix(in srgb, var(--body-fg) 4%, transparent);
 }
 a.mono-pill:hover {
-    color: var(--primary);
+    color: var(--primary-text);
     border-color: color-mix(in srgb, var(--primary) 45%, transparent);
 }
 
@@ -3580,7 +3580,7 @@ a.mono-pill:hover {
     font-size: 0.62rem;
     font-weight: 700;
     letter-spacing: 0.1em;
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 10%, transparent);
     padding: 2px 6px;
     border-radius: 3px;
@@ -3685,7 +3685,7 @@ a.dashboard-widget:hover,
     height: 22px;
     border-radius: 0;
     background: transparent;
-    color: var(--primary);
+    color: var(--primary-text);
 }
 .dashboard-widget .widget-icon svg {
     width: 20px;

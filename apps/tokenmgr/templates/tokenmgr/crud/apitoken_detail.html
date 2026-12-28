@@ -64,7 +64,7 @@
     display: inline-block; padding: 4px 10px; border-radius: 4px;
     font-size: 0.75rem; font-weight: 700; letter-spacing: 0.03em;
     background: color-mix(in srgb, var(--primary) 12%, var(--card-bg));
-    color: var(--primary);
+    color: var(--primary-text);
   ">{{ object.access_level }}</span>
   <span style="
     display: inline-block; padding: 4px 10px; border-radius: 4px;
@@ -77,12 +77,12 @@
     display: inline-block; padding: 4px 10px; border-radius: 4px;
     font-size: 0.75rem; font-weight: 700; letter-spacing: 0.03em;
     background: color-mix(in srgb, var(--primary) 12%, var(--card-bg));
-    color: var(--primary);
+    color: var(--primary-text);
   ">limited to groups</span>
   {% endif %}
 </div>
 
-<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px;">
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 24px; margin-bottom: 24px;">
   <div class="card">
     <div class="card-header"><h2>Details</h2></div>
     <div class="card-body" style="padding: 0;">

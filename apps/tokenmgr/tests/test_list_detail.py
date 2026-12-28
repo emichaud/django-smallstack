@@ -193,3 +193,13 @@ def test_every_single_object_surface_refuses_another_users_token(client, alice, 
     assert results, "no single-object routes found — test is vacuous"
     leaked = {k: v for k, v in results.items() if v == 200}
     assert not leaked, f"these surfaces leaked another user's token: {leaked} (all: {results})"
+
+
+def test_detail_cards_stack_on_a_phone(alice):
+    """T4-9 (eval 56): a fixed 1fr 1fr grid scrolled sideways at 360px."""
+    t, _ = APIToken.create_token(user=alice, name="phone", access_level="readonly")
+    c = Client()
+    c.force_login(alice)
+    html = c.get(reverse("tokenmgr:tokens-detail", kwargs={"pk": t.pk}), HTTP_HOST="localhost").content.decode()
+    assert "grid-template-columns: 1fr 1fr; gap: 24px" not in html
+    assert "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))" in html

@@ -61,7 +61,7 @@
     color: var(--body-fg);
 }
 .starter-tab.active {
-    color: var(--primary);
+    color: var(--primary-text);
     border-bottom-color: var(--primary);
 }
 .starter-tab-panel {

@@ -134,7 +134,7 @@
 
 .slides-nav-btn:hover:not(:disabled) {
     border-color: var(--primary, #417690);
-    color: var(--primary, #417690);
+    color: var(--primary-text, #417690);
 }
 
 .slides-nav-btn:disabled {

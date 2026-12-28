@@ -4,7 +4,7 @@
 .doc { margin: 0; background: var(--body-bg); color: var(--body-fg); font-size: 14px; line-height: 1.45; }
 .doc-bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; max-width: 52rem; margin: 0 auto; padding: 1rem 16px; }
 .doc--wide .doc-bar { max-width: 72rem; }
-.doc-back { color: var(--primary); }
+.doc-back { color: var(--primary-text); }
 .doc-print { padding: 0.4rem 1.1rem; background: var(--primary); color: var(--button-fg, var(--body-bg)); border: 0; border-radius: 6px; font: inherit; font-weight: 600; cursor: pointer; }
 .doc-print:focus-visible, .doc-back:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .doc-sheet { max-width: 52rem; margin: 0 auto 3rem; padding: 2rem 16px; }

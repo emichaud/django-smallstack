@@ -24,7 +24,7 @@
 }
 .explorer-view-toggle button.active {
     background: var(--card-bg);
-    color: var(--primary);
+    color: var(--primary-text);
     box-shadow: 0 1px 2px rgba(0,0,0,0.06);
 }
 .explorer-view-toggle button svg {
@@ -93,7 +93,7 @@
 }
 .explorer-groupby-toggle button.active {
     background: var(--card-bg);
-    color: var(--primary);
+    color: var(--primary-text);
     box-shadow: 0 1px 2px rgba(0,0,0,0.06);
 }
 
@@ -149,7 +149,7 @@ a.explorer-card:hover {
     opacity: 0.55;
 }
 .explorer-card-count {
-    color: var(--primary);
+    color: var(--primary-text);
     font-size: 0.8rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;

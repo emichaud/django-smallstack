@@ -149,7 +149,7 @@
     padding: 2px 8px;
     border-radius: 4px;
     background: color-mix(in srgb, var(--primary) 10%, var(--body-bg));
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 
@@ -174,7 +174,7 @@
 }
 .page-tabs button:hover { color: var(--body-fg); }
 .page-tabs button.active {
-    color: var(--primary);
+    color: var(--primary-text);
     border-bottom-color: var(--primary);
 }
 .page-tab-panel { display: none; }

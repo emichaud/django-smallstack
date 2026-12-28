@@ -19,6 +19,11 @@
     /* Primary colors */
     --primary: #417690;
     --primary-hover: #205067;
+    /* The accent as body-size text (links in tables, info badges, counts).
+       Follows --primary; a palette whose accent is under 4.5:1 on its page
+       sets a deeper (light) or lighter (dark) tone here and keeps --primary
+       for fills. Text uses this, never --primary (eval 56 T4-13). */
+    --primary-text: var(--primary);
     --secondary: #79aec8;
     --accent: #f5dd5d;
 
@@ -231,6 +236,9 @@
        Django admin's default #666 is only 3.0–3.5:1 on our dark surfaces —
        below WCAG AA. #909090 clears 4.5:1 on every dark surface (body + card). */
     --body-quiet-color: #909090;
+    /* admin/css/base.css colours bare h3/h4 with --body-medium-color (#444):
+       2:1 on our dark surfaces. Admin's dark_mode.css (not loaded) uses #e0e0e0 (eval 56 T4-10). */
+    --body-medium-color: #e0e0e0;
     --link-color: #ffffff;
     --link-hover: #e0e0e0;
     --link-fg: #ffffff;

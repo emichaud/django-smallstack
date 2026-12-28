@@ -25,7 +25,7 @@
 .sje-code-badge {
     padding: 2px 9px; border-radius: 999px;
     font-size: 0.64rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
-    color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, var(--card-bg));
+    color: var(--primary-text); background: color-mix(in srgb, var(--primary) 14%, var(--card-bg));
     border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
 }
 .sje-meta {

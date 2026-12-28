@@ -78,7 +78,7 @@ html[data-palette="django"][data-theme="dark"] {
     --primary-hover: #34d399;
     --secondary: #059669;
     --sidebar-active-bg: #10b981;
-    --sidebar-active-fg: #ffffff;
+    --sidebar-active-fg: var(--btn-primary-fg);  /* white on the accent is under 4.5:1 (eval 56 T4-13) */
     --input-focus-border: #10b981;
     --button-bg: #10b981;
     --button-fg: #ffffff;
@@ -329,12 +329,15 @@ html[data-palette="dark-blue"][data-theme="dark"] {
     --primary-hover: #60a5fa;
     --secondary: #2563eb;
     --sidebar-active-bg: #3b82f6;
-    --sidebar-active-fg: #ffffff;
+    --sidebar-active-fg: var(--btn-primary-fg);  /* white on the accent is under 4.5:1 (eval 56 T4-13) */
     --input-focus-border: #3b82f6;
     --button-bg: #3b82f6;
     --button-fg: #ffffff;
     /* White-on-blue-500 is 3.7:1 — use black on the primary CTA for WCAG AA. */
     --btn-primary-fg: #0a1220;
+    /* The accent as body-size text: blue-500 is 4.3:1 on the card header and
+       3.9:1 in a tinted badge; blue-400 clears both (eval 56 T4-13). */
+    --primary-text: #60a5fa;
     --button-hover-bg: #60a5fa;
 
     /* Links — bright enough to pop on near-black, not so saturated they
@@ -381,6 +384,13 @@ html[data-palette="dark-blue"][data-theme="dark"] {
    text. The bar's text and icons take the dark CTA colour instead (main-review G6-4). */
 html[data-palette="orange"]:not([data-theme="dark"]) {
     --header-fg: var(--btn-primary-fg);
+    /* The accent as body-size text: #e65100 is 3.8:1 on white. The fills
+       (bar, buttons, active nav) keep #e65100 with dark text (eval 56 T4-13). */
+    --primary-text: #bf360c;
+    --link-color: #bf360c;
+    --link-fg: #bf360c;
+    --link-hover: #9a2a09;
+    --breadcrumb-link: #bf360c;
 }
 
 html[data-palette="orange"] {
@@ -389,7 +399,7 @@ html[data-palette="orange"] {
     --secondary: #ff9800;
     --header-bg: #e65100;
     --sidebar-active-bg: #e65100;
-    --sidebar-active-fg: #ffffff;
+    --sidebar-active-fg: var(--btn-primary-fg);  /* white on the accent is under 4.5:1 (eval 56 T4-13) */
     --input-focus-border: #e65100;
     --button-bg: #e65100;
     --button-fg: #ffffff;
@@ -417,7 +427,7 @@ html[data-palette="orange"][data-theme="dark"] {
     --primary-hover: #fb923c;
     --secondary: #ea580c;
     --sidebar-active-bg: #f97316;
-    --sidebar-active-fg: #ffffff;
+    --sidebar-active-fg: var(--btn-primary-fg);  /* white on the accent is under 4.5:1 (eval 56 T4-13) */
     --input-focus-border: #f97316;
     --button-bg: #f97316;
     --button-fg: #ffffff;
@@ -488,6 +498,13 @@ html[data-palette="high-contrast"][data-theme="dark"] .hero-section {
    text. The bar's text and icons take the dark CTA colour instead (main-review G6-4). */
 html[data-palette="gold"]:not([data-theme="dark"]) {
     --header-fg: var(--btn-primary-fg);
+    /* The accent as body-size text: #a17c1a is 3.9:1 on white. The fills
+       keep #a17c1a with dark text (eval 56 T4-13). */
+    --primary-text: #856616;
+    --link-color: #856616;
+    --link-fg: #856616;
+    --link-hover: #6b5212;
+    --breadcrumb-link: #856616;
 }
 
 html[data-palette="gold"] {
@@ -496,7 +513,7 @@ html[data-palette="gold"] {
     --secondary: #4f636d;
     --header-bg: #a17c1a;
     --sidebar-active-bg: #a17c1a;
-    --sidebar-active-fg: #ffffff;
+    --sidebar-active-fg: var(--btn-primary-fg);  /* white on the accent is under 4.5:1 (eval 56 T4-13) */
     --input-focus-border: #a17c1a;
     --button-bg: #a17c1a;
     --button-fg: #ffffff;
@@ -607,13 +624,17 @@ html[data-palette="purple"][data-theme="dark"] {
     --primary-hover: #c084fc;
     --secondary: #7c3aed;
     --sidebar-active-bg: #a855f7;
-    --sidebar-active-fg: #ffffff;
+    --sidebar-active-fg: var(--btn-primary-fg);  /* white on the accent is under 4.5:1 (eval 56 T4-13) */
     --input-focus-border: #a855f7;
     --button-bg: #a855f7;
     --button-fg: #ffffff;
     /* White-on-purple-500 is 4.0:1 — use black on the primary CTA for WCAG AA. */
     --btn-primary-fg: #140a1e;
     --button-hover-bg: #c084fc;
+
+    /* The accent as body-size text: purple-500 is 4.4:1 on the cards;
+       purple-400 clears 4.5:1 (eval 56 T4-13). */
+    --primary-text: #c084fc;
 
     /* Links — lighter purple to pop on near-black without competing
        with the primary saturated purple. */

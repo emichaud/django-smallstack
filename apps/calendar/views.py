@@ -365,7 +365,7 @@ def _datasets_cell(value: Any, obj: SavedCalendarView) -> Any:
 def _default_cell(value: Any, obj: SavedCalendarView) -> Any:
     if not obj.is_default:
         return ""
-    return format_html('<span style="color: var(--primary); font-weight: 600;">{}</span>', "Default")
+    return format_html('<span style="color: var(--primary-text); font-weight: 600;">{}</span>', "Default")
 
 
 if TYPE_CHECKING:

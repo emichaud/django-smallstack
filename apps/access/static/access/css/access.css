@@ -48,7 +48,7 @@
 }
 .finding--danger .finding-count { color: var(--error-fg); }
 .finding--warning .finding-count { color: var(--warning-fg); }
-.finding--info .finding-count { color: var(--primary); }
+.finding--info .finding-count { color: var(--primary-text); }
 .finding--ok .finding-count { color: var(--success-fg); }
 .finding-title { font-weight: 600; margin: 0; }
 .finding-summary { margin: 2px 0 0; color: var(--body-quiet-color); font-size: 0.88rem; }

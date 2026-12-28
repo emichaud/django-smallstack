@@ -257,7 +257,7 @@ The User edit page shows another variation — tabbed content with Account, Prof
      background: color-mix(in srgb, var(--primary) 10%, var(--body-bg));
      border-radius: var(--radius-sm, 6px);">
     <div style="font-size: 1.1rem; font-weight: 700;
-         color: var(--primary);">{{ value }}</div>
+         color: var(--primary-text);">{{ value }}</div>
     <div style="font-size: 0.7rem; color: var(--body-quiet-color);
          text-transform: uppercase; letter-spacing: 0.3px;">Label</div>
 </div>
@@ -365,7 +365,7 @@ Stat cards show aggregate counts above the table. They can be plain display or c
 <div class="card">
     <div class="card-body" style="text-align: center; padding: 14px 8px;">
         <div style="font-size: 1.75rem; font-weight: 700;
-             color: var(--primary);">{{ stats.total }}</div>
+             color: var(--primary-text);">{{ stats.total }}</div>
         <div style="color: var(--body-quiet-color); font-size: 0.8rem;">Total</div>
     </div>
 </div>
@@ -380,7 +380,7 @@ Stat cards show aggregate counts above the table. They can be plain display or c
      data-stat-modal="All Widgets">
     <div class="card-body" style="text-align: center; padding: 14px 8px;">
         <div style="font-size: 1.75rem; font-weight: 700;
-             color: var(--primary);">{{ stats.total }}</div>
+             color: var(--primary-text);">{{ stats.total }}</div>
         <div style="color: var(--body-quiet-color); font-size: 0.8rem;">Total</div>
     </div>
 </div>
@@ -406,7 +406,7 @@ For list pages, you may want summary numbers in the title bar itself (not as sep
          background: color-mix(in srgb, var(--primary) 10%, var(--body-bg));
          border-radius: var(--radius-sm, 6px);">
         <div style="font-size: 1.5rem; font-weight: 700;
-             color: var(--primary);">{{ total_count }}</div>
+             color: var(--primary-text);">{{ total_count }}</div>
         <div style="font-size: 0.7rem; color: var(--body-quiet-color);
              text-transform: uppercase;">Total</div>
     </div>
