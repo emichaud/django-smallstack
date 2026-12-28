@@ -846,7 +846,8 @@ class Dataset:
             columns.append(
                 {
                     "name": mname,
-                    "label": mname.replace("_", " ").capitalize(),
+                    # labels= names a declared measure too, as column_label() does.
+                    "label": (self.dfn.labels or {}).get(mname) or mname.replace("_", " ").capitalize(),
                     "type": spec["fmt"],
                     "role": "measure",
                     "computed": True,

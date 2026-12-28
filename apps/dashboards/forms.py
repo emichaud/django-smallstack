@@ -49,6 +49,11 @@ def readable_datasets(user: Any) -> list[tuple[str, str]]:
     """``[(key, label)]`` of the datasets *user* may build metrics on."""
     from apps.datasets.registry import all_defs, user_may_read
 
+    if user is None or not getattr(user, "is_authenticated", False):
+        # Nobody reads any (user_may_read), so don't ask a resolver: a form built
+        # with no user is the MCP tool schema, built at startup before the
+        # database may be ready (T2-8).
+        return []
     # Hand-entered values are reached by a metric's source, not by building on them.
     usable = (d for d in all_defs() if user_may_read(d, user) and d.key != MANUAL_DATASET)
     return sorted(((d.key, d.label) for d in usable), key=lambda kv: kv[1].lower())
