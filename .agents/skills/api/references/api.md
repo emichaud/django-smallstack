@@ -364,7 +364,7 @@ Authorization: Bearer <auth-level-token>
 ```
 
 Query parameters:
-- `?q=` — searches `username` and `email` (case-insensitive contains)
+- `?q=` (alias `?search=`) — searches `username` and `email` (case-insensitive contains)
 - `?page=` / `?page_size=` — pagination (same semantics as CRUDView list)
 
 ### GET /api/auth/users/\<id\>/
@@ -618,7 +618,9 @@ Response:
 }
 ```
 
-Supports `?q=` search (if `search_fields` set), django-filter parameters (if `filter_fields` set), `?expand=` for FK expansion, `?count_by=`/`?sum=`/`?avg=` for aggregation, and `?format=csv` or `?format=json` for file downloads (if `export_formats` set).
+Supports `?q=` search (alias `?search=`; if `search_fields` set — on a list without them a search is a 400, not every row), django-filter parameters (if `filter_fields` set), `?expand=` for FK expansion, `?count_by=`/`?sum=`/`?avg=` for aggregation, and `?format=csv` or `?format=json` for file downloads (if `export_formats` set).
+
+A parameter this API spells otherwise is refused with a 400 naming the right one, not ignored: `sort`, `sort_by`, `order`, `order_by` → `ordering`; `limit`, `per_page`, `pagesize` → `page_size`; `page_number` → `page`; `query` → `q` (unless the list has a filter field by that name).
 
 #### Filter Value Formats
 
@@ -980,7 +982,7 @@ The API layer calls these CRUDView methods:
 | `api_extra_fields` | `[]` | Read-only fields appended to API responses |
 | `api_expand_fields` | `[]` | FK fields always expanded as `{"id": pk, "name": str(obj)}` |
 | `api_aggregate_fields` | `[]` | Numeric fields that support `?sum=`, `?avg=`, `?min=`, `?max=` |
-| `search_fields` | `[]` | Fields for `?q=` search |
+| `search_fields` | `[]` | Fields for `?q=` / `?search=` search |
 | `filter_fields` | `[]` | Fields for query-param filtering (django-filter). Date/DateTime fields auto-get range lookups. Also used for `?count_by=`. |
 | `filter_class` | `None` | Custom django-filters FilterSet class |
 | `export_formats` | `[]` | `["csv", "json"]` for `?format=` export |

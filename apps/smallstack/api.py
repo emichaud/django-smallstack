@@ -1330,11 +1330,54 @@ def _apply_ordering(qs, ordering: str, allowed: set[str]) -> QuerySet:
     return _apply_ordering_fields(qs, ordering, allowed)
 
 
-def _apply_list_search(request, qs, search_fields):
-    """Apply the ``?q=`` icontains search across ``search_fields``; return the (maybe) filtered qs."""
+def _search_term(request, filter_fields=()) -> str:
+    """The list's search text: ``?q=``, or ``?search=`` as its alias (T2-12) —
+    unless ``search`` is one of the list's own filter fields."""
+    q = request.GET.get("q", "").strip()
+    if not q and "search" not in filter_fields:
+        q = request.GET.get("search", "").strip()
+    return q
+
+
+#: Query parameters a client reaches for that this API spells otherwise. Each
+#: was silently ignored, so ``?sort=-created_at`` or ``?limit=5`` answered 200
+#: with the default order or page and nothing said (T2-12). Refused with the
+#: right name, unless the list has a filter field by that name.
+_MISSPELT_PARAMS = {
+    "sort": "ordering",
+    "sort_by": "ordering",
+    "sortby": "ordering",
+    "order": "ordering",
+    "order_by": "ordering",
+    "orderby": "ordering",
+    "limit": "page_size",
+    "per_page": "page_size",
+    "perpage": "page_size",
+    "pagesize": "page_size",
+    "pageSize": "page_size",
+    "page_number": "page",
+    "query": "q",
+}
+
+
+def _misspelt_params(request, filter_fields) -> JsonResponse | None:
+    """A 400 naming the right parameter for each misspelt one (``_MISSPELT_PARAMS``)."""
+    wrong = [
+        f"'{name}' (use '{right}')"
+        for name, right in _MISSPELT_PARAMS.items()
+        if name in request.GET and name not in filter_fields
+    ]
+    if wrong:
+        return _error(f"Unknown query parameter(s): {', '.join(wrong)}.", 400, code="invalid_argument")
+    return None
+
+
+def _apply_list_search(request, qs, search_fields, filter_fields=()):
+    """Apply the ``?q=`` (alias ``?search=``) icontains search across
+    ``search_fields``; return the (maybe) filtered qs."""
     if not search_fields:
         return qs
-    q = request.GET.get("q", "").strip()
+    q = _search_term(request, filter_fields)
     if not q:
         return qs
 
@@ -1424,7 +1467,17 @@ def _api_list(request, crud_config):
     qs = crud_config._get_queryset()
     qs = crud_config.get_list_queryset(qs, request)
 
-    qs = _apply_list_search(request, qs, crud_config._resolve_search_fields())
+    filter_fields = set(crud_config._resolve_filter_fields())
+    misspelt = _misspelt_params(request, filter_fields)
+    if misspelt:
+        return misspelt
+    search_fields = crud_config._resolve_search_fields()
+    if not search_fields and _search_term(request, filter_fields):
+        # Searching a list that can't be searched answered every row (T2-12).
+        return _error(
+            "This list has no search: filter by a field instead (OPTIONS lists them).", 400, code="invalid_argument"
+        )
+    qs = _apply_list_search(request, qs, search_fields, filter_fields)
 
     qs, err = _apply_list_filter(request, qs, crud_config)
     if err:
@@ -2261,8 +2314,11 @@ def api_auth_users(request: HttpRequest) -> JsonResponse:
     User = get_user_model()
     qs = User.objects.all().order_by("pk")
 
-    # Search
-    q = request.GET.get("q", "").strip()
+    misspelt = _misspelt_params(request, ())
+    if misspelt:
+        return misspelt
+    # Search (?q=, or ?search=)
+    q = _search_term(request)
     if q:
         qs = qs.filter(Q(username__icontains=q) | Q(email__icontains=q))
 

@@ -91,6 +91,11 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
 - `components.schemas.<Model>` is now the response shape: an FK in the view's `api_expand_fields` (the dashboards' `owner` and `created_by`) is an object `{"id", "name"}`, as responses always carried it; a NULL column or an empty file is `nullable`; a property such as a dashboard's `sharing` is any JSON rather than "string"; and nothing is `required`. Request bodies reference the new `<Model>Input` (the form's fields, FKs as ids, its `required` list).
 - *Migration:* regenerate the client. Code that read `owner` as a number reads `owner.id`; code that built a request from the `<Model>` type uses `<Model>Input`.
 
+**REST lists refuse what they used to ignore**
+- *Who is affected:* REST clients that sent a list parameter the API doesn't spell that way and got the default answer.
+- `?sort=`, `?sort_by=`, `?order=`, `?order_by=`, `?orderby=` (use `ordering`), `?limit=`, `?per_page=`, `?perpage=`, `?pagesize=`, `?pageSize=` (use `page_size`), `?page_number=` (use `page`) and `?query=` (use `q`) are a `400` naming the right one, unless the list has a filter field of that name. A search (`?q=` or `?search=`) on a list with no `search_fields` is a `400` too. `?search=` is now the same as `?q=`, on the CRUD lists and `/api/auth/users/`.
+- *Migration:* send the parameter the error names. A client that passed `?q=` to every list whatever it supports sends it only where the OpenAPI schema lists `q`.
+
 
 ---
 

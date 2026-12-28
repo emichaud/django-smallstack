@@ -276,6 +276,10 @@ def _build_crud_paths(crud_config, list_url_name: str) -> dict[str, dict]:
                     "description": f"Search {', '.join(split_search_field(f)[0] for f in search_fields)}",
                 },
             )
+            if "search" not in crud_config._resolve_filter_fields():
+                parameters.append(
+                    {"name": "search", "in": "query", "schema": {"type": "string"}, "description": "Alias of q"},
+                )
 
         # Filter parameters
         filter_fields = crud_config._resolve_filter_fields()
