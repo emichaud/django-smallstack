@@ -9,6 +9,17 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Upgrading from 0.42.0
+- **MCP OAuth `/token` needs the `client_id` the code was issued to.** A code exchange without `client_id` is `400 invalid_request`, and one with another client's is `invalid_grant` (RFC 6749 §4.1.3). Claude.ai, Claude Desktop and the MCP SDKs send it; a script or test that posted only `code` and `code_verifier` adds `client_id`.
+- **MCP OAuth refuses a `redirect_uri` with `user@`, a `#fragment`, a backslash, or a space or control character** (`400 invalid_request`), whatever the scheme. No real client sends one.
+
+### Fixed
+- **The MCP consent page's CSP and shown destination come from the validated host.** A `redirect_uri` whose authority held a space, `;` or `,` was copied into the page's `Content-Security-Policy`, so `https://a.com *` widened `form-action` to every origin and `; script-src *` could add a directive; `https://claude.ai@evil.com` was shown as `claude.ai@evil.com`. The authority must now be a plain `host[:port]`, and `form-action` and the destination are built from it. Reported in evaluation 56 (T1-2, T1-9).
+- **A `redirect_uri` is checked exactly as it is redirected to.** It was validated after `urlparse` dropped a leading NUL or space and removed tabs and newlines, then redirected raw, so `\x00claude://…` passed and the 302 became a relative `Location` that sent the code to this server's own logs. Whitespace, control characters and a backslash are refused, and so is a fragment (RFC 6749 §3.1.2), which put `code` and `state` after the `#`. Reported in evaluation 56 (T1-3, T1-4).
+- **`/mcp/oauth/token` answers bad input with a 400, never a 500.** A non-ASCII `code_verifier` raised `UnicodeEncodeError` (500); it, a non-ASCII stored challenge and a NUL in any field are now `invalid_grant` / `invalid_request`. Reported in evaluation 56 (T1-5).
+- **A code is redeemed only by the client it was issued to.** `/token` read `client_id` and only logged it; a wrong or missing one got the token (PKCE still bound the code to the verifier). Reported in evaluation 56 (T1-6).
+- **The consent POST re-checks what the GET asks.** A posted form with an empty `code_challenge` or `client_id` minted a live token whose code could never be redeemed; it is now `400 invalid_request` and nothing is minted. Reported in evaluation 56 (T1-7).
+
 ## [0.42.0] - 2026-12-27
 
 ### Upgrading from 0.41.0
