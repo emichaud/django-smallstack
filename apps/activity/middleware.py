@@ -31,12 +31,18 @@ class ActivityMiddleware:
         if self._should_skip(request.path):
             return self.get_response(request)
 
+        from .reads import close_marker, open_marker
+
         start = time.monotonic()
-        response = self.get_response(request)
+        token = open_marker()
+        try:
+            response = self.get_response(request)
+        finally:
+            reads_log = close_marker(token)
         elapsed_ms = int((time.monotonic() - start) * 1000)
 
         try:
-            self._record(request, response, elapsed_ms)
+            self._record(request, response, elapsed_ms, reads_log=reads_log)
         except Exception:
             logger.exception("Failed to record activity log")
 
@@ -45,7 +51,9 @@ class ActivityMiddleware:
     def _should_skip(self, path: str) -> bool:
         return any(path.startswith(prefix) for prefix in self.exclude_paths)
 
-    def _record(self, request: HttpRequest, response: HttpResponse, elapsed_ms: int) -> None:
+    def _record(
+        self, request: HttpRequest, response: HttpResponse, elapsed_ms: int, *, reads_log: bool = False
+    ) -> None:
         from .models import RequestLog
 
         # A superuser viewing the site as someone (apps.access.view_as) made
@@ -71,6 +79,7 @@ class ActivityMiddleware:
             response_time_ms=elapsed_ms,
             ip_address=self._get_ip(request),
             user_agent=request.META.get("HTTP_USER_AGENT", "")[:4096],
+            reads_log=reads_log,
         )
 
     @staticmethod

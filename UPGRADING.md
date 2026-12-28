@@ -10,8 +10,9 @@ listed, no downstream migration is required.
 
 ## Unreleased — scoped writes judged as the writer; MCP OAuth checks a code's client and a redirect_uri as redirected
 
-The CHANGELOG's *Upgrading from 0.42.0* says the same in brief. No settings, migrations or
-`INSTALLED_APPS` changes. Claude.ai, Claude Desktop, Claude Code and the MCP SDKs already behave
+The CHANGELOG's *Upgrading from 0.42.0* says the same in brief. Two migrations, both adding a
+column with a default (`activity 0008`, `smallstack_dashboards 0019`): run `make migrate`. No
+settings or `INSTALLED_APPS` changes. Claude.ai, Claude Desktop, Claude Code and the MCP SDKs already behave
 the OAuth way; only a hand-written OAuth client or test is affected there.
 
 **A scoped write is judged as the person making it, not the row's maker**
@@ -105,6 +106,39 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
   the wrapper widened, the band's buttons would sit left of the body's edge.
 - *Migration:* set the variable instead: `.main-content { --content-max-width: 1440px; }`
   (or `100%` for no cap). `.content-wrapper` and the band both read it.
+
+**Two new columns: `RequestLog.reads_log` and `Metric.empty_as_no_data`**
+- *Who is affected:* every project (two migrations).
+- `activity 0008` adds `RequestLog.reads_log` (default false); `smallstack_dashboards 0019` adds
+  `Metric.empty_as_no_data` (default false, so every metric reads as before).
+- *Migration:* `make migrate`. A fork with its own migration after `smallstack_dashboards 0018`
+  or `activity 0007` merges them (`makemigrations --merge`).
+
+**A percentage's change reads in points, and every comparison carries `by`**
+- *Who is affected:* clients that parse a comparison's `text` (`comparison` on `metric_value`,
+  `GET dashboards/api/metrics/<key>/value/`, a goal row's `change`) or tests that compare the whole
+  dict.
+- A metric (or card) shown as Percent now changes in points: 2.8% → 3.4% is `"0.6 pts vs last
+  week"`, not `"21% vs last week"`. Every comparison dict gains `"by": "points" | "percent"`.
+- *Migration:* read `by` rather than parsing `text`; a test that matched `{"dir", "text"}` exactly
+  adds `"by"`.
+
+**The requests dataset leaves out the requests that read it**
+- *Who is affected:* metrics, cards, goals and reports over `smallstack_requests`, and code or tests
+  that expected a request reading that dataset to be counted in it.
+- A request that reads `smallstack_requests` (a page, REST or MCP call evaluating a metric over it)
+  is logged with `RequestLog.reads_log=True` and left out of the dataset. The Activity pages and the
+  admin still list it. Counts over the dataset fall by those reads.
+- *Migration:* none. A test that relied on its own page load appearing in a requests card creates a
+  `RequestLog` row instead.
+
+**A metric change that would break a rate on it is refused**
+- *Who is affected:* code that edits a metric another metric divides by or into (a rate's part).
+- `Metric.clean()` refuses clearing or setting `period_field` against the rate's other part,
+  changing the part's `key`, making it a `rate`, or making it personal under a shared rate, naming
+  the rate. A rate already broken doesn't block other edits.
+- *Migration:* change or delete the rate first. A test that broke a rate on purpose to check its
+  error updates the part with `Metric.objects.filter(...).update(...)`.
 
 ---
 

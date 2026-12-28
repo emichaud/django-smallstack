@@ -248,8 +248,9 @@ class TestRate:
         top.save()
         bottom.save()
         r = rate(top, bottom)
-        bottom.period_field = ""
-        bottom.save()
+        # A save is refused now (OPS50), but a rate can still reach this state (a
+        # part changed in the database, or before the check existed).
+        Metric.objects.filter(pk=bottom.pk).update(period_field="")
         result = evaluate(r, request_for(staff), period="last_30")
         assert result.value is None and "can't be compared" in result.error
         assert weekly_values(r, request_for(staff), monday(1), 1)["values"] == {}

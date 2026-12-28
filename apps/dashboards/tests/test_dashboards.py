@@ -771,7 +771,7 @@ def test_report_delta_math():
     from apps.dashboards.metrics import MetricResult
 
     r = lambda v: MetricResult(value=v, display=str(v))  # noqa: E731
-    assert _delta(r(150), r(100), "last month") == {"dir": "up", "text": "50% vs last month"}
+    assert _delta(r(150), r(100), "last month") == {"dir": "up", "text": "50% vs last month", "by": "percent"}
     assert _delta(r(50), r(100), "last month")["dir"] == "down"
     assert _delta(r(10), r(10), "last month")["dir"] == "flat"
     assert _delta(r(None), r(10), "last month") is None

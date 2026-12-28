@@ -376,6 +376,8 @@ def evaluate(
                 filter_tree=tree,
                 request=request,
             )
+            if not value and _nothing_happened(metric, ds, request, applied):
+                value = None
     except FilterTreeError as exc:
         result.error = "This metric's filter no longer applies to its dataset."
         result.problems = exc.problems
@@ -391,6 +393,39 @@ def evaluate(
     result.display = format_value(value, metric.format, metric.unit)
     result.state = state_for(value, metric.thresholds)
     return result
+
+
+#: Aggregations that read 0, not "nothing", over no rows.
+ADDITIVE_AGGS = frozenset({"count", "distinct", "sum"})
+
+
+def counts_nothing_as_zero(metric: "Metric") -> bool:
+    """Whether *metric*'s ``empty_as_no_data`` applies: a dataset metric whose
+    aggregation reads 0 over no rows (an average, a median or a hand-entered
+    value already reads no value)."""
+    return bool(metric.empty_as_no_data) and not metric.is_manual and not metric.is_rate and (
+        metric.agg or "count"
+    ) in ADDITIVE_AGGS
+
+
+def _nothing_happened(metric: "Metric", ds: "Dataset", request: HttpRequest, period: Optional[str]) -> bool:
+    """Whether *ds* has no rows at all in *period* for this viewer: the metric's
+    own filter left out, so "failed jobs" is 0 when jobs ran and none failed,
+    and no value when no job ran (OPS24)."""
+    if not counts_nothing_as_zero(metric):
+        return False
+    leaf = {"field": metric.period_field, "op": "period", "value": period} if period and metric.period_field else None
+    return not ds.queryset(request, filter_tree=leaf).exists()
+
+
+def active_buckets(
+    metric: "Metric", ds: "Dataset", request: HttpRequest, span: Any, grain: str, limit: int
+) -> set[str]:
+    """For a metric with ``empty_as_no_data``: the ISO starts of the *grain*
+    buckets in which its dataset has any row under *span* (a period tree with
+    no metric filter). A bucket outside the set reads no value, not 0."""
+    rows = ds.series(metric.period_field, agg="count", grain=grain, limit=limit, filter_tree=span, request=request)
+    return {str(r["lo"])[:10] for r in rows if r.get("value")}
 
 
 def _evaluate_rate(

@@ -32,6 +32,8 @@ from apps.datasets.dateranges import filter_timezone, period_label, relative_dat
 from apps.datasets.filter_tree import FilterTreeError
 
 from .metrics import (
+    active_buckets,
+    counts_nothing_as_zero,
     display_unit,
     effective_tree,
     format_value,
@@ -196,6 +198,14 @@ def metric_trend(
         return out
 
     by_start = {str(r["lo"])[:10]: r for r in rows}
+    # A bucket in which nothing happened at all reads no value for a metric that asks (OPS24).
+    active: Optional[set[str]] = None
+    if ds is not None and counts_nothing_as_zero(metric):
+        try:
+            span_tree = {"field": metric.period_field, "op": "period", "value": applied} if applied else None
+            active = active_buckets(metric, ds, request, span_tree, grain, MAX_BUCKETS)
+        except (FilterTreeError, ValueError):
+            active = None
     if since is not None and until is not None:
         starts: list[date] = []
         cursor = _bucket_start(since, grain)
@@ -218,6 +228,8 @@ def metric_trend(
         row = by_start.get(start.isoformat())
         end = grain_next(start, grain)
         value = row["value"] if row else (0 if empty_is_zero else None)
+        if active is not None and start.isoformat() not in active:
+            value = None
         # A number for a chart and for JSON: over MCP a Decimal arrives as a string.
         value = float(value) if isinstance(value, Decimal) else value
         lo = row["lo"] if row else start.isoformat()

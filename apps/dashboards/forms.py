@@ -385,6 +385,7 @@ class MetricForm(_OwnedForm):
             "format",
             "unit",
             "thresholds",
+            "empty_as_no_data",
             "tags",
         ]
         widgets = {

@@ -25,7 +25,7 @@ defaults with an app → [`app-defaults.md`](app-defaults.md). Using the pieces 
 
 | Model | What it is | Key fields |
 |---|---|---|
-| **Metric** | A named number, the KPI and the reusable unit: a stored filter over a dataset rolled up to one value (`source="dataset"`), values entered by hand (`manual`, `MetricEntry`) or one metric divided by another (`rate`). | `key` (stable slug), `source`, `dataset`, `numerator`, `denominator`, `filter_tree`, `agg`, `measure`, `period_field`, `format`, `unit`, `thresholds` |
+| **Metric** | A named number, the KPI and the reusable unit: a stored filter over a dataset rolled up to one value (`source="dataset"`), values entered by hand (`manual`, `MetricEntry`) or one metric divided by another (`rate`). | `key` (stable slug), `source`, `dataset`, `numerator`, `denominator`, `filter_tree`, `agg`, `measure`, `period_field`, `format`, `unit`, `thresholds`, `empty_as_no_data` |
 | **Dashboard** | A grid of cards. | `slug`, `layout` (list of cells), `default_period`, `refresh_seconds` |
 | **Report** | Metrics × periods as a table (+ CSV). | `slug`, `items` (`[{metric, label?}]`), `periods` (`["mtd", "pmtd", "ytd"]`) |
 | **Component** | A saved card: a design and its source, placed on dashboards with `{"component": key}`. | `key`, `type`, a source (`dataset` + `filter_tree` + `agg`/`measure` + `period_field`, or `metric`), `options` |
@@ -152,10 +152,21 @@ reports and weeks need no special cases.
 saved period. `metric_entries` is an `access="auth"` dataset whose rows are scoped to the metrics
 the viewer can see. An empty period is `None`, never 0, even for `sum`.
 
+**Nothing happened vs 0.** A `count`/`distinct`/`sum` over no rows is 0, so a goal of "failed
+jobs ≤ 0" is on target when no job ran. `empty_as_no_data=True` (a dataset metric only) makes the
+value `None` (shown "—", a goal's `none`/*No data*) when the dataset has no rows at all in the
+period for the viewer, the metric's own `filter_tree` left out: failed jobs reads 0 when jobs ran
+and none failed. `metrics.evaluate` applies it, so cards, goals, captures, `metric_value` and the
+REST value route agree; `trends.metric_trend` and `weeks.weekly_values` blank the empty buckets
+(`metrics.active_buckets`). Default off: a count of nothing is still 0.
+
 **Rates.** `format="percent"` multiplies by 100. The parts can't be rates themselves, must be
 different metrics, and must both be period-aware or both not. A rate reads as restricted unless
 the viewer can open both parts and read both datasets. It has no rows, so `drill_rows` raises and
-the rows modal links to the parts. Deleting a part leaves the rate showing an error, and
+the rows modal links to the parts. Editing a part so a rate on it would break (its `period_field`
+set or cleared against the other part, its `key`, its `source` to `rate`, made personal under a
+shared rate) is refused by `Metric.clean()` on every surface, keyed to the field and naming the
+rates (one the writer can't see is counted, not named). Deleting a part leaves the rate showing an error, and
 `metric_usage(...)["rates"]` lists them first.
 
 A manual metric or a rate can't back a card that groups by a column (`requires={"dimension"}`).
@@ -1007,7 +1018,7 @@ The evaluation tools are custom:
 | `goal_list_tracking` | `GET`/`POST dashboards/api/goals/<slug>/tracking/` | the cadences a list is captured on |
 | `goal_list_capture` | `POST dashboards/api/goals/<slug>/snapshots/` | capture the current period, or `fill` past ones |
 | `goal_list_history` | `GET dashboards/api/goals/<slug>/snapshots/?cadence=` | captures only: goals × periods |
-| `metric_record_value` / `metric_delete_value` | `GET`/`POST dashboards/api/metrics/<key>/entries/` (removing one is MCP or the page) | a hand-entered metric's value for a date |
+| `metric_record_value` / `metric_delete_value` | `GET`/`POST dashboards/api/metrics/<key>/entries/`, `DELETE dashboards/api/metrics/<key>/entries/<YYYY-MM-DD>/` | a hand-entered metric's value for a date |
 | `list_dashboard_components` | `GET dashboards/api/components/` | card types, options, default sizes, periods (+ widgets for staff: the `widget` type, "Info card", places one published `DashboardWidget`) |
 | `dashboard_add_card` / `dashboard_remove_card` | `POST dashboards/api/boards/<slug>/cells/` / `DELETE …/cells/<id>/` | add or remove one card without rewriting the layout (each reply carries the layout's new `version`) |
 | `dashboard_update_card {dashboard, cell_id, …}` | `PATCH dashboards/api/boards/<slug>/cells/<id>/` (`GET` reads the one card as `values/` does) | change one card in place: move it (`x`, `y`), resize (`w`, `h`), retitle, change its `type`, source or `options`. Only the keys sent change; `null` removes one; `options` merges key by key (`{"limit": 8}`; `{"listen": null}` removes it; `options: null` clears them). `metric` replaces the card's own dataset source and `dataset` replaces its metric. Validated as a layout write (a move onto another card, an option the type doesn't take, a bad source come back in `problems`, nothing saved), under a row lock. Only what the write changes is checked: a card stored before a rule tightened stays as stored (the snapshot lists its `problems`), can still be moved, resized or retitled, and can be fixed on its own. A page left open can't undo it: the page's save carries the layout's `version` and a stale one is a 409 asking the person to reload. A placed saved card (`component`) takes only placement and title: its design is the saved card's (`update_component`). Read-only tokens get 403; a session sends `X-CSRFToken` |
@@ -1119,7 +1130,11 @@ surface importing another, or a private name imported from another app fails the
 ## Comparisons, digests and drill-downs (one implementation each)
 
 - **This period against the one before** — `comparison.compare_with_previous(metric, request,
-  period, result)` → `{dir, text, previous, unit}` or None. Only for periods with a natural
+  period, result, fmt=None)` → `{dir, text, by, previous, unit}` or None. A number shown as a
+  percentage (`format="percent"`, a rate most often; a card's own format wins) changes in points:
+  2.8% → 3.4% is *"0.6 pts vs last week"* with `by: "points"`, never the relative "21%", which reads
+  as points. Any other format changes relatively (`by: "percent"`). Goal rows' `change` (REST, MCP),
+  the week and trend pages and reports use the same `delta(..., fmt)`. Only for periods with a natural
   predecessor (`today`→`yesterday`, `wtd`→`pwtd`, `pwtd`→`ppwtd`, `mtd`→`pmtd`, `qtd`→`pqtr`, `ytd`→`prev_year`,
   `this_month`→`pmtd`, `this_year`→`prev_year`; `periods.PREVIOUS_PERIOD`). A still-running period says **"vs all of last month"**
   (partial against complete), and the change is neutral grey, never good/bad. Used by the metric

@@ -58,6 +58,7 @@ def _unsaved_metric(user: Any, payload: dict[str, Any]) -> tuple[Optional[Metric
         format=str(payload.get("format") or "number"),
         unit=str(payload.get("unit") or ""),
         thresholds=payload.get("thresholds") or [],
+        empty_as_no_data=payload.get("empty_as_no_data") is True,
     )
     problems: list[str] = []
     try:

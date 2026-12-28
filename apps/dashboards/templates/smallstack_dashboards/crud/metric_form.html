@@ -139,6 +139,11 @@
                         {% for e in form.period_field.errors %}<p class="crud-error">{{ e }}</p>{% endfor %}
                         <p class="mb-help">Which date puts a row in a week or month. Without one, the number stays the same whatever period you pick, every week reads alike, and past weeks can't be filled in.</p>
                     </div>
+                    <div class="mb-field{% if form.empty_as_no_data.errors %} has-error{% endif %}" data-for-source="dataset">
+                        <label for="{{ form.empty_as_no_data.id_for_label }}" style="display: flex; gap: 0.5rem; align-items: center; font-weight: 400;">{{ form.empty_as_no_data }} When nothing happened in a period, show no data, not 0</label>
+                        {% for e in form.empty_as_no_data.errors %}<p class="crud-error">{{ e }}</p>{% endfor %}
+                        <p class="mb-help">For a count or a total. With this on, a period in which the dataset has no rows at all shows no value, and a goal on it reads <em>No data</em> rather than on target. "Failed jobs" then reads 0 when jobs ran and none failed, and no data when no job ran.</p>
+                    </div>
                     <div class="mb-field" style="margin-bottom: 0.6rem;">
                         <span class="mf-label" id="mf-format-title">Format</span>
                         <div class="mf-formats" role="radiogroup" aria-labelledby="mf-format-title">

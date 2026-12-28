@@ -79,6 +79,8 @@ is always current.
   period before, e.g. *▼ 35% vs all of last month*. "All of" means this period is still running
   and is being compared with a finished one. The change is grey on purpose: whether up is good
   depends on the metric.
+  A percentage (a rate shown as Percent, say) changes in **points**: 2.8% one week and 3.4% the
+  next reads *▲ 0.6 pts*, not 21%, so it can't be mistaken for the size of the rate itself.
 
 ## Periods
 
