@@ -43,7 +43,11 @@
           {% for box in form.groups %}
           <div class="crud-checkbox">{{ box.tag }}<label for="{{ box.id_for_label }}">{{ box.choice_label }}</label></div>
           {% empty %}
+          {% if form.cant_limit_reason %}
+          <p class="crud-help">{{ form.cant_limit_reason }}</p>
+          {% else %}
           <p class="crud-help">You aren't in any groups, so there's nothing to limit a token to.</p>
+          {% endif %}
           {% endfor %}
           {% if form.groups.errors %}<div class="crud-error" role="alert">{{ form.groups.errors.0 }}</div>{% endif %}
         </div>

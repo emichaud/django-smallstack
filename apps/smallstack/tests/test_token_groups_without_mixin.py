@@ -80,3 +80,23 @@ def test_custom_permissions_read_in_the_short_form(root):  # noqa: F811
     lines = token_groups.describe(root, [group], "staff")
     review = next(line for line in lines if line.app == "access" and "review" in line.label)
     assert review.actions == ("view", "sign")
+
+
+def test_the_token_page_says_why_it_offers_no_groups(root, monkeypatch):  # noqa: F811
+    """G2-4: a user in groups was told "You aren't in any groups"."""
+    from apps.tokenmgr import forms as token_forms
+
+    root.groups.add(make_group("Jobs", JOB))
+    monkeypatch.setattr(token_forms, "TokenLimitedUserMixin", PlainUser)  # root is no PlainUser
+    web = Client(SERVER_NAME="localhost")
+    web.force_login(root)
+    page = web.get("/smallstack/tokens/create/").content.decode()
+    assert "aren't in any groups" not in page
+    assert "TokenLimitedUserMixin" in page
+    # With the mixin, someone in no groups still hears that.
+    monkeypatch.undo()
+    from django.contrib.auth import get_user_model
+
+    loner = get_user_model().objects.create_user("c4_loner", password="x")
+    web.force_login(loner)
+    assert "aren't in any groups" in web.get("/smallstack/tokens/create/").content.decode()

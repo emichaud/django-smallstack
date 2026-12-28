@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.db.models import QuerySet
 
-from apps.smallstack.token_groups import TokenLimitedUserMixin, groups_refusal
+from apps.smallstack.token_groups import NO_MIXIN, TokenLimitedUserMixin, groups_refusal
 
 #: Minting a token for an account other than your own (superusers excepted).
 MINT_FOR_OTHERS = "smallstack.add_apitoken"
@@ -189,6 +189,11 @@ class TokenCreateForm(forms.Form):
         super().__init__(*args, **kwargs)
         _apply_text_class(self)
         self.request_user = request_user
+        # Why no group can be offered when the User model can't carry a limit:
+        # the page says so, rather than "You aren't in any groups" (G2-4).
+        self.cant_limit_reason = (
+            NO_MIXIN if request_user is not None and not isinstance(request_user, TokenLimitedUserMixin) else ""
+        )
 
         if request_user is None or not request_user.is_authenticated:
             return
