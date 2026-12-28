@@ -567,7 +567,7 @@ Both load from CDN and consume the OpenAPI spec at `/api/schema/openapi.json`. T
 
 ### Request ID (X-Request-ID)
 
-Every API response includes an `X-Request-ID` header. The `RequestIDMiddleware` (first in the middleware stack) either reuses an incoming `X-Request-ID` from a load balancer or generates `req_{uuid}`. The ID is:
+Every API response includes an `X-Request-ID` header. The `RequestIDMiddleware` (first in the middleware stack) either reuses an incoming `X-Request-ID` from a load balancer, when it is 1–128 characters of `A–Z a–z 0–9 . _ : @ / + = -`, or generates `req_{uuid}` (a header with anything else, such as a space or a control character, is replaced, never echoed). The ID is:
 
 - Stored on `request.id` for use in any downstream code
 - Returned in the `X-Request-ID` response header

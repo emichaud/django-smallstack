@@ -396,7 +396,11 @@ class TextFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         line = redact_text(super().format(record))
+        # Escaped like the message: a call site's extra={"request_id": …} or a
+        # bound trace id is as untrusted as a logged value (H1-2).
         suffix = " ".join(
-            f"{key}={getattr(record, key)}" for key in ("request_id", "trace_id") if getattr(record, key, "")
+            f"{key}={escape_control_chars(str(getattr(record, key)))}"
+            for key in ("request_id", "trace_id")
+            if getattr(record, key, "")
         )
         return f"{line} {suffix}" if suffix else line
