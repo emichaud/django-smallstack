@@ -178,9 +178,29 @@ def _build_error_schema() -> dict:
     """Standard error envelope."""
     return {
         "type": "object",
+        "required": ["error"],
         "properties": {
+            "error": {
+                "type": "object",
+                "required": ["code", "message"],
+                "description": "The one error envelope (apps/smallstack/error_envelope.py).",
+                "properties": {
+                    "code": {
+                        "type": "string",
+                        "description": "invalid_argument, validation_error, not_authenticated, not_permitted, "
+                        "not_found, method_not_allowed, conflict, rate_limited, unsupported or internal_error.",
+                    },
+                    "message": {"type": "string"},
+                    "fields": {
+                        "type": "object",
+                        "description": "A bad form's messages, by field.",
+                        "additionalProperties": {"type": "array", "items": {"type": "string"}},
+                    },
+                },
+            },
             "errors": {
                 "type": "object",
+                "description": "Deprecated: the same messages as {field or __all__: [...]}; read error instead.",
                 "additionalProperties": {
                     "type": "array",
                     "items": {"type": "string"},
