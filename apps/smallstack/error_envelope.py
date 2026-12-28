@@ -162,9 +162,9 @@ class ErrorEnvelopeMiddleware:
             # …/api/… path, a route or not.
             from .authorization import request_is_api_route
 
-            routed = getattr(request, "resolver_match", None) is not None and request_is_api_route(request)
-            if routed or _is_api_path(request.path):
-                return self._replace(response, status, routed=routed)
+            resolved = getattr(request, "resolver_match", None) is not None
+            if (resolved and request_is_api_route(request)) or _is_api_path(request.path):
+                return self._replace(response, status, routed=resolved)
         return response
 
     @staticmethod
@@ -189,8 +189,10 @@ class ErrorEnvelopeMiddleware:
     def _replace(response: HttpResponse, status: int, *, routed: bool = False) -> HttpResponse:
         from django.http import JsonResponse
 
-        # An API route's own 404 (an unknown key) is "Not found."; a path no
-        # route matches is "no API route here".
+        # A route's own 404 (an unknown key, an unknown blog) is "Not found.";
+        # only a path no route matches is "no API route here" (evaluation 56
+        # H3-5: the public blog API, which reads no tokens and so isn't an
+        # API route, said "no API route here" for an unknown blog).
         not_found = "Not found." if routed else "Not found: no API route here."
         message = {404: not_found, 405: "Method not allowed."}[status]
         replacement = JsonResponse(envelope({"errors": {"__all__": [message]}}, status), status=status)
