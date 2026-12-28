@@ -622,6 +622,63 @@ class Metric(OwnedModel):
                 "One of these depends on time and the other doesn't, so they can't be compared for a period."
             )
 
+    def _clean_as_part(self, errors: dict[str, list[str]]) -> None:
+        """Refuse a change that would leave a rate built on this metric showing an
+        error (OPS50): its key changed (a rate names its parts by key), one part
+        depending on time and the other not, a part that is itself a rate, or a
+        personal part under a shared rate. Only what this change breaks is refused,
+        so a rate that was already broken doesn't block an unrelated edit. The
+        refusal names the rates; one the writer can't see is counted, not named."""
+        if self._state.adding or not self.pk:
+            return
+        saved = Metric.objects.filter(pk=self.pk).first()
+        if saved is None:
+            return
+        rates = list(
+            Metric.objects.filter(source=SOURCE_RATE)
+            .filter(models.Q(numerator=saved.key) | models.Q(denominator=saved.key))
+            .exclude(pk=self.pk)
+            .order_by("name")
+        )
+        if not rates:
+            return
+        others = {
+            m.key: m
+            for m in Metric.objects.filter(
+                key__in=[k for r in rates for k in (r.numerator, r.denominator) if k != saved.key]
+            )
+        }
+
+        def breaks(part: Metric, rate: Metric) -> Optional[tuple[str, str]]:
+            other = others.get(rate.denominator if rate.numerator == saved.key else rate.numerator)
+            if part.key != saved.key:
+                return "key", "a rate names its parts by key, so it would lose this one"
+            if part.is_rate:
+                return "source", "a rate can't be made from another rate"
+            if not _visible_to_owner(part.owner_id, rate.owner_id):
+                return NON_FIELD_ERRORS, "a shared rate can't use a personal metric"
+            if other is not None and bool(other.period_field) != bool(part.period_field):
+                return "period_field", (
+                    "one side would depend on time and the other wouldn't, so they couldn't be compared for a period"
+                )
+            return None
+
+        writer = current_writer(self.owner if self.owner_id else None)
+        broken: dict[tuple[str, str], list[Metric]] = {}
+        for rate in rates:
+            problem = breaks(self, rate)
+            if problem is not None and breaks(saved, rate) != problem:
+                broken.setdefault(problem, []).append(rate)
+        for (field, why), hit in broken.items():
+            named = [f"“{r.name}”" for r in hit if writer is None or r.can_view(writer)]
+            hidden = len(hit) - len(named)
+            if hidden:
+                named.append(f"{hidden} rate{'s' if hidden > 1 else ''} you can't see")
+            errors.setdefault(field, []).append(
+                f"This would break the rate{'s' if len(hit) > 1 else ''} {', '.join(named)}, built on this "
+                f"metric: {why}. Change or delete the rate first."
+            )
+
     def referenced_scopes(self) -> set[str]:
         return _dataset_scopes([self.dataset]) | _scopes(Metric, "key", [self.numerator, self.denominator])
 
@@ -630,6 +687,7 @@ class Metric(OwnedModel):
 
         errors: dict[str, list[str]] = {}
         self.normalise_source()
+        self._clean_as_part(errors)
         if self.is_rate:
             self._clean_rate(errors)
         if self.is_manual or self.is_rate:

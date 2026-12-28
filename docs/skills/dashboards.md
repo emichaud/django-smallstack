@@ -155,7 +155,10 @@ the viewer can see. An empty period is `None`, never 0, even for `sum`.
 **Rates.** `format="percent"` multiplies by 100. The parts can't be rates themselves, must be
 different metrics, and must both be period-aware or both not. A rate reads as restricted unless
 the viewer can open both parts and read both datasets. It has no rows, so `drill_rows` raises and
-the rows modal links to the parts. Deleting a part leaves the rate showing an error, and
+the rows modal links to the parts. Editing a part so a rate on it would break (its `period_field`
+set or cleared against the other part, its `key`, its `source` to `rate`, made personal under a
+shared rate) is refused by `Metric.clean()` on every surface, keyed to the field and naming the
+rates (one the writer can't see is counted, not named). Deleting a part leaves the rate showing an error, and
 `metric_usage(...)["rates"]` lists them first.
 
 A manual metric or a rate can't back a card that groups by a column (`requires={"dimension"}`).

@@ -40,7 +40,11 @@ percentage, and set a goal's target in the form it shows: with Percent, 2% is 2.
 number is zero the rate shows a dash. Build the two metrics first; a rate can't use another rate.
 
 Both metrics must depend on time, or neither. A rate's page shows the two numbers it's made from.
-If you delete one of them, the rate shows an error until you edit it.
+Once a rate uses a metric, a change to that metric that would break the rate is refused, on the page,
+over the API and through an agent alike, and the message names the rate: clearing its date column
+when the other side has one (or the reverse), changing its key, making it a rate itself, or making
+it personal under a shared rate. Change or delete the rate first. If you delete one of the two
+metrics, the rate shows an error until you edit it.
 
 ## What it measures
 

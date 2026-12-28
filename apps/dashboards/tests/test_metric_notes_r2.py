@@ -98,3 +98,116 @@ class TestRestDeletesAValue:
     def test_openapi_lists_the_route(self, staff):
         paths = _bearer(staff).get("/api/schema/openapi.json").json()["paths"]
         assert "delete" in paths["/smallstack/dashboards/api/metrics/{key}/entries/{date}/"]
+
+
+# -- OPS50: a change that would break a rate built on a metric is refused, naming it ---------
+
+
+@pytest.fixture
+def rate_parts(staff):
+    errors = Metric(key="r2_errors", name="Errors", dataset="smallstack_requests", period_field="timestamp")
+    errors.save()
+    total = Metric(key="r2_requests", name="Requests", dataset="smallstack_requests", period_field="timestamp")
+    total.save()
+    rate = Metric(
+        key="r2_error_rate",
+        name="Error rate",
+        source="rate",
+        numerator="r2_errors",
+        denominator="r2_requests",
+        format="percent",
+    )
+    rate.save()
+    return errors, total, rate
+
+
+def _rate_still_works(staff):
+    from apps.dashboards.metrics import evaluate, request_for
+
+    result = evaluate(Metric.objects.get(key="r2_error_rate"), request_for(staff), period="last_7")
+    return result.error is None
+
+
+class TestRatePartChanges:
+    def test_page_refuses_and_names_the_rate(self, client, staff, rate_parts):
+        _errors, total, _rate = rate_parts
+        client.force_login(staff)
+        from django.urls import reverse
+
+        url = reverse("dashboards/metrics-update", kwargs={"pk": total.pk})
+        response = client.post(
+            url,
+            {
+                "name": "Requests",
+                "key": "r2_requests",
+                "source": "dataset",
+                "dataset": "smallstack_requests",
+                "agg": "count",
+                "period_field": "",
+                "format": "number",
+                "filter_tree": "{}",
+                "thresholds": "[]",
+                "visibility": "shared",
+            },
+        )
+        assert response.status_code == 200
+        text = " ".join(str(e) for e in response.context["form"].errors.get("period_field", []))
+        assert "Error rate" in text, response.context["form"].errors
+        assert Metric.objects.get(pk=total.pk).period_field == "timestamp"
+        assert _rate_still_works(staff)
+
+    def test_rest_refuses_and_names_the_rate(self, staff, rate_parts):
+        _errors, total, _rate = rate_parts
+        resp = _bearer(staff).patch(
+            f"/smallstack/api/dashboards/metrics/{total.pk}/", json.dumps({"period_field": ""}), "application/json"
+        )
+        assert resp.status_code == 400 and "Error rate" in json.dumps(resp.json()), resp.json()
+        assert Metric.objects.get(pk=total.pk).period_field == "timestamp"
+        assert _rate_still_works(staff)
+
+    def test_mcp_refuses_and_names_the_rate(self, staff, rate_parts):
+        errors, _total, _rate = rate_parts
+        is_error, out = _mcp(staff)("update_metric", key=errors.key, period_field="")
+        assert is_error and "Error rate" in json.dumps(out), out
+        assert Metric.objects.get(pk=errors.pk).period_field == "timestamp"
+        assert _rate_still_works(staff)
+
+    def test_other_breaking_changes(self, staff, rate_parts):
+        from django.core.exceptions import ValidationError
+
+        errors, total, _rate = rate_parts
+        for field, value in (("key", "r2_renamed"), ("owner", staff)):
+            m = Metric.objects.get(pk=total.pk)
+            setattr(m, field, value)
+            with pytest.raises(ValidationError) as caught:
+                m.full_clean()
+            assert "Error rate" in " ".join(caught.value.messages)
+
+    def test_harmless_edits_and_a_period_change_on_both_sides_pass(self, staff, rate_parts):
+        errors, total, _rate = rate_parts
+        total.name = "All requests"
+        total.full_clean()
+        total.save()
+        # Another date column on one side keeps both sides time-dependent.
+        errors.period_field = "timestamp"
+        errors.full_clean()
+
+    def test_an_already_broken_rate_doesnt_block_an_unrelated_edit(self, staff, rate_parts):
+        errors, total, _rate = rate_parts
+        Metric.objects.filter(pk=total.pk).update(period_field="")  # broken before this fix existed
+        errors.description = "5xx responses"
+        errors.full_clean()
+
+    def test_a_rate_the_writer_cant_see_is_counted_not_named(self, staff, member, rate_parts):
+        from apps.smallstack.scopes import writing_as
+
+        errors, total, rate = rate_parts
+        Metric.objects.filter(pk=rate.pk).update(owner=staff)  # staff's personal rate over shared parts
+        m = Metric.objects.get(pk=total.pk)
+        m.period_field = ""
+        from django.core.exceptions import ValidationError
+
+        with writing_as(member), pytest.raises(ValidationError) as caught:
+            m.full_clean()
+        text = " ".join(caught.value.messages)
+        assert "Error rate" not in text and "1 rate you can't see" in text
