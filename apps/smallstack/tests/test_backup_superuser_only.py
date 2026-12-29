@@ -61,7 +61,9 @@ def live_db(tmp_path, settings):
     settings.BACKUP_DIR = str(tmp_path / "backups")
     fake = {"engine": "sqlite3", "is_sqlite": True, "db_path": str(path), "db_size": 1}
     with (
-        mock.patch.dict(settings.DATABASES["default"], {"NAME": str(path)}),
+        # ENGINE too: on a Postgres test run the site's engine is postgresql,
+        # and backup_db decides by ENGINE (evaluation 56, Postgres pass).
+        mock.patch.dict(settings.DATABASES["default"], {"NAME": str(path), "ENGINE": "django.db.backends.sqlite3"}),
         mock.patch("apps.smallstack.views._get_db_info", return_value=fake),
     ):
         yield path
