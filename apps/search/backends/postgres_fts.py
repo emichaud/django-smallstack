@@ -18,8 +18,15 @@ as the SQLite backend — so ``__`` field paths and unmapped columns work
 uniformly, and the model never needs to declare the column.
 
 Ranking uses ``ts_rank`` over the weighted vector (A > B > C > D from
-``search_weight``). The text config defaults to ``english`` (stemming +
-stopwords).
+``search_weight``). The text configuration is ``smallstack_unaccent``: a copy
+of ``english`` (stemming + stopwords) that folds accents first, so ``cafe``
+finds ``Café`` as it does on SQLite's FTS5 (evaluation 56, P1-10). The backend
+provisions it in ``ensure_index`` (the ``unaccent`` extension is a trusted one
+since Postgres 13, so a role that owns the database can install it); where it
+can't, search keeps working on plain ``english``, accent-sensitive, and
+``search_doctor`` says so. Queries match either configuration, so rows indexed
+before the switch still match an accented query until they are re-indexed
+(which the switch does once, itself).
 """
 
 from __future__ import annotations
@@ -28,7 +35,7 @@ import hashlib
 import logging
 from typing import Any
 
-from django.db import connection
+from django.db import connection, transaction
 
 from .base import IndexedView, SearchHit
 from .fallback import _make_hit, _resolve_field
@@ -44,6 +51,90 @@ _TSQUERY_FUNCS = {
     "phrase": "phraseto_tsquery",
     "raw": "to_tsquery",
 }
+
+
+#: The accent-folding text search configuration the backend provisions.
+UNACCENT_CONFIG = "smallstack_unaccent"
+#: What it falls back to when it can't (no ``unaccent`` extension and no right to create it).
+FALLBACK_CONFIG = "english"
+
+# database NAME → the configuration in use there (a process caches it: the
+# existence check is a catalog query, and indexing runs on every save).
+_config_by_db: dict[str, str] = {}
+
+
+def _db_key() -> str:
+    return str(connection.settings_dict.get("NAME") or "")
+
+
+def _unaccent_config_exists() -> bool:
+    try:
+        with connection.cursor() as cur:
+            cur.execute("SELECT 1 FROM pg_ts_config WHERE cfgname = %s", [UNACCENT_CONFIG])
+            return cur.fetchone() is not None
+    except Exception:
+        return False
+
+
+def ts_config() -> str:
+    """The text search configuration rows are indexed with on this database."""
+    key = _db_key()
+    config = _config_by_db.get(key)
+    if config is None:
+        config = UNACCENT_CONFIG if _unaccent_config_exists() else FALLBACK_CONFIG
+        _config_by_db[key] = config
+    return config
+
+
+def provision_ts_config() -> bool:
+    """Create the accent-folding configuration if it's missing. ``True`` when this
+    call created it (so rows indexed before need re-indexing).
+
+    Issues no DDL once it exists. Runs in a savepoint: a role that may not
+    ``CREATE EXTENSION`` (or a Postgres without the contrib module) leaves the
+    caller's transaction usable, and search on ``english``."""
+    key = _db_key()
+    if _unaccent_config_exists():
+        _config_by_db[key] = UNACCENT_CONFIG
+        return False
+    try:
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute("CREATE EXTENSION IF NOT EXISTS unaccent")
+            cur.execute(f"CREATE TEXT SEARCH CONFIGURATION {UNACCENT_CONFIG} (COPY = english)")
+            cur.execute(
+                f"ALTER TEXT SEARCH CONFIGURATION {UNACCENT_CONFIG} "
+                "ALTER MAPPING FOR hword, hword_part, word WITH unaccent, english_stem"
+            )
+    except Exception as exc:  # noqa: BLE001 - no privilege, no contrib module, or a concurrent create
+        if _unaccent_config_exists():  # another process made it meanwhile
+            _config_by_db[key] = UNACCENT_CONFIG
+            return False
+        logger.warning(
+            "PG-FTS: couldn't create the %s text search configuration (%s); search stays "
+            "accent-sensitive ('cafe' won't find 'Café'). Run CREATE EXTENSION unaccent as a "
+            "superuser, then migrate again.",
+            UNACCENT_CONFIG,
+            str(exc).splitlines()[0] if str(exc) else type(exc).__name__,
+        )
+        _config_by_db[key] = FALLBACK_CONFIG
+        return False
+    _config_by_db[key] = UNACCENT_CONFIG
+    return True
+
+
+def _tsquery_sql(tsquery_fn: str) -> str:
+    """A FROM item naming the tsquery ``q`` for one ``%s`` (bound twice when
+    folding): it matches a vector built with either configuration, so rows
+    indexed before the accent-folding one existed still match until they're
+    re-indexed."""
+    config = ts_config()
+    if config == FALLBACK_CONFIG:
+        return f"{tsquery_fn}('{FALLBACK_CONFIG}', %s) AS q"
+    return f"(SELECT {tsquery_fn}('{config}', %s) || {tsquery_fn}('{FALLBACK_CONFIG}', %s) AS q) AS _q"
+
+
+def _tsquery_params(text: str) -> list[str]:
+    return [text] if ts_config() == FALLBACK_CONFIG else [text, text]
 
 
 class PostgresFTSBackend:
@@ -74,12 +165,17 @@ class PostgresFTSBackend:
         """
         table = view.model._meta.db_table
         index = _gin_index_name(view)
+        had_column = _column_exists(table, "search_vector")
+        # 0. The accent-folding configuration (once per database). Made just
+        #    now, every view's rows (indexed with plain english) are re-indexed
+        #    below, once.
+        created_config = provision_ts_config()
 
         # 1. Column add — skipped entirely when already present. The guard is
         #    not just an optimisation: the no-op ALTER still takes an
         #    AccessExclusiveLock, and Postgres refuses it outright while the
         #    transaction holds pending deferred-constraint trigger events.
-        if not _column_exists(table, "search_vector"):
+        if not had_column:
             try:
                 with connection.cursor() as cur:
                     cur.execute(
@@ -88,6 +184,17 @@ class PostgresFTSBackend:
             except Exception:
                 logger.exception("PG-FTS add-column failed for %s", view.model_label)
                 return False
+
+        if created_config:
+            _reindex_after_config_change.setdefault(_db_key(), set())
+        reindex = _reindex_after_config_change.get(_db_key())
+        if reindex is not None and view.model_label not in reindex:
+            reindex.add(view.model_label)  # once per view, however often post_migrate calls this
+            try:
+                with transaction.atomic():
+                    self._reindex_rows(view)
+            except Exception:
+                logger.exception("PG-FTS re-index for %s failed for %s", UNACCENT_CONFIG, view.model_label)
 
         # 2. GIN index — skip if already present, else create (concurrently
         #    when we can).
@@ -108,6 +215,11 @@ class PostgresFTSBackend:
             return False
         return True
 
+    def _reindex_rows(self, view: IndexedView) -> int:
+        """Recompute every row's vector (no ANALYZE, no ensure_index)."""
+        columns = _set_based_columns(view)
+        return self._rebuild_set_based(view, columns) if columns is not None else self._rebuild_per_row(view)
+
     def index_object(self, view: IndexedView, obj: Any) -> None:
         """Recompute the row's ``search_vector`` from its search fields.
 
@@ -120,11 +232,12 @@ class PostgresFTSBackend:
         table = view.model._meta.db_table
         pk_col = view.model._meta.pk.column
 
+        config = ts_config()
         parts = []
         params: list[Any] = []
         for field_name in view.fields:
             label = _WEIGHT_LABELS.get(_clamp_weight(view.weights.get(field_name, 1)), "C")
-            parts.append(f"setweight(to_tsvector('english', %s), '{label}')")
+            parts.append(f"setweight(to_tsvector('{config}', %s), '{label}')")
             params.append(str(_resolve_field(obj, field_name) or ""))
         set_expr = " || ".join(parts)
         params.append(obj.pk)
@@ -178,8 +291,9 @@ class PostgresFTSBackend:
         them into the statement is safe.
         """
         table = view.model._meta.db_table
+        config = ts_config()
         parts = [
-            f"setweight(to_tsvector('english', coalesce(\"{col}\"::text, '')), '{label}')"
+            f"setweight(to_tsvector('{config}', coalesce(\"{col}\"::text, '')), '{label}')"
             for col, label in columns
         ]
         set_expr = " || ".join(parts)
@@ -231,14 +345,14 @@ class PostgresFTSBackend:
 
         sql = (
             f'SELECT "{pk_col}" AS object_id, ts_rank(search_vector, q) AS rank '
-            f"FROM \"{table}\", {tsquery_fn}('english', %s) AS q "
+            f'FROM "{table}", {_tsquery_sql(tsquery_fn)} '
             f"WHERE search_vector @@ q "
             f"ORDER BY rank DESC LIMIT %s"
         )
 
         with connection.cursor() as cur:
             try:
-                cur.execute(sql, [translated, limit])
+                cur.execute(sql, [*_tsquery_params(translated), limit])
                 rows = cur.fetchall()
             except Exception:
                 logger.exception("PG-FTS query failed for %s: %r", view.model_label, query)
@@ -263,6 +377,11 @@ class PostgresFTSBackend:
 
 
 # ---- helpers -------------------------------------------------------------
+
+# Databases whose accent-folding configuration was created after rows were
+# indexed with plain english: each view's ensure_index re-indexes its rows once.
+# database NAME → the views already re-indexed.
+_reindex_after_config_change: dict[str, set[str]] = {}
 
 
 def _gin_index_name(view: IndexedView) -> str:
@@ -345,6 +464,14 @@ def _set_based_columns(view: IndexedView) -> list[tuple[str, str]] | None:
     return columns or None
 
 
+def _fold(text: str) -> str:
+    """Lower-cased, each character without its accent ("Café" → "cafe"), one
+    character for one, so an offset in the result is one in *text*."""
+    import unicodedata
+
+    return "".join((unicodedata.normalize("NFKD", c)[:1] or c).lower()[:1] or c for c in text)
+
+
 def _build_snippet_pg(view: IndexedView, obj: Any, query: str) -> str:
     """Same snippet strategy as SQLite — first matched word, ±40/120 chars."""
     if not view.subtitle_field:
@@ -356,11 +483,11 @@ def _build_snippet_pg(view: IndexedView, obj: Any, query: str) -> str:
     for token in query.split():
         cleaned = "".join(c for c in token if c.isalnum())
         if cleaned:
-            first_word = cleaned.lower()
+            first_word = _fold(cleaned)
             break
     if not first_word:
         return text[:160]
-    lower = text.lower()
+    lower = _fold(text)  # same length as text, so its offsets are text's
     idx = lower.find(first_word)
     if idx < 0:
         return text[:160]
