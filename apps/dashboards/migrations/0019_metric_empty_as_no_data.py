@@ -13,6 +13,6 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='metric',
             name='empty_as_no_data',
-            field=models.BooleanField(default=False, help_text='For a count or a total: when the dataset has no rows at all in the period, show no value (and a goal reads No data) instead of 0. Failed jobs reads 0 when jobs ran and none failed, and no data when no job ran.', verbose_name='no rows means no data'),
+            field=models.BooleanField(db_default=False, default=False, help_text='For a count or a total: when the dataset has no rows at all in the period, show no value (and a goal reads No data) instead of 0. Failed jobs reads 0 when jobs ran and none failed, and no data when no job ran.', verbose_name='no rows means no data'),
         ),
     ]
