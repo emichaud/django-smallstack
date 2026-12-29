@@ -78,12 +78,32 @@ existing rows). New rows index automatically via post_save signals.
 
 ### Tokenization differs — hyphens are the sharp edge
 
-| Aspect | SQLite FTS5 | Postgres `english` |
+| Aspect | SQLite FTS5 | Postgres `smallstack_unaccent` |
 |---|---|---|
 | Hyphens | splits on `-` (separator) | stores the **compound** lexeme *plus* parts |
 | Stemming | porter | english/porter |
+| Accents | folded (`unicode61`): `cafe` finds `Café` | folded (`unaccent`): the same — **if** provisioned (below) |
 | Prefix | `term*` | `term:*` (via `to_tsquery`) |
 | Ranking | BM25 (negated; higher=better) | `ts_rank` (higher=better) |
+
+**Accents.** Both engines ignore them: `cafe`, `Café` and `CAFÉ` find the same
+rows. On Postgres that takes the `unaccent` extension; the search backend
+provisions it with the columns (`CREATE EXTENSION IF NOT EXISTS unaccent`, then a
+`smallstack_unaccent` text search configuration: `english` with `unaccent`
+before the stemmer), and re-indexes the existing rows once when it first
+creates it. `unaccent` is a *trusted* extension (Postgres 13+), so the role that
+owns the database can install it; a managed Postgres without the contrib module,
+or a role without `CREATE` on the database, can't. Then `migrate` logs a warning
+("search stays accent-sensitive") and search runs on plain `english`: `café`
+finds `Café`, `cafe` doesn't. To fix it, run `CREATE EXTENSION unaccent;` as a
+superuser and `migrate` again. Check which one a database uses:
+
+```sql
+SELECT cfgname FROM pg_ts_config WHERE cfgname = 'smallstack_unaccent';  -- a row: accent-insensitive
+```
+
+(The built-in help search indexes the bundled docs with plain `english`: it
+stays accent-sensitive on Postgres.)
 
 The hyphen case is the one that actually breaks tests. For `alice-needle-zz`:
 

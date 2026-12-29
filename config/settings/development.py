@@ -37,22 +37,18 @@ DATABASES = {
     }
 }
 
-# PostgreSQL for local development (optional)
-# 1. Start PostgreSQL: docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:16-alpine
-# 2. Install driver: uv add psycopg[binary]
-# 3. Uncomment below and comment out SQLite config above
-# See /smallstack/help/smallstack/database-postgresql/ for full setup guide
-#
-# DATABASES = {
-#     "default": {
-#         "ENGINE": "django.db.backends.postgresql",
-#         "NAME": "smallstack",
-#         "USER": "postgres",
-#         "PASSWORD": "postgres",
-#         "HOST": "localhost",
-#         "PORT": "5432",
-#     }
-# }
+# PostgreSQL for local development (optional): set DATABASE_URL, in the
+# environment or .env; no code edit. The full recipe, with search and the
+# differences that bite, is docs/skills/postgres/setup-local.md:
+#   docker run -d --name ss-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=smallstack -p 5432:5432 postgres:16
+#   uv sync --all-extras   # installs psycopg (the "postgres" extra); `--extra dev` alone removes it
+#   echo 'DATABASE_URL=postgres://postgres:postgres@localhost:5432/smallstack' >> .env
+#   make setup && make run
+# Unset (or empty), the SQLite database above is used.
+if config("DATABASE_URL", default=""):
+    from ._database import database_from_url
+
+    DATABASES = {"default": database_from_url(config("DATABASE_URL"))}
 
 # Logging configuration
 LOGGING = {

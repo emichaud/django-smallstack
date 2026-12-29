@@ -174,6 +174,11 @@ def _help_index_row_count() -> int:
     # why the default dev loop never saw it.
     try:
         with transaction.atomic(), connection.cursor() as cur:
+            # Not built yet is the normal state of a fresh database: answer 0
+            # without a failing query, whose traceback (logged under DEBUG)
+            # read as an error on a first run (evaluation 56, P1-13).
+            if HELP_FTS_TABLE not in connection.introspection.table_names(cur):
+                return 0
             cur.execute(f'SELECT COUNT(*) FROM "{HELP_FTS_TABLE}"')
             row = cur.fetchone()
             return int(row[0]) if row else 0
@@ -369,6 +374,11 @@ def help_article_count() -> int:
         return len(build_search_index())
     try:
         with transaction.atomic(), connection.cursor() as cur:
+            # Not built yet is the normal state of a fresh database: answer 0
+            # without a failing query, whose traceback (logged under DEBUG)
+            # read as an error on a first run (evaluation 56, P1-13).
+            if HELP_FTS_TABLE not in connection.introspection.table_names(cur):
+                return 0
             cur.execute(f'SELECT COUNT(*) FROM "{HELP_FTS_TABLE}"')
             row = cur.fetchone()
             return int(row[0]) if row else 0
@@ -530,6 +540,8 @@ def help_chunk_count() -> int:
     # why the default dev loop never saw it.
     try:
         with transaction.atomic(), connection.cursor() as cur:
+            if HELP_CHUNK_TABLE not in connection.introspection.table_names(cur):
+                return 0  # not built yet: no failing query, no DEBUG traceback (P1-13)
             cur.execute(f'SELECT COUNT(*) FROM "{HELP_CHUNK_TABLE}"')
             row = cur.fetchone()
             return int(row[0]) if row else 0

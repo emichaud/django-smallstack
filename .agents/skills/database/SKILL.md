@@ -110,36 +110,25 @@ DATABASES = {
 
 ### Configuration
 
-```python
-# config/settings/base.py (DATABASE_URL approach)
-DATABASE_URL = os.environ.get("DATABASE_URL")
-
-if DATABASE_URL:
-    url = urlparse(DATABASE_URL)
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": url.path[1:],
-            "USER": url.username,
-            "PASSWORD": url.password,
-            "HOST": url.hostname,
-            "PORT": url.port or 5432,
-        }
-    }
-```
-
-### Install Driver
-
-```bash
-uv add psycopg[binary]
-```
-
-### Environment Variables
+`DATABASE_URL` switches the database with no code edit. `development.py` reads
+it already (unset = SQLite); `production.py` has the same two lines commented
+out, to uncomment when production moves (see
+[postgres/production.md](postgres/production.md)). Both parse it with
+`config/settings/_database.py`'s `database_from_url`.
 
 ```bash
 # .env
 DATABASE_URL=postgres://postgres:password@localhost:5432/smallstack
 ```
+
+### Install Driver
+
+```bash
+uv sync --all-extras          # the "postgres" extra (psycopg); or: uv add 'psycopg[binary]'
+```
+
+Quote `'psycopg[binary]'` if you `uv add` it: zsh (the macOS shell) reads the
+unquoted brackets as a glob and stops with "no matches found".
 
 ## Migration: SQLite → PostgreSQL
 

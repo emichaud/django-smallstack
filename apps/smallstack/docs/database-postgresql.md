@@ -107,89 +107,43 @@ sudo -u postgres createdb smallstack
 
 ### Install the Driver
 
-Add `psycopg` to your dependencies:
+The driver is the `postgres` extra:
 
 ```bash
-uv add psycopg[binary]
+uv sync --all-extras        # or: uv sync --extra postgres
 ```
 
-Or add to `pyproject.toml`:
-```toml
-dependencies = [
-    "psycopg[binary]>=3.1",
-    # ... other dependencies
-]
-```
+(Adding it yourself? Quote it: `uv add 'psycopg[binary]'`. Unquoted, zsh reads
+the brackets as a glob and stops with "no matches found".)
 
-### Update Settings
+### Point Django at it: `DATABASE_URL`
 
-**Option A: Environment Variable (Recommended)**
-
-In `config/settings/base.py`:
-
-```python
-import os
-from urllib.parse import urlparse
-
-# Database configuration
-# SQLite is the default; set DATABASE_URL for PostgreSQL
-DATABASE_URL = os.environ.get("DATABASE_URL")
-
-if DATABASE_URL:
-    # Parse DATABASE_URL for PostgreSQL
-    url = urlparse(DATABASE_URL)
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": url.path[1:],  # Remove leading slash
-            "USER": url.username,
-            "PASSWORD": url.password,
-            "HOST": url.hostname,
-            "PORT": url.port or 5432,
-        }
-    }
-else:
-    # Default to SQLite
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "data" / "db.sqlite3",
-        }
-    }
-```
-
-**Option B: Direct Configuration**
-
-In `config/settings/production.py`:
-
-```python
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ.get("POSTGRES_DB", "smallstack"),
-        "USER": os.environ.get("POSTGRES_USER", "postgres"),
-        "PASSWORD": os.environ.get("POSTGRES_PASSWORD"),
-        "HOST": os.environ.get("POSTGRES_HOST", "localhost"),
-        "PORT": os.environ.get("POSTGRES_PORT", "5432"),
-    }
-}
-```
-
-### Environment Variables
-
-Add to your `.env` file:
+**Development** reads `DATABASE_URL` already: set it in `.env` and every
+command uses Postgres; remove it and you're back on SQLite.
 
 ```bash
-# For DATABASE_URL approach
+# .env
 DATABASE_URL=postgres://postgres:your-password@localhost:5432/smallstack
-
-# Or individual variables
-POSTGRES_DB=smallstack
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=your-secure-password
-POSTGRES_HOST=localhost
-POSTGRES_PORT=5432
 ```
+
+**Production** keeps SQLite until you opt in: uncomment the `DATABASE_URL` block
+in `config/settings/production.py` and set the variable in the environment or
+`.kamal/secrets`.
+
+```python
+# config/settings/production.py
+if config("DATABASE_URL", default=""):
+    from ._database import database_from_url
+
+    DATABASES = {
+        "default": database_from_url(config("DATABASE_URL"), CONN_MAX_AGE=60, CONN_HEALTH_CHECKS=True)
+    }
+```
+
+`database_from_url` (in `config/settings/_database.py`) takes
+`postgres://user:password@host:port/name`, with query options passed through
+(`?sslmode=require`). The step-by-step local recipe is the
+`postgres/setup-local.md` skill.
 
 ## Migrating from SQLite
 

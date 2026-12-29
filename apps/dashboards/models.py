@@ -544,6 +544,7 @@ class Metric(OwnedModel):
     empty_as_no_data = models.BooleanField(
         "no rows means no data",
         default=False,
+        db_default=False,  # the release still serving during a deploy creates metrics without it (P1-8)
         help_text=(
             "For a count or a total: when the dataset has no rows at all in the period, show no value "
             "(and a goal reads No data) instead of 0. Failed jobs reads 0 when jobs ran and none failed, "

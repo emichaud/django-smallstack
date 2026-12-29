@@ -46,7 +46,8 @@ class RequestLog(models.Model):
     # dataset: a metric, card or goal over it, its REST or MCP query). Kept here
     # for the record, and left out of that dataset, so reading a request count
     # never moves it (OPS26). See ``apps.activity.reads``.
-    reads_log = models.BooleanField(default=False)
+    # db_default: the release still serving during a deploy inserts rows without this column (P1-8).
+    reads_log = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         ordering = ["-timestamp"]

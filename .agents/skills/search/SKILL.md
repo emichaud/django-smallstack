@@ -232,7 +232,7 @@ The help-docs are part of the same unified index — a separate `search_help(que
 | DB engine | Backend | Notes |
 |---|---|---|
 | `sqlite3` | `SQLiteFTSBackend` | FTS5 virtual table, BM25, porter stemming, prefix `term*` |
-| `postgresql` | `PostgresFTSBackend` | Self-provisions `search_vector` column + GIN index at `post_migrate` (no migration); ts_rank, english config |
+| `postgresql` | `PostgresFTSBackend` | Self-provisions `search_vector` column + GIN index at `post_migrate` (no migration); ts_rank; `smallstack_unaccent` config (english + `unaccent`, so accents are ignored as on SQLite; plain english, accent-sensitive, where the extension can't be created) |
 | anything else | `FallbackBackend` | `__icontains` OR — slow at scale, no ranking, no operators |
 
 If a user runs your project on MySQL, search still works (fallback) but degrades past ~10k rows. The doctor's WARN row will say so.

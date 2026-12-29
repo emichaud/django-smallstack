@@ -81,6 +81,17 @@ def test_probing_a_missing_index_leaves_the_transaction_usable():
     assert get_user_model().objects.count() >= 0
 
 
+def test_an_index_not_built_yet_is_counted_without_a_failing_query(caplog):
+    """A fresh database has no help index yet: the count is 0 with no failing
+    query, whose traceback (logged under DEBUG) read as an error on the Postgres
+    skill's first verify step (evaluation 56, P1-13)."""
+    _drop_help_tables()
+    with caplog.at_level("DEBUG", logger="apps.help.search"):
+        assert help_search._help_index_row_count() == 0
+        assert help_search.help_chunk_count() == 0
+    assert [r.getMessage() for r in caplog.records if r.exc_info] == []
+
+
 def test_failed_query_clears_the_memo_so_the_next_call_rebuilds():
     """Backend-agnostic: fails on SQLite too before the fix.
 

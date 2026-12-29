@@ -136,10 +136,14 @@ def _indexed(field: Field) -> bool:
     return bool((getattr(field, "db_index", False) or field.unique) and not field.primary_key)
 
 
-def _has_lasting_default(field: Field, preserve_default: bool = True) -> bool:
-    if field.db_default is not NOT_PROVIDED:
-        return True
-    return field.default is not NOT_PROVIDED and preserve_default
+def _has_lasting_default(field: Field) -> bool:
+    """Whether the column keeps a default in the database after the migration.
+
+    Only ``db_default`` does. A model ``default=`` (kept or one-off) is Django's:
+    ``AddField`` sets it as the column's DEFAULT to back-fill the existing rows,
+    then drops it, so the release still serving (whose model has no such field)
+    inserts NULL and fails (evaluation 56, P1-9)."""
+    return field.db_default is not NOT_PROVIDED
 
 
 def _type_change(old: Field, new: Field) -> str:
@@ -257,13 +261,19 @@ class _Inspector:
                 "Add it nullable and not unique, fill each row in a RunPython, then make it unique "
                 "(Django's 'Migrations that add unique fields').",
             )
-        elif not field.null and not _has_lasting_default(field, operation.preserve_default):
+        elif not field.null and not _has_lasting_default(field):
+            model_default = (
+                " (its default= fills the existing rows, but Django drops it from the column afterwards)"
+                if field.default is not NOT_PROVIDED
+                else ""
+            )
             self._add(
                 WARNING,
                 operation,
-                f"Adds {operation.model_name}.{operation.name} as NOT NULL with no lasting default: the release "
-                "still serving during the deploy inserts rows without it, and they fail.",
-                "Give it a db_default, or add it null=True now and make it required in a later release.",
+                f"Adds {operation.model_name}.{operation.name} as NOT NULL with no lasting default{model_default}: "
+                "the release still serving during the deploy inserts rows without it, and they fail.",
+                "Give it a db_default (db_default=False beside default=False), or add it null=True now and make it "
+                "required in a later release.",
             )
         checked_fk = bool(field.is_relation and getattr(field, "db_constraint", False))
         if _indexed(field) or checked_fk:
