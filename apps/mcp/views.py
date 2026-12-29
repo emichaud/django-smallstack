@@ -23,10 +23,14 @@ from typing import Any
 from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
+from django.db import DataError
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
+
+from apps.smallstack.logging import escape_control_chars
+from apps.smallstack.nul_guard import find_nul
 
 from .auth import authenticate, check_tool_access
 from .oauth import absolute_url
@@ -52,6 +56,7 @@ _RPC_INVALID_REQUEST = -32600
 _RPC_RATE_LIMITED = -32029
 _RPC_METHOD_NOT_FOUND = -32601
 _RPC_INTERNAL_ERROR = -32603
+_RPC_INVALID_PARAMS = -32602
 
 
 def _truncate(value: str | bytes, limit: int = 256) -> str:
@@ -76,6 +81,7 @@ _COMPACT = {"separators": (",", ":")}
 _RPC_REASONS: dict[int, str] = {
     _RPC_PARSE_ERROR: "invalid_argument",
     _RPC_INVALID_REQUEST: "invalid_argument",
+    _RPC_INVALID_PARAMS: "invalid_argument",
     _RPC_METHOD_NOT_FOUND: "not_found",
     _RPC_INTERNAL_ERROR: "internal_error",
     _RPC_RATE_LIMITED: "rate_limited",
@@ -275,6 +281,9 @@ class McpHttpView(View):
 
     #: An API route (authorization.API_ROUTE_ATTR): reads tokens itself, answers JSON.
     smallstack_api_route = True
+    #: The body is checked here (a NUL in a tool argument is a tool refusal, in
+    #: JSON-RPC), not by NulRefusalMiddleware (apps/smallstack/nul_guard.py).
+    smallstack_checks_own_nul = True
 
     http_method_names = ["get", "post", "options"]
 
@@ -347,6 +356,15 @@ class McpHttpView(View):
                 rpc_id, _RPC_INVALID_REQUEST, "Invalid Request: params must be an object", status=400
             )
         logger.info("MCP REQ method=%s id=%s params_keys=%s", method, rpc_id, list(params.keys()))
+
+        # A NUL character can't reach the database (Postgres refuses it, and the
+        # caller got -32603 naming the DataError: evaluation 56, P1-2). A tool
+        # call is refused as a tool result (below, invalid_argument); any other
+        # method's params as invalid params.
+        if method != "tools/call" and find_nul(params) is not None:
+            return _rpc_error(
+                rpc_id, _RPC_INVALID_PARAMS, "Invalid params: a value contains a NUL character (\\x00)", status=400
+            )
 
         response: HttpResponse | None = None
         try:
@@ -543,6 +561,12 @@ class McpHttpView(View):
                 wrong = argument_type_problems(schema, tool_args)
                 if wrong:
                     return _refuse("invalid_argument", "; ".join(wrong))
+                nul_at = find_nul(tool_args)
+                if nul_at is not None:
+                    where = f"argument {escape_control_chars(nul_at)!r}" if nul_at else "an argument"
+                    return _refuse(
+                        "invalid_argument", f"{where} contains a NUL character (\\x00), which can't be stored"
+                    )
 
                 # The token's rate limit (apps/smallstack/rate_limits.py): refused
                 # before the tool runs, in the one refusal shape.
@@ -588,13 +612,40 @@ class McpHttpView(View):
                     # A value of the right type the database can't take (a post
                     # id that isn't a UUID): the caller's to fix (G1-3).
                     logger.warning("MCP TOOL unhandled validation tool=%s", name)
-                    result_value = tool_error("invalid_argument", "; ".join(exc.messages))
+                    # A model's field errors (apps.smallstack.storable: too long,
+                    # a NUL) name the field (evaluation 56, P1-5).
+                    if hasattr(exc, "error_dict"):
+                        parts = [f"{field}: {' '.join(msgs)}" for field, msgs in exc.message_dict.items()]
+                    else:
+                        parts = list(exc.messages)
+                    result_value = tool_error("invalid_argument", "; ".join(parts))
+                except DataError:
+                    # A value the database refused (longer than its column, or
+                    # one it can't store) that the tool didn't check: the
+                    # caller's to fix, and the database's message stays in the
+                    # log (evaluation 56, P1-2, P1-5).
+                    logger.exception("MCP TOOL database refused a value tool=%s", name)
+                    result_value = tool_error(
+                        "invalid_argument",
+                        "A value was refused by the database (too long, or a character it can't store); "
+                        "check the argument lengths in this tool's inputSchema.",
+                    )
+                except ValueError as exc:
+                    # An argument the tool couldn't use (a word where it looks up
+                    # an id, an unknown mode): logged with its traceback.
+                    logger.exception("MCP TOOL value error tool=%s", name)
+                    message = escape_control_chars(str(exc))[:300] or "Invalid argument."
+                    result_value = tool_error("invalid_argument", message)
                 except Exception as exc:
+                    # Never the exception's text: it can carry SQL, a database
+                    # message or a value. The log has it, under the request id.
                     logger.exception("MCP TOOL exception tool=%s", name)
+                    request_id = getattr(request, "id", "")
                     return _rpc_error(
                         rpc_id,
                         _RPC_INTERNAL_ERROR,
-                        f"Tool {name} raised: {exc.__class__.__name__}: {exc}",
+                        f"Tool {name} failed with an internal error ({exc.__class__.__name__})"
+                        + (f"; request id {request_id}" if request_id else ""),
                     )
                 duration = (time.perf_counter() - tool_started) * 1000
                 result_value = _one_refusal_shape(name, result_value)

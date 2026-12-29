@@ -13,9 +13,25 @@ listed, no downstream migration is required.
 The CHANGELOG's *Upgrading from 0.42.0* says the same in brief. Four migrations: two add a column
 with a database default, so the release still serving keeps writing (`activity 0008`, `smallstack_dashboards 0019`), one adds a table
 (`smallstack_dashboards 0020`, `RenamedSlug`) and one only moves a default (`smallstack_blog 0003`):
-run `make migrate`. No `INSTALLED_APPS` changes; one new middleware line (see *Every JSON error carries
-`{"error": …}`* below, if your settings list `MIDDLEWARE` themselves). Claude.ai, Claude Desktop, Claude Code and the MCP SDKs already behave
+run `make migrate`. No `INSTALLED_APPS` changes; three new middleware lines (see *Every JSON error carries
+`{"error": …}`*, *A NUL character anywhere in a request is a 400* and *Saving a framework model checks what the
+database can store* below, if your settings list `MIDDLEWARE` themselves). Claude.ai, Claude Desktop, Claude Code and the MCP SDKs already behave
 the OAuth way; only a hand-written OAuth client or test is affected there.
+
+**A NUL character anywhere in a request is a 400**
+- *Who is affected:* clients that sent a `\x00` in a path, query parameter, form field or JSON string (SQLite stored or searched it; Postgres answered 500), and forks that keep their own `MIDDLEWARE` list.
+- `NulRefusalMiddleware` refuses it before the view: `400` with `{"error": {"code": "invalid_argument", …}}` on an API route (or for a token / `Accept: application/json` client), the 400 page otherwise. JSON sent as a string (a JSON field's text) is looked into. A cookie holding one is dropped. MCP refuses a NUL in a tool argument as a tool error `invalid_argument` and in another method's params as `-32602`. File uploads aren't checked. A view that refuses NUL itself in another protocol's shape (the MCP endpoint, the OAuth endpoints) is marked with `apps.smallstack.nul_guard.checks_own_nul`.
+- *Migration:* none for clients that send text. A fork with its own `MIDDLEWARE` adds `"apps.smallstack.nul_guard.NulRefusalMiddleware"` right after `RequestIDMiddleware`.
+
+**Saving a framework model checks what the database can store**
+- *Who is affected:* code and tests that save a framework model (blog, dashboards, runbook, webhooks, access groups, …) with a value longer than its `CharField` or holding a NUL, and code that stores control or bidi characters in a framework display name.
+- A `pre_save` check (`apps.smallstack.storable`) raises `ValidationError({field: [...]})` for an over-long `CharField` or a NUL in a text or JSON field, on every engine; SQLite used to store them. A `name`, `title`, `display_name` or `label` `CharField` holding a control or invisible format character is stored cleaned (`clean_display_text`; the zero-width joiners are kept). A `ValidationError` or `DataError` that reaches the top of a request answers 400 (`UnstorableValueMiddleware`), never the database's message. Your own models aren't checked unless you call `check_storable(self)` in `save()` or connect `check_storable_on_save` to their `pre_save`.
+- *Migration:* trim or validate the value before saving (the field's `max_length` is the limit). A fork with its own `MIDDLEWARE` adds `"apps.smallstack.storable.UnstorableValueMiddleware"` after `NulRefusalMiddleware`.
+
+**An MCP tool's unexpected exception no longer carries the exception's text**
+- *Who is affected:* clients or tests that read the `-32603` message (`Tool <name> raised: <Class>: <text>`).
+- It is now `Tool <name> failed with an internal error (<Class>); request id <id>`; the server log has the traceback under that id. A `DataError` or a `ValueError` from a tool is a refusal, `invalid_argument`, not `-32603`; a model `ValidationError`'s message names its fields.
+- *Migration:* match the class name, or look the request id up in the log.
 
 **A scoped write is judged as the person making it, not the row's maker**
 - *Who is affected:* projects that use dataset scopes (`set_scope_policy`) and save owned rows

@@ -85,6 +85,19 @@ def url_is_allowed(url: str) -> tuple[bool, str]:
     host = parts.hostname
     if not host:
         return False, "URL has no host."
+    # A host that can't be a domain name (a bidi override, a control or an
+    # invisible character, a label IDNA refuses): refused here, where
+    # getaddrinfo's IDNA encoding raised UnicodeError, a 500 (evaluation 56,
+    # P1-11). A right-to-left override is also how a host is made to read as
+    # another on the page.
+    from apps.smallstack.logging import has_control_or_format_chars
+
+    if has_control_or_format_chars(host):
+        return False, "URL host must not contain control or invisible characters."
+    try:
+        host.encode("idna")
+    except UnicodeError:
+        return False, "URL host isn't a valid domain name."
 
     allowlist = getattr(settings, "SMALLSTACK_WEBHOOK_ALLOWLIST", []) or []
     if allowlist:
@@ -99,6 +112,8 @@ def url_is_allowed(url: str) -> tuple[bool, str]:
     # attacker can't point a public-looking host at 127.0.0.1 / 169.254 / etc.
     try:
         infos = socket.getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80))
+    except UnicodeError:
+        return False, "URL host isn't a valid domain name."
     except OSError:
         # Unresolvable at save time is not necessarily fatal (DNS may be
         # transient); allow it. This pre-check is not the last line: at send

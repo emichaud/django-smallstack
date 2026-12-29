@@ -273,6 +273,23 @@ def rerender_posts(
 # ---------------------------------------------------------------------------
 
 
+def split_tag_names(raw: str) -> list[str]:
+    """``"alpha, beta"`` as ``["alpha", "beta"]``, refused with a
+    ``ValidationError`` when a tag is longer than ``Tag.name`` holds (it was
+    a 500 on Postgres and stored as sent on SQLite: evaluation 56, P1-5)."""
+    return check_tag_names([part.strip() for part in (raw or "").split(",") if part.strip()])
+
+
+def check_tag_names(names: Sequence[str]) -> list[str]:
+    from django.core.exceptions import ValidationError
+
+    limit = Tag._meta.get_field("name").max_length or 60
+    long = [name for name in names if len((name or "").strip()) > limit]
+    if long:
+        raise ValidationError(f"Each tag must be at most {limit} characters; {long[0][:20]!r}… has {len(long[0])}.")
+    return list(names)
+
+
 def set_post_tags(post: Post, names: Sequence[str], *, actor: Actor = None) -> list[Tag]:
     """Replace a post's tags, creating any that don't exist in its blog.
 
@@ -282,6 +299,7 @@ def set_post_tags(post: Post, names: Sequence[str], *, actor: Actor = None) -> l
     publication's tag.
     """
     _require_post_edit(actor, post)
+    check_tag_names(names)
 
     tags: list[Tag] = []
     seen: set[str] = set()

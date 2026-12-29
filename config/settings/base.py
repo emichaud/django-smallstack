@@ -105,6 +105,14 @@ MIDDLEWARE = [
     # (unpredictable container-IP Host) succeed without ALLOWED_HOSTS=*.
     "apps.smallstack.middleware.HealthCheckMiddleware",
     "apps.smallstack.middleware.RequestIDMiddleware",
+    # A NUL character in the path, a query parameter, a form field or a JSON
+    # body is refused with a 400 before any view, the session or axes reads it:
+    # Postgres can't store one (apps/smallstack/nul_guard.py, evaluation 56 P1-1).
+    "apps.smallstack.nul_guard.NulRefusalMiddleware",
+    # A ValidationError or DataError that reaches the top of a request (a value
+    # the database can't store, from a write that skipped a form) is a 400,
+    # never a 500 with the database's message (apps/smallstack/storable.py).
+    "apps.smallstack.storable.UnstorableValueMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # Permissions-Policy (SMALLSTACK_PERMISSIONS_POLICY) on every response.
     "apps.smallstack.middleware.PermissionsPolicyMiddleware",

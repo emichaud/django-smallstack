@@ -516,3 +516,60 @@ def test_claudes_request_still_reaches_the_consent_page(client):
     assert 'name="decision"' in resp.content.decode()
     # Without the parameter (as before this check) it is served too.
     assert _get(client, "https://claude.ai/cb").status_code == 200
+
+
+# --- evaluation 56, P1-6: over-long values refused before anything is minted ---
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "limit"),
+    [
+        ("client_id", "c" * 65, 64),
+        ("client_id", "c" * 300, 64),
+        ("scope", "read " * 41, 200),
+        ("redirect_uri", "https://claude.ai/" + "p" * 190, 200),
+    ],
+)
+def test_an_over_long_value_is_refused_at_get_and_post_and_nothing_is_minted(client, field, value, limit):
+    """Postgres refused the over-long client_id (varchar 64) or scope (200) at
+    the code's INSERT, after the token had been created: a 500 and a live OAuth
+    token with no code to redeem it. SQLite stored it, so this passed there."""
+    if field == "redirect_uri":
+        get, allow = _get(client, value), _post(client, redirect_uri=value)
+    else:
+        get, allow = _get(client, "https://claude.ai/cb", **{field: value}), _post(client, **{field: value})
+    for resp in (get, allow):
+        assert resp.status_code == 400
+        assert resp.json() == {
+            "error": "invalid_request",
+            "error_description": f"{field} must be at most {limit} characters",
+        }
+    assert not OAuthAuthorizationCode.objects.exists()
+    assert not APIToken.objects.filter(user=client.user).exists()
+
+
+def test_the_longest_client_id_is_minted_and_redeemed(client):
+    code = _code(_post(client, client_id="c" * 64))
+    token = APIToken.objects.get(user=client.user)
+    assert token.name.endswith("c" * 64)
+    assert _token(client, code, client_id="c" * 64).status_code == 200
+
+
+def test_a_token_is_never_left_without_its_code(client, monkeypatch):
+    """The mint is atomic: when the code can't be stored, the token isn't either."""
+    from apps.mcp import oauth_views
+
+    def refuse(**kwargs):
+        raise RuntimeError("the code row could not be stored")
+
+    monkeypatch.setattr(oauth_views.OAuthAuthorizationCode.objects, "create", refuse)
+    client.raise_request_exception = False
+    assert _post(client).status_code == 500
+    assert not APIToken.objects.filter(user=client.user).exists()
+
+
+def test_revoke_answers_200_to_a_token_with_a_nul(client):
+    """RFC 7009: an unknown token is a 200, a token that can't be one too (it
+    never reaches the lookup, which Postgres would refuse)."""
+    resp = Client(SERVER_NAME="localhost").post("/mcp/oauth/revoke", {"token": "ssk_a\x00b"})
+    assert resp.status_code == 200

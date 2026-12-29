@@ -20,6 +20,12 @@ class SmallStackConfig(AppConfig):
         # agree with each other and still be wrong.
         from apps.smallstack import checks  # noqa: F401
 
+        # Every write to a framework model is checked against what the database
+        # can store (apps/smallstack/storable.py, evaluation 56 P1-4/P1-5/P1-16).
+        from apps.smallstack.storable import connect as connect_storable_check
+
+        connect_storable_check()
+
         # Import every app's views.py so CRUDView subclasses register into
         # CRUDView._registry (Django auto-imports models/admin, never views). The
         # framework core loads before every consumer, so doing this here — and
