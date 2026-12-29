@@ -495,3 +495,24 @@ def test_registration_keeps_a_plain_non_ascii_client_name():
     resp = _register({"client_name": "Zoë's 客户端 👩\u200d💻", "redirect_uris": ["https://claude.ai/cb"]})
     assert resp.status_code == 201
     assert resp.json()["client_name"] == "Zoë's 客户端 👩\u200d💻"
+
+
+# -- P1-15: response_type -------------------------------------------------------
+
+
+@pytest.mark.parametrize("response_type", ["token", "code\x00", "code token", "CODE", "", "id_token"])
+def test_a_response_type_other_than_code_is_refused(client, response_type):
+    resp = _get(client, "https://claude.ai/cb", response_type=response_type)
+    assert resp.status_code == 400
+    assert resp.json()["error"] == "unsupported_response_type"
+    assert "csrfmiddlewaretoken" not in resp.content.decode()  # no consent page to allow
+    assert not OAuthAuthorizationCode.objects.exists()
+
+
+def test_claudes_request_still_reaches_the_consent_page(client):
+    """What Claude.ai / Claude Desktop send: response_type=code, S256 PKCE, state."""
+    resp = _get(client, "https://claude.ai/api/mcp/auth_callback", response_type="code", scope="read")
+    assert resp.status_code == 200
+    assert 'name="decision"' in resp.content.decode()
+    # Without the parameter (as before this check) it is served too.
+    assert _get(client, "https://claude.ai/cb").status_code == 200

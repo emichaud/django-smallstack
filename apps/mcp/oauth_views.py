@@ -471,6 +471,24 @@ def _add_csp_for_redirect(resp: HttpResponse, target: _RedirectTarget) -> HttpRe
     return resp
 
 
+def _response_type_refusal(response_type: str | None) -> JsonResponse | None:
+    """A 400 ``unsupported_response_type`` (RFC 6749 §4.1.2.1) for anything but
+    ``code``, the one flow offered (``response_types_supported``); the implicit
+    ``token`` and junk like ``code\x00`` used to reach the consent page and,
+    allowed, mint a code (evaluation 56, P1-15). Claude.ai, Claude Desktop and
+    every MCP client send ``response_type=code``; a request without the
+    parameter is still served, as before, so no client that omits it breaks."""
+    if response_type is None or response_type == "code":
+        return None
+    return JsonResponse(
+        {
+            "error": "unsupported_response_type",
+            "error_description": "only response_type=code (the authorization code flow, with PKCE) is supported",
+        },
+        status=400,
+    )
+
+
 # Not csrf_exempt: the consent POST is cookie-authenticated and mints a token,
 # so it is exactly what CSRF protection is for. The template renders
 # {% csrf_token %}. Only /register, /token and /revoke — which are not
@@ -509,6 +527,9 @@ class AuthorizeView(View):
                 {"error": "invalid_request", "error_description": "missing required params"},
                 status=400,
             )
+        refusal = _response_type_refusal(params.get("response_type"))
+        if refusal is not None:
+            return refusal
         refusal = _control_char_refusal(client_id=client_id, state=state, scope=scope)
         if refusal is not None:
             return refusal
