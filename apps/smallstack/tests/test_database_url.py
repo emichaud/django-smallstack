@@ -24,7 +24,7 @@ def _dev_databases(**env: str) -> dict:
     environ = {k: v for k, v in os.environ.items() if k != "DATABASE_URL"}
     environ.update({"DJANGO_SETTINGS_MODULE": "config.settings.development", "SECRET_KEY": "p112-test", **env})
     code = (
-        "import json, django; from django.conf import settings; django.setup(); "
+        "import json; from django.conf import settings; "  # settings only: no driver needed
         "print(json.dumps(settings.DATABASES['default'], default=str))"
     )
     out = subprocess.run(
