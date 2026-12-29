@@ -9,6 +9,8 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-29
+
 ### Upgrading from 0.42.0
 - **A scoped write is judged as the person making it, not the row's maker.** The signed-in user of the request (the token's owner on REST and MCP, the form's `user`) is the "writer" `full_clean` checks scopes for; a shell, a seed command or a job still uses the row's owner, else its `created_by`. Code that saves rows for someone else inside a request and relied on the maker's view wraps it in `with scopes.writing_as(None):` (or `writing_as(user)` to name one).
 - **Scope refusals are keyed `__all__`.** `OwnedModel.full_clean` raised them as a plain `ValidationError("…")`; they are now `ValidationError({"__all__": […]})`, as Django's own row errors are. `exc.messages` is unchanged; a test that matched `str(exc)` sees the dict form.
@@ -4455,7 +4457,8 @@ Condensed highlights of the v0.11 series (see git history for per-patch detail):
 See the git tag history (`git tag`) and `ai_cowork/audit_history/` for the full record of the
 v0.8–v0.10 API-server, modern-dark-theme, search, MCP, and Postgres eras.
 
-[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.42.0...HEAD
+[Unreleased]: https://github.com/emichaud/django-smallstack/compare/v0.43.0...HEAD
+[0.43.0]: https://github.com/emichaud/django-smallstack/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/emichaud/django-smallstack/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/emichaud/django-smallstack/compare/v0.40.1...v0.41.0
 [0.40.1]: https://github.com/emichaud/django-smallstack/compare/v0.40.0...v0.40.1

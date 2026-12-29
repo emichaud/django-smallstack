@@ -8,7 +8,7 @@ listed, no downstream migration is required.
 
 ---
 
-## Unreleased — scoped writes judged as the writer; MCP OAuth checks a code's client and a redirect_uri as redirected
+## v0.43.0 — scoped writes judged as the writer, one JSON error envelope, stricter MCP OAuth, values Postgres refuses stopped at the boundary
 
 The CHANGELOG's *Upgrading from 0.42.0* says the same in brief. Four migrations: two add a column
 with a database default, so the release still serving keeps writing (`activity 0008`, `smallstack_dashboards 0019`), one adds a table
