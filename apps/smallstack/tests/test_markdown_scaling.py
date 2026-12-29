@@ -6,10 +6,11 @@ turned into a placeholder, so one paragraph of 5,000 images took 68-91 s in
 the renderer the blog and runbook use. ``LinearLinksExtension`` keeps the
 table across those rebuilds.
 
-The timing checks compare N against 4N, best of three runs each: linear
-work takes about 4x as long, the quadratic renderer took about 16x. The
-bound of 8x leaves a slow or busy CI box plenty of room either way, and a
-miss is tried again twice before it fails.
+The timing checks compare N against 8N, best of three runs each: linear
+work takes about 8x as long, the quadratic renderer about 64x. The bound of
+24x leaves a slow or busy CI box room on both sides (at N vs 4N with an 8x
+bound, one busy -n auto run read a linear shape at 10-12x: evaluation 56,
+H5-2), and a miss is tried again twice, after a pause, before it fails.
 """
 
 import time
@@ -21,6 +22,8 @@ from apps.help.utils import render_markdown as help_render
 from apps.smallstack.transforms import _bracket_ends, render_markdown
 
 N = 400
+SCALE = 8  # the large input is SCALE x N: linear work takes ~8x, quadratic ~64x
+BOUND = 24  # fail above this ratio
 
 SHAPES: dict[str, Callable[[int], str]] = {
     "images": lambda n: " ".join("![i](x.png)" for _ in range(n)),
@@ -51,18 +54,20 @@ def _best_of_three(render: Callable[[str], object], text: str) -> float:
 @pytest.mark.parametrize("shape", sorted(SHAPES))
 def test_render_time_grows_linearly_with_links_in_a_paragraph(shape: str, renderer: str) -> None:
     make, render = SHAPES[shape], RENDERERS[renderer]
-    small_text, large_text = make(N), make(4 * N)
+    small_text, large_text = make(N), make(SCALE * N)
     timings = []
     # Up to three tries: a busy box (the suite under xdist) can stall one,
     # but quadratic work misses the bound every time.
-    for _ in range(3):
+    for attempt in range(3):
+        if attempt:
+            time.sleep(1.0 * attempt)  # let a load spike pass rather than retry into it
         small = _best_of_three(render, small_text)
         large = _best_of_three(render, large_text)
         # 0.05 s of slack so a tiny `small` can't make the ratio flaky.
-        if large < 8 * small + 0.05:
+        if large < BOUND * small + 0.05:
             return
         timings.append(f"{small:.3f}s vs {large:.3f}s")
-    pytest.fail(f"{shape}/{renderer}: {N} against {4 * N} took {'; '.join(timings)}")
+    pytest.fail(f"{shape}/{renderer}: {N} against {SCALE * N} took {'; '.join(timings)}")
 
 
 def test_five_thousand_images_in_one_paragraph_render_promptly() -> None:

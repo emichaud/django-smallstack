@@ -26,6 +26,7 @@ Custom transforms register via AppConfig.ready():
     register(CurrencyTransform())
 """
 
+import html
 import json
 import re
 from collections.abc import Sequence
@@ -161,13 +162,25 @@ _URL_SCHEME_RE = re.compile(r"^([a-z][a-z0-9+.\-]*):", re.IGNORECASE)
 def _is_safe_url(url: str) -> bool:
     """Whether ``url`` is safe to keep as an ``href``/``src``.
 
-    False only when it carries a scheme outside the allowlist. Whitespace and NULs
-    are stripped before the scheme check because browsers ignore them inside a URL
-    (``java\\tscript:`` still fires). Relative URLs and fragments (no scheme) are safe.
+    False only when it carries a scheme outside the allowlist. The value is read
+    as the browser will read it: character references are decoded (the
+    serializer writes an author's ``&#106;`` or ``&colon;`` through unescaped,
+    and the browser decodes it, so ``&#106;avascript:`` *is* ``javascript:``),
+    repeatedly, so a reference that decodes to another is decoded too; then C0
+    control characters, spaces and other whitespace are removed, as the URL
+    parser strips or ignores them (``java\\tscript:``, ``\\x01javascript:``
+    still fire). Evaluation 56, H5-1. Relative URLs and fragments (no scheme)
+    are safe.
     """
     if not url:
         return True
-    cleaned = re.sub(r"[\s\x00]+", "", url)
+    decoded = url
+    for _ in range(5):  # a reference that decodes to another reference
+        again = html.unescape(decoded)
+        if again == decoded:
+            break
+        decoded = again
+    cleaned = re.sub(r"[\x00-\x20\x7f\s]+", "", decoded)
     match = _URL_SCHEME_RE.match(cleaned)
     return True if not match else match.group(1).lower() in _ALLOWED_URL_SCHEMES
 

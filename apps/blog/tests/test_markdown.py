@@ -65,7 +65,8 @@ def assert_html_is_inert(html: str) -> None:
     for tag, name, value in c.attrs:
         if name not in {"href", "src", "srcset", "action", "formaction", "poster"}:
             continue
-        cleaned = "".join(value.split()).replace("\x00", "")
+        # as the URL parser reads it: C0 controls and space stripped or ignored (H5-1)
+        cleaned = "".join(ch for ch in "".join(value.split()) if ord(ch) > 0x20 and ch != "\x7f")
         if ":" not in cleaned.split("/")[0]:
             continue  # relative URL or fragment — fine
         scheme = cleaned.split(":", 1)[0].lower()
@@ -84,6 +85,16 @@ XSS_PAYLOADS = [
     pytest.param('# Heading {: onclick="alert(1)"}', id="attr-list-injection"),
     pytest.param("<a href='vbscript:msgbox(1)'>x</a>", id="vbscript"),
     pytest.param("<body onload=alert(1)>", id="body-onload"),
+    # H5-1 (evaluation 56): a scheme written with a character reference or a
+    # leading control character; the browser decodes/strips it to javascript:.
+    pytest.param("[x](&#106;avascript:alert(document.domain))", id="decimal-reference"),
+    pytest.param("[x](&#x6a;avascript:alert(3))", id="hex-reference"),
+    pytest.param("[x](&#106avascript:alert(3))", id="reference-without-semicolon"),
+    pytest.param("[x](javascript&colon;alert(1))", id="named-colon"),
+    pytest.param("[x](\x01javascript:alert(2))", id="leading-control"),
+    pytest.param("![i](&#106;avascript:x)", id="image-reference"),
+    pytest.param("[x](&#100;ata:text/html;base64,PHN2Zz4=)", id="data-reference"),
+    pytest.param("[![i](x.png)](&#106;avascript:alert(1))", id="image-in-reference-link"),
 ]
 
 
