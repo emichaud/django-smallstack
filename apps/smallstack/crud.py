@@ -48,6 +48,7 @@ from . import transforms as _transforms
 from .audit import ADDITION, CHANGE, DELETION, log_action
 from .exceptions import Refusal
 from .model_permissions import PermissionGate, has_model_permission, passes_gate
+from .pagination import TotalOrderPaginator, total_order
 from .token_groups import is_limited
 
 logger = logging.getLogger(__name__)
@@ -276,7 +277,9 @@ def _apply_ordering_fields(qs, ordering: str, allowed: set[str]) -> QuerySet:
         else:
             validated.append(part)
     if validated:
-        return qs.order_by(*validated)
+        # The primary key breaks any remaining tie, so pages of this order are
+        # disjoint on Postgres (evaluation 56, P1-7).
+        return total_order(qs.order_by(*validated))
     return qs
 
 
@@ -881,6 +884,10 @@ class _CRUDObjectPermissionMixin:
 
 
 class _CRUDListBase(_CRUDContextMixin, ListView):
+    # Pages in an order without ties, so Postgres never repeats or skips a row
+    # between pages (evaluation 56, P1-7).
+    paginator_class = TotalOrderPaginator
+
     def get_template_names(self):
         if getattr(self.request, "htmx", False):
             htmx_target = self.request.headers.get("HX-Target", "")

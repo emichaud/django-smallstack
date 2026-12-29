@@ -745,6 +745,11 @@ def _paginate(request: HttpRequest, qs, page_size: int = _DEFAULT_PAGE_SIZE, fil
         except (ValueError, TypeError):
             pass
 
+    # A tied order (Meta.ordering by name, ?ordering=status) pages unstably on
+    # Postgres: rows repeat across pages and others never show (P1-7).
+    from .pagination import total_order
+
+    qs = total_order(qs)
     total: int = qs.count()
     total_pages: int = max(1, math.ceil(total / page_size))
     page_num: int = _resolve_page(request.GET.get("page", "1"), total_pages)

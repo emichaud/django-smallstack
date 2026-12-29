@@ -462,6 +462,10 @@ def _build_list_tool(view_cls, *, base: str, described_by: str | None = None):
         fields = view_cls._get_list_fields()
         extra = getattr(view_cls, "api_extra_fields", [])
         expand = set(getattr(view_cls, "api_expand_fields", []) or [])
+        # The pk breaks ties, so "the first N" is the same N on every call (P1-7).
+        from apps.smallstack.pagination import total_order
+
+        qs = total_order(qs)
         rows = list(qs[:limit])
         # count is this page; total is how many match, so a capped page says so.
         return {

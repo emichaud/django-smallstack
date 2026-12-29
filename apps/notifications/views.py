@@ -13,6 +13,8 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.decorators.http import require_POST
 from django.views.generic import ListView
 
+from apps.smallstack.pagination import TotalOrderPaginator
+
 from . import services
 from .middleware import PARAM
 from .models import Notification
@@ -24,6 +26,7 @@ class InboxView(LoginRequiredMixin, ListView):
     template_name = "notifications/inbox.html"
     context_object_name = "notifications"
     paginate_by = 25
+    paginator_class = TotalOrderPaginator  # no repeated/skipped rows between pages on Postgres
 
     def get_queryset(self) -> QuerySet[Notification]:
         # recipient_id, not recipient: the request user is typed User | AnonymousUser
