@@ -9,6 +9,10 @@ Breaking-change migration recipes live in [`UPGRADING.md`](UPGRADING.md).
 
 ## [Unreleased]
 
+### Fixed
+- **A list sorted by a one-to-one primary key pages in a total order.** `total_order()` counted an `order_by` on the pk field's *name* as the tiebreaker, but for a `OneToOneField(primary_key=True)` (`?ordering=game` on a model keyed by its game) Django orders by the related model's `Meta.ordering` instead, which ties: no pk went last, so Postgres could repeat or skip rows across pages. Only `pk` or the column (`game_id`) now counts, so the pk is appended. Reported from a downstream project.
+- **The paging walk tests keep capturing past 9000 queries.** `test_paging_total_order.py` walks every REST list and MCP list tool × each ordering in one test; `connection.queries_log` is capped at 9000 entries and `CaptureQueriesContext` slices it by index, so a project with more list endpoints than SmallStack's own saw empty captures ("no paged query seen") partway through. Each capture now starts from a cleared log. Reported from a downstream project.
+
 ## [0.43.0] - 2026-12-29
 
 ### Upgrading from 0.42.0

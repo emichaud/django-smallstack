@@ -81,7 +81,11 @@ def total_order(qs: Any) -> Any:
         if not missing:
             return qs
         return qs.order_by(*terms, *missing)
-    pk_names = {"pk", qs.model._meta.pk.name, qs.model._meta.pk.attname}
+    pk = qs.model._meta.pk
+    # A relational pk (a OneToOneField(primary_key=True)) ordered by its *name*
+    # follows the related model's Meta.ordering, not the column, so it doesn't
+    # break ties: only "pk" or the attname ("parent_id") does.
+    pk_names = {"pk", pk.attname} if pk.is_relation else {"pk", pk.name, pk.attname}
     if names & pk_names:
         return qs
     return qs.order_by(*terms, "-pk" if descending else "pk")

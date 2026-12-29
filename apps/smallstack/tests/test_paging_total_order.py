@@ -26,7 +26,7 @@ from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import Client
-from django.test.utils import CaptureQueriesContext
+from django.test.utils import CaptureQueriesContext, isolate_apps
 from django.urls import reverse
 
 from apps.smallstack.models import APIToken
@@ -36,6 +36,21 @@ pytestmark = pytest.mark.django_db
 
 #: An unusual page size, so the paged query is the one with this LIMIT.
 _PAGE = 37
+
+
+class _Capture(CaptureQueriesContext):
+    """``CaptureQueriesContext`` that starts from an empty query log.
+
+    ``connection.queries_log`` is a deque capped at 9000 entries, and
+    ``CaptureQueriesContext`` slices it by index: once one test's walk has run
+    9000 queries the indices stop moving and every capture is empty ("no paged
+    query seen"). A project with more list endpoints than SmallStack's own
+    reaches that inside a single walk, so each capture clears the log first.
+    """
+
+    def __enter__(self):
+        self.connection.queries_log.clear()
+        return super().__enter__()
 
 
 def _top_level(sql: str, keyword: str) -> list[int]:
@@ -121,7 +136,7 @@ def test_every_rest_list_pages_in_a_total_order(api):
     checked = 0
     for url, fields in _rest_lists():
         for ordering in ["", *fields, *(f"-{f}" for f in fields)]:
-            with CaptureQueriesContext(connection) as ctx:
+            with _Capture(connection) as ctx:
                 resp = api.get(url, {"page_size": _PAGE, **({"ordering": ordering} if ordering else {})})
             if resp.status_code != 200:
                 continue
@@ -159,7 +174,7 @@ def test_every_mcp_list_tool_pages_in_a_total_order(superuser):
             fields = sorted(set(view_cls._get_list_fields()) | set(getattr(view_cls, "api_extra_fields", [])))
             for ordering in ["", *fields, *(f"-{f}" for f in fields)]:
                 args = {"limit": _PAGE, **({"ordering": ordering} if ordering else {})}
-                with CaptureQueriesContext(connection) as ctx:
+                with _Capture(connection) as ctx:
                     result = TOOL_HANDLERS[name](args)
                 if not isinstance(result, dict) or result.get("error"):
                     continue
@@ -171,7 +186,7 @@ def test_every_mcp_list_tool_pages_in_a_total_order(superuser):
 
 
 def _html_pages(client, url: str, table: str, limit: int, params: dict) -> None:
-    with CaptureQueriesContext(connection) as ctx:
+    with _Capture(connection) as ctx:
         resp = client.get(url, params)
     assert resp.status_code == 200, url
     paged = [p for p in _paged_orderings(ctx.captured_queries, limit=limit) if p[0] == table]
@@ -237,6 +252,27 @@ def test_total_order_appends_the_pk_in_the_first_terms_direction():
     assert total_order([3, 1, 2]) == [3, 1, 2]
 
 
+@isolate_apps("apps.smallstack")
+def test_total_order_tie_breaks_a_one_to_one_pk_by_its_column():
+    """Ordering by a OneToOneField primary key's *name* follows the related
+    model's Meta.ordering (non-unique), so the pk column still goes last."""
+    from django.db import models
+
+    class Parent(models.Model):
+        played_on = models.DateField()
+
+        class Meta:
+            ordering = ["played_on"]
+
+    class Child(models.Model):
+        parent = models.OneToOneField(Parent, on_delete=models.CASCADE, primary_key=True)
+
+    assert total_order(Child.objects.order_by("parent")).query.order_by == ("parent", "pk")
+    assert total_order(Child.objects.order_by("-parent")).query.order_by == ("-parent", "-pk")
+    assert total_order(Child.objects.order_by("parent_id")).query.order_by == ("parent_id",)
+    assert total_order(Child.objects.order_by("pk")).query.order_by == ("pk",)
+
+
 def test_the_paginator_pages_tied_rows_once(superuser):
     from apps.blog.models import Blog
 
@@ -262,7 +298,7 @@ def test_dataset_rows_page_in_a_total_order(superuser):
         if ds is None:
             continue
         for ordering in ["", *ds.column_names()[:4]]:
-            with CaptureQueriesContext(connection) as ctx:
+            with _Capture(connection) as ctx:
                 ds.rows(ordering=ordering, limit=_PAGE, request=request)
             for table, pk, clause, grouped in _paged_orderings(ctx.captured_queries):
                 if grouped:
