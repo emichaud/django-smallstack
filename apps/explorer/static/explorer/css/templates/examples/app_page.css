@@ -56,7 +56,7 @@ a.group-model-card:hover {
     opacity: 0.55;
 }
 .group-card-count {
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
@@ -83,7 +83,7 @@ a.group-model-card:hover {
     background: color-mix(in srgb, var(--primary) 8%, var(--body-bg));
 }
 .group-sidebar li a.active {
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 12%, var(--body-bg));
     font-weight: 600;
 }
@@ -110,7 +110,7 @@ a.group-model-card:hover {
     color: var(--body-fg);
 }
 .example-tabs button.active {
-    color: var(--primary);
+    color: var(--primary-text);
     border-bottom-color: var(--primary);
 }
 .example-tab-panel { display: none; }

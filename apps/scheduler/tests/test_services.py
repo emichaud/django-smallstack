@@ -419,3 +419,35 @@ def test_trace_id_is_reset_even_when_the_job_raises(db_backend, monkeypatch):
 
     assert result.errors == 1
     assert get_trace_id() == ""
+
+
+# --- only the tick reconciles; a page view doesn't (evaluation 56, T1-4) -----
+
+
+def test_viewing_the_dashboard_does_not_reconcile_the_tick_does(db_backend, admin_client, client):
+    """scheduler.md said every dashboard load reconciles; only the tick does.
+
+    Pinned both ways, so the doc and the code can't drift apart again: a GET
+    writes nothing (and sends no failure email); the tick endpoint promotes.
+    """
+    job = _make_due(name="etl")
+    services.run_due_jobs()
+    run = job.runs.get()
+    _set_engine_result(run.task_result_id, status="SUCCESSFUL", return_value={"n": 1})
+
+    assert admin_client.get("/smallstack/scheduler/").status_code == 200
+    run.refresh_from_db()
+    assert run.status == ScheduledJobRun.Status.QUEUED
+
+    assert client.post("/smallstack/scheduler/tick/", REMOTE_ADDR="127.0.0.1").status_code == 200
+    run.refresh_from_db()
+    assert run.status == ScheduledJobRun.Status.SUCCESS
+
+
+def test_the_scheduler_docs_do_not_promise_a_reconcile_on_page_load():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[3]
+    for rel in ("docs/skills/scheduler.md", "apps/smallstack/docs/scheduler.md"):
+        text = (root / rel).read_text(encoding="utf-8")
+        assert "dashboard load" not in text, rel

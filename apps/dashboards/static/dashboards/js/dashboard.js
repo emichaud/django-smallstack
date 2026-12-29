@@ -837,7 +837,7 @@
                     // Listening to a card that didn't send yet: switch its sending on too.
                     if (!r.ok || !cell.wire) return r;
                     return wireSender(cell.wire).then(function (w) {
-                        if (!w.ok) r.wireErrors = w.data.problems || [w.data.error || "That card's sending wasn't switched on."];
+                        if (!w.ok) r.wireErrors = w.data.problems || [(w.data.error && w.data.error.message) || w.data.error || "That card's sending wasn't switched on."];
                         return r;
                     });
                 }).then(function (r) {
@@ -848,12 +848,12 @@
                         // still lands at it in edit mode.
                         var note = r.ok
                             ? "Your new card was added; your other changes to the layout weren't saved."
-                            : "Your new card wasn't added either: " + (r.data.problems || [r.data.error]).join(" ");
+                            : "Your new card wasn't added either: " + (r.data.problems || [(r.data.error && r.data.error.message) || r.data.error]).join(" ");
                         showErrors([].concat(moved.errors || [], [note]), true);
                         return false;
                     }
                     if (r.ok) { window.location.reload(); return true; }
-                    showErrors(r.data.problems || [r.data.error || "Unknown error"], false, "The card wasn't added:");
+                    showErrors(r.data.problems || [(r.data.error && r.data.error.message) || r.data.error || "Unknown error"], false, "The card wasn't added:");
                     return false;
                 });
             }).catch(function () {

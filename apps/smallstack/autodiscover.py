@@ -107,8 +107,13 @@ def autodiscover_app_modules(module_names: tuple[str, ...], *, skip_label: str |
             try:
                 importlib.import_module(dotted)
                 imported.append(dotted)
-            except ImportError:
-                pass
-            except Exception:
+            except ModuleNotFoundError as exc:
+                # Only the module itself being absent is "the app doesn't
+                # define it". A missing name *inside* it (a typo'd model
+                # import, an uninstalled library) is a broken module, and
+                # skipping it silently left its tools simply not there.
+                if exc.name != dotted:
+                    logger.warning("autodiscover failed to import %s", dotted, exc_info=True)
+            except Exception:  # ImportError ("cannot import name …") included
                 logger.warning("autodiscover failed to import %s", dotted, exc_info=True)
     return imported

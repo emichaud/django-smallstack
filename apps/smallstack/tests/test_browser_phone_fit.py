@@ -41,9 +41,7 @@ def test_the_admin_page_fits_a_phone(live_server, monkeypatch, path):
         quiet = Quiet(page)
         quiet.settle()
         try:
-            width = page.evaluate(
-                "() => Math.max(document.scrollingElement.scrollWidth, window.innerWidth)"
-            )
+            width = page.evaluate("() => Math.max(document.scrollingElement.scrollWidth, window.innerWidth)")
             tabs = page.evaluate("() => document.querySelectorAll('.tab-bar .tab-btn').length")
             assert width <= 360, f"{path} is {width}px wide at 360"
             assert tabs >= 3  # the tabs are there, in their own scroll box
@@ -220,6 +218,159 @@ def test_a_keyboard_focused_tab_is_scrolled_clear_of_the_fade(live_server, monke
             assert got["left"] >= got["start"] - 1 and got["right"] >= got["end"] - 1, got
             page.keyboard.press("Tab")
         assert len(seen) == count, seen
+    finally:
+        quiet.stop()
+        context.close()
+        browser.close()
+        pw.stop()
+
+
+def test_the_dataset_browse_page_fits_a_phone(live_server, monkeypatch):
+    """G3-7 (eval 56): a date-range filter (select, from, to) was one row that
+    didn't wrap, so /smallstack/datasets/browse/smallstack_api_tokens/ was 390px
+    wide at 360."""
+    from apps.smallstack.models import APIToken
+
+    pw, browser, context, user = _staff_page(live_server, monkeypatch, width=360, mobile=True)
+    APIToken.create_token(user, name="phone fit")
+    page = context.new_page()
+    quiet = Quiet(page)
+    try:
+        page.goto(f"{live_server.url}/smallstack/datasets/browse/smallstack_api_tokens/")
+        quiet.settle()
+        ranges = page.evaluate("() => document.querySelectorAll('.ds-range').length")
+        width = page.evaluate("() => Math.max(document.scrollingElement.scrollWidth, window.innerWidth)")
+        assert ranges >= 1  # the page draws the date-range filters this test is about
+        assert width <= 360, f"the dataset browse page is {width}px wide at 360"
+    finally:
+        quiet.stop()
+        context.close()
+        browser.close()
+        pw.stop()
+
+
+def test_a_long_group_name_fits_a_phone(live_server, monkeypatch):
+    """Eval 56 G2-4 (AC-N): a group named with one long word made its Access
+    page 708px wide at 360 (1843 with a 142-character name): on a phone the
+    title band stacks into a column whose items size to their min-content,
+    and the name had no break. The token page's and the consent page's group
+    lists had the same overflow, and so did the group's *Add members* line."""
+    from django.contrib.auth.models import Group
+
+    pw, browser, context, user = _staff_page(live_server, monkeypatch, width=360, mobile=True)
+    group = Group.objects.create(name="Fit" + "x" * 140)
+    user.groups.add(group)
+    page = context.new_page()
+    quiet = Quiet(page)
+    try:
+        wide = {}
+        for path in (f"/smallstack/access/groups/{group.pk}/", "/smallstack/tokens/create/"):
+            page.goto(f"{live_server.url}{path}")
+            quiet.settle()
+            page.evaluate("document.querySelector('input[name=reach][value=groups]')?.click()")
+            page.evaluate("document.querySelectorAll('main details').forEach(d => { d.open = true; })")  # Add members
+            width = page.evaluate("() => Math.max(document.scrollingElement.scrollWidth, window.innerWidth)")
+            title = page.evaluate("() => document.querySelector('main h1, main label')?.textContent || ''")
+            if width > 360:
+                wide[path] = width
+            assert title, path
+        assert not wide, f"wider than a 360px phone: {wide}"
+        assert page.locator(f"label:has-text('{group.name}')").count()  # the name is shown, wrapped
+    finally:
+        quiet.stop()
+        context.close()
+        browser.close()
+        pw.stop()
+
+
+#: Built-in pages with a title band and actions (T1-6).
+BAND_PAGES = ["/smallstack/scheduler/", "/smallstack/tokens/", "/smallstack/access/", "/smallstack/backups/"]
+
+
+@pytest.mark.parametrize("width", [1920, 2560])
+def test_the_title_band_lines_up_with_the_body_on_a_wide_screen(live_server, monkeypatch, width):
+    """Eval 56 T1-6 (carried 1201): the body stops at 1200px but the band's
+    title and actions ran to the window's edge, so at 1920 the buttons sat
+    ~430px right of the content. The band's content now ends where the body
+    does; its background still runs the full width."""
+    pw, browser, context, _ = _staff_page(live_server, monkeypatch, width=width, mobile=False)
+    page = context.new_page()
+    quiet = Quiet(page)
+    try:
+        off = {}
+        for path in BAND_PAGES:
+            page.goto(f"{live_server.url}{path}")
+            quiet.settle()
+            g = page.evaluate(
+                """() => {
+                  const band = document.querySelector('.page-header-bleed');
+                  const main = document.querySelector('.main-content').getBoundingClientRect();
+                  const body = document.querySelector('.content-wrapper').getBoundingClientRect();
+                  let right = 0;
+                  band.querySelectorAll('*').forEach(e => { const r = e.getBoundingClientRect();
+                    if (r.width && r.height) right = Math.max(right, r.right); });
+                  return {right, body: body.right, band: band.getBoundingClientRect().right, main: main.right};
+                }"""
+            )
+            if not (g["body"] - 8 <= g["right"] <= g["body"]) or g["band"] != g["main"]:
+                off[path] = g
+        assert not off, off
+    finally:
+        quiet.stop()
+        context.close()
+        browser.close()
+        pw.stop()
+
+
+#: D2-1 (evaluation 56): a help popover opened near the right edge of a phone ran
+#: past it (/smallstack/webhooks/ was 537px wide with it open). Every one on the
+#: page is opened by its "?", plus one placed against the right edge, as a page
+#: of an adopter's could.
+HELP_POP_PAGES = ["/smallstack/webhooks/", "/smallstack/webhooks/endpoints/new/"]
+
+_EDGE_POP = """() => {
+  const wrap = document.createElement('div');
+  wrap.style.textAlign = 'right';
+  wrap.innerHTML = '<details class="help-pop" id="edge-pop"><summary aria-label="Help">?</summary>'
+    + '<div class="help-pop-panel"><p>' + 'A long explainer. '.repeat(12) + '</p></div></details>';
+  document.querySelector('main, .main-content, body').appendChild(wrap);
+}"""
+
+_CLOSE_ALL = "() => document.querySelectorAll('details.help-pop[open]').forEach(d => { d.open = false; })"
+_OPEN_PARENTS = """p => {
+  for (let d = p.parentElement.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+}"""
+
+
+def test_a_help_popover_stays_on_a_phone_screen(live_server, monkeypatch):
+    pw, browser, context, _ = _staff_page(live_server, monkeypatch, width=360, mobile=True)
+    page = context.new_page()
+    quiet = Quiet(page)
+    try:
+        bad, opened = {}, 0
+        for path in HELP_POP_PAGES:
+            page.goto(f"{live_server.url}{path}")
+            quiet.settle()
+            page.evaluate(_EDGE_POP)
+            for i in range(page.locator("details.help-pop").count()):
+                page.evaluate(_CLOSE_ALL)
+                pop = page.locator("details.help-pop").nth(i)
+                # One inside a collapsed section is opened the way a person would get to it.
+                pop.evaluate(_OPEN_PARENTS)
+                if not pop.locator("summary").is_visible():
+                    continue  # in a closed dialog: not on screen to open
+                pop.scroll_into_view_if_needed()
+                # The keyboard opens it (the cookie banner can sit over a "?" low on a phone).
+                pop.locator("summary").focus()
+                page.keyboard.press("Enter")
+                page.wait_for_timeout(50)
+                box = pop.locator(".help-pop-panel").bounding_box()
+                width = page.evaluate("() => Math.max(document.scrollingElement.scrollWidth, window.innerWidth)")
+                opened += 1
+                if box is None or box["x"] < 0 or box["x"] + box["width"] > 360 or width > 360:
+                    bad[f"{path}#{i}"] = (box, width)
+        assert opened >= 3, "the pages lost their help popovers"
+        assert not bad, f"help panel off a 360px screen: {bad}"
     finally:
         quiet.stop()
         context.close()

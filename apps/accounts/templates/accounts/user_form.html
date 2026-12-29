@@ -15,9 +15,9 @@
     <div class="page-header-content">
         <h1>{% if object %}{{ object }}{% else %}Create User{% endif %}</h1>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'manage/users-list' %}" style="color: var(--body-quiet-color); text-decoration: none;">Users</a>
+            <a href="{% url 'manage/users-list' %}" style="color: var(--body-quiet-color);">Users</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{% if object %}{{ object }}{% else %}Create{% endif %}</span>
         </nav>
@@ -31,12 +31,12 @@
             <div style="font-size: 0.7rem; color: var(--body-quiet-color); text-transform: uppercase; letter-spacing: 0.3px;">Status</div>
         </div>
         <div style="text-align: center; padding: 8px 16px; background: color-mix(in srgb, var(--primary) 10%, var(--body-bg)); border-radius: var(--radius-sm, 6px);">
-            <div style="font-size: 1.5rem; font-weight: 700; color: var(--primary);">{{ object.date_joined|date:"M Y" }}</div>
+            <div style="font-size: 1.5rem; font-weight: 700; color: var(--primary-text);">{{ object.date_joined|date:"M Y" }}</div>
             <div style="font-size: 0.7rem; color: var(--body-quiet-color); text-transform: uppercase; letter-spacing: 0.3px;">Member Since</div>
         </div>
         {% if object.is_staff %}
         <div style="text-align: center; padding: 8px 16px; background: color-mix(in srgb, var(--primary) 10%, var(--body-bg)); border-radius: var(--radius-sm, 6px);">
-            <div style="font-size: 1.5rem; font-weight: 700; color: var(--primary);">Staff</div>
+            <div style="font-size: 1.5rem; font-weight: 700; color: var(--primary-text);">Staff</div>
             <div style="font-size: 0.7rem; color: var(--body-quiet-color); text-transform: uppercase; letter-spacing: 0.3px;">Role</div>
         </div>
         {% endif %}
@@ -117,7 +117,7 @@
                             {% if profile_form.instance.profile_photo %}
                             <img src="{{ profile_form.instance.profile_photo.url }}" alt="Profile photo" id="profile-photo-img">
                             {% else %}
-                            <div id="profile-photo-placeholder" style="width: 80px; height: 80px; border-radius: 50%; background: color-mix(in srgb, var(--primary) 20%, var(--body-bg)); display: inline-flex; align-items: center; justify-content: center; font-size: 1.8rem; font-weight: 700; color: var(--primary);">
+                            <div id="profile-photo-placeholder" style="width: 80px; height: 80px; border-radius: 50%; background: color-mix(in srgb, var(--primary) 20%, var(--body-bg)); display: inline-flex; align-items: center; justify-content: center; font-size: 1.8rem; font-weight: 700; color: var(--primary-text);">
                                 {{ object.username|slice:":1"|upper }}
                             </div>
                             <img src="" alt="Profile photo" id="profile-photo-img" style="display:none; width: 80px; height: 80px; border-radius: 50%; object-fit: cover;">

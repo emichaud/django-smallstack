@@ -95,7 +95,7 @@ class ActivityDashboardWidget(DashboardWidget):
 
 - **`get_rows(model_class=None) -> list[dict] | None`** — Optional: the rows behind the card, as a table. Its card on a grid dashboard then offers **Download data (CSV)** in its ⋯ menu, and `dashboard_snapshot` carries the rows. See *Rows for Download data* below. Default returns `None` (no download).
 
-- **`get_api_extras(model_class=None) -> dict | None`** — Return additional API-only data merged into the serialized widget's `data` field. Override only when extras are expensive to compute and you don't want them slowing HTML renders. Default returns `None`.
+- **`get_api_extras(model_class=None) -> dict | None`** — Return additional API-only data merged into the serialized widget's `data` field. Override only when extras are expensive to compute and you don't want them slowing HTML renders. Default returns `None` Like `get_data()`, it may take `user=` (the caller), so a count can be theirs.
 
 ### URL Resolution
 

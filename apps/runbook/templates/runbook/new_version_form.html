@@ -10,9 +10,9 @@
         <h1>Upload new version</h1>
         <p class="page-subtitle">Creating version {{ parent_doc.version|add:1 }} of {{ parent_doc.title }} (currently v{{ parent_doc.version }})</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color); text-decoration: none;">Runbook</a>
+            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color);">Runbook</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'runbook:document_detail' parent_doc.pk %}" style="color: var(--body-quiet-color); text-decoration: none;">{{ parent_doc.title }}</a>
+            <a href="{% url 'runbook:document_detail' parent_doc.pk %}" style="color: var(--body-quiet-color);">{{ parent_doc.title }}</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">New Version</span>
         </nav>

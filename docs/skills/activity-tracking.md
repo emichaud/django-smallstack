@@ -26,7 +26,7 @@ apps/activity/
 1. Check if the path is excluded (static, media, health check, etc.)
 2. If not excluded, time the request and record it after the response
 3. Store the `request.id` (set by `RequestIDMiddleware`) for correlation
-4. Probabilistically prune old rows (1-in-N chance per request, controlled by `ACTIVITY_PRUNE_INTERVAL`)
+4. Pruning is not done per request: the `prune_activity` command trims the table on a schedule (see "Pruning Behavior")
 
 ### Request ID Correlation
 
@@ -81,9 +81,6 @@ All settings are in `config/settings/smallstack.py` and can be overridden via en
 ```python
 # Maximum rows to keep in the RequestLog table
 ACTIVITY_MAX_ROWS = config("ACTIVITY_MAX_ROWS", default=10000, cast=int)
-
-# Prune check frequency (1-in-N requests triggers a prune check)
-ACTIVITY_PRUNE_INTERVAL = config("ACTIVITY_PRUNE_INTERVAL", default=100, cast=int)
 
 # Default window for the activity pages
 ACTIVITY_DEFAULT_WINDOW = config("ACTIVITY_DEFAULT_WINDOW", default="7d")
@@ -172,12 +169,27 @@ ACTIVITY_EXCLUDE_PATHS = [
 ]
 ```
 
+## Reading the log doesn't count as traffic in it
+
+A request that reads the request log's numbers, through the `smallstack_requests` dataset (a
+metric, dashboard card or goal over it, `GET dashboards/api/metrics/<key>/value/`, MCP
+`metric_value` or `query_dataset_smallstack_requests`), is still logged, with
+`RequestLog.reads_log=True`, and the dataset leaves those rows out. So an agent polling "requests
+today" every minute doesn't move the number it's polling, and a dashboard that shows request
+counts doesn't count its own refreshes. The Activity pages and the admin read the table directly
+and still list every request, marked or not.
+
+The middleware opens a marker per recorded request (`apps.activity.reads.open_marker`); the
+dataset function calls `mark_reads_log()`. A dataset of your own over `RequestLog` that should
+behave the same calls `mark_reads_log()` and filters `reads_log=False`. To leave a path out of the
+log altogether, use `ACTIVITY_EXCLUDE_PATHS` (above).
+
 ## Pruning Behavior
 
-Pruning is **probabilistic** to avoid performance overhead:
-- On each logged request, there's a 1-in-`ACTIVITY_PRUNE_INTERVAL` chance of checking the row count
-- If rows exceed `ACTIVITY_MAX_ROWS`, the oldest rows beyond the limit are deleted
-- This keeps the table bounded without running a scheduled job
+Pruning runs **on a schedule**, never in the request path:
+- `python manage.py prune_activity` deletes the oldest rows beyond `ACTIVITY_MAX_ROWS`
+- The Docker image's cron (`scripts/smallstack-cron`) runs it every 15 minutes; outside Docker, schedule it yourself
+- Between runs the table can exceed the cap by what 15 minutes of traffic logs
 
 ## Best Practices
 

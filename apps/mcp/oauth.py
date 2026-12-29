@@ -21,11 +21,16 @@ from django.http import HttpRequest
 def verify_pkce(code_verifier: str, code_challenge: str, method: str = "S256") -> bool:
     """RFC 7636 verifier check. S256 only — `plain` rejected.
 
-    Empty inputs are rejected (some clients send "" rather than omitting).
+    Empty inputs are rejected (some clients send "" rather than omitting), and
+    so is a verifier that isn't ASCII (RFC 7636 §4.1 allows unreserved ASCII
+    only), or a challenge that isn't (``compare_digest`` raises on one): a
+    mismatch, never an exception.
     """
     if not code_verifier or not code_challenge:
         return False
     if method != "S256":
+        return False
+    if not (code_verifier.isascii() and code_challenge.isascii()):
         return False
     digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
     computed = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")

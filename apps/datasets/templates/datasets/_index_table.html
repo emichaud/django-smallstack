@@ -23,7 +23,7 @@
                 <span class="ds-pill{% if d.enable_mcp %} on{% endif %}">MCP{% if not d.enable_mcp %} off{% endif %}</span>
             </td>
             <td style="text-align: right; white-space: nowrap;">
-                <a href="{{ d.url }}" class="btn-outline btn-sm" style="text-decoration: none;">Browse<span class="sr-only"> {{ d.label }}</span></a>
+                <a href="{{ d.url }}" class="btn-outline btn-sm">Browse<span class="sr-only"> {{ d.label }}</span></a>
             </td>
         </tr>
         {% endfor %}

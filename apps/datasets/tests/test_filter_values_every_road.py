@@ -213,7 +213,7 @@ BAD = [
 def test_a_bare_value_that_wont_parse_is_a_400_on_rest(rows, rest, name, value, says):
     resp = _scalar(rest, **{name: value})
     assert resp.status_code == 400, resp.content
-    error = resp.json()["error"]
+    error = resp.json()["error"]["message"]
     assert error.startswith(f"{name}:") and says in error
 
 
@@ -265,9 +265,9 @@ def test_a_relative_day_with_its_plus_unencoded_is_read_as_plus(rows, rest):
 def test_an_out_of_range_relative_day_says_so_on_the_flat_path(rows, rest):
     # G3-5: the same words as the tree.
     resp = _scalar(rest, day__gte="today-99999y")
-    assert resp.status_code == 400 and "outside the calendar" in resp.json()["error"]
+    assert resp.status_code == 400 and "outside the calendar" in resp.json()["error"]["message"]
     resp = _scalar(rest, day="today-99999y")
-    assert resp.status_code == 400 and "outside the calendar" in resp.json()["error"]
+    assert resp.status_code == 400 and "outside the calendar" in resp.json()["error"]["message"]
 
 
 # -- typed values that do parse narrow, the same on every road ----------------
@@ -379,7 +379,7 @@ def test_a_reversed_between_is_refused(rows, rest, leaf):
     problems = get_dataset(KEY).validate_filter_tree(leaf)
     assert problems and "swap" in problems[0]
     resp = _scalar(rest, filter_tree=json.dumps(leaf))
-    assert resp.status_code == 400 and "swap" in resp.json()["error"]
+    assert resp.status_code == 400 and "swap" in resp.json()["error"]["message"]
 
 
 def test_a_between_that_isnt_reversed_still_runs(rows):
@@ -408,7 +408,7 @@ def test_a_between_that_isnt_reversed_still_runs(rows):
 )
 def test_an_unknown_key_or_choice_is_a_400_for_an_api_caller(rows, rest, staff, params, names):
     resp = _scalar(rest, **params)
-    assert resp.status_code == 400 and names in resp.json()["error"]
+    assert resp.status_code == 400 and names in resp.json()["error"]["message"]
     # A session caller asking for JSON is told too.
     session = Client()
     session.force_login(staff)
@@ -675,7 +675,7 @@ def test_ne_on_a_duration_or_uuid_is_coerced(rows, rest, mcp, browser):
     assert _browse(browser, "dur__ne=01:30:00").context["page_obj"].paginator.count == 30
     for name, value in (("uid__ne", "nope"), ("dur__ne", "soon"), ("qty__gte", "lots")):
         resp = _scalar(rest, **{name: value})
-        assert resp.status_code == 400 and resp.json()["error"].startswith(name)
+        assert resp.status_code == 400 and resp.json()["error"]["message"].startswith(name)
         is_error, out = mcp(f"query_dataset_{KEY}", scalar=True, **{name: value})
         assert is_error is True and name in out["error"]["message"]
         page = _browse(browser, f"{name}={value}")
@@ -706,7 +706,7 @@ def test_the_empty_sentinel_is_refused_inside_a_tree(rows, rest, leaf):
     problems = get_dataset(KEY).validate_filter_tree(leaf)
     assert problems and "isnull" in problems[0]
     resp = _scalar(rest, filter_tree=json.dumps(leaf))
-    assert resp.status_code == 400 and "isnull" in resp.json()["error"]
+    assert resp.status_code == 400 and "isnull" in resp.json()["error"]["message"]
 
 
 def test_the_mcp_bare_date_description_says_what_it_takes(token):
@@ -729,7 +729,7 @@ def test_route_options_are_accepted_and_the_rest_named_accurately(rows, rest):
     )
     assert rest.get(reverse("datasets:rows", args=[KEY]), {"_": "12345"}).status_code == 200
     resp = rest.get(reverse("datasets:rows", args=[KEY]), {"page": "2"})
-    error = resp.json()["error"]
+    error = resp.json()["error"]["message"]
     assert (
         resp.status_code == 400 and "neither a filter" in error and "limit and offset" in error and "options:" in error
     )
@@ -772,7 +772,8 @@ def test_a_long_relative_day_is_outside_the_calendar_on_every_road(rows, rest):
         {"filter_tree": json.dumps({"field": "day", "op": ">=", "value": "today-740000d"})},
     ):
         resp = _scalar(rest, **params)
-        assert resp.status_code == 400 and "outside the calendar" in resp.json()["error"], (params, resp.content)
+        message = resp.json()["error"]["message"]
+        assert resp.status_code == 400 and "outside the calendar" in message, (params, resp.content)
 
 
 # -- second follow-up (gate W1) -------------------------------------------------
@@ -788,7 +789,7 @@ def test_a_reversed_between_past_a_calendar_edge_is_refused_in_every_zone(rows, 
     settings.TIME_ZONE = zone
     leaf = {"field": "at", "op": "between", "value": value, "value2": value2}
     resp = _scalar(rest, filter_tree=json.dumps(leaf))
-    assert resp.status_code == 400 and "swap" in resp.json()["error"], (zone, resp.content)
+    assert resp.status_code == 400 and "swap" in resp.json()["error"]["message"], (zone, resp.content)
     # …and the right way round it still runs (clamped, no overflow).
     ok = _scalar(rest, filter_tree=json.dumps({**leaf, "value": value2, "value2": value}))
     assert ok.status_code == 200 and ok.json()["value"] == 0
@@ -796,9 +797,9 @@ def test_a_reversed_between_past_a_calendar_edge_is_refused_in_every_zone(rows, 
 
 def test_an_error_names_the_key_sent_and_what_the_column_holds(rows, rest):
     # W1-8
-    error = _scalar(rest, status__ne="opne").json()["error"]
+    error = _scalar(rest, status__ne="opne").json()["error"]["message"]
     assert error.startswith("status__ne: 'opne'") and "status's values" in error
-    error = _scalar(rest, dur__icontains="1:30").json()["error"]
+    error = _scalar(rest, dur__icontains="1:30").json()["error"]["message"]
     assert "'dur' (duration)" in error and "string" not in error
-    error = _scalar(rest, uid__gte="x").json()["error"]
+    error = _scalar(rest, uid__gte="x").json()["error"]["message"]
     assert "'uid' (uuid)" in error

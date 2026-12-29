@@ -165,11 +165,14 @@ steps — this trips up first-time users:
    copying the task's **return value** (success) or the **exception line**
    (failure) onto `run.message` — which the dashboard shows under the status.
 
-Reconcile runs at the **start of each tick** and on **every dashboard load**. So
-right after `scheduler_beat --once` + `db_worker`, the run still reads `queued`
-(the worker finished *after* that tick's reconcile) — open the dashboard, or run
-one more tick, and it flips to `success`/`failed`. The task's return value is
-**not** stored on the run until reconcile; it lives on `DBTaskResult` until then.
+Reconcile runs **only in the tick**, right after its enqueue step: `scheduler_beat`,
+`run_due_tasks` (unless `--no-reconcile`) and the `POST /smallstack/scheduler/tick/`
+cron endpoint. Viewing the dashboard or a job's page does **not** reconcile; a page
+view writes nothing and sends no failure email. So right after `scheduler_beat --once`
++ `db_worker`, the run still reads `queued` (the worker finished *after* that tick's
+reconcile) — run one more tick (or wait for the next one) and it flips to
+`success`/`failed`. The task's return value is **not** stored on the run until
+reconcile; it lives on `DBTaskResult` until then.
 
 ## Testing schedules
 

@@ -15,7 +15,7 @@
     border: 1px solid var(--card-border); color: var(--body-quiet-color);
     margin-right: 4px; white-space: nowrap;
 }
-.ds-pill.on { border-color: var(--primary); color: var(--primary); }
+.ds-pill.on { border-color: var(--primary); color: var(--primary-text); }
 .ds-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .ds-card-head h2 { margin: 0; }
 .ds-count { color: var(--body-quiet-color); font-size: 0.8rem; font-weight: 400; margin-left: 8px; }

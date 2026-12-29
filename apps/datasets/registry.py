@@ -384,13 +384,13 @@ def add_resolver(resolver: DatasetResolver) -> None:
 
 
 def get_def(key: str) -> Optional["DatasetDef"]:
-    from apps.smallstack.scopes import hidden_scopes
+    from apps.smallstack.scopes import looks_missing
 
     found = _dataset_registry.get(key)
     if found is None:  # a dataset declared in code always wins
-        found = next((d for r in _resolvers if (d := r.get(key)) is not None), None)
-    if found is not None and found.scope and found.scope in hidden_scopes():
-        return None  # validating a write by someone outside its scope: it looks missing
+        found = next((d for r in _resolvers if (d := _resolve_one(r, key)) is not None), None)
+    if found is not None and looks_missing(found.scope):
+        return None  # looked up as someone outside its scope: it looks missing
     return found
 
 
@@ -400,10 +400,40 @@ def all_defs(*, dynamic: bool = True) -> Iterator["DatasetDef"]:
         return
     seen = set(_dataset_registry)
     for resolver in _resolvers:
-        for dfn in resolver.all():
+        for dfn in _resolve_all(resolver):
             if dfn.key not in seen:
                 seen.add(dfn.key)
                 yield dfn
+
+
+# A resolver is a project's hook (rows in its own table, say): one that raises
+# or hands back something that isn't a DatasetDef is logged and skipped, as a
+# policy that raises is, so a broken lookup costs its own datasets, not every
+# page that lists datasets.
+
+
+def _resolve_one(resolver: DatasetResolver, key: str) -> Optional["DatasetDef"]:
+    try:
+        found = resolver.get(key)
+    except Exception:  # noqa: BLE001 -- a broken resolver resolves nothing
+        logger.exception("dataset resolver %r raised looking up %r; skipping it", resolver, key)
+        return None
+    if found is not None and not isinstance(found, DatasetDef):
+        logger.error("dataset resolver %r returned %r for %r, not a DatasetDef; skipping it", resolver, found, key)
+        return None
+    return found
+
+
+def _resolve_all(resolver: DatasetResolver) -> list["DatasetDef"]:
+    try:
+        found = list(resolver.all() or ())
+    except Exception:  # noqa: BLE001 -- a broken resolver resolves nothing
+        logger.exception("dataset resolver %r raised listing its datasets; skipping it", resolver)
+        return []
+    good = [d for d in found if isinstance(d, DatasetDef)]
+    if len(good) != len(found):
+        logger.error("dataset resolver %r listed something that isn't a DatasetDef; skipping it", resolver)
+    return good
 
 
 def unregister(key: str) -> None:

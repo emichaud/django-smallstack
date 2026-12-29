@@ -31,11 +31,13 @@ def authenticate(request: HttpRequest) -> tuple[Optional[Any], Optional[APIToken
     on failure user and token are None. The view layer maps the reason
     onto a JSON-RPC error + HTTP 401 with WWW-Authenticate.
     """
-    auth_header = request.META.get("HTTP_AUTHORIZATION", "")
-    if not auth_header.startswith("Bearer "):
+    from apps.smallstack.authorization import request_authorization
+
+    # The scheme is case-insensitive (RFC 7235 §2.1): "bearer" is "Bearer".
+    scheme, raw_key = request_authorization(request)
+    if scheme != "bearer":
         return None, None, "missing_bearer"
 
-    raw_key = auth_header[7:].strip()
     if not raw_key:
         return None, None, "empty_bearer"
 
@@ -55,6 +57,10 @@ def authenticate(request: HttpRequest) -> tuple[Optional[Any], Optional[APIToken
             elif rejected == APIToken.REJECT_USER_INACTIVE:
                 # Offboarding invalidates the credential, not just web login.
                 reason = "account_deactivated"
+            elif rejected is None and token.group_limited:
+                # Its limit can't be applied: the User model lacks
+                # TokenLimitedUserMixin (token_groups.NO_MIXIN).
+                reason = "token_limited_unsupported"
             else:
                 reason = "token_inactive"
         else:

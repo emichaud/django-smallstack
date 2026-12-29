@@ -111,7 +111,12 @@ def present_report(matrix: dict[str, Any]) -> dict[str, Any]:
             out["span_drill"] = (out.get("drills") or [None])[0]
         elif compare and len(cells) > 1:
             against = columns[1]["heading"].lower()
-            out["delta"] = delta(cells[0]["result"], cells[1]["result"], f"all of {against}" if partial else against)
+            out["delta"] = delta(
+                cells[0]["result"],
+                cells[1]["result"],
+                f"all of {against}" if partial else against,
+                metric.format if metric is not None else "number",
+            )
         rows.append(out)
     n = len(rows)
     metrics = f"{n} metric{'s' if n != 1 else ''}"

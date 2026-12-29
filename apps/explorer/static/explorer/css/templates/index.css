@@ -56,7 +56,7 @@
 }
 .explorer-sidebar-mode button.active {
     background: color-mix(in srgb, var(--primary) 15%, var(--body-bg));
-    color: var(--primary);
+    color: var(--primary-text);
 }
 .explorer-sidebar-list {
     list-style: none;
@@ -84,7 +84,7 @@
     background: color-mix(in srgb, var(--primary) 8%, var(--body-bg));
 }
 .explorer-sidebar-list li a.active {
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 12%, var(--body-bg));
     font-weight: 600;
 }
@@ -96,7 +96,7 @@
     font-variant-numeric: tabular-nums;
 }
 .explorer-sidebar-list li a.active .explorer-sidebar-count {
-    color: var(--primary);
+    color: var(--primary-text);
     opacity: 0.8;
 }
 .explorer-sidebar-filter {
@@ -140,7 +140,7 @@
     background: color-mix(in srgb, var(--primary) 8%, var(--body-bg));
 }
 .explorer-sidebar-all.active {
-    color: var(--primary) !important;
+    color: var(--primary-text) !important;
     background: color-mix(in srgb, var(--primary) 12%, var(--body-bg));
     font-weight: 600;
 }
@@ -196,7 +196,7 @@
 .explorer-stat-value {
     font-size: 0.95rem;
     font-weight: 700;
-    color: var(--primary);
+    color: var(--primary-text);
 }
 .explorer-stat-label {
     font-size: 0.75rem;
@@ -267,7 +267,7 @@ a.explorer-card:hover {
     opacity: 0.45;
 }
 .explorer-card-count {
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
@@ -314,5 +314,5 @@ a.explorer-card:hover {
 .explorer-view-toggle a:hover { color: var(--body-fg); }
 .explorer-view-toggle a.active {
     background: color-mix(in srgb, var(--primary) 15%, var(--body-bg));
-    color: var(--primary) !important;
+    color: var(--primary-text) !important;
 }

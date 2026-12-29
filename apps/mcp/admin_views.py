@@ -30,19 +30,20 @@ from apps.smallstack.mixins import StaffRequiredMixin
 from apps.smallstack.stat_lists import render_stat_list, stat_list_row
 
 
-def _build_mcp_report() -> list[dict]:
+def _build_mcp_report(user: Any = None) -> list[dict]:
     """Run the mcp_doctor checks and return the report list.
 
     Same ``_check_*`` methods, same report shape the CLI prints — minus the
     self-test (which mints DB rows / makes HTTP calls). Shared by the health
-    page and its stat-card drill-downs.
+    page and its stat-card drill-downs. ``user`` is the viewer: the registry
+    check counts only the tools that exist for them (G1-1).
     """
     from apps.mcp.management.commands.mcp_doctor import Command
 
     cmd = Command()
     report: list[dict] = []
     cmd._check_settings(report)
-    cmd._check_registry(report)
+    cmd._check_registry(report, user)
     cmd._check_urls(report)
     cmd._check_tokens(report)
     cmd._check_apitoken_admin(report)
@@ -53,10 +54,12 @@ class _AdminBase(StaffRequiredMixin, TemplateView):
     """Common base — staff gate plus shared context every page needs."""
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        from apps.mcp.server import TOOL_REGISTRY
+        from apps.mcp.server import tools_for
 
         ctx = super().get_context_data(**kwargs)
-        ctx["tools_count"] = len(TOOL_REGISTRY)
+        # Only the tools that exist for this viewer: a scoped dataset's tool
+        # names what another scope has (T2-1).
+        ctx["tools_count"] = len(tools_for(self.request.user))
         # warn_count + fail_count are reset by Health view; safe defaults here
         # so the tab badge logic doesn't crash on Tools / Activity.
         ctx.setdefault("warn_count", 0)
@@ -71,7 +74,7 @@ class MCPAdminHealthView(_AdminBase):
         ctx = super().get_context_data(**kwargs)
         ctx["page"] = "health"
 
-        report = _build_mcp_report()
+        report = _build_mcp_report(self.request.user)
         ctx["report"] = report
 
         # Coarse summary numbers for the page header strip.
@@ -90,7 +93,7 @@ class MCPAdminStatDetailView(StaffRequiredMixin, View):
 
     def get(self, request, stat_type: str) -> HttpResponse:
         if stat_type == "tools":
-            from apps.mcp.server import TOOL_REGISTRY
+            from apps.mcp.server import tools_for
 
             rows = [
                 stat_list_row(
@@ -99,14 +102,14 @@ class MCPAdminStatDetailView(StaffRequiredMixin, View):
                     avatar=True,
                     meta=getattr(tool, "description", "") or "",
                 )
-                for tool in sorted(TOOL_REGISTRY.values(), key=lambda t: t.name)
+                for tool in sorted(tools_for(request.user).values(), key=lambda t: t.name)
             ]
             return render_stat_list(rows, empty="No tools registered.")
 
         status = {"pass": "PASS", "warn": "WARN", "fail": "FAIL"}.get(stat_type)
         if status is None:
             raise Http404("Unknown stat type")
-        report = _build_mcp_report()
+        report = _build_mcp_report(request.user)
         rows = [
             stat_list_row(r["name"], meta=_detail_summary(r.get("detail")))
             for r in report
@@ -127,11 +130,11 @@ class MCPAdminToolsView(_AdminBase):
     template_name = "mcp/admin/tools.html"
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        from apps.mcp.server import TOOL_REGISTRY
+        from apps.mcp.server import tools_for
 
         ctx = super().get_context_data(**kwargs)
         ctx["page"] = "tools"
-        tools = sorted(TOOL_REGISTRY.values(), key=lambda t: t.name)
+        tools = sorted(tools_for(self.request.user).values(), key=lambda t: t.name)
         ctx["tools"] = tools
         ctx["write_count"] = sum(1 for t in tools if t.write)
         ctx["read_only_count"] = sum(1 for t in tools if not t.write)
@@ -144,16 +147,17 @@ class MCPAdminToolDetailView(_AdminBase):
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         import json
 
-        from apps.mcp.server import TOOL_REGISTRY
+        from apps.mcp.server import tools_for
 
         ctx = super().get_context_data(**kwargs)
         name = self.kwargs["name"]
-        if name not in TOOL_REGISTRY:
+        tools = tools_for(self.request.user)
+        if name not in tools:
             raise Http404(f"No MCP tool named {name!r}")
         ctx["page"] = "tools"  # keep "Tools" tab active
-        ctx["tool"] = TOOL_REGISTRY[name]
+        ctx["tool"] = tools[name]
         # Pre-serialize the input schema so the template just prints it.
-        ctx["schema_json"] = json.dumps(TOOL_REGISTRY[name].input_schema, indent=2)
+        ctx["schema_json"] = json.dumps(tools[name].input_schema, indent=2)
         # Sample curl payload built from the tool's identity (we can't
         # know the project's host or the user's token; placeholders are
         # the honest answer).

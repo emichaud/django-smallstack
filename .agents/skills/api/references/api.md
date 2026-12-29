@@ -79,13 +79,14 @@ For SPAs and mobile apps that need programmatic login:
 POST /api/auth/token/
 Content-Type: application/json
 
-{"username": "alice", "password": "secret123", "expires_hours": 24}
+{"username": "alice", "password": "secret123", "expires_hours": 24, "client": "ios"}
 
 Success → 200:
 {
     "token": "aBcD1234...",
     "user": {"id": 1, "username": "alice", "is_staff": true},
-    "expires_at": "2026-03-27T14:00:00+00:00"
+    "expires_at": "2026-03-27T14:00:00+00:00",
+    "client": "ios"
 }
 
 Bad credentials → 401: {"errors": {"__all__": ["Invalid credentials"]}}
@@ -100,7 +101,7 @@ Locked out → 403:
 The 403 lockout response also includes a `Retry-After` HTTP header (seconds).
 
 This endpoint:
-- **Upserts** — finds existing active login token for the user, regenerates the key, and updates expiry. The old raw key immediately stops working. One login token per user.
+- **Upserts one login token per user and client** — finds the user's active login token for that `client`, regenerates the key, and updates expiry. The old raw key immediately stops working. `client` is optional (a device or app name, at most 60 characters, no control characters; `400` otherwise): without it a login rotates the user's one default token, as before, so two clients that both leave it out sign each other out. Send a `client` from each app (`"web"`, `"ios"`, `"cli"`) and each keeps its own token, refreshed and logged out on its own. The response echoes `client` when one was sent. A user keeps at most `SMALLSTACK_LOGIN_TOKENS_PER_USER` (default 10) named-client tokens; a new client past that revokes the least recently used. The token shows in the token manager as `Login token (<client>)`.
 - `expires_hours` is optional (default: `SMALLSTACK_LOGIN_TOKEN_EXPIRY_HOURS`, capped at `SMALLSTACK_LOGIN_TOKEN_MAX_HOURS`)
 - Response includes `expires_at` (ISO 8601)
 - Validates credentials via Django's `authenticate()`
@@ -194,7 +195,7 @@ sends the header or moves to a token.
 
 | Type | Created By | Purpose |
 |------|-----------|---------|
-| `login` | `POST /api/auth/token/` or `POST /api/auth/register/` | User session token. One per user (upserted). Has expiry. No access level — inherits user permissions. |
+| `login` | `POST /api/auth/token/` or `POST /api/auth/register/` | User session token. One per user and `client` (upserted; one default when no `client` is sent). Has expiry. No access level — inherits user permissions. |
 | `manual` | Token Manager UI or `create_token()` management command | System/service tokens. Can have an access level. No expiry unless explicitly set. |
 
 ### Access Levels (Manual Tokens Only)
@@ -364,7 +365,7 @@ Authorization: Bearer <auth-level-token>
 ```
 
 Query parameters:
-- `?q=` — searches `username` and `email` (case-insensitive contains)
+- `?q=` (alias `?search=`) — searches `username` and `email` (case-insensitive contains)
 - `?page=` / `?page_size=` — pagination (same semantics as CRUDView list)
 
 ### GET /api/auth/users/\<id\>/
@@ -566,7 +567,7 @@ Both load from CDN and consume the OpenAPI spec at `/api/schema/openapi.json`. T
 
 ### Request ID (X-Request-ID)
 
-Every API response includes an `X-Request-ID` header. The `RequestIDMiddleware` (first in the middleware stack) either reuses an incoming `X-Request-ID` from a load balancer or generates `req_{uuid}`. The ID is:
+Every API response includes an `X-Request-ID` header. The `RequestIDMiddleware` (first in the middleware stack) either reuses an incoming `X-Request-ID` from a load balancer, when it is 1–128 characters of `A–Z a–z 0–9 . _ : @ / + = -`, or generates `req_{uuid}` (a header with anything else, such as a space or a control character, is replaced, never echoed). The ID is:
 
 - Stored on `request.id` for use in any downstream code
 - Returned in the `X-Request-ID` response header
@@ -618,7 +619,9 @@ Response:
 }
 ```
 
-Supports `?q=` search (if `search_fields` set), django-filter parameters (if `filter_fields` set), `?expand=` for FK expansion, `?count_by=`/`?sum=`/`?avg=` for aggregation, and `?format=csv` or `?format=json` for file downloads (if `export_formats` set).
+Pages with `?page=` and `?page_size=` (alias `?limit=`, the MCP `list_*` tools' name; `page_size` wins if both are sent). Supports `?q=` search (alias `?search=`; if `search_fields` set — on a list without them a search is a 400, not every row), django-filter parameters (if `filter_fields` set), `?expand=` for FK expansion, `?count_by=`/`?sum=`/`?avg=` for aggregation, and `?format=csv` or `?format=json` for file downloads (if `export_formats` set).
+
+A parameter this API spells otherwise is refused with a 400 naming the right one, not ignored: `sort`, `sort_by`, `order`, `order_by` → `ordering`; `per_page`, `pagesize` → `page_size`; `page_number` → `page`; `query` → `q` (unless the list has a filter field by that name).
 
 #### Filter Value Formats
 
@@ -793,19 +796,41 @@ Each object is processed individually — failures don't block other objects. Co
 
 ### Error Responses
 
-All errors use a consistent format: `{"errors": {"__all__": ["message"]}}` for general errors, or `{"errors": {"field": ["message"]}}` for field-specific validation errors. Frontend code only needs to handle one shape.
+**One envelope, on every route.** Every JSON error (status 400 and up) — the CRUD API, `/api/auth/*`,
+`/api/logger/*`, the dashboards, datasets, calendar, runbook and webhooks routes, and an `@api_view`
+of your own — carries:
 
-| Status | Body | When |
+```json
+{"error": {"code": "not_found", "message": "Not found"}, "errors": {"__all__": ["Not found"]}}
+```
+
+- `error.code` is one of a closed vocabulary, the same strings MCP tool refusals use:
+  `invalid_argument` · `validation_error` · `not_authenticated` · `not_permitted` · `not_found` ·
+  `method_not_allowed` · `conflict` · `rate_limited` · `unsupported` · `internal_error`. Branch on it.
+- `error.message` is the sentence to show or log.
+- A bad form adds `error.fields` (`{"<field>": ["<message>", …]}`); a route's `problems` list,
+  `retry_after` / `retry_after_seconds` are copied in too.
+- `errors` (the `{"__all__": [...]}` / per-field dict) and a top-level `code` are kept alongside for
+  clients written against them; they go in a later release.
+- An API client (a Bearer token, or `Accept: application/json`) on an `…/api/…` path that doesn't
+  exist, or with a method the route doesn't take, gets the envelope too, not an HTML page or an empty
+  405.
+
+`apps/smallstack/error_envelope.py` does it (`ErrorEnvelopeMiddleware`, in `MIDDLEWARE`; `envelope()`
+for a body you build yourself). MCP answers in the same object: a tool refusal is
+`{"error": {"code", "message"}}` in the result, and a JSON-RPC error carries it as `error.data`.
+
+| Status | `error.code` | When |
 |--------|------|------|
-| 400 | `{"errors": {"field": ["message"]}}` | Field validation failure |
-| 400 | `{"errors": {"__all__": ["message"]}}` | General validation error |
-| 401 | `{"errors": {"__all__": ["Invalid token"]}}` | Bad Bearer token |
-| 403 | `{"errors": {"__all__": ["Too many failed login attempts..."]}, "retry_after_seconds": 900}` | Rate limited (axes lockout) |
-| 403 | `{"errors": {"__all__": ["Staff access required"]}}` | Non-staff user |
-| 404 | `{"errors": {"__all__": ["Not found"]}}` | Object doesn't exist |
-| 405 | `{"errors": {"__all__": ["Method not allowed"]}}` | Action not in `actions` |
-| 429 | `{"errors": {"__all__": ["Rate limit reached: this token may make 120 reads a minute. Try again in 12 seconds."]}, "code": "rate_limited"}` | The token's rate limit for this minute (`Retry-After` header) |
-| 412 | `{"errors": {"__all__": ["This row changed since you read it…"]}, "code": "conflict"}` | `If-Match` no longer matches the row (its current `ETag` is in the response) |
+| 400 | `validation_error` (+ `fields`) | Field validation failure |
+| 400 | `invalid_argument` | Bad JSON, an unknown filter value or ordering field, a misspelt parameter |
+| 401 | `not_authenticated` | No token, or a bad one |
+| 403 | `not_permitted` | Non-staff user, a missing permission, a session write without CSRF |
+| 403 | `rate_limited` (+ `retry_after_seconds`) | Too many failed logins (axes lockout) |
+| 404 | `not_found` | Object doesn't exist (or isn't yours to see) |
+| 405 | `method_not_allowed` | Action not in `actions` |
+| 409 / 412 | `conflict` | The row changed since you read it (`If-Match`; its current `ETag` is in the response) |
+| 429 | `rate_limited` | The token's rate limit for this minute (`Retry-After` header) |
 
 ## Serialization
 
@@ -970,6 +995,7 @@ The API layer calls these CRUDView methods:
 | `SMALLSTACK_API_PREFIX` | `"api/"` | URL prefix for all API endpoints |
 | `SMALLSTACK_LOGIN_TOKEN_EXPIRY_HOURS` | `24` | Default expiry for login tokens |
 | `SMALLSTACK_LOGIN_TOKEN_MAX_HOURS` | `168` | Maximum expiry hours (caps `expires_hours` parameter) |
+| `SMALLSTACK_LOGIN_TOKENS_PER_USER` | `10` | Named-client login tokens a user keeps (`client` on `POST /api/auth/token/`); past it the least recently used is revoked |
 | `SMALLSTACK_API_REGISTER_ENABLED` | `False` | Enable `POST /api/auth/register/` endpoint |
 
 ### CRUDView API Attributes
@@ -980,7 +1006,7 @@ The API layer calls these CRUDView methods:
 | `api_extra_fields` | `[]` | Read-only fields appended to API responses |
 | `api_expand_fields` | `[]` | FK fields always expanded as `{"id": pk, "name": str(obj)}` |
 | `api_aggregate_fields` | `[]` | Numeric fields that support `?sum=`, `?avg=`, `?min=`, `?max=` |
-| `search_fields` | `[]` | Fields for `?q=` search |
+| `search_fields` | `[]` | Fields for `?q=` / `?search=` search |
 | `filter_fields` | `[]` | Fields for query-param filtering (django-filter). Date/DateTime fields auto-get range lookups. Also used for `?count_by=`. |
 | `filter_class` | `None` | Custom django-filters FilterSet class |
 | `export_formats` | `[]` | `["csv", "json"]` for `?format=` export |

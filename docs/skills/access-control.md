@@ -54,6 +54,10 @@ def wiki_append(args): ...
 
 Ask `has_perm`, not `user.groups.filter(...)`: the relation still lists all of the owner's groups.
 
+A project with its own User model adds `apps.smallstack.token_groups.TokenLimitedUserMixin` as the model's first base. Without it no token can be limited: minting one is refused (naming the mixin), the token page offers no groups, one minted earlier gets `401` `"code": "token_limited"` (MCP: `token_limited_unsupported`), and `manage.py check` warns `smallstack.W005`.
+
+A REST refusal through a limited token says it is the token: "This token's groups don't grant `app.codename`" (`"code": "permission_denied"`), on CRUDView routes and on access changes (an approved membership request, on MCP too) alike. MCP hides a tool the token's groups don't allow, and a call to it anyway answers `-32600 Forbidden: permission_required` without naming the permission.
+
 ## Start from user, staff and admin; add groups only where they earn it
 
 Every SmallStack app already has three tiers, and most access questions fit
@@ -233,7 +237,8 @@ surface made it (Django admin, the Access pages, the User Manager, a shell, a
 | An API token deleted while live | `token_revoked` first (the delete revokes it), on any surface |
 
 Either side of a relation counts: `user.groups.add(g)` and `g.user_set.add(user)`,
-`user.user_permissions.add(p)` and `p.user_set.add(user)`. **Not recorded**,
+`user.user_permissions.add(p)` and `p.user_set.add(user)`. Removing a link that
+doesn't exist (a group the account isn't in) records nothing. **Not recorded**,
 because Django sends no signal for them: `QuerySet.update()` (for example
 `User.objects.filter(...).update(is_staff=True)`, which also skips the token
 revocation on `is_active=False`), bulk writes to the through tables
@@ -506,10 +511,21 @@ the whole view; the bar (`access/includes/view_as_bar.html`) is in
 adds it to any other HTML page (Django admin, Swagger, the blog, the status
 page, error pages).
 
-**Tokens never see a view.** A request with `Authorization: Bearer` is never in
-the view, even when the browser also sends the admin's session cookie (Swagger's
-Authorize, a same-origin script): it acts as the token's owner, with the
-owner's rights, and isn't read-only.
+**Tokens never see a view.** A request to an API route (REST, the dashboards,
+datasets and calendar JSON routes, `/mcp`: any view marked with
+`apps.smallstack.authorization.api_route`, which `@api_view` does for you) that
+a live API token authenticates (`Authorization: Bearer`, or `Basic` with the
+token, as REST reads it) is never in the view, even when the browser also sends
+the admin's session cookie (Swagger's Authorize, a same-origin script): REST
+acts as the token's owner, with the owner's rights (a group-limited token's
+groups), and it isn't read-only. A header that doesn't authenticate
+(`Bearer junk`, a revoked or expired token) stays in the view, and REST answers
+it 401. **HTML pages never read tokens:** a page sent any token, live or not,
+answers as the viewed account, read-only, with the bar, never as the token's
+owner or the admin. A JSON view of your own that calls
+`authenticate_api_request` without `@api_view` marks itself with `@api_route`
+(or a class attribute `smallstack_api_route = True`), or a token write to it
+while its caller's browser views is refused as read-only.
 
 **It shows group-only content.** The view is the account's view, so a page
 gated on `group_has_perm` (named people only, superusers excluded) opens for

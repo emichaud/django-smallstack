@@ -5,12 +5,17 @@ The user wants a tool that doesn't fit "list/get/create/update/delete one model"
 
 ## Steps
 
-1. Create `apps/mcp_tools/<topic>.py` (create the package if it doesn't exist — `apps/mcp_tools/__init__.py` empty).
+1. Put the tool in the app that owns the data: `apps/<app>/mcp_tools.py` (here `apps/tickets/mcp_tools.py`).
+   The MCP app imports every installed app's `mcp_tools.py` at startup (`MCP_AUTODISCOVER`, on by default),
+   so the module needs no registration: the app being in `INSTALLED_APPS` is enough.
 
 2. Define the tool:
 
    ```python
-   from apps.mcp.server import tool, current_context
+   # apps/tickets/mcp_tools.py
+   from typing import Any
+
+   from apps.mcp.server import current_context, tool
    from apps.tickets.models import Ticket
 
 
@@ -19,24 +24,34 @@ The user wants a tool that doesn't fit "list/get/create/update/delete one model"
        "Counts of tickets by status for the current user. Use this instead of list_tickets when only counts matter.",
        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
    )
-   def ticket_summary(args):
+   def ticket_summary(args: dict[str, Any]) -> dict[str, int]:
        user = current_context().user
        qs = Ticket.objects.filter(owner=user)
        return {
-           "open":     qs.filter(status="open").count(),
-           "pending":  qs.filter(status="pending").count(),
-           "closed":   qs.filter(status="closed").count(),
+           "open": qs.filter(status="open").count(),
+           "pending": qs.filter(status="pending").count(),
+           "closed": qs.filter(status="closed").count(),
        }
    ```
 
-3. Register the module in settings:
+3. Restart the dev server (tools register once, at startup) and check the tool is there:
 
-   ```python
-   # config/settings/smallstack.py
-   MCP_TOOL_MODULES = ["apps.mcp_tools.ticket_summary"]
+   ```bash
+   uv run python manage.py mcp_doctor --explain ticket_summary   # its description + input_schema
    ```
 
-4. Restart the dev server, verify with `mcp_doctor`.
+   A client sees it in `tools/list` (`make mcp-test` with the server up exercises the endpoint).
+   If `--explain` says the tool isn't registered, the app is missing from `INSTALLED_APPS`, the file
+   isn't named `mcp_tools.py`, or the import failed: `mcp_doctor`'s log shows the traceback.
+
+**A module that isn't an app's `mcp_tools.py`** (cross-cutting tools in a plain package, say
+`apps/mcp_tools/summary.py`, or tools from a library) is imported by listing its dotted path in
+`MCP_TOOL_MODULES`; with `MCP_AUTODISCOVER = False` this is also how each app's tools get in:
+
+```python
+# config/settings/smallstack.py
+MCP_TOOL_MODULES = ["apps.mcp_tools.summary"]
+```
 
 ## Conventions
 
@@ -126,6 +141,11 @@ and here. The general ones, for any tool: `invalid_argument` · `not_found` ·
 `rate_limited` (sent by the server, not by tools: the token's API rate limit,
 before the tool runs; `retry_after` is the seconds to wait, also in the
 `Retry-After` header).
+A tool that still returns `{"error": "<sentence>"}` has it put in the object by the
+dispatcher (code `invalid_argument`, a warning logged): use `tool_error`. A failure the
+server answers as a JSON-RPC error (an unknown tool or method, a token that can't call the
+tool, a tool that raised) carries the same `{code, message}` object as `error.data`, so
+`code` is one string vocabulary on every road, and REST's error bodies use it too.
 The approval tools (`request_approval`, `decide_approval`,
 `access_request_membership`) name a few outcomes an agent acts on differently:
 `not_eligible` (you can't decide this one; ask someone who can) ·

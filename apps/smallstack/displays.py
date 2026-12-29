@@ -1056,7 +1056,8 @@ class DashboardWidget:
         not when rendering HTML.
 
         Override this when the extra data is expensive to compute and
-        you don't want it slowing down page renders.
+        you don't want it slowing down page renders. Accepts ``user=`` like
+        :meth:`get_data`, so a count can be the viewer's own.
         """
         return None
 
@@ -1076,6 +1077,19 @@ def widget_data(widget: "DashboardWidget", user: Any = None, model_class: type |
     except (TypeError, ValueError):
         pass
     return widget.get_data(**kwargs)
+
+
+def widget_api_extras(widget: "DashboardWidget", user: Any = None, model_class: type | None = None) -> dict | None:
+    """``widget.get_api_extras()``, passing ``user=`` as :func:`widget_data` does."""
+    import inspect
+
+    kwargs: dict[str, Any] = {"model_class": model_class}
+    try:
+        if "user" in inspect.signature(widget.get_api_extras).parameters:
+            kwargs["user"] = user
+    except (TypeError, ValueError):
+        pass
+    return widget.get_api_extras(**kwargs)
 
 
 def widget_has_rows(widget: "DashboardWidget") -> bool:

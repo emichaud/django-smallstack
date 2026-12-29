@@ -32,7 +32,13 @@ from apps.search.access import SearchAccess
 class FeedItem:
     """One ``<item>``/``<entry>``. ``link`` may be a path (resolved to an
     absolute URL against the request) or already absolute. ``unique_id`` is the
-    stable GUID — keep it stable across renders so readers dedupe correctly."""
+    stable GUID — keep it stable across renders so readers dedupe correctly.
+
+    ``description`` is **HTML**: RSS ``<description>`` and Atom
+    ``<summary type="html">`` carry it as markup, so readers render it. Pass
+    rendered HTML (``body_html``) as it is, and plain text through
+    ``django.utils.html.escape`` first — or a ``<b>`` the author wrote as text
+    becomes live markup in every reader (evaluation 56 H2-1)."""
 
     title: str
     link: str

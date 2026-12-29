@@ -615,7 +615,7 @@ class HeartbeatDashboardView(StaffRequiredMixin, TemplateView):
 
         # Overall-health + stale-runner banners (same as the status overview), so
         # the site-timeline page also flags a stopped runner / system-wide outage.
-        context.update(_status_overview_context(public_only=False))
+        context.update(_status_overview_context(public_only=False, user=self.request.user))
         context.update(_runner_health())
         context["is_public_view"] = False
 
@@ -996,7 +996,7 @@ class MonitoredSurfaceCRUDView(CRUDView):
             return None
 
 
-def _build_site_card(core_services: list[dict]) -> dict[str, Any]:
+def _build_site_card(core_services: list[dict], user: Any = None) -> dict[str, Any]:
     """Build the collapsed Site card: a hero + per-core-service on/off indicators.
 
     The **hero** is the site monitor's *recorded* history (uptime % since the epoch,
@@ -1023,6 +1023,8 @@ def _build_site_card(core_services: list[dict]) -> dict[str, Any]:
     """
     from django.urls import NoReverseMatch, reverse
 
+    from apps.smallstack import monitors
+
     services: list[dict[str, Any]] = []
     hero: dict[str, Any] | None = None
     for svc in core_services:
@@ -1033,7 +1035,9 @@ def _build_site_card(core_services: list[dict]) -> dict[str, Any]:
         inv: dict[str, Any] = {"ok": recorded_state == "operational", "summary": "", "items": []}
         if monitor is not None:
             try:
-                inv = monitor.inventory()
+                # The viewer's own inventory: the MCP row lists only the tools
+                # that exist for them (a scoped dataset's tool is absent, G1-1).
+                inv = monitors.monitor_inventory(monitor, user)
             except Exception:  # noqa: BLE001 — a broken inventory can't break the page
                 inv = {"ok": False, "summary": "check failed", "items": []}
         # Not-yet-recorded ("unknown") is not a failure — a fresh install has run
@@ -1106,12 +1110,13 @@ def _build_site_card(core_services: list[dict]) -> dict[str, Any]:
     return {"hero": hero, "services": services, "state": live_state}
 
 
-def _status_overview_context(public_only: bool = False) -> dict[str, Any]:
+def _status_overview_context(public_only: bool = False, user: Any = None) -> dict[str, Any]:
     """Build the services/monitors overview context.
 
     ``public_only=True`` drops non-public monitors (and services left with none) —
     the public ``/status/`` board. The staff overview passes ``False`` and shows
-    every service, including empty ones.
+    every service, including empty ones. ``user`` is the viewer, whose own
+    inventory the Site card lists (``monitor_inventory``).
     """
     from apps.smallstack import monitors
 
@@ -1257,7 +1262,7 @@ def _status_overview_context(public_only: bool = False) -> dict[str, Any]:
 
         # The core (Site) tier's header badge follows the live core state from the
         # Site card; other tiers follow their recorded heartbeat roll-up.
-        site_card = _build_site_card(cat_services) if cat_key == "core" else None
+        site_card = _build_site_card(cat_services, user) if cat_key == "core" else None
         if site_card:
             cat_state = site_card["state"]
         disp = _STATE_DISPLAY.get(cat_state, _STATE_DISPLAY["unknown"])
@@ -1302,7 +1307,7 @@ class PublicStatusSettingsView(StaffRequiredMixin, TemplateView):
         from django.urls import reverse
 
         ctx = super().get_context_data(**kwargs)
-        overview = _status_overview_context(public_only=False)
+        overview = _status_overview_context(public_only=False, user=self.request.user)
         rows = []
         for svc in overview["services"]:
             for row in svc["monitors"]:
@@ -1355,7 +1360,7 @@ class StatusOverviewView(StaffRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         ctx = super().get_context_data(**kwargs)
-        ctx.update(_status_overview_context(public_only=False))
+        ctx.update(_status_overview_context(public_only=False, user=self.request.user))
         ctx.update(_runner_health())  # staff-only stale-heartbeat diagnostic
         ctx["is_public_view"] = False
         return ctx

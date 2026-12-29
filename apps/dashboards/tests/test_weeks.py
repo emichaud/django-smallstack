@@ -429,7 +429,7 @@ def test_the_reports_list_sorts_by_movement(client, staff, metric):
     def order(query: str) -> list[str]:
         page = client.get(f"/smallstack/dashboards/reports/?{query}").content.decode()
         names = ["Falling", "Rising", "Steady", "Single"]
-        return sorted(names, key=lambda n: page.index(f'class="lib-name">{n}<'))
+        return sorted(names, key=lambda n: page.index(f'class="lib-name table-link">{n}<'))
 
     html = client.get("/smallstack/dashboards/reports/").content.decode()
     assert (
@@ -476,7 +476,9 @@ def test_one_goal_over_the_weeks(rf, goal_list):
     assert trend["cell"]["display"] == "1" and trend["change"]["dir"] == "down"
     # A count is 0 in a week with no rows, so every week is judged.
     assert trend["on_target"] == 2 and trend["scored"] == 13 and trend["label"] == "Requests"
-    assert trend["span"].endswith(f", {this_week().year}") and not any(p["saved"] for p in trend["points"])
+    # The span ends on the focus week's Sunday, which is next year in the last days of December.
+    sunday = this_week() + timedelta(days=6)
+    assert trend["span"].endswith(f", {sunday.year}") and not any(p["saved"] for p in trend["points"])
     # Read at an earlier week, the run is judged there and later weeks aren't shown.
     earlier = goal_weeks_trend(goal_list, rf, gid, this_week() - timedelta(weeks=1))
     assert earlier is not None and earlier["points"][-1]["display"] == "4"

@@ -123,7 +123,9 @@ refused); `[]` means the provider said "none". Two ship:
 The headers reader: no subject header is no principal; a roles header
 without a subject, or an empty subject, is `InvalidPrincipal`; no roles header
 at all is `roles=None`, an empty one `[]`. Point `_SUBJECT` at the provider's
-stable id, not an email the person can change. Your own reader, for a proxy
+stable id, not an email the person can change. A UTF-8 name in `_NAME` is read
+as UTF-8 (headers arrive as latin-1), and every reader's name is stored without
+control or invisible format characters, at most 150 characters. Your own reader, for a proxy
 that forwards a signed JWT (Cloudflare's `Cf-Access-Jwt-Assertion`), verifies
 the token and returns a `Principal`; raising `InvalidPrincipal` on a bad
 signature gives the 403.
@@ -295,6 +297,11 @@ What `sync_roles` guarantees:
   above still flags it.
 - Every change is recorded from `directory:<provider>` through the same
   signals as any other access change.
+- **The display name is taken once.** An account `resolve_identity` creates or
+  links takes the provider's `name` as its profile display name when that is
+  empty, from the first page on. Later sign-ins never change it (a name its
+  owner set stands), so an account first seen without a name keeps the
+  username until someone sets one on the profile page.
 
 ### Marking a group directory-managed: code, page, REST, CLI
 

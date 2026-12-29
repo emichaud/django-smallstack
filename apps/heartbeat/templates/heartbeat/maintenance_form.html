@@ -15,11 +15,11 @@
     <div class="page-header-content">
         <h1>{% if editing %}Edit{% else %}Schedule{% endif %} Maintenance Window</h1>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'heartbeat:status_overview' %}" style="color: var(--body-quiet-color); text-decoration: none;">Status</a>
+            <a href="{% url 'heartbeat:status_overview' %}" style="color: var(--body-quiet-color);">Status</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'heartbeat:sla' %}?monitor={{ monitor_key }}" style="color: var(--body-quiet-color); text-decoration: none;">SLA</a>
+            <a href="{% url 'heartbeat:sla' %}?monitor={{ monitor_key }}" style="color: var(--body-quiet-color);">SLA</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{% if editing %}Edit{% else %}Schedule{% endif %} Maintenance</span>
         </nav>
@@ -77,7 +77,7 @@
 
                 <div style="display: flex; gap: 12px; margin-top: 8px;">
                     <button type="submit" class="button" style="padding: 10px 24px;">{% if editing %}Update{% else %}Schedule{% endif %} Maintenance</button>
-                    <a href="{% url 'heartbeat:sla' %}?monitor={{ monitor_key }}" style="padding: 10px 24px; color: var(--body-quiet-color); text-decoration: none; font-size: 0.85rem; display: flex; align-items: center;">Cancel</a>
+                    <a href="{% url 'heartbeat:sla' %}?monitor={{ monitor_key }}" style="padding: 10px 24px; color: var(--body-quiet-color); font-size: 0.85rem; display: flex; align-items: center;">Cancel</a>
                 </div>
             </form>
         </div>

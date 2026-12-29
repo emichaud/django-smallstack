@@ -60,7 +60,7 @@ def test_authorize_get_requires_login():
     resp = Client().get(
         "/mcp/oauth/authorize"
         "?client_id=mcp_abc&redirect_uri=https://x.example/cb"
-        "&code_challenge=abc&code_challenge_method=S256&state=xyz",
+        "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=xyz",
         HTTP_HOST="localhost",
     )
     # Redirect to LOGIN_URL
@@ -74,7 +74,7 @@ def test_authorize_get_with_login_renders_csp_with_redirect_origin():
     resp = client.get(
         "/mcp/oauth/authorize"
         "?client_id=mcp_x&redirect_uri=https://claude.ai/cb"
-        "&code_challenge=abc&code_challenge_method=S256&state=s1",
+        "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=s1",
         HTTP_HOST="localhost",
     )
     assert resp.status_code == 200
@@ -97,7 +97,7 @@ def test_authorize_post_without_csrf_token_is_rejected_and_mints_nothing():
         {
             "client_id": "mcp_x",
             "redirect_uri": "https://attacker.example/cb",
-            "code_challenge": "abc",
+            "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
             "code_challenge_method": "S256",
             "state": "s1",
             "scope": "write",
@@ -127,7 +127,7 @@ def test_authorize_post_deny_redirects_with_error():
         {
             "client_id": "mcp_x",
             "redirect_uri": "https://claude.ai/cb",
-            "code_challenge": "abc",
+            "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
             "code_challenge_method": "S256",
             "state": "s1",
             "scope": "read",
@@ -148,7 +148,7 @@ def test_authorize_get_rejects_unsafe_redirect_uri():
     for bad in ("javascript:alert(1)", "http://evil.example/cb", "data:text/html,x"):
         resp = client.get(
             "/mcp/oauth/authorize"
-            f"?client_id=mcp_x&redirect_uri={bad}&code_challenge=abc&code_challenge_method=S256",
+            f"?client_id=mcp_x&redirect_uri={bad}&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256",
             HTTP_HOST="localhost",
         )
         assert resp.status_code == 400, bad
@@ -163,7 +163,7 @@ def test_authorize_get_allows_https_and_loopback_http():
     for ok in ("https://claude.ai/cb", "http://127.0.0.1:8765/callback", "http://localhost:9000/cb"):
         resp = client.get(
             "/mcp/oauth/authorize"
-            f"?client_id=mcp_x&redirect_uri={ok}&code_challenge=abc&code_challenge_method=S256",
+            f"?client_id=mcp_x&redirect_uri={ok}&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256",
             HTTP_HOST="localhost",
         )
         assert resp.status_code == 200, ok
@@ -182,7 +182,7 @@ def test_authorize_get_allows_claude_native_scheme():
         {
             "client_id": "mcp_x",
             "redirect_uri": "claude://claude.ai/mcp-auth-callback/sdk",
-            "code_challenge": "abc",
+            "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
             "code_challenge_method": "S256",
         },
         HTTP_HOST="localhost",
@@ -200,7 +200,7 @@ def test_authorize_post_redirects_to_claude_native_scheme():
     base = {
         "client_id": "mcp_x",
         "redirect_uri": "claude://claude.ai/mcp-auth-callback/sdk",
-        "code_challenge": "abc",
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
         "code_challenge_method": "S256",
         "state": "s1",
         "scope": "read",
@@ -239,7 +239,7 @@ def test_authorize_post_rejects_unsafe_redirect_uri_without_minting():
         {
             "client_id": "mcp_x",
             "redirect_uri": "http://evil.example/cb",
-            "code_challenge": "abc",
+            "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
             "code_challenge_method": "S256",
             "state": "s1",
             "scope": "read",
@@ -273,6 +273,7 @@ def test_token_rejects_redirect_uri_mismatch():
         "/mcp/oauth/token",
         {
             "grant_type": "authorization_code", "code": code, "code_verifier": verifier,
+            "client_id": "mcp_x",
             "redirect_uri": "https://claude.ai/EVIL",  # != the bound URI
         },
         HTTP_HOST="localhost",
@@ -286,7 +287,7 @@ def _authorize_allow(client, scope="read"):
         "/mcp/oauth/authorize",
         {
             "client_id": "mcp_x", "redirect_uri": "https://claude.ai/cb",
-            "code_challenge": "abc", "code_challenge_method": "S256",
+            "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "code_challenge_method": "S256",
             "state": "s", "scope": scope, "decision": "allow",
         },
         HTTP_HOST="localhost",
@@ -392,13 +393,13 @@ def test_code_single_use():
     code = auth["Location"].split("code=")[1].split("&")[0]
     first = client.post(
         "/mcp/oauth/token",
-        {"grant_type": "authorization_code", "code": code, "code_verifier": verifier},
+        {"grant_type": "authorization_code", "code": code, "code_verifier": verifier, "client_id": "mcp_x"},
         HTTP_HOST="localhost",
     )
     assert first.status_code == 200
     second = client.post(
         "/mcp/oauth/token",
-        {"grant_type": "authorization_code", "code": code, "code_verifier": verifier},
+        {"grant_type": "authorization_code", "code": code, "code_verifier": verifier, "client_id": "mcp_x"},
         HTTP_HOST="localhost",
     )
     assert second.status_code == 400
@@ -451,7 +452,7 @@ def test_expired_code_rejected():
 
     resp = client.post(
         "/mcp/oauth/token",
-        {"grant_type": "authorization_code", "code": code, "code_verifier": verifier},
+        {"grant_type": "authorization_code", "code": code, "code_verifier": verifier, "client_id": "mcp_x"},
         HTTP_HOST="localhost",
     )
     assert resp.status_code == 400
@@ -561,7 +562,7 @@ def test_a_refused_redirect_uri_is_logged_by_scheme_and_names_the_setting(caplog
     params = {
         "client_id": "mcp_x",
         "redirect_uri": "cursor://anysphere.cursor-retrieval/cb?secret=1",
-        "code_challenge": "abc",
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
         "code_challenge_method": "S256",
     }
     with caplog.at_level("WARNING", logger="apps.mcp.oauth_views"):

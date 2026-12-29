@@ -756,6 +756,17 @@ set_scope_policy(scopes_for)
   someone outside its scope on every surface that already asks it: the index,
   browse, REST, MCP, the metric form, metrics, dashboards, reports, calendars.
   Staff are no exception; return `None` for whoever sees everything.
+- **Hidden means absent.** To someone outside its scope, a scoped dataset
+  answers exactly as a key nobody declared: the browse page is the same 404,
+  and its `query_dataset_<key>` MCP tool isn't in `tools/list`, isn't offered
+  by an unknown tool's "did you mean", answers "Unknown tool" when called, and
+  isn't on any page a person sees: the `/smallstack/mcp/` admin pages, the
+  status overview, the Site Monitor picker, and every tool count (the MCP
+  dashboard widget, `/api/dashboard/widgets/`, the Health page) are the
+  viewer's own (`tools_for(user)`). `manage.py mcp_doctor` is the local
+  operator and counts every tool, and the MCP monitor's recorded note counts
+  only the tools that exist for everyone. Use `@tool(exists_for=...)` for a tool
+  of your own whose name names something only some people may know.
 - **A policy that raises opens nothing** (it's logged, and the user sees no
   scope at all). It runs on every check, so keep it cheap or cache per request.
 - A scope is the whole dataset's. Rows inside one dataset are still narrowed
@@ -787,20 +798,28 @@ class CustomerDatasets:
             columns=row.columns, labels=row.column_labels, scope=row.customer.slug,
         )
 
-add_resolver(CustomerDatasets())   # in ready(); adding it twice is a no-op
+add_resolver(CustomerDatasets())   # in ready()
 ```
 
+- Adding the **same instance** twice is a no-op; a second `CustomerDatasets()`
+  is a second resolver (asked on every lookup too). If `ready()` can run more
+  than once, keep one module-level instance and add that.
 - `get_def(key)` asks the registry first, then each resolver in order: **a
   dataset declared in code always wins** a key both have. `all_defs()` lists
   both; `all_defs(dynamic=False)` lists only the declared ones.
 - A resolver is asked on every lookup, so a change to its table shows on the
   next one. Make `get()` cheap.
 - **Startup never asks a resolver.** System checks (`datasets.W001`, the column
-  types check) and MCP tool registration read only declared datasets, because
-  they run before the first `migrate`, when the resolver's table may not exist.
+  types check), MCP tool registration and the metric and card tools' input
+  schemas read only declared datasets, because they run before the first
+  `migrate`, when the resolver's table may not exist.
   So a resolved dataset gets **no `query_dataset_<key>` MCP tool**
-  (`dataset_list` shows `query_tool: null`); everything else (metrics,
+  (`list_datasets` shows `query_tool: null`); everything else (metrics,
   dashboards, REST, the browse pages) reads it like any other.
+- **A broken resolver costs only its own datasets.** One whose `get()` or
+  `all()` raises, or hands back something that isn't a `DatasetDef`, is logged
+  and skipped (the next resolver is still asked), as a policy that raises is:
+  the dashboards, goals and datasets pages keep working.
 - `DatasetDef` takes the same fields as `@dataset`'s arguments.
 
 ## When to reach for a dataset vs. a CRUDView

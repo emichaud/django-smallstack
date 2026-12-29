@@ -546,8 +546,11 @@ class PostCRUDView(_OwnedCRUDView):
         wanted = (form.cleaned_data.get("slug") or "").strip() or obj.title
         obj.slug = service.unique_slug(obj.blog, wanted, exclude_pk=obj.pk)
         # Render through the service so the console, REST, MCP and the CLI all
-        # produce byte-identical HTML from the same markdown.
-        service.render_body(obj)
+        # produce byte-identical HTML from the same markdown. The form has
+        # already saved the new body, so the old one (which a derived excerpt
+        # was taken from) comes from the form's initial data (D5-2).
+        previous = None if is_create else (getattr(form, "initial", None) or {}).get("body_markdown")
+        service.render_body(obj, previous_body=previous)
         obj.save()
         if "tag_names" in getattr(form, "cleaned_data", {}):
             service.set_post_tags(obj, form.cleaned_data["tag_names"], actor=None)

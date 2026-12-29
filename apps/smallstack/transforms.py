@@ -26,9 +26,11 @@ Custom transforms register via AppConfig.ready():
     register(CurrencyTransform())
 """
 
+import html
 import json
 import re
 from collections.abc import Sequence
+from html.parser import HTMLParser
 from typing import Any, TypedDict
 
 import markdown
@@ -38,6 +40,15 @@ from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
 from markdown.extensions import Extension
 from markdown.extensions.sane_lists import SaneListExtension
+from markdown.inlinepatterns import (
+    ImageInlineProcessor,
+    ImageReferenceInlineProcessor,
+    LinkInlineProcessor,
+    ReferenceInlineProcessor,
+    ShortImageReferenceInlineProcessor,
+    ShortReferenceInlineProcessor,
+)
+from markdown.postprocessors import Postprocessor
 from markdown.preprocessors import Preprocessor
 from markdown.treeprocessors import Treeprocessor
 
@@ -151,13 +162,25 @@ _URL_SCHEME_RE = re.compile(r"^([a-z][a-z0-9+.\-]*):", re.IGNORECASE)
 def _is_safe_url(url: str) -> bool:
     """Whether ``url`` is safe to keep as an ``href``/``src``.
 
-    False only when it carries a scheme outside the allowlist. Whitespace and NULs
-    are stripped before the scheme check because browsers ignore them inside a URL
-    (``java\\tscript:`` still fires). Relative URLs and fragments (no scheme) are safe.
+    False only when it carries a scheme outside the allowlist. The value is read
+    as the browser will read it: character references are decoded (the
+    serializer writes an author's ``&#106;`` or ``&colon;`` through unescaped,
+    and the browser decodes it, so ``&#106;avascript:`` *is* ``javascript:``),
+    repeatedly, so a reference that decodes to another is decoded too; then C0
+    control characters, spaces and other whitespace are removed, as the URL
+    parser strips or ignores them (``java\\tscript:``, ``\\x01javascript:``
+    still fire). Evaluation 56, H5-1. Relative URLs and fragments (no scheme)
+    are safe.
     """
     if not url:
         return True
-    cleaned = re.sub(r"[\s\x00]+", "", url)
+    decoded = url
+    for _ in range(5):  # a reference that decodes to another reference
+        again = html.unescape(decoded)
+        if again == decoded:
+            break
+        decoded = again
+    cleaned = re.sub(r"[\x00-\x20\x7f\s]+", "", decoded)
     match = _URL_SCHEME_RE.match(cleaned)
     return True if not match else match.group(1).lower() in _ALLOWED_URL_SCHEMES
 
@@ -385,6 +408,271 @@ class ListsExtension(Extension):
         md.preprocessors.register(_ListAfterParagraphPreprocessor(md), "list_after_paragraph", 15)
 
 
+def _bracket_ends(data: str) -> list[int | None]:
+    """For each index of *data*, the index just past the ``]`` that closes a
+    ``[`` opened before it, or ``None`` when none does: what Python-Markdown's
+    ``LinkInlineProcessor._findBracketEnds`` (3.11) computes. ``ends[i]``
+    depends only on ``data[i:]``, which is what :class:`_LinkText` relies on.
+
+    Only the brackets are visited: the indexes from just after one bracket up
+    to the next one all stand at the same depth, so they share an answer."""
+    ends: list[int | None] = [None] * (len(data) + 1)
+    depth = 0
+    # One run per bracket: [run start, the bracket's index, its answer].
+    runs: list[list[Any]] = []
+    # The runs still waiting for their "]", each with the depth before it.
+    stack: list[tuple[list[Any], int]] = []
+    start = 0
+    for match in _BRACKET.finditer(data):
+        pos = match.start()
+        run = [start, pos, None]
+        runs.append(run)
+        stack.append((run, depth))
+        if data[pos] == "[":
+            depth += 1
+        else:
+            depth -= 1
+            while stack and depth < stack[-1][1]:
+                stack.pop()[0][2] = pos + 1
+        start = pos + 1
+    for first, last, end in runs:
+        if end is not None:
+            ends[first : last + 1] = [end] * (last + 1 - first)
+    return ends
+
+
+_BRACKET = re.compile(r"[\[\]]")
+
+
+class _LinkText:
+    """``getText`` for Python-Markdown's link and image processors that
+    doesn't read the whole paragraph again for every link (evaluation 56, H4-4).
+
+    Python-Markdown 3.11 finds the closing ``]`` for every index of the text
+    at once and keeps that table while the text is the same object. But the
+    text is rebuilt after every link it turns into a placeholder, so a
+    paragraph of *n* links rebuilt the table *n* times: 5,000 images in one
+    paragraph took 68–91 s. The answer for an index depends only on the text
+    from it to the end, and a match only replaces text *before* the next
+    index, so the table built once still answers for the rebuilt text,
+    shifted by the change in length: this checks the tail is the same (a
+    C-speed compare) and builds a new table only when it isn't.
+    """
+
+    def __init__(self) -> None:
+        self._data: str | None = None
+        self._ends: list[int | None] = []
+
+    def __call__(self, data: str, index: int) -> tuple[str, int, bool]:
+        old = self._data
+        shift = 0
+        if old is not data:
+            shift = len(old) - len(data) if old is not None else 0
+            if old is None or index + shift < 0 or not old.endswith(data[index:]):
+                self._data, self._ends, shift = data, _bracket_ends(data), 0
+        end = self._ends[index + shift]
+        if end is None:
+            # Python-Markdown returns the rest of the text here, a copy per
+            # unclosed "[" that every caller below drops unread.
+            return "", len(data), False
+        end -= shift
+        return data[index : end - 1], end, True
+
+
+#: Python-Markdown's own link and image processors. Each one's
+#: ``handleMatch`` reads ``getText``'s text only when it is handled, which
+#: :class:`_LinkText` relies on; a subclass from another extension keeps its
+#: own ``getText``.
+_LINK_PROCESSORS = (
+    LinkInlineProcessor,
+    ImageInlineProcessor,
+    ReferenceInlineProcessor,
+    ShortReferenceInlineProcessor,
+    ImageReferenceInlineProcessor,
+    ShortImageReferenceInlineProcessor,
+)
+
+
+class LinearLinksExtension(Extension):
+    """Give each of Python-Markdown's link and image processors (inline,
+    reference and short forms) a :class:`_LinkText`, so finding the end of a
+    link's text no longer reads the whole paragraph again for every link
+    (evaluation 56, H4-4). Output is unchanged. Both renderers use it:
+    :func:`render_markdown` and the help pages'."""
+
+    def extendMarkdown(self, md: "markdown.Markdown") -> None:
+        md.registerExtension(self)
+        for processor in md.inlinePatterns:
+            if type(processor) in _LINK_PROCESSORS:
+                processor.getText = _LinkText()  # type: ignore[method-assign]
+
+
+#: The class on a rendered link that holds only images and no text. theme.css
+#: keeps the prose-link hover underline off such a link (a picture doesn't take
+#: an underline), and only off it: a link with text and an image still
+#: underlines (evaluation 56 G6-3; CSS's ``:only-child`` ignores text nodes).
+MEDIA_LINK_CLASS = "media-link"
+
+
+class _MediaLinkTreeprocessor(Treeprocessor):
+    """Add :data:`MEDIA_LINK_CLASS` to each ``<a>`` whose content is images only."""
+
+    def run(self, root):
+        for el in root.iter("a"):
+            children = list(el)
+            if not children or (el.text or "").strip():
+                continue
+            if all(child.tag in ("img", "svg") and not (child.tail or "").strip() for child in children):
+                classes = (el.get("class") or "").split()
+                if MEDIA_LINK_CLASS not in classes:
+                    el.set("class", " ".join([*classes, MEDIA_LINK_CLASS]))
+        return root
+
+
+#: Elements an image-only link may hold (with what's inside them): pictures,
+#: not text.
+_MEDIA_ELEMENTS = frozenset({"img", "svg", "picture"})
+
+
+def _start_tag(tag: str, attrs: list[tuple[str, str | None]]) -> str:
+    parts = [tag]
+    for name, value in attrs:
+        parts.append(name if value is None else f'{name}="{escape(value)}"')
+    return "<" + " ".join(parts) + ">"
+
+
+class _MediaLinkFinder(HTMLParser):
+    """Find each ``<a>`` whose content is only ``<img>``, ``<svg>`` and
+    ``<picture>`` elements and space, with the HTML parser: attribute values
+    with ``<`` or ``>`` in them, ``data-class`` beside ``class``, and pictures
+    are read as a browser reads them (evaluation 56 H3-2)."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(convert_charrefs=True)
+        # getpos() counts lines by "\n", as this does.
+        self._line_starts = [0, *(m.end() for m in re.finditer("\n", text))]
+        #: ``(start, end, rebuilt start tag)`` of each link to mark.
+        self.edits: list[tuple[int, int, str]] = []
+        self._link: dict[str, Any] | None = None
+
+    def _offset(self) -> int:
+        line, column = self.getpos()
+        return self._line_starts[line - 1] + column
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        link = self._link
+        if tag == "a":
+            # A link inside a link isn't valid HTML: neither is marked.
+            if link is not None:
+                link["media"] = False
+                self._link = None
+                return
+            raw = self.get_starttag_text() or ""
+            start = self._offset()
+            self._link = {
+                "start": start,
+                "end": start + len(raw),
+                "attrs": attrs,
+                "media": True,
+                "seen": False,
+                "inside": None,
+                "depth": 0,
+            }
+            return
+        if link is None:
+            return
+        if link["inside"] is not None:  # within an <svg> or <picture>: anything goes
+            if tag == link["inside"]:
+                link["depth"] += 1
+            return
+        if tag in _MEDIA_ELEMENTS:
+            link["seen"] = True
+            if tag != "img":  # img is void; svg and picture wait for their end tag
+                link["inside"], link["depth"] = tag, 1
+        else:
+            link["media"] = False
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        link = self._link
+        if link is None or link["inside"] is not None or tag == "a":
+            return
+        if tag in _MEDIA_ELEMENTS:
+            link["seen"] = True
+        else:
+            link["media"] = False
+
+    def handle_endtag(self, tag: str) -> None:
+        link = self._link
+        if link is None:
+            return
+        if link["inside"] is not None:
+            if tag == link["inside"]:
+                link["depth"] -= 1
+                if link["depth"] == 0:
+                    link["inside"] = None
+            return
+        if tag != "a":
+            return
+        self._link = None
+        if link["media"] and link["seen"]:
+            self._mark(link)
+
+    def handle_data(self, data: str) -> None:
+        link = self._link
+        if link is not None and link["inside"] is None and data.strip():
+            link["media"] = False
+
+    def _mark(self, link: dict[str, Any]) -> None:
+        attrs = list(link["attrs"])
+        for at, (name, value) in enumerate(attrs):
+            if name == "class":
+                classes = (value or "").split()
+                if MEDIA_LINK_CLASS in classes:
+                    return
+                attrs[at] = (name, " ".join([*classes, MEDIA_LINK_CLASS]))
+                break
+        else:
+            attrs.append(("class", MEDIA_LINK_CLASS))
+        self.edits.append((link["start"], link["end"], _start_tag("a", attrs)))
+
+
+def mark_raw_media_links(html: str) -> str:
+    """*html* with :data:`MEDIA_LINK_CLASS` added to each image-only ``<a>``
+    (:class:`_MediaLinkFinder`); only those start tags are rewritten, the rest
+    of the text is kept as it was."""
+    if "<a" not in html and "<A" not in html:
+        return html
+    finder = _MediaLinkFinder(html)
+    finder.feed(html)
+    finder.close()
+    for start, end, tag in reversed(finder.edits):
+        html = html[:start] + tag + html[end:]
+    return html
+
+
+class _RawMediaLinkPostprocessor(Postprocessor):
+    """Mark image-only links written as raw HTML (``<a href><img></a>`` in a
+    help page). They never reach the tree, so :class:`_MediaLinkTreeprocessor`
+    can't see them (evaluation 56 H2-5). The hardened renderer escapes raw
+    HTML, so there this finds nothing to mark."""
+
+    def run(self, text: str) -> str:
+        return mark_raw_media_links(text)
+
+
+class MediaLinksExtension(Extension):
+    """Mark image-only links (:class:`_MediaLinkTreeprocessor`, and
+    :class:`_RawMediaLinkPostprocessor` for raw HTML). Both renderers use it:
+    :func:`render_markdown` and the help pages'."""
+
+    def extendMarkdown(self, md: "markdown.Markdown") -> None:
+        md.registerExtension(self)
+        # After "inline" (20), which builds the links and images.
+        md.treeprocessors.register(_MediaLinkTreeprocessor(md), "media_links", 4)
+        # After "raw_html" (30), which puts the stashed raw HTML back.
+        md.postprocessors.register(_RawMediaLinkPostprocessor(md), "raw_media_links", 25)
+
+
 # Structural, output-only extensions — safe for untrusted input.
 _DEFAULT_MD_EXTENSIONS: tuple[str, ...] = ("fenced_code", "tables")
 
@@ -464,7 +752,9 @@ def render_markdown(
             exts.append("toc")
         configs["toc"] = {"permalink": False}
 
-    renderer = markdown.Markdown(extensions=[*exts, ListsExtension()], extension_configs=configs)
+    renderer = markdown.Markdown(
+        extensions=[*exts, ListsExtension(), MediaLinksExtension(), LinearLinksExtension()], extension_configs=configs
+    )
     harden_markdown_renderer(renderer)
     html = wrap_tables(renderer.convert(content))
     return {

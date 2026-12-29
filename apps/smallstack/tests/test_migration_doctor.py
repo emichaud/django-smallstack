@@ -49,8 +49,61 @@ def test_a_plain_nullable_column_is_fine():
 
 
 def test_a_column_with_a_lasting_default_is_fine():
-    assert _findings(migrations.AddField("order", "count", models.IntegerField(default=0))) == []
     assert _findings(migrations.AddField("order", "flag", models.BooleanField(db_default=False))) == []
+    both = models.IntegerField(default=0, db_default=0)
+    assert _findings(migrations.AddField("order", "count", both)) == []
+
+
+def test_a_model_default_alone_is_not_a_lasting_default():
+    """``default=`` back-fills the existing rows, then Django drops the column's
+    DEFAULT, so the release still serving inserts NULL (evaluation 56, P1-8/P1-9:
+    activity 0008 and dashboards 0019 shipped like this and passed the doctor)."""
+    op = migrations.AddField("order", "reads_log", models.BooleanField(default=False))
+    [(severity, message)] = _findings(op)
+    assert severity == WARNING and "NOT NULL with no lasting default" in message and "default=" in message
+
+
+def test_a_synthetic_migration_with_a_model_default_is_reported_by_the_command(tmp_path, monkeypatch, settings):
+    """The real path: an unapplied migration file on disk, read by ``migration_doctor``.
+
+    activity's migrations are copied into a package of their own (all applied
+    here), plus one unapplied AddField of a NOT NULL boolean with default=False."""
+    import shutil
+    import sys
+    from pathlib import Path
+
+    import apps.activity.migrations as real
+
+    pkg = tmp_path / "p19_migs"
+    shutil.copytree(Path(real.__file__).parent, pkg, ignore=shutil.ignore_patterns("__pycache__"))
+    latest = max(p.stem for p in pkg.glob("0*.py"))
+    (pkg / "0099_p19_flag.py").write_text(
+        "from django.db import migrations, models\n\n\n"
+        "class Migration(migrations.Migration):\n"
+        f"    dependencies = [('activity', '{latest}')]\n"
+        "    operations = [migrations.AddField('requestlog', 'p19_flag', models.BooleanField(default=False))]\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    settings.MIGRATION_MODULES = {**getattr(settings, "MIGRATION_MODULES", {}), "activity": "p19_migs"}
+    out = StringIO()
+    try:
+        with pytest.raises(CommandError):  # --strict: a warning fails the deploy gate
+            call_command("migration_doctor", "activity", "--postgres", "--strict", "--json", stdout=out)
+    finally:
+        for name in [m for m in sys.modules if m == "p19_migs" or m.startswith("p19_migs.")]:
+            del sys.modules[name]
+    found = json.loads(out.getvalue())["findings"]
+    assert [(f["migration"], f["severity"]) for f in found] == [("0099_p19_flag", WARNING)], found
+    assert "requestlog.p19_flag" in found[0]["message"] and "no lasting default" in found[0]["message"]
+
+
+def test_the_unreleased_migrations_keep_the_release_still_serving_working():
+    """activity 0008 and dashboards 0019 add NOT NULL booleans: with db_default the
+    v0.42.0 code still inserts during the deploy (evaluation 56, P1-8)."""
+    found = check_migrations(include_applied=True, postgres=True)
+    for app_label, name in (("activity", "0008_request_log_reads_log"),
+                            ("smallstack_dashboards", "0019_metric_empty_as_no_data")):
+        assert [f.message for f in found if f.app_label == app_label and f.migration == name] == []
 
 
 def test_not_null_with_a_one_off_default_breaks_the_release_still_serving():

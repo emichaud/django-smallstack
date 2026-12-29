@@ -313,7 +313,7 @@
             var res = data.result;
             card.className = "stat-card";
             if (res && res.state) card.classList.add("stat-card--" + res.state);
-            if (res && res.error) list.unshift(res.error);
+            if (res && res.error) list.unshift(res.error.message || res.error);
             value.textContent = res && !res.error ? res.display : "—";
             if (res && res.unit && !res.error) {
                 var u = el("span", { class: "stat-card-unit" }, res.unit);

@@ -28,6 +28,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import row_versions
 from .audit import ADDITION, CHANGE, DELETION, log_write
+from .authorization import api_route
 from .crud import Action, BulkAction, _apply_admin_filters, _apply_ordering_fields
 from .exceptions import FeatureDisabled
 from .model_permissions import METHOD_PERMISSION, PermissionGate, passes_gate
@@ -165,10 +166,14 @@ def _error(message, status, code=None):
     same reason the MCP factory names its refusals). It is additive — the
     ``errors`` shape every existing consumer reads is unchanged.
     """
-    payload = {"errors": {"__all__": [message]}}
+    from .error_envelope import envelope
+
+    payload: dict[str, Any] = {"errors": {"__all__": [message]}}
     if code:
         payload["code"] = code
-    return JsonResponse(payload, status=status)
+    # {"error": {"code", "message"}}: the one envelope (error_envelope.py, OPS25);
+    # ``errors`` and the top-level ``code`` stay alongside for existing clients.
+    return JsonResponse(envelope(payload, status), status=status)
 
 
 # Public alias
@@ -189,6 +194,7 @@ def _lockout_response(request):
                 ]
             },
             "retry_after_seconds": retry_seconds,
+            "code": "rate_limited",
         },
         status=403,
     )
@@ -252,6 +258,7 @@ def api_view(
     methods_upper = [m.upper() for m in methods]
 
     def decorator(fn):
+        @api_route
         @csrf_exempt
         @functools.wraps(fn)
         def wrapper(request, *args, **kwargs):
@@ -379,17 +386,21 @@ def _token_from_authorization(auth_header: str) -> str | None:
       with an empty password but a token-shaped username is also accepted,
       for apps that insist on filling only one field.
 
+    The scheme is case-insensitive (RFC 7235 §2.1, ``authorization.py``).
     Any other scheme, or an undecodable Basic value, is ``None`` — the caller
     then falls through to session auth, exactly as before.
     """
-    if auth_header.startswith("Bearer "):
-        return auth_header[7:].strip() or None
-    if auth_header.startswith("Basic "):
+    from .authorization import parse_authorization
+
+    scheme, credentials = parse_authorization(auth_header)
+    if scheme == "bearer":
+        return credentials or None
+    if scheme == "basic":
         import base64
         import binascii
 
         try:
-            decoded = base64.b64decode(auth_header[6:].strip(), validate=True).decode("utf-8")
+            decoded = base64.b64decode(credentials, validate=True).decode("utf-8")
         except (binascii.Error, UnicodeDecodeError, ValueError):
             return None
         username, sep, password = decoded.partition(":")
@@ -397,6 +408,40 @@ def _token_from_authorization(auth_header: str) -> str | None:
             return password.strip()
         return username.strip() or None
     return None
+
+
+def authorization_authenticates(request: HttpRequest) -> bool:
+    """Whether *request*'s ``Authorization`` header holds a live API token, read
+    exactly as :func:`authenticate_api_request` reads it (``Bearer`` or
+    ``Basic``, any case), without counting a use of the token.
+
+    View-as asks this, on an API route only: a request a token authenticates is
+    answered as the token's owner and steps out of the session's view; a junk,
+    revoked or expired one stays in it (evaluation 56, G6-5).
+    """
+    raw_key = _token_from_authorization(request.META.get("HTTP_AUTHORIZATION", ""))
+    if raw_key is None:
+        return False
+    import hashlib
+
+    from .models import APIToken
+
+    if len(raw_key) < APIToken.PREFIX_LENGTH:
+        return False
+    token = (
+        APIToken.objects.select_related("user")
+        .filter(prefix=raw_key[: APIToken.PREFIX_LENGTH], hashed_key=hashlib.sha256(raw_key.encode()).hexdigest())
+        .first()
+    )
+    if token is None or token.rejection_reason() is not None:
+        return False
+    if token.group_limited:
+        # As APIToken.authenticate: a limited token can't be held to its groups
+        # (and is refused everywhere) without the mixin on the User model.
+        from .token_groups import TokenLimitedUserMixin
+
+        return isinstance(token.user, TokenLimitedUserMixin)
+    return True
 
 
 def _rate_limited(request: HttpRequest, token: Any) -> JsonResponse | None:
@@ -441,10 +486,12 @@ def authenticate_api_request(
     (``token_groups.needs("blog.add_post")``, or one per HTTP method), asked
     here of limited tokens only.
     """
+    from .authorization import TOKEN_SCHEMES, parse_authorization
+
     auth_header = request.META.get("HTTP_AUTHORIZATION", "")
     raw_key = _token_from_authorization(auth_header)
 
-    if raw_key is not None or auth_header.startswith(("Bearer ", "Basic ")):
+    if raw_key is not None or parse_authorization(auth_header)[0] in TOKEN_SCHEMES:
         from .models import APIToken
 
         user, token = APIToken.authenticate(raw_key or "", allow_group_limited=True)
@@ -463,6 +510,12 @@ def authenticate_api_request(
                     # Offboarding (is_active=False) invalidates every token the
                     # account holds, even un-revoked ones.
                     return None, _error("Account is deactivated", 401)
+                if reason is None and token.group_limited:
+                    # Usable, but its limit can't be applied: the project's User
+                    # model lacks TokenLimitedUserMixin (T4-3).
+                    from .token_groups import NO_MIXIN
+
+                    return None, _error(NO_MIXIN, 401, code="token_limited")
                 # Found but rejected for some other reason — treat as inactive.
                 return None, _error("Token inactive", 401)
             return None, _error("Invalid token", 401)
@@ -538,13 +591,14 @@ def _check_api_permissions(request, crud_config, method="GET"):
     # Django model permissions, when the view opts in: the method names the
     # action (GET view, POST add, PUT/PATCH change, DELETE delete).
     needed = METHOD_PERMISSION.get((method or "GET").upper(), "view")
-    if not crud_config.has_model_permission(request, needed):
-        return _error(f"You need the {needed} permission on this model", 403)
-    # Again for a group-limited token, whatever a has_model_permission override
-    # above decided for everyone else.
+    # A group-limited token hears that it's the token, and which permission
+    # (asked first: has_model_permission refuses it too, in account words).
+    # Then again whatever a has_model_permission override decides for everyone.
     limited = model_refusal(request.user, crud_config._model(), needed)
     if limited:
-        return _error(limited, 403)
+        return _error(limited, 403, code="permission_denied")
+    if not crud_config.has_model_permission(request, needed):
+        return _error(f"You need the {needed} permission on this model", 403)
 
     # Enforce read-only regardless of token_type. OAuth tokens minted with
     # scope=read carry token_type="oauth", access_level="readonly" — they must
@@ -666,21 +720,36 @@ _MAX_PAGE_SIZE: int = 1000
 _DEFAULT_PAGE_SIZE: int = 25
 
 
-def _paginate(request: HttpRequest, qs, page_size: int = _DEFAULT_PAGE_SIZE) -> tuple[list, dict]:
+def _page_size_param(request: HttpRequest, filter_fields=()) -> str:
+    """The requested page size: ``?page_size=``, or ``?limit=`` as its alias
+    (the MCP ``list_*`` tools' name for it, evaluation 56 H1-8) unless ``limit``
+    is one of the list's own filter fields."""
+    raw = request.GET.get("page_size", "").strip()
+    if not raw and "limit" not in filter_fields:
+        raw = request.GET.get("limit", "").strip()
+    return raw
+
+
+def _paginate(request: HttpRequest, qs, page_size: int = _DEFAULT_PAGE_SIZE, filter_fields=()) -> tuple[list, dict]:
     """Paginate a queryset and return (items, page_meta).
 
-    Respects ?page= and ?page_size= query params.  Preserves all existing
-    query parameters in next/previous URLs so filters aren't lost.
+    Respects ?page= and ?page_size= (alias ?limit=) query params.  Preserves
+    all existing query parameters in next/previous URLs so filters aren't lost.
     """
     from urllib.parse import urlencode
 
-    raw_page_size = request.GET.get("page_size", "").strip()
+    raw_page_size = _page_size_param(request, filter_fields)
     if raw_page_size:
         try:
             page_size = max(1, min(int(raw_page_size), _MAX_PAGE_SIZE))
         except (ValueError, TypeError):
             pass
 
+    # A tied order (Meta.ordering by name, ?ordering=status) pages unstably on
+    # Postgres: rows repeat across pages and others never show (P1-7).
+    from .pagination import total_order
+
+    qs = total_order(qs)
     total: int = qs.count()
     total_pages: int = max(1, math.ceil(total / page_size))
     page_num: int = _resolve_page(request.GET.get("page", "1"), total_pages)
@@ -1025,6 +1094,7 @@ def _build_endpoint_schema(crud_config, list_url_name: str) -> dict:
     }
 
 
+@api_route
 @csrf_exempt
 def api_schema(request: HttpRequest) -> JsonResponse:
     """Return schema of all registered API endpoints.
@@ -1202,6 +1272,7 @@ def _build_options_response(crud_config, user=None) -> JsonResponse:
 def _make_api_list_view(crud_config):
     """Create a list+create API view for the given CRUDView config."""
 
+    @api_route
     @csrf_exempt
     def api_list_view(request):
         if request.method == "OPTIONS":
@@ -1228,6 +1299,7 @@ def _make_api_list_view(crud_config):
 def _make_api_detail_view(crud_config):
     """Create a detail+update+delete API view for the given CRUDView config."""
 
+    @api_route
     @csrf_exempt
     def api_detail_view(request, pk):
         if request.method == "OPTIONS":
@@ -1317,11 +1389,54 @@ def _apply_ordering(qs, ordering: str, allowed: set[str]) -> QuerySet:
     return _apply_ordering_fields(qs, ordering, allowed)
 
 
-def _apply_list_search(request, qs, search_fields):
-    """Apply the ``?q=`` icontains search across ``search_fields``; return the (maybe) filtered qs."""
+def _search_term(request, filter_fields=()) -> str:
+    """The list's search text: ``?q=``, or ``?search=`` as its alias (T2-12) —
+    unless ``search`` is one of the list's own filter fields."""
+    q = request.GET.get("q", "").strip()
+    if not q and "search" not in filter_fields:
+        q = request.GET.get("search", "").strip()
+    return q
+
+
+#: Query parameters a client reaches for that this API spells otherwise. Each
+#: was silently ignored, so ``?sort=-created_at`` or ``?per_page=5`` answered 200
+#: with the default order or page and nothing said (T2-12). Refused with the
+#: right name, unless the list has a filter field by that name. (``limit`` isn't
+#: here: it is an alias of ``page_size``, as ``search`` is of ``q``.)
+_MISSPELT_PARAMS = {
+    "sort": "ordering",
+    "sort_by": "ordering",
+    "sortby": "ordering",
+    "order": "ordering",
+    "order_by": "ordering",
+    "orderby": "ordering",
+    "per_page": "page_size",
+    "perpage": "page_size",
+    "pagesize": "page_size",
+    "pageSize": "page_size",
+    "page_number": "page",
+    "query": "q",
+}
+
+
+def _misspelt_params(request, filter_fields) -> JsonResponse | None:
+    """A 400 naming the right parameter for each misspelt one (``_MISSPELT_PARAMS``)."""
+    wrong = [
+        f"'{name}' (use '{right}')"
+        for name, right in _MISSPELT_PARAMS.items()
+        if name in request.GET and name not in filter_fields
+    ]
+    if wrong:
+        return _error(f"Unknown query parameter(s): {', '.join(wrong)}.", 400, code="invalid_argument")
+    return None
+
+
+def _apply_list_search(request, qs, search_fields, filter_fields=()):
+    """Apply the ``?q=`` (alias ``?search=``) icontains search across
+    ``search_fields``; return the (maybe) filtered qs."""
     if not search_fields:
         return qs
-    q = request.GET.get("q", "").strip()
+    q = _search_term(request, filter_fields)
     if not q:
         return qs
 
@@ -1411,7 +1526,17 @@ def _api_list(request, crud_config):
     qs = crud_config._get_queryset()
     qs = crud_config.get_list_queryset(qs, request)
 
-    qs = _apply_list_search(request, qs, crud_config._resolve_search_fields())
+    filter_fields = set(crud_config._resolve_filter_fields())
+    misspelt = _misspelt_params(request, filter_fields)
+    if misspelt:
+        return misspelt
+    search_fields = crud_config._resolve_search_fields()
+    if not search_fields and _search_term(request, filter_fields):
+        # Searching a list that can't be searched answered every row (T2-12).
+        return _error(
+            "This list has no search: filter by a field instead (OPTIONS lists them).", 400, code="invalid_argument"
+        )
+    qs = _apply_list_search(request, qs, search_fields, filter_fields)
 
     qs, err = _apply_list_filter(request, qs, crud_config)
     if err:
@@ -1449,7 +1574,9 @@ def _api_list(request, crud_config):
     if only_fields is not None:
         qs = qs.only(*only_fields)
 
-    items, page_meta = _paginate(request, qs, page_size=crud_config._resolve_paginate_by() or _DEFAULT_PAGE_SIZE)
+    items, page_meta = _paginate(
+        request, qs, page_size=crud_config._resolve_paginate_by() or _DEFAULT_PAGE_SIZE, filter_fields=filter_fields
+    )
     results: list[dict] = [
         _shown(crud_config, request, _serialize(obj, fields, crud_config.api_extra_fields, expand_fields))
         for obj in items
@@ -1650,6 +1777,7 @@ def _make_api_bulk_delete_view(crud_config):
     from django.db import IntegrityError
     from django.db.models import ProtectedError, RestrictedError
 
+    @api_route
     @csrf_exempt
     def api_bulk_delete(request):
         if request.method != "POST":
@@ -1731,6 +1859,7 @@ def _make_api_bulk_delete_view(crud_config):
 def _make_api_bulk_update_view(crud_config):
     """POST /api/{url_base}/bulk-update/ — update multiple objects."""
 
+    @api_route
     @csrf_exempt
     def api_bulk_update(request):
         if request.method != "POST":
@@ -1870,15 +1999,20 @@ def _user_json(user, extended=False):
     return data
 
 
+@api_route
 @csrf_exempt
 def api_auth_token(request: HttpRequest) -> JsonResponse:
     """Exchange username + password for a Bearer token (upsert).
 
     POST /api/auth/token/
-    {"username": "alice", "password": "secret123", "expires_hours": 24}
+    {"username": "alice", "password": "secret123", "expires_hours": 24, "client": "ios"}
 
-    Upserts: finds existing active login token for the user, regenerates key
-    and updates expiry. Old raw key immediately stops working.
+    Upserts one login token per user *and client*: the active login token for
+    that ``client`` (none named: the user's default one) gets a new key and
+    expiry, and its old raw key stops working at once. A second client that
+    names itself keeps its own token, so its login doesn't sign the first out
+    (evaluation 56, T5-9). At most ``SMALLSTACK_LOGIN_TOKENS_PER_USER`` named
+    clients are kept; a new one past that revokes the least recently used.
     """
     if request.method != "POST":
         return _error("Method not allowed", 405)
@@ -1891,6 +2025,9 @@ def api_auth_token(request: HttpRequest) -> JsonResponse:
     password = data.get("password", "")
     if not username or not password:
         return _error("username and password are required", 400)
+    client, client_err = _login_client(data.get("client"))
+    if client_err:
+        return _error(client_err, 400)
 
     from datetime import timedelta
 
@@ -1923,12 +2060,9 @@ def api_auth_token(request: HttpRequest) -> JsonResponse:
     expiry_hours = _resolve_token_expiry(data.get("expires_hours"))
     expires_at = timezone.now() + timedelta(hours=expiry_hours)
 
-    # Upsert: find existing active login token for this user
-    existing = APIToken.objects.filter(
-        user=user,
-        token_type="login",
-        is_active=True,
-    ).first()
+    # Upsert: the active login token for this user and client.
+    name = _login_token_name(client)
+    existing = APIToken.objects.filter(user=user, token_type="login", is_active=True, name=name).first()
 
     raw_key, prefix, hashed = APIToken._generate_raw_key()
 
@@ -1941,23 +2075,69 @@ def api_auth_token(request: HttpRequest) -> JsonResponse:
     else:
         APIToken.objects.create(
             user=user,
-            name="Login token",
+            name=name,
             prefix=prefix,
             hashed_key=hashed,
             token_type="login",
             access_level="",
             expires_at=expires_at,
+            last_used_at=timezone.now(),
         )
+        if client:
+            _cap_client_login_tokens(user)
 
-    return JsonResponse(
-        {
-            "token": raw_key,
-            "user": _user_json(user),
-            "expires_at": expires_at.isoformat(),
-        }
+    body = {
+        "token": raw_key,
+        "user": _user_json(user),
+        "expires_at": expires_at.isoformat(),
+    }
+    if client:
+        body["client"] = client
+    return JsonResponse(body)
+
+
+#: The default login token's name, and the prefix of a named client's.
+LOGIN_TOKEN_NAME = "Login token"
+LOGIN_CLIENT_MAX_LENGTH = 60
+
+
+def _login_client(value: Any) -> tuple[str, str]:
+    """``(client, "")`` for the optional ``client`` of a login, or ``("", why)``."""
+    if value is None:
+        return "", ""
+    if not isinstance(value, str):
+        return "", "client must be a string"
+    from .logging import has_control_or_format_chars
+
+    if has_control_or_format_chars(value):
+        return "", "client must not contain control characters"
+    client = " ".join(value.split())
+    if len(client) > LOGIN_CLIENT_MAX_LENGTH:
+        return "", f"client must be at most {LOGIN_CLIENT_MAX_LENGTH} characters"
+    return client, ""
+
+
+def _login_token_name(client: str) -> str:
+    return f"{LOGIN_TOKEN_NAME} ({client})" if client else LOGIN_TOKEN_NAME
+
+
+def _cap_client_login_tokens(user: Any) -> None:
+    """Revoke a user's least recently used named-client login tokens past
+    ``SMALLSTACK_LOGIN_TOKENS_PER_USER`` (default 10), so a script inventing a
+    client per call can't pile up live tokens. The default one isn't counted."""
+    from .models import APIToken
+
+    cap = max(1, int(getattr(settings, "SMALLSTACK_LOGIN_TOKENS_PER_USER", 10)))
+    named = (
+        APIToken.objects.filter(user=user, token_type="login", is_active=True)
+        .exclude(name=LOGIN_TOKEN_NAME)
+        .order_by("-last_used_at", "-pk")
     )
+    for token in named[cap:]:
+        token.revoke()
 
 
+@api_route
 @csrf_exempt
 def api_auth_register(request: HttpRequest) -> JsonResponse:
     """Create a new user and return a login token.
@@ -2059,6 +2239,7 @@ def api_auth_register(request: HttpRequest) -> JsonResponse:
     )
 
 
+@api_route
 @csrf_exempt
 def api_auth_me(request: HttpRequest) -> JsonResponse:
     """Return the authenticated user's profile.
@@ -2075,6 +2256,7 @@ def api_auth_me(request: HttpRequest) -> JsonResponse:
     return JsonResponse(_user_json(user))
 
 
+@api_route
 @csrf_exempt
 def api_auth_password(request: HttpRequest) -> JsonResponse:
     """User changes their own password.
@@ -2116,6 +2298,7 @@ def api_auth_password(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"message": "Password updated"})
 
 
+@api_route
 @csrf_exempt
 def api_auth_user_password(request: HttpRequest, user_id: int) -> JsonResponse:
     """System changes a user's password (no current password required).
@@ -2180,6 +2363,7 @@ def api_auth_password_requirements(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"requirements": password_validators_help_texts()})
 
 
+@api_route
 @csrf_exempt
 def api_auth_user_deactivate(request: HttpRequest, user_id: int) -> JsonResponse:
     """System deactivates a user account and revokes all their tokens.
@@ -2224,6 +2408,7 @@ def api_auth_user_deactivate(request: HttpRequest, user_id: int) -> JsonResponse
     return JsonResponse({"message": "User deactivated"})
 
 
+@api_route
 @csrf_exempt
 def api_auth_users(request: HttpRequest) -> JsonResponse:
     """List and search users.
@@ -2248,8 +2433,11 @@ def api_auth_users(request: HttpRequest) -> JsonResponse:
     User = get_user_model()
     qs = User.objects.all().order_by("pk")
 
-    # Search
-    q = request.GET.get("q", "").strip()
+    misspelt = _misspelt_params(request, ())
+    if misspelt:
+        return misspelt
+    # Search (?q=, or ?search=)
+    q = _search_term(request)
     if q:
         qs = qs.filter(Q(username__icontains=q) | Q(email__icontains=q))
 
@@ -2265,6 +2453,7 @@ def api_auth_users(request: HttpRequest) -> JsonResponse:
     return JsonResponse({**page_meta, "results": results})
 
 
+@api_route
 @csrf_exempt
 def api_auth_user_detail(request: HttpRequest, user_id: int) -> JsonResponse:
     """User detail and update.
@@ -2336,6 +2525,7 @@ def api_auth_user_detail(request: HttpRequest, user_id: int) -> JsonResponse:
     return JsonResponse(_user_json(target, extended=True))
 
 
+@api_route
 @csrf_exempt
 def api_auth_token_refresh(request: HttpRequest) -> JsonResponse:
     """Refresh a login token — regenerates key, extends expiry.
@@ -2391,6 +2581,7 @@ def api_auth_token_refresh(request: HttpRequest) -> JsonResponse:
     )
 
 
+@api_route
 @csrf_exempt
 def api_auth_logout(request: HttpRequest) -> JsonResponse:
     """Revoke the caller's login token.
@@ -2411,6 +2602,7 @@ def api_auth_logout(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"message": "Logged out"})
 
 
+@api_route
 @csrf_exempt
 def api_openapi_schema(request: HttpRequest) -> JsonResponse:
     """Return an OpenAPI 3.0.3 spec for all registered API endpoints.

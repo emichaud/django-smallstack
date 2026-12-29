@@ -23,10 +23,14 @@ from typing import Any
 from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
+from django.db import DataError
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
+
+from apps.smallstack.logging import escape_control_chars
+from apps.smallstack.nul_guard import find_nul
 
 from .auth import authenticate, check_tool_access
 from .oauth import absolute_url
@@ -39,6 +43,7 @@ from .server import (
     set_context,
     tool_annotations,
     tool_error,
+    tool_exists_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -51,6 +56,7 @@ _RPC_INVALID_REQUEST = -32600
 _RPC_RATE_LIMITED = -32029
 _RPC_METHOD_NOT_FOUND = -32601
 _RPC_INTERNAL_ERROR = -32603
+_RPC_INVALID_PARAMS = -32602
 
 
 def _truncate(value: str | bytes, limit: int = 256) -> str:
@@ -64,14 +70,36 @@ def _truncate(value: str | bytes, limit: int = 256) -> str:
     return value
 
 
+#: JSON-RPC bodies go without the spaces ``json.dumps`` puts after ``,`` and
+#: ``:`` by default: nobody reads them by eye, and they were ~5% of tools/list (OPS27).
+_COMPACT = {"separators": (",", ":")}
+
+
+#: The refusal code (the vocabulary tool refusals and REST errors use) a
+#: JSON-RPC error carries as ``error.data.code`` (OPS25): a client branches on
+#: the same strings whichever way a failure reached it.
+_RPC_REASONS: dict[int, str] = {
+    _RPC_PARSE_ERROR: "invalid_argument",
+    _RPC_INVALID_REQUEST: "invalid_argument",
+    _RPC_INVALID_PARAMS: "invalid_argument",
+    _RPC_METHOD_NOT_FOUND: "not_found",
+    _RPC_INTERNAL_ERROR: "internal_error",
+    _RPC_RATE_LIMITED: "rate_limited",
+    -32002: "not_found",  # MCP: resource not found
+}
+_STATUS_REASONS = {401: "not_authenticated", 403: "not_permitted"}
+
+
 def _rpc_error(rpc_id: Any, code: int, message: str, status: int = 200) -> JsonResponse:
-    body = {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": code, "message": message}}
-    return JsonResponse(body, status=status)
+    reason = _STATUS_REASONS.get(status) or _RPC_REASONS.get(code, "invalid_argument")
+    error = {"code": code, "message": message, "data": {"code": reason, "message": message}}
+    body = {"jsonrpc": "2.0", "id": rpc_id, "error": error}
+    return JsonResponse(body, status=status, json_dumps_params=_COMPACT)
 
 
 def _rpc_result(rpc_id: Any, result: Any, status: int = 200) -> JsonResponse:
     body = {"jsonrpc": "2.0", "id": rpc_id, "result": result}
-    return JsonResponse(body, status=status)
+    return JsonResponse(body, status=status, json_dumps_params=_COMPACT)
 
 
 def _is_type(value: Any, kind: str) -> bool:
@@ -129,6 +157,19 @@ def argument_type_problems(schema: dict[str, Any], args: dict[str, Any]) -> list
     return problems
 
 
+def _one_refusal_shape(name: str, value: Any) -> Any:
+    """A refusal ``{"error": "<sentence>", ...}`` as ``{"error": {"code", "message", ...}}``
+    (OPS25): the one shape every tool refuses in, whoever wrote the tool. The
+    other keys stay; a ``problems`` list is copied into the object."""
+    if not (isinstance(value, dict) and isinstance(value.get("error"), str) and value["error"]):
+        return value
+    logger.warning("MCP tool %s refused with a bare string; use tool_error(code, message)", name)
+    detail: dict[str, Any] = {"code": "invalid_argument", "message": value["error"]}
+    if "problems" in value:
+        detail["problems"] = value["problems"]
+    return {**value, "error": detail}
+
+
 def _rate_limited(rpc_id: Any, decision: Any, *, tool: bool) -> JsonResponse:
     """The one over-the-limit answer (G1-8): ``Retry-After`` on the response and
     ``{"code": "rate_limited", "message", "retry_after"}`` in the body, for a
@@ -151,10 +192,40 @@ def _rate_limited(rpc_id: Any, decision: Any, *, tool: bool) -> JsonResponse:
     return response
 
 
-def _wwwauth_header(request: HttpRequest) -> str:
-    """RFC 9728 WWW-Authenticate header pointing the client at PRM metadata."""
+#: Reasons ``authenticate`` gives when the request carried no bearer token.
+_NO_CREDENTIALS = frozenset({"missing_bearer", "empty_bearer"})
+
+
+def _wwwauth_header(request: HttpRequest, auth_err: str | None = None) -> str:
+    """RFC 9728 WWW-Authenticate header pointing the client at PRM metadata.
+
+    ``error="invalid_token"`` only when a token was sent and refused: a request
+    with no credentials gets no error code (RFC 6750 §3.1)."""
     prm_url = absolute_url(request, "/.well-known/oauth-protected-resource")
-    return f'Bearer realm="mcp", error="invalid_token", resource_metadata="{prm_url}"'
+    error = "" if auth_err in _NO_CREDENTIALS else 'error="invalid_token", '
+    return f'Bearer realm="mcp", {error}resource_metadata="{prm_url}"'
+
+
+def _accepts_event_stream(accept: str) -> bool:
+    """Whether an ``Accept`` header asks for ``text/event-stream``: that media
+    type named exactly (case-insensitive, RFC 9110 §8.3.1), with a quality above
+    zero (``q=0`` means "not acceptable", §12.4.2). ``*/*`` and ``text/*`` don't
+    count: a browser or a plain GET gets the banner."""
+    for media_range in accept.split(","):
+        media_type, *params = (part.strip() for part in media_range.split(";"))
+        if media_type.lower() != "text/event-stream":
+            continue
+        quality = 1.0
+        for param in params:
+            name, _, value = param.partition("=")
+            if name.strip().lower() == "q":
+                try:
+                    quality = float(value.strip())
+                except ValueError:
+                    quality = 0.0
+        if quality > 0:
+            return True
+    return False
 
 
 def _negotiate_protocol_version(client_version: str | None) -> str:
@@ -208,6 +279,12 @@ def _capabilities() -> dict[str, Any]:
 class McpHttpView(View):
     """JSON-RPC over HTTP for MCP. Mounted at both /mcp and /mcp/."""
 
+    #: An API route (authorization.API_ROUTE_ATTR): reads tokens itself, answers JSON.
+    smallstack_api_route = True
+    #: The body is checked here (a NUL in a tool argument is a tool refusal, in
+    #: JSON-RPC), not by NulRefusalMiddleware (apps/smallstack/nul_guard.py).
+    smallstack_checks_own_nul = True
+
     http_method_names = ["get", "post", "options"]
 
     def get(self, request: HttpRequest, *args, **kwargs) -> HttpResponse:
@@ -215,7 +292,7 @@ class McpHttpView(View):
         # text/event-stream) must get a stream or 405 (MCP spec, transports):
         # this server answers every request on its POST, so 405, not the JSON
         # banner with a 200, which a client could take for a stream it can't read.
-        if "text/event-stream" in request.META.get("HTTP_ACCEPT", ""):
+        if _accepts_event_stream(request.META.get("HTTP_ACCEPT", "")):
             resp = HttpResponse(status=405)
             resp["Allow"] = "POST, OPTIONS"
             return resp
@@ -280,6 +357,15 @@ class McpHttpView(View):
             )
         logger.info("MCP REQ method=%s id=%s params_keys=%s", method, rpc_id, list(params.keys()))
 
+        # A NUL character can't reach the database (Postgres refuses it, and the
+        # caller got -32603 naming the DataError: evaluation 56, P1-2). A tool
+        # call is refused as a tool result (below, invalid_argument); any other
+        # method's params as invalid params.
+        if method != "tools/call" and find_nul(params) is not None:
+            return _rpc_error(
+                rpc_id, _RPC_INVALID_PARAMS, "Invalid params: a value contains a NUL character (\\x00)", status=400
+            )
+
         response: HttpResponse | None = None
         try:
             # notifications/* — must return 202 + EMPTY body. Don't authenticate
@@ -301,7 +387,7 @@ class McpHttpView(View):
                         response = _rpc_error(
                             rpc_id, _RPC_INVALID_REQUEST, f"Unauthorized: {auth_err}", status=401
                         )
-                        response["WWW-Authenticate"] = _wwwauth_header(request)
+                        response["WWW-Authenticate"] = _wwwauth_header(request, auth_err)
                         logger.info("MCP AUTH initialize needs sign-in reason=%s", auth_err)
                         return response
                 client_version = (params.get("protocolVersion") or "").strip() or None
@@ -343,7 +429,7 @@ class McpHttpView(View):
         user, token, auth_err = authenticate(request)
         if auth_err is not None:
             resp = _rpc_error(rpc_id, _RPC_INVALID_REQUEST, f"Unauthorized: {auth_err}", status=401)
-            resp["WWW-Authenticate"] = _wwwauth_header(request)
+            resp["WWW-Authenticate"] = _wwwauth_header(request, auth_err)
             logger.warning("MCP AUTH failed method=%s reason=%s", method, auth_err)
             return resp
 
@@ -394,6 +480,8 @@ class McpHttpView(View):
                 #    functional to non-staff callers in v0.11.10).
                 tools = []
                 for td in TOOL_REGISTRY.values():
+                    if not tool_exists_for(td, user):
+                        continue
                     if check_tool_access(token, td, mixins=None) is not None:
                         continue
                     if td.visible_to is not None:
@@ -425,8 +513,13 @@ class McpHttpView(View):
                 name = (params.get("name") or "").strip()
                 tool_args = params.get("arguments") or {}
                 tdef = TOOL_REGISTRY.get(name)
+                if tdef is not None and not tool_exists_for(tdef, user):
+                    tdef = None  # absent for this caller: answered as a name nobody registered
                 if tdef is None:
-                    close = difflib.get_close_matches(str(name), TOOL_REGISTRY, n=3)
+                    # Suggest only tools that exist for this caller: a scoped
+                    # dataset's tool name would say what another scope has (T2-1).
+                    names = [n for n, td in TOOL_REGISTRY.items() if tool_exists_for(td, user)]
+                    close = difflib.get_close_matches(str(name), names, n=3)
                     hint = f"; did you mean {', '.join(close)}?" if close else "; tools/list has them all"
                     return _rpc_error(rpc_id, _RPC_METHOD_NOT_FOUND, f"Unknown tool: {name}{hint}")
 
@@ -468,6 +561,12 @@ class McpHttpView(View):
                 wrong = argument_type_problems(schema, tool_args)
                 if wrong:
                     return _refuse("invalid_argument", "; ".join(wrong))
+                nul_at = find_nul(tool_args)
+                if nul_at is not None:
+                    where = f"argument {escape_control_chars(nul_at)!r}" if nul_at else "an argument"
+                    return _refuse(
+                        "invalid_argument", f"{where} contains a NUL character (\\x00), which can't be stored"
+                    )
 
                 # The token's rate limit (apps/smallstack/rate_limits.py): refused
                 # before the tool runs, in the one refusal shape.
@@ -513,15 +612,43 @@ class McpHttpView(View):
                     # A value of the right type the database can't take (a post
                     # id that isn't a UUID): the caller's to fix (G1-3).
                     logger.warning("MCP TOOL unhandled validation tool=%s", name)
-                    result_value = tool_error("invalid_argument", "; ".join(exc.messages))
+                    # A model's field errors (apps.smallstack.storable: too long,
+                    # a NUL) name the field (evaluation 56, P1-5).
+                    if hasattr(exc, "error_dict"):
+                        parts = [f"{field}: {' '.join(msgs)}" for field, msgs in exc.message_dict.items()]
+                    else:
+                        parts = list(exc.messages)
+                    result_value = tool_error("invalid_argument", "; ".join(parts))
+                except DataError:
+                    # A value the database refused (longer than its column, or
+                    # one it can't store) that the tool didn't check: the
+                    # caller's to fix, and the database's message stays in the
+                    # log (evaluation 56, P1-2, P1-5).
+                    logger.exception("MCP TOOL database refused a value tool=%s", name)
+                    result_value = tool_error(
+                        "invalid_argument",
+                        "A value was refused by the database (too long, or a character it can't store); "
+                        "check the argument lengths in this tool's inputSchema.",
+                    )
+                except ValueError as exc:
+                    # An argument the tool couldn't use (a word where it looks up
+                    # an id, an unknown mode): logged with its traceback.
+                    logger.exception("MCP TOOL value error tool=%s", name)
+                    message = escape_control_chars(str(exc))[:300] or "Invalid argument."
+                    result_value = tool_error("invalid_argument", message)
                 except Exception as exc:
+                    # Never the exception's text: it can carry SQL, a database
+                    # message or a value. The log has it, under the request id.
                     logger.exception("MCP TOOL exception tool=%s", name)
+                    request_id = getattr(request, "id", "")
                     return _rpc_error(
                         rpc_id,
                         _RPC_INTERNAL_ERROR,
-                        f"Tool {name} raised: {exc.__class__.__name__}: {exc}",
+                        f"Tool {name} failed with an internal error ({exc.__class__.__name__})"
+                        + (f"; request id {request_id}" if request_id else ""),
                     )
                 duration = (time.perf_counter() - tool_started) * 1000
+                result_value = _one_refusal_shape(name, result_value)
                 # Wrap the value in TextContent for MCP clients
                 text = json.dumps(result_value, default=str)
                 # A tool that refuses (not eligible, conflict, not found) returns

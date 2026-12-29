@@ -53,6 +53,8 @@ from .goals import (
 )
 from .metrics import (
     _is_number,
+    active_buckets,
+    counts_nothing_as_zero,
     display_unit,
     format_value,
     manual_buckets,
@@ -181,15 +183,13 @@ def weekly_values(metric: "Metric", request: HttpRequest, first: date, count: in
     if ds is None:
         out["error"] = f"Dataset “{metric.dataset}” is not available."
         return out
-    span = and_trees(
-        metric.filter_tree,
-        {
-            "and": [
-                {"field": metric.period_field, "op": ">=", "value": first.isoformat()},
-                {"field": metric.period_field, "op": "<", "value": (first + timedelta(weeks=count)).isoformat()},
-            ]
-        },
-    )
+    window = {
+        "and": [
+            {"field": metric.period_field, "op": ">=", "value": first.isoformat()},
+            {"field": metric.period_field, "op": "<", "value": (first + timedelta(weeks=count)).isoformat()},
+        ]
+    }
+    span = and_trees(metric.filter_tree, window)
     try:
         if metric.is_manual:
             by_week = manual_buckets(metric, request, span, week_of)
@@ -217,6 +217,13 @@ def weekly_values(metric: "Metric", request: HttpRequest, first: date, count: in
     by_start = {str(r["lo"])[:10]: r["value"] for r in rows}
     empty = 0 if (metric.agg or "count") in _ADDITIVE and metric.measure not in ds.declared_measures() else None
     out["values"] = {w: by_start.get(w.isoformat(), empty) for w in weeks}
+    if counts_nothing_as_zero(metric):
+        # A week in which nothing happened at all is no data, not 0 (OPS24).
+        try:
+            active = active_buckets(metric, ds, request, window, "week", count + 1)
+        except (FilterTreeError, ValueError):
+            return out
+        out["values"] = {w: (v if w.isoformat() in active else None) for w, v in out["values"].items()}
     return out
 
 
@@ -510,13 +517,13 @@ def _masked(rows: list[dict[str, Any]], user: Any, captured_as: Any = None) -> l
     return out
 
 
-def _change(now: Any, before: Any, against: str = "the week before") -> Optional[dict[str, str]]:
+def _change(now: Any, before: Any, against: str = "the week before", fmt: str = "number") -> Optional[dict[str, str]]:
     from .comparison import delta
     from .metrics import MetricResult
 
     if not (_is_number(now) and _is_number(before)):
         return None
-    return delta(MetricResult(value=now, display=""), MetricResult(value=before, display=""), against)
+    return delta(MetricResult(value=now, display=""), MetricResult(value=before, display=""), against, fmt)
 
 
 def _sections(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -585,10 +592,12 @@ def week_page(goal_list: "GoalList", request: HttpRequest, start: date) -> dict[
     # What each goal means is read from the list now, never from a capture: a
     # description is wording, not a measurement, and the newest is the clearest.
     metrics, cards = goal_lookups(goal_list)
-    about = {goal["id"]: goal_source(goal, metrics, cards)["description"] for _title, goal in _goal_rows(goal_list)}
+    sources = {goal["id"]: goal_source(goal, metrics, cards) for _title, goal in _goal_rows(goal_list)}
     for row in rows:
-        row["description"] = about.get(row["id"], "")
-        row["change"] = _change(row.get("value"), before.get(row["id"])) if row.get("weekly", True) else None
+        src = sources.get(row["id"])
+        row["description"] = src["description"] if src else ""
+        fmt = src["fmt"] if src else "number"
+        row["change"] = _change(row.get("value"), before.get(row["id"]), fmt=fmt) if row.get("weekly", True) else None
         row["comparison"] = row["change"]  # the name goals_board.html reads
         row["drill"] = _week_drill(row, start)
     summary = summarize(rows)
@@ -646,6 +655,7 @@ def _grid(goal_list: "GoalList", request: HttpRequest, first: date, count: int) 
                 {
                     "target_text": rule_text(goal_at(goal, "weekly", None)["target"], src["fmt"], src["unit"]),
                     "description": src["description"],
+                    "fmt": src["fmt"],
                 },
             )
         )
@@ -910,6 +920,7 @@ def _trend_row(row: dict[str, Any], at: int, goal: Optional[dict[str, Any]]) -> 
     before and against the average of the weeks before, the run it's on and,
     when the goal says which way is better, its best and worst week so far."""
     cells = row["cells"]
+    fmt = row.get("fmt") or "number"
     numbers = [abs(float(c["value"])) for c in cells if _is_number(c.get("value"))]
     top = max(numbers) if numbers else 0
     points = [
@@ -924,7 +935,7 @@ def _trend_row(row: dict[str, Any], at: int, goal: Optional[dict[str, Any]]) -> 
             "focus": i == at,
             "partial": week_state(c["week"]) == "current",
             "absent": bool(c.get("absent")),
-            "change": _change(c.get("value"), cells[i - 1].get("value")) if i > 0 else None,
+            "change": _change(c.get("value"), cells[i - 1].get("value"), fmt=fmt) if i > 0 else None,
         }
         for i, c in enumerate(cells)
     ]
@@ -951,8 +962,8 @@ def _trend_row(row: dict[str, Any], at: int, goal: Optional[dict[str, Any]]) -> 
         "target_text": row.get("target_text", ""),
         "points": points,
         "cell": cells[at],
-        "change": _change(now, cells[at - 1].get("value")) if at > 0 else None,
-        "vs_average": _change(now, average, "the average before") if average is not None else None,
+        "change": _change(now, cells[at - 1].get("value"), fmt=fmt) if at > 0 else None,
+        "vs_average": _change(now, average, "the average before", fmt) if average is not None else None,
         "average": average,
         "streak": f"{STATUS_LABELS[status]} {run} week{'s' if run != 1 else ''} running" if run >= 2 else "",
         # Numbers the sortable headers order by (None sorts last).

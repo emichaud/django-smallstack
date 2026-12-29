@@ -19,6 +19,15 @@
     /* Primary colors */
     --primary: #417690;
     --primary-hover: #205067;
+    /* The accent as body-size text (links in tables, info badges, counts).
+       Follows --primary; a palette whose accent is under 4.5:1 on its page
+       sets a deeper (light) or lighter (dark) tone here and keeps --primary
+       for fills. Text uses this, never --primary (eval 56 T4-13). */
+    --primary-text: var(--primary);
+    /* --primary-text on hover: a link's resting and hover tones must differ and
+       both pass 4.5:1. Follows --primary-hover; a palette whose --primary-text
+       already is its --primary-hover sets a further tone here (eval 56 G3-3). */
+    --primary-text-hover: var(--primary-hover);
     --secondary: #79aec8;
     --accent: #f5dd5d;
 
@@ -93,6 +102,10 @@
        many other components that pair with --button-fg. Defaults to white;
        palettes override to #000/#111 where white-on-accent is < 4.5:1. */
     --btn-primary-fg: var(--button-fg);
+    /* The solid primary CTA's hover fill, behind --btn-primary-fg. Follows
+       --primary-hover; a palette whose dark CTA text is under 4.5:1 on that
+       deeper tone lightens the fill on hover instead (eval 56 G3-6). */
+    --btn-primary-hover-bg: var(--primary-hover);
 
     /* Text colors */
     --text-muted: #666666;
@@ -231,6 +244,9 @@
        Django admin's default #666 is only 3.0–3.5:1 on our dark surfaces —
        below WCAG AA. #909090 clears 4.5:1 on every dark surface (body + card). */
     --body-quiet-color: #909090;
+    /* admin/css/base.css colours bare h3/h4 with --body-medium-color (#444):
+       2:1 on our dark surfaces. Admin's dark_mode.css (not loaded) uses #e0e0e0 (eval 56 T4-10). */
+    --body-medium-color: #e0e0e0;
     --link-color: #ffffff;
     --link-hover: #e0e0e0;
     --link-fg: #ffffff;
@@ -259,7 +275,9 @@
    Accessibility primitive shared with embeds (docs/skills/accessibility.md)
    ============================================ */
 
-/* Visually hidden, still announced by screen readers. */
+/* Visually hidden, still announced by screen readers. Put it on a wrapper
+   <div>, not on a <table>: a table is as wide as its content whatever width it
+   is given, so a long label widened a phone page (evaluation 56 H2-4). */
 /* !important throughout: this loads first (and in a layer on a project's own
    theme), so it must not lose a tie to a later rule on the same element. */
 .sr-only {

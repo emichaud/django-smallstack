@@ -12,7 +12,7 @@ server (proxy, middleware, WSGI, network) serves a working endpoint.
 
 Mints a temp readonly APIToken, hits /api/schema/ (always available if
 the API surface is registered), picks the first endpoint with GET in
-methods, calls it with ?limit=3, revokes the token. Token revocation is
+methods, calls it with ?page_size=3, revokes the token. Token revocation is
 in a finally so Ctrl-C mid-run doesn't leak credentials.
 """
 
@@ -110,9 +110,10 @@ class Command(BaseCommand):
                         }
                     )
                 else:
-                    # Append ?limit=3 so we don't pull a huge response.
+                    # A small page so we don't pull a huge response (``page_size``
+                    # is REST's name; ``limit`` is its alias).
                     sep = "&" if "?" in endpoint_url else "?"
-                    full = f"{base_url}{endpoint_url}{sep}limit=3"
+                    full = f"{base_url}{endpoint_url}{sep}page_size=3"
                     self._step(
                         result, f"GET {endpoint_url}",
                         lambda: self._http_get(full, raw_key),

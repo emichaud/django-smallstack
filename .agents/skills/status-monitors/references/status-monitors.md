@@ -80,11 +80,15 @@ optional **`inventory()`** hook (live, in-process): the API monitor lists its
 Site its DB connection. Implement `inventory()` on a core monitor to add a
 drill-down; the default returns `{"ok": True, "summary": "", "items": []}` (no
 drill-down). Keep it **cheap** — it runs on page render, not in the per-minute loop.
+Take `user=` and the status pages pass the viewer, so the items can be the ones
+that person may know about (the MCP monitor lists `tools_for(user)`, leaving out
+a scoped dataset's tool for anyone outside its scope):
 
 ```python
-def inventory(self) -> dict:
-    return {"ok": bool(TOOL_REGISTRY), "summary": f"{len(TOOL_REGISTRY)} tools",
-            "items": [{"label": n, "meta": t.description} for n, t in TOOL_REGISTRY.items()]}
+def inventory(self, user=None) -> dict:
+    tools = TOOL_REGISTRY if user is None else tools_for(user)
+    return {"ok": bool(TOOL_REGISTRY), "summary": f"{len(tools)} tools",
+            "items": [{"label": n, "meta": t.description} for n, t in tools.items()]}
 ```
 
 ## Add a monitor for a subsystem (the common case)

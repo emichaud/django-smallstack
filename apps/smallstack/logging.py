@@ -35,7 +35,9 @@ from __future__ import annotations
 import contextvars
 import json
 import logging
+import re
 import time
+import unicodedata
 from typing import Any
 
 from .redaction import redact_path, redact_text
@@ -46,6 +48,11 @@ __all__ = [
     "RequestContextFilter",
     "bind_request_id",
     "bind_trace_id",
+    "CONTROL_CHARS_RE",
+    "escape_control_chars",
+    "has_control_chars",
+    "has_control_or_format_chars",
+    "clean_display_text",
     "extract_extra",
     "get_request_id",
     "get_trace_id",
@@ -222,6 +229,77 @@ _STANDARD_ATTRS = frozenset(
 _CONTEXT_ATTRS = frozenset({"request_id", "trace_id"})
 
 
+#: The characters a value taken from a request must not carry into a log line,
+#: a token name or a redirect: what ends or rewrites a line (the C0 and C1
+#: controls, DEL, the Unicode line and paragraph separators U+2028/U+2029) and
+#: what reorders it on screen (the bidirectional controls: U+061C, U+200E/F,
+#: U+202A-U+202E, U+2066-U+2069, the "Trojan Source" set). The one definition:
+#: the text formatter escapes them, and the OAuth endpoints and the login
+#: ``client`` refuse them (evaluation 56, G6-4, H1-7).
+CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
+
+
+def has_control_chars(text: str) -> bool:
+    """Whether *text* holds a character of :data:`CONTROL_CHARS_RE`."""
+    return CONTROL_CHARS_RE.search(text) is not None
+
+
+#: Characters that draw nothing but aren't format characters (Cf), so a
+#: category check misses them: the Hangul fillers, the Braille blank, the
+#: combining grapheme joiner, and the Mongolian and Khmer invisible marks. A
+#: name holding one looks exactly like the name without it (evaluation 56, H4-1).
+#: The variation selectors (U+FE00-FE0F) stay out: an emoji needs U+FE0F.
+INVISIBLE_CHARS = frozenset("\u034f\u115f\u1160\u17b4\u17b5\u180b\u180c\u180d\u180e\u180f\u2800\u3164\uffa0")
+
+
+def _invisible(ch: str) -> bool:
+    return unicodedata.category(ch) == "Cf" or ch in INVISIBLE_CHARS
+
+
+def has_control_or_format_chars(text: str) -> bool:
+    """Whether *text* holds a control character (:data:`CONTROL_CHARS_RE`) or
+    an invisible format character (Unicode category Cf: the zero-width space
+    and joiners, the BOM, soft hyphen, the tag characters U+E0000-U+E007F, …)
+    or one of :data:`INVISIBLE_CHARS` (the Hangul fillers, the Braille blank, …).
+
+    For an identifier taken from a request and shown to people (an OAuth
+    ``client_id`` becomes a token's name, a login's ``client``): two values
+    that look the same must be the same (evaluation 56, H3-3). The log
+    formatter escapes only :data:`CONTROL_CHARS_RE`; format characters don't
+    break a line."""
+    return has_control_chars(text) or any(_invisible(ch) for ch in text)
+
+
+#: Format characters a name in some scripts needs: the zero-width non-joiner
+#: (Persian, Indic) and joiner (also emoji sequences). Kept by
+#: :func:`clean_display_text`.
+_NAME_JOINERS = frozenset("\u200c\u200d")
+
+
+def clean_display_text(text: str, max_length: int) -> str:
+    """*text* made fit to store as a name shown to people: control characters
+    (:data:`CONTROL_CHARS_RE`) and format characters (Cf, but the joiners in
+    :data:`_NAME_JOINERS`) removed, runs of space made one, and at most
+    *max_length* characters (evaluation 56, H3-4)."""
+    kept = "".join(
+        " " if ch in "\t\n\r\v\f" else ch
+        for ch in unicodedata.normalize("NFC", text)
+        if ch in "\t\n\r\v\f"
+        or ch in _NAME_JOINERS
+        or not (CONTROL_CHARS_RE.match(ch) or _invisible(ch))
+    )
+    return " ".join(kept.split())[:max_length].rstrip()
+
+
+def escape_control_chars(text: str) -> str:
+    """``text`` with each control character (:data:`CONTROL_CHARS_RE`) written
+    as its escape (``\\n``, ``\\x00``, ``\\u2028``, ``\\u202e``), so one log
+    message stays on one line, in its order, however the values interpolated
+    into it were made. Printable text, non-ASCII letters included, is left as
+    it is."""
+    return CONTROL_CHARS_RE.sub(lambda m: repr(m.group())[1:-1], text)
+
+
 def safe_message(record: logging.LogRecord) -> str:
     """Interpolate the record's message, surviving a bad call site.
 
@@ -370,9 +448,22 @@ class TextFormatter(logging.Formatter):
     console line to an ``X-Request-ID`` from the browser's network tab.
     """
 
+    def formatMessage(self, record: logging.LogRecord) -> str:  # noqa: N802 - logging.Formatter's name
+        # The message is escaped, not the traceback the base class appends
+        # after it: a value logged from a request (an OAuth client_id, a
+        # header) that carries a newline would otherwise start a second,
+        # forged line in the console log (evaluation 56, G6-4). The JSON
+        # formatter is already safe, since json.dumps escapes it.
+        record.message = escape_control_chars(record.message)
+        return super().formatMessage(record)
+
     def format(self, record: logging.LogRecord) -> str:
         line = redact_text(super().format(record))
+        # Escaped like the message: a call site's extra={"request_id": …} or a
+        # bound trace id is as untrusted as a logged value (H1-2).
         suffix = " ".join(
-            f"{key}={getattr(record, key)}" for key in ("request_id", "trace_id") if getattr(record, key, "")
+            f"{key}={escape_control_chars(str(getattr(record, key)))}"
+            for key in ("request_id", "trace_id")
+            if getattr(record, key, "")
         )
         return f"{line} {suffix}" if suffix else line

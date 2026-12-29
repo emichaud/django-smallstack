@@ -29,7 +29,7 @@ notices it, at the time it actually ended (an expired view ends at its
 expiry); one whose session died first is closed when the admin next signs in
 or starts another view.
 
-A request authenticated by an API token (``Authorization: Bearer``) is never
+A request authenticated by an API token (``Authorization: Bearer`` or ``Basic``) is never
 in the view, even when the browser also sends the admin's session: the token
 acts as its owner, with its owner's rights.
 
@@ -328,10 +328,24 @@ class ViewAsMiddleware:
 
 
 def token_request(request: HttpRequest) -> bool:
-    """Whether an API token authenticates *request* (``Authorization: Bearer``).
-    The API then acts as the token's owner and never falls back to the session
-    (a bad token is a 401), so the session's view has no part in it."""
-    return request.META.get("HTTP_AUTHORIZATION", "").startswith("Bearer ")
+    """Whether the API answers *request* as an API token's owner: it goes to an
+    API route (``authorization.api_route``: REST, the dashboards, datasets and
+    calendar JSON routes, ``/mcp``), and its ``Authorization: Bearer`` or
+    ``Basic`` header (the scheme in any case) holds a live token, read as REST
+    reads it. The session's view then has no part in it.
+
+    Anything else stays in the view (evaluation 56, G6-5, H1-3): a header that
+    doesn't authenticate (``Bearer junk``, a revoked token), which REST answers
+    401 either way; and **any** token on an HTML page, which never reads
+    tokens and would otherwise answer as the admin's own session, out of
+    read-only."""
+    from apps.smallstack.authorization import carries_token, request_is_api_route
+
+    if not carries_token(request) or not request_is_api_route(request):
+        return False
+    from apps.smallstack.api import authorization_authenticates
+
+    return authorization_authenticates(request)
 
 
 #: The sign-out routes: a POST to one is let through as the admin (the site's
@@ -413,11 +427,27 @@ def _with_bar(request: HttpRequest, response: HttpResponse) -> HttpResponse:
     return response
 
 
+def _answers_json(request: HttpRequest) -> bool:
+    """Whether a refusal goes back as JSON: the request is for an API route
+    (``authorization.api_route``, whatever its path), an ``/api/`` path, or
+    the client asked for JSON."""
+    if request.path_info.startswith("/api/") or "application/json" in request.headers.get("Accept", ""):
+        return True
+    from apps.smallstack.authorization import request_is_api_route
+
+    return request_is_api_route(request)
+
+
 def _refuse(request: HttpRequest, view: ViewAs) -> HttpResponse:
     """A change attempted while viewing: say why, and change nothing."""
     text = f"You're viewing as {view.user.get_username()}, read-only. Exit the view to make changes."
-    if request.path_info.startswith("/api/") or "application/json" in request.headers.get("Accept", ""):
-        return JsonResponse({"detail": text}, status=403)
+    if _answers_json(request):
+        # The error envelope, built here as well: the envelope middleware
+        # leaves /mcp alone, and an API client must see a refusal, not a 302
+        # its fetch() follows to a 200 page (evaluation 56, H3-1).
+        from apps.smallstack.error_envelope import envelope
+
+        return JsonResponse(envelope({"detail": text}, 403), status=403)
     if request.headers.get("HX-Request"):
         # A bare 403: htmx swaps nothing. No refresh and no flash message, as
         # pages post in the background too (theme.js saves the theme on every

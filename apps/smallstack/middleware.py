@@ -3,6 +3,7 @@ SmallStack middleware.
 """
 
 import logging
+import re
 import uuid
 import zoneinfo
 from collections.abc import Callable
@@ -58,12 +59,28 @@ class HealthCheckMiddleware:
         return self.get_response(request)
 
 
+#: What an incoming ``X-Request-ID`` may hold to be reused: the ids load
+#: balancers and proxies send (UUIDs, hex, ``req_…``, ``Root=1-…``), at most 128
+#: characters. Anything else, a terminal escape sequence or a newline included,
+#: is replaced by a fresh id (evaluation 56, H1-2).
+REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._:@/+=-]{1,128}")
+
+
+def incoming_request_id(value: str | None) -> str:
+    """``value`` when it is a safe request id (``REQUEST_ID_RE``), else a new one."""
+    if value and REQUEST_ID_RE.fullmatch(value):
+        return value
+    return f"req_{uuid.uuid4()}"
+
+
 class RequestIDMiddleware:
     """Attach a unique request ID to every request/response.
 
     If the incoming request already carries an ``X-Request-ID`` header
-    (e.g. from a load balancer), that value is reused.  Otherwise a new
-    UUID is generated.
+    (e.g. from a load balancer) made of safe characters (``REQUEST_ID_RE``),
+    that value is reused.  Otherwise a new UUID is generated: the id goes into
+    log lines, the request log and a response header, so a client can't put
+    control characters there.
 
     The ID is stored on ``request.id`` for downstream code, returned in the
     ``X-Request-ID`` response header so clients can reference it, and bound
@@ -78,7 +95,7 @@ class RequestIDMiddleware:
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
-        request_id = request.META.get("HTTP_X_REQUEST_ID") or f"req_{uuid.uuid4()}"
+        request_id = incoming_request_id(request.META.get("HTTP_X_REQUEST_ID"))
         # Dynamic attribute read back by logging/templates — setattr keeps the
         # type checker happy without a custom HttpRequest subclass.
         setattr(request, "id", request_id)

@@ -12,11 +12,11 @@
         <div class="title-with-help"><h1>{% if object %}Edit metric{% else %}New metric{% endif %}</h1>{% help_bubble "dashboards" "metric" %}</div>
         <p class="page-subtitle">One number to track: a filtered dataset rolled up to a single value, typed in by hand, or one metric divided by another. Give it a target in a goal list, colour rules for a KPI, and a place on any dashboard. The preview updates as you build it.</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'goals_index' %}" style="color: var(--body-quiet-color); text-decoration: none;">Goals</a>
+            <a href="{% url 'goals_index' %}" style="color: var(--body-quiet-color);">Goals</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'dashboards/metrics-list' %}" style="color: var(--body-quiet-color); text-decoration: none;">Metrics</a>
+            <a href="{% url 'dashboards/metrics-list' %}" style="color: var(--body-quiet-color);">Metrics</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{% if object %}{{ object.name }}{% else %}New{% endif %}</span>
         </nav>
@@ -138,6 +138,11 @@
                         {{ form.period_field }}
                         {% for e in form.period_field.errors %}<p class="crud-error">{{ e }}</p>{% endfor %}
                         <p class="mb-help">Which date puts a row in a week or month. Without one, the number stays the same whatever period you pick, every week reads alike, and past weeks can't be filled in.</p>
+                    </div>
+                    <div class="mb-field{% if form.empty_as_no_data.errors %} has-error{% endif %}" data-for-source="dataset">
+                        <label for="{{ form.empty_as_no_data.id_for_label }}" style="display: flex; gap: 0.5rem; align-items: center; font-weight: 400;">{{ form.empty_as_no_data }} When nothing happened in a period, show no data, not 0</label>
+                        {% for e in form.empty_as_no_data.errors %}<p class="crud-error">{{ e }}</p>{% endfor %}
+                        <p class="mb-help">For a count or a total. With this on, a period in which the dataset has no rows at all shows no value, and a goal on it reads <em>No data</em> rather than on target. "Failed jobs" then reads 0 when jobs ran and none failed, and no data when no job ran.</p>
                     </div>
                     <div class="mb-field" style="margin-bottom: 0.6rem;">
                         <span class="mf-label" id="mf-format-title">Format</span>

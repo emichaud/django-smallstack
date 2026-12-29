@@ -195,6 +195,7 @@ def send_resolution_email(args):
 2. **FK fields come back as bare PKs**: factory tools default to integer PKs in JSON. Add `api_expand_fields = ["customer", "assignee"]` on the CRUDView for `{"id": 6, "name": "Acme"}` nesting. Custom tools should nest manually (or serialize like the factory does).
 
 3. **`mcp_description` is for the LLM, not the dev**: write what context the LLM needs to decide *when* to use the tool. "Tickets" is bad. "Support tickets. Filter by status='open' to find work" is good.
+   Put what the rows *are* in the first sentence: `get_`, `create_` and `update_` carry the whole description, while `list_` and `delete_` carry only that first sentence and point at `get_<x>` (as `list_`/`create_`/`update_`'s outputSchema points at `get_<x>`'s for the field descriptions), so `tools/list` says each thing once.
 
 4. **`mcp_descriptions={Action.X: "..."}`** is the escape hatch for per-action overrides. By default each action gets a grammar-correct prefix (`"List ..."`, `"Get a single ..."`) — see `mcp-enable-models.md`.
 

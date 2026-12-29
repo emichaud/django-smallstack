@@ -277,3 +277,73 @@ def test_sign_in_or_refuse_refuses_a_deactivated_account(ops_group):
     assert identity is not None
     User.objects.filter(pk=identity.user.pk).update(is_active=False)
     assert directory.sign_in_or_refuse("entra", OID, ["Ops.Team"]) is None
+
+
+# --- evaluation 56, T1-10: the provider's name becomes the display name -------------
+
+
+def test_a_new_directory_account_takes_the_providers_name_as_its_display_name(trusted, ops_group):
+    user = run(request(claims=SAM))
+    assert user.is_authenticated
+    user.refresh_from_db()
+    assert user.profile.display_name == "Sam Ops"  # read back, not the username (its email)
+    assert user.profile.get_display_name() == "Sam Ops"
+
+
+def test_a_display_name_is_set_only_when_empty_and_only_at_first_sight(trusted, ops_group):
+    user = run(request(claims=SAM))
+    renamed = [("name", "Samuel Renamed"), ("preferred_username", "sam@example.com"), ("roles", "Ops.Team")]
+    run(request(claims=renamed))
+    user.profile.refresh_from_db()
+    assert user.profile.display_name == "Sam Ops"
+
+
+def test_a_linked_account_keeps_the_display_name_its_owner_set(settings):
+    settings.SMALLSTACK_DIRECTORY_LINK_BY_EMAIL = True
+    owner = User.objects.create_user("pre-sam", email="sam@example.com", password=None)
+    owner.profile.display_name = "Chosen Name"
+    owner.profile.save()
+    identity = directory.resolve_identity("entra", OID, email="sam@example.com", name="Sam Ops")
+    assert identity.user == owner
+    owner.profile.refresh_from_db()
+    assert owner.profile.display_name == "Chosen Name"
+
+
+def test_a_provider_without_a_name_leaves_it_empty():
+    identity = directory.resolve_identity("entra", "no-name-subject", email="nn@example.com")
+    identity.user.profile.refresh_from_db()
+    assert identity.user.profile.display_name == ""
+
+
+def test_the_topbar_shows_the_display_name_not_the_email_username(client, trusted, ops_group):
+    user = run(request(claims=SAM))
+    client.force_login(user)
+    page = client.get("/profile/").content.decode()
+    assert '<span class="user-name">Sam Ops</span>' in page
+    assert f'<span class="user-name">{user.username}</span>' not in page
+
+
+def test_the_first_page_after_the_sign_in_that_creates_the_account_shows_the_name(client, trusted, ops_group, settings):
+    """Evaluation 56, H1-6: the page the creating sign-in rendered still showed
+    the email username (the profile cached on the user, made by the post_save
+    signal, had the empty name); only the next request showed the name. Driven
+    through the real middleware stack, with the proxy middleware where the docs
+    put it (after AuthenticationMiddleware)."""
+    auth = "django.contrib.auth.middleware.AuthenticationMiddleware"
+    proxy_mw = "apps.access.providers.proxy.TrustedProxyMiddleware"
+    at = settings.MIDDLEWARE.index(auth) + 1
+    settings.MIDDLEWARE = [*settings.MIDDLEWARE[:at], proxy_mw, *settings.MIDDLEWARE[at:]]
+    name = "Sam <b>Ops</b> Ünï"
+    claims = [("name", name), ("preferred_username", "sam@example.com"), ("roles", "Ops.Team")]
+    headers = {
+        "HTTP_X_MS_CLIENT_PRINCIPAL": encode(claims),
+        "HTTP_X_MS_CLIENT_PRINCIPAL_ID": OID,
+        "HTTP_X_MS_CLIENT_PRINCIPAL_IDP": "aad",
+    }
+    assert not DirectoryIdentity.objects.exists()
+    page = client.get("/profile/", **headers)
+    assert page.status_code == 200
+    html = page.content.decode()
+    assert '<span class="user-name">Sam &lt;b&gt;Ops&lt;/b&gt; Ünï</span>' in html  # escaped, on the first page
+    assert '<span class="user-name">sam@example.com</span>' not in html
+    assert DirectoryIdentity.objects.get().user.profile.display_name == name  # read back

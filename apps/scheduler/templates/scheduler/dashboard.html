@@ -12,7 +12,7 @@
     <h1>Scheduler</h1>
     <p class="page-subtitle">Recurring background jobs &middot; {{ runs_24h }} run{{ runs_24h|pluralize }} in the last 24h</p>
     <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-      <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+      <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
       <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
       <span style="color: var(--body-fg);">Scheduler</span>
     </nav>
@@ -86,7 +86,7 @@
             {% for job in upcoming %}
             <tr>
               <td style="padding: 8px 16px;">
-                <a href="{% url 'scheduler/jobs-update' job.pk %}" style="color: var(--link-color); text-decoration: none;">{{ job.name }}</a>
+                <a href="{% url 'scheduler/jobs-update' job.pk %}">{{ job.name }}</a>
                 <div style="font-size: 0.75rem; color: var(--body-quiet-color);">{{ job.cadence_display }}</div>
               </td>
               <td style="padding: 8px 16px; font-size: 0.85rem;">{{ job.next_run_at|date:"M d H:i" }}</td>
@@ -125,7 +125,7 @@
             {% for run in recent_runs %}
             <tr>
               <td style="padding: 8px 16px;">
-                <a href="{% url 'scheduler/jobs-update' run.job_id %}" style="color: var(--link-color); text-decoration: none;">{{ run.job.name }}</a>
+                <a href="{% url 'scheduler/jobs-update' run.job_id %}">{{ run.job.name }}</a>
               </td>
               <td style="padding: 8px 16px;">
                 <span style="color: {% if run.status == 'success' %}var(--success-fg){% elif run.status == 'failed' %}var(--error-fg){% elif run.status == 'skipped' %}var(--warning-fg){% else %}var(--body-quiet-color){% endif %};">{{ run.get_status_display }}</span>

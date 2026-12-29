@@ -37,7 +37,7 @@ defaults with an app → [`app-defaults.md`](app-defaults.md). Using the pieces 
 
 | Model | What it is | Key fields |
 |---|---|---|
-| **Metric** | A named number, the KPI and the reusable unit: a stored filter over a dataset rolled up to one value (`source="dataset"`), values entered by hand (`manual`, `MetricEntry`) or one metric divided by another (`rate`). | `key` (stable slug), `source`, `dataset`, `numerator`, `denominator`, `filter_tree`, `agg`, `measure`, `period_field`, `format`, `unit`, `thresholds` |
+| **Metric** | A named number, the KPI and the reusable unit: a stored filter over a dataset rolled up to one value (`source="dataset"`), values entered by hand (`manual`, `MetricEntry`) or one metric divided by another (`rate`). | `key` (stable slug), `source`, `dataset`, `numerator`, `denominator`, `filter_tree`, `agg`, `measure`, `period_field`, `format`, `unit`, `thresholds`, `empty_as_no_data` |
 | **Dashboard** | A grid of cards. | `slug`, `layout` (list of cells), `default_period`, `refresh_seconds` |
 | **Report** | Metrics × periods as a table (+ CSV). | `slug`, `items` (`[{metric, label?}]`), `periods` (`["mtd", "pmtd", "ytd"]`) |
 | **Component** | A saved card: a design and its source, placed on dashboards with `{"component": key}`. | `key`, `type`, a source (`dataset` + `filter_tree` + `agg`/`measure` + `period_field`, or `metric`), `options` |
@@ -61,7 +61,16 @@ change it (`models.can_change_address`: a superuser, or a member of the `admin` 
 validation error, not a silent no-op. The forms show the address read-only
 (`partials/address_field.html`, the `can_change_address` filter) with **Change the address** for
 administrators only; `signals.py`
-carries a changed slug into playlists and Goals cards.
+carries a changed slug into playlists and Goals cards. The old address keeps answering
+(`renames.py`, the `RenamedSlug` table): the pages (`d|r|g|p/<old>/…`) and the JSON routes
+(`dashboards/api/boards|reports|goals|playlists/<old>/…`) redirect a request for it to the same
+route under the current slug, `302` for GET/HEAD and `307` (method and body kept) otherwise; a
+JSON route's redirect body is `{"slug", "location"}`. Only someone who may open the row is sent
+on; to anyone else it is the 404 it was. A row that later takes the old slug answers instead.
+Over MCP a tool given the old slug (`get_dashboard`, `dashboard_snapshot`, `report_values`,
+`goal_list_values`, `playlist_slides`, …) answers `not_found` naming the current one
+(`… it was renamed to 'new'; call again with slug='new'`), to the same people; to anyone else
+it is word for word a missing key's.
 
 **Keeping the pile small: tags and archive.** Every owned row (metrics, dashboards, cards,
 playlists, reports, goal lists) has `tags` and `archived_at`.

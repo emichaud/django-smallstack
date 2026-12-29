@@ -97,6 +97,9 @@ def _requested(request: HttpRequest, user: Any) -> tuple[list[CalendarDataset], 
 class _CalendarApiView(View):
     """Bearer-or-session auth → JSON 401/403; any signed-in user."""
 
+    #: An API route (authorization.API_ROUTE_ATTR): reads tokens itself, answers JSON.
+    smallstack_api_route = True
+
     def dispatch(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
         if not _enabled():
             raise Http404

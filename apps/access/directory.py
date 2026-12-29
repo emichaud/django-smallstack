@@ -47,11 +47,14 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
+from django.apps import apps as django_apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.db import transaction
 from django.utils import timezone
+
+from apps.smallstack.logging import clean_display_text
 
 from .context import acting_as
 from .models import AccessEvent, DirectoryIdentity, ManagedGroup
@@ -188,6 +191,32 @@ def _split_name(name: str) -> tuple[str, str]:
     return first[:150], last.strip()[:150]
 
 
+def _fill_display_name(user: Any, name: str) -> None:
+    """Give a first-seen account the provider's name as its profile display
+    name, only when it has none: without it the topbar and profile showed the
+    email-derived username (evaluation 56, T1-10). A name the person set is
+    never overwritten, and later sign-ins don't touch it.
+
+    The profile cached on *user* (the one the sign-in's page renders from) is
+    given the name too, so the first page shows it, not only the next (H1-6)."""
+    name = (name or "").strip()
+    if not name or not django_apps.is_installed("apps.profile"):
+        return
+    from apps.profile.models import UserProfile
+
+    max_length = UserProfile._meta.get_field("display_name").max_length or 100
+    profile, _ = UserProfile.objects.get_or_create(user=user)
+    if not profile.display_name:
+        filled = UserProfile.objects.filter(pk=profile.pk, display_name="").update(display_name=name[:max_length])
+        if filled:
+            profile.display_name = name[:max_length]
+        else:  # set meanwhile by someone else: theirs stands
+            profile.refresh_from_db(fields=["display_name"])
+        # Cache this (current) profile on the user: the one the post_save signal
+        # cached when the account was created still has the empty name.
+        user.profile = profile
+
+
 def resolve_identity(
     provider: str,
     subject: str,
@@ -226,7 +255,10 @@ def resolve_identity(
     subject = (subject or "").strip()
     if not provider or not subject:
         raise ValueError("resolve_identity needs a provider and the provider's subject for the user.")
-    email = (email or "").strip()
+    email = _clean_email(email, provider)
+    # A name from a header or a claim is shown on every page: no control or
+    # invisible format characters, at most what DirectoryIdentity holds (H3-4).
+    name = clean_display_text(name or "", DirectoryIdentity._meta.get_field("display_name").max_length or 150)
     source = f"directory:{provider}"
     linked_by_email = False
     with transaction.atomic():
@@ -250,6 +282,7 @@ def resolve_identity(
                         last_name=last,
                     )
                 logger.info("access: %s created account %s", source, user.get_username())
+            _fill_display_name(user, name)
             identity = DirectoryIdentity(
                 user=user, provider=provider, subject=subject, last_seen_at=timezone.now(), last_roles=[]
             )
@@ -268,6 +301,30 @@ def resolve_identity(
         elif changed:
             identity.save(update_fields=changed)
     return identity
+
+
+def _clean_email(email: str | None, provider: str) -> str:
+    """The provider's email, or ``""`` when it isn't one. A header or claim can
+    carry anything; an address with a control or invisible character (a
+    right-to-left override that makes one address read as another) or that
+    isn't an email at all is dropped, not stored on the account and shown on
+    its pages (evaluation 56, H4-3). The sign-in goes on without an email."""
+    from django.core.exceptions import ValidationError
+    from django.core.validators import validate_email
+
+    from apps.smallstack.logging import has_control_or_format_chars
+
+    value = (email or "").strip()
+    if not value:
+        return ""
+    try:
+        if has_control_or_format_chars(value):
+            raise ValidationError("control or invisible character")
+        validate_email(value)
+    except ValidationError:
+        logger.warning("access: directory:%s sent an email that isn't one (%r); signed in without it", provider, value)
+        return ""
+    return value
 
 
 def _email_link_target(email: str, source: str) -> Any:

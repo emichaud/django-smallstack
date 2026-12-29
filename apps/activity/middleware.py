@@ -7,6 +7,7 @@ from collections.abc import Callable
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse
 
+from apps.smallstack.logging import escape_control_chars
 from apps.smallstack.redaction import redact_path
 
 logger = logging.getLogger(__name__)
@@ -31,12 +32,18 @@ class ActivityMiddleware:
         if self._should_skip(request.path):
             return self.get_response(request)
 
+        from .reads import close_marker, open_marker
+
         start = time.monotonic()
-        response = self.get_response(request)
+        token = open_marker()
+        try:
+            response = self.get_response(request)
+        finally:
+            reads_log = close_marker(token)
         elapsed_ms = int((time.monotonic() - start) * 1000)
 
         try:
-            self._record(request, response, elapsed_ms)
+            self._record(request, response, elapsed_ms, reads_log=reads_log)
         except Exception:
             logger.exception("Failed to record activity log")
 
@@ -45,7 +52,9 @@ class ActivityMiddleware:
     def _should_skip(self, path: str) -> bool:
         return any(path.startswith(prefix) for prefix in self.exclude_paths)
 
-    def _record(self, request: HttpRequest, response: HttpResponse, elapsed_ms: int) -> None:
+    def _record(
+        self, request: HttpRequest, response: HttpResponse, elapsed_ms: int, *, reads_log: bool = False
+    ) -> None:
         from .models import RequestLog
 
         # A superuser viewing the site as someone (apps.access.view_as) made
@@ -60,7 +69,10 @@ class ActivityMiddleware:
             # A reset, invite or newsletter link carries its one-time token in
             # the path; the Activity pages show paths to every staff account,
             # so the token is replaced here, before it is stored (G3-1).
-            path=redact_path(request.path, route)[:2048],
+            # A NUL (or other control character) is written as its escape:
+            # Postgres can't store one, and a request that dropped out of the
+            # log on that is one a scanner could hide (evaluation 56, P1-14).
+            path=escape_control_chars(redact_path(request.path, route))[:2048],
             route=route,
             method=request.method or "",
             status_code=response.status_code,
@@ -70,7 +82,8 @@ class ActivityMiddleware:
             request_id=getattr(request, "id", ""),
             response_time_ms=elapsed_ms,
             ip_address=self._get_ip(request),
-            user_agent=request.META.get("HTTP_USER_AGENT", "")[:4096],
+            user_agent=request.META.get("HTTP_USER_AGENT", "").replace("\x00", "\\x00")[:4096],
+            reads_log=reads_log,
         )
 
     @staticmethod

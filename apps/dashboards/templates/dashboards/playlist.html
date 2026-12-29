@@ -19,11 +19,11 @@ PlaylistPlayerView: a playlist, playing. ?kiosk=1 drops the site's chrome
         <div class="title-with-help"><h1>{{ playlist.name }}</h1>{% help_bubble "dashboards" "playlist" %}</div>
         <p class="page-subtitle">{% if playlist.description %}{{ playlist.description }}{% else %}{{ slides|length }} slide{{ slides|length|pluralize }}, {{ playlist.seconds }} seconds each unless set.{% endif %}</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;" aria-label="Breadcrumb">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'dashboards_index' %}" style="color: var(--body-quiet-color); text-decoration: none;">Dashboards</a>
+            <a href="{% url 'dashboards_index' %}" style="color: var(--body-quiet-color);">Dashboards</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'dashboards/playlists-list' %}" style="color: var(--body-quiet-color); text-decoration: none;">Playlists</a>
+            <a href="{% url 'dashboards/playlists-list' %}" style="color: var(--body-quiet-color);">Playlists</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{{ playlist.name }}</span>
         </nav>

@@ -25,7 +25,7 @@ defaults with an app → [`app-defaults.md`](app-defaults.md). Using the pieces 
 
 | Model | What it is | Key fields |
 |---|---|---|
-| **Metric** | A named number, the KPI and the reusable unit: a stored filter over a dataset rolled up to one value (`source="dataset"`), values entered by hand (`manual`, `MetricEntry`) or one metric divided by another (`rate`). | `key` (stable slug), `source`, `dataset`, `numerator`, `denominator`, `filter_tree`, `agg`, `measure`, `period_field`, `format`, `unit`, `thresholds` |
+| **Metric** | A named number, the KPI and the reusable unit: a stored filter over a dataset rolled up to one value (`source="dataset"`), values entered by hand (`manual`, `MetricEntry`) or one metric divided by another (`rate`). | `key` (stable slug), `source`, `dataset`, `numerator`, `denominator`, `filter_tree`, `agg`, `measure`, `period_field`, `format`, `unit`, `thresholds`, `empty_as_no_data` |
 | **Dashboard** | A grid of cards. | `slug`, `layout` (list of cells), `default_period`, `refresh_seconds` |
 | **Report** | Metrics × periods as a table (+ CSV). | `slug`, `items` (`[{metric, label?}]`), `periods` (`["mtd", "pmtd", "ytd"]`) |
 | **Component** | A saved card: a design and its source, placed on dashboards with `{"component": key}`. | `key`, `type`, a source (`dataset` + `filter_tree` + `agg`/`measure` + `period_field`, or `metric`), `options` |
@@ -49,7 +49,16 @@ change it (`models.can_change_address`: a superuser, or a member of the `admin` 
 validation error, not a silent no-op. The forms show the address read-only
 (`partials/address_field.html`, the `can_change_address` filter) with **Change the address** for
 administrators only; `signals.py`
-carries a changed slug into playlists and Goals cards.
+carries a changed slug into playlists and Goals cards. The old address keeps answering
+(`renames.py`, the `RenamedSlug` table): the pages (`d|r|g|p/<old>/…`) and the JSON routes
+(`dashboards/api/boards|reports|goals|playlists/<old>/…`) redirect a request for it to the same
+route under the current slug, `302` for GET/HEAD and `307` (method and body kept) otherwise; a
+JSON route's redirect body is `{"slug", "location"}`. Only someone who may open the row is sent
+on; to anyone else it is the 404 it was. A row that later takes the old slug answers instead.
+Over MCP a tool given the old slug (`get_dashboard`, `dashboard_snapshot`, `report_values`,
+`goal_list_values`, `playlist_slides`, …) answers `not_found` naming the current one
+(`… it was renamed to 'new'; call again with slug='new'`), to the same people; to anyone else
+it is word for word a missing key's.
 
 **Keeping the pile small: tags and archive.** Every owned row (metrics, dashboards, cards,
 playlists, reports, goal lists) has `tags` and `archived_at`.
@@ -152,10 +161,21 @@ reports and weeks need no special cases.
 saved period. `metric_entries` is an `access="auth"` dataset whose rows are scoped to the metrics
 the viewer can see. An empty period is `None`, never 0, even for `sum`.
 
+**Nothing happened vs 0.** A `count`/`distinct`/`sum` over no rows is 0, so a goal of "failed
+jobs ≤ 0" is on target when no job ran. `empty_as_no_data=True` (a dataset metric only) makes the
+value `None` (shown "—", a goal's `none`/*No data*) when the dataset has no rows at all in the
+period for the viewer, the metric's own `filter_tree` left out: failed jobs reads 0 when jobs ran
+and none failed. `metrics.evaluate` applies it, so cards, goals, captures, `metric_value` and the
+REST value route agree; `trends.metric_trend` and `weeks.weekly_values` blank the empty buckets
+(`metrics.active_buckets`). Default off: a count of nothing is still 0.
+
 **Rates.** `format="percent"` multiplies by 100. The parts can't be rates themselves, must be
 different metrics, and must both be period-aware or both not. A rate reads as restricted unless
 the viewer can open both parts and read both datasets. It has no rows, so `drill_rows` raises and
-the rows modal links to the parts. Deleting a part leaves the rate showing an error, and
+the rows modal links to the parts. Editing a part so a rate on it would break (its `period_field`
+set or cleared against the other part, its `key`, its `source` to `rate`, made personal under a
+shared rate) is refused by `Metric.clean()` on every surface, keyed to the field and naming the
+rates (one the writer can't see is counted, not named). Deleting a part leaves the rate showing an error, and
 `metric_usage(...)["rates"]` lists them first.
 
 A manual metric or a rate can't back a card that groups by a column (`requires={"dimension"}`).
@@ -204,7 +224,9 @@ scope is the project's `set_scope_policy` (see [Scoped datasets](datasets.md#sco
   another scope's rows, staff included (the policy returns `None` for whoever
   sees everything). The report builder's metric choices too.
 - **Sharing stays inside.** `set_sharing` skips (and doesn't notify) a person
-  outside the dashboard's scope, and the share dialog doesn't find them.
+  outside the dashboard's scope, and the share dialog doesn't find them. The
+  answer lists them under `unknown`, worded as a name nobody has, so it doesn't
+  confirm the account exists.
 - **A row can't mix scopes.** `full_clean` (so every surface: forms, REST, MCP,
   `save()`) works out the scopes of what the row draws on
   (`referenced_scopes()`: datasets, metrics, cards, goal lists, dashboards) and
@@ -216,14 +238,27 @@ scope is the project's `set_scope_policy` (see [Scoped datasets](datasets.md#sco
   | is scope A's and draws on scope B | "This belongs to one scope, so it can't use data from another." |
   | is everyone's and can't take the scope (below) | "Everyone can see this, so it can't use data that only some people may see. Make a new one for that data instead." |
 
-- **Another scope's key reads as missing.** When the writer (a personal row's
-  owner, else its `created_by`) can't see a scope the row draws on, the row is
-  validated with that scope's rows and datasets hidden (`scopes.hiding`, honoured
-  by the models' `objects` manager and by `get_def`). The refusal is then the one a
-  key that doesn't exist gets, word for word ("layout[0].metric: no metric with
-  key 'acme_revenue'"), not a scope message that would confirm the key exists.
-  Code that validates with no writer (a shell, a seed command) gets the scope
-  messages above. **Still visible:** keys and slugs are unique across every scope,
+  Each is keyed `__all__` (`exc.message_dict` works on it like any other).
+- **The writer is whoever makes the change.** The signed-in user of the request
+  (an API token's owner on REST and MCP; the form's `user`), or whoever
+  `with scopes.writing_as(user):` names; with nobody (a shell, a seed command, a
+  job), a personal row's owner, else its `created_by`. A personal row also stays
+  within what its owner sees. So staff outside `acme` editing an everyone's
+  report the superuser made can't add an `acme` metric to it (it reads as
+  missing), and the report stays everyone's; someone in `acme` adding one moves
+  it into `acme` (the adoption rule below). A cascade the system makes, not the
+  editor (a saved card's edit re-saving the boards that place it), runs under
+  `writing_as(None)`: each row as its own maker's.
+- **Another scope's key reads as missing.** When the writer can't see a scope
+  the row draws on, the row is validated with that scope's rows and datasets
+  hidden (`scopes.hiding`, honoured by the models' `objects` manager and by
+  `get_def`). The refusal is then the one a key that doesn't exist gets, word for
+  word ("layout[0].metric: no metric with key 'acme_revenue'"), not a scope
+  message that would confirm the key exists. The checks that run before the
+  model's (a dashboard card "over data you can't open", `card_preview`,
+  `metric_preview`) look things up as the person sees them (`scopes.seen_by`), so
+  they answer the same: a preview never draws another scope's metric name. Code
+  that validates with no writer gets the scope messages above. **Still visible:** keys and slugs are unique across every scope,
   so creating a metric with a key another scope already uses says "already
   exists". Don't put a customer's name in a key if customers mustn't learn of
   each other.
@@ -232,7 +267,7 @@ scope is the project's `set_scope_policy` (see [Scoped datasets](datasets.md#sco
 
 1. `with working_in("acme"):` around the request or job that creates it
    (`apps.smallstack.scopes.current_scope()`): "the customer being worked on".
-2. The owner's, or else the creator's, scope when they have exactly one.
+2. The owner's, or else the writer's (above), scope when they have exactly one.
 3. The scope of what it draws on (a metric over a scoped dataset is that scope's).
 4. Otherwise blank: everyone's.
 
@@ -992,7 +1027,7 @@ The evaluation tools are custom:
 | `goal_list_tracking` | `GET`/`POST dashboards/api/goals/<slug>/tracking/` | the cadences a list is captured on |
 | `goal_list_capture` | `POST dashboards/api/goals/<slug>/snapshots/` | capture the current period, or `fill` past ones |
 | `goal_list_history` | `GET dashboards/api/goals/<slug>/snapshots/?cadence=` | captures only: goals × periods |
-| `metric_record_value` / `metric_delete_value` | `GET`/`POST dashboards/api/metrics/<key>/entries/` (removing one is MCP or the page) | a hand-entered metric's value for a date |
+| `metric_record_value` / `metric_delete_value` | `GET`/`POST dashboards/api/metrics/<key>/entries/`, `DELETE dashboards/api/metrics/<key>/entries/<YYYY-MM-DD>/` | a hand-entered metric's value for a date |
 | `list_dashboard_components` | `GET dashboards/api/components/` | card types, options, default sizes, periods (+ widgets for staff: the `widget` type, "Info card", places one published `DashboardWidget`) |
 | `dashboard_add_card` / `dashboard_remove_card` | `POST dashboards/api/boards/<slug>/cells/` / `DELETE …/cells/<id>/` | add or remove one card without rewriting the layout (each reply carries the layout's new `version`) |
 | `dashboard_update_card {dashboard, cell_id, …}` | `PATCH dashboards/api/boards/<slug>/cells/<id>/` (`GET` reads the one card as `values/` does) | change one card in place: move it (`x`, `y`), resize (`w`, `h`), retitle, change its `type`, source or `options`. Only the keys sent change; `null` removes one; `options` merges key by key (`{"limit": 8}`; `{"listen": null}` removes it; `options: null` clears them). `metric` replaces the card's own dataset source and `dataset` replaces its metric. Validated as a layout write (a move onto another card, an option the type doesn't take, a bad source come back in `problems`, nothing saved), under a row lock. Only what the write changes is checked: a card stored before a rule tightened stays as stored (the snapshot lists its `problems`), can still be moved, resized or retitled, and can be fixed on its own. A page left open can't undo it: the page's save carries the layout's `version` and a stale one is a 409 asking the person to reload. A placed saved card (`component`) takes only placement and title: its design is the saved card's (`update_component`). Read-only tokens get 403; a session sends `X-CSRFToken` |
@@ -1104,7 +1139,11 @@ surface importing another, or a private name imported from another app fails the
 ## Comparisons, digests and drill-downs (one implementation each)
 
 - **This period against the one before** — `comparison.compare_with_previous(metric, request,
-  period, result)` → `{dir, text, previous, unit}` or None. Only for periods with a natural
+  period, result, fmt=None)` → `{dir, text, by, previous, unit}` or None. A number shown as a
+  percentage (`format="percent"`, a rate most often; a card's own format wins) changes in points:
+  2.8% → 3.4% is *"0.6 pts vs last week"* with `by: "points"`, never the relative "21%", which reads
+  as points. Any other format changes relatively (`by: "percent"`). Goal rows' `change` (REST, MCP),
+  the week and trend pages and reports use the same `delta(..., fmt)`. Only for periods with a natural
   predecessor (`today`→`yesterday`, `wtd`→`pwtd`, `pwtd`→`ppwtd`, `mtd`→`pmtd`, `qtd`→`pqtr`, `ytd`→`prev_year`,
   `this_month`→`pmtd`, `this_year`→`prev_year`; `periods.PREVIOUS_PERIOD`). A still-running period says **"vs all of last month"**
   (partial against complete), and the change is neutral grey, never good/bad. Used by the metric

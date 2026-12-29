@@ -11,9 +11,9 @@
     <h1>MCP</h1>
     <p class="page-subtitle">Browseable registry of every tool exposed to MCP clients.</p>
     <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-      <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+      <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
       <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-      <a href="{% url 'mcp_admin:health' %}" style="color: var(--body-quiet-color); text-decoration: none;">MCP</a>
+      <a href="{% url 'mcp_admin:health' %}" style="color: var(--body-quiet-color);">MCP</a>
       <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
       <span style="color: var(--body-fg);">Tools</span>
     </nav>
@@ -32,7 +32,7 @@
   <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 24px;">
     <div class="card">
       <div class="card-body" style="text-align: center; padding: 14px 8px;">
-        <div style="font-size: 1.75rem; font-weight: 700; color: var(--primary);">{{ tools|length }}</div>
+        <div style="font-size: 1.75rem; font-weight: 700; color: var(--primary-text);">{{ tools|length }}</div>
         <div style="color: var(--body-quiet-color); font-size: 0.8rem;">Total tools</div>
       </div>
     </div>

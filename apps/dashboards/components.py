@@ -518,6 +518,8 @@ def _int(value: Any) -> Optional[int]:
         return None
     if isinstance(value, int):
         return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)  # JSON's 2.0 is the whole number 2
     if isinstance(value, str) and value.strip().lstrip("-").isdigit():
         return int(value.strip())
     return None
@@ -623,13 +625,20 @@ def normalize_layout(raw: Any, *, owner_id: Any = None) -> tuple[list[dict[str, 
         h = _int(cell.get("h", ct.default_size[1]))
         x = _int(cell.get("x", 0))
         y = _int(cell.get("y", 0))
-        if w is None or not 1 <= w <= GRID_COLUMNS:
+        # A value that isn't a whole number is said so (REF26): 1.5 used to be
+        # told "the cell must fit in 12 columns", which it might well have.
+        fractional = {
+            k: cell[k] for k, v in (("w", w), ("h", h), ("x", x), ("y", y)) if v is None and k in cell
+        }
+        for k, raw_value in fractional.items():
+            problems.append(f"{where}.{k}: a whole number, not {raw_value!r}")
+        if "w" not in fractional and (w is None or not 1 <= w <= GRID_COLUMNS):
             problems.append(f"{where}.w: 1–{GRID_COLUMNS}")
-        if h is None or not 1 <= h <= MAX_ROWS:
+        if "h" not in fractional and (h is None or not 1 <= h <= MAX_ROWS):
             problems.append(f"{where}.h: 1–{MAX_ROWS}")
-        if x is None or x < 0 or (w is not None and x + w > GRID_COLUMNS):
+        if "x" not in fractional and (x is None or x < 0 or (w is not None and x + w > GRID_COLUMNS)):
             problems.append(f"{where}.x: the cell must fit in {GRID_COLUMNS} columns (x + w ≤ {GRID_COLUMNS})")
-        if y is None or not 0 <= y <= 1000:
+        if "y" not in fractional and (y is None or not 0 <= y <= 1000):
             problems.append(f"{where}.y: 0–1000")
         c.update({"x": x, "y": y, "w": w, "h": h})
         # No position given: after the cards so far, rather than all on top of
@@ -1524,8 +1533,8 @@ def build_metric(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]:
     card = metric_card_context(
         metric, ctx.request, period=ctx.period, label=label, period_in_label=False, rows=ctx.rows_url
     )
-    comparison = compare_with_previous(metric, ctx.request, ctx.period, card["result"])
     style = card_style(cell)
+    comparison = compare_with_previous(metric, ctx.request, ctx.period, card["result"], style.get("format"))
     result = card["result"]
     if result.ok:
         shown = styled_value(result.value, metric, style, result.state)
@@ -1599,7 +1608,7 @@ def build_metric_group(cell: dict[str, Any], ctx: CellContext) -> dict[str, Any]
     if total.ok:
         shown = styled_value(total.value, metric, style, total.state)
         total.display, total.unit = shown["display"], shown["unit"]
-    compare_groups(groups, metric, ctx.request, ctx.period, dimension)
+    compare_groups(groups, metric, ctx.request, ctx.period, dimension, style.get("format"))
     return {**base, "groups": groups, "total": total}
 
 

@@ -98,7 +98,7 @@
     transition: color 0.18s;
 }
 .omnibar-input-row:focus-within .omnibar-search-icon {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 #omnibar-input {
     flex: 1;
@@ -230,7 +230,7 @@
 }
 .omnibar-row:hover .omnibar-row-arrow,
 .omnibar-row.active .omnibar-row-arrow {
-    color: var(--primary);
+    color: var(--primary-text);
     transform: translateX(3px);
 }
 
@@ -292,7 +292,7 @@
     font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
     font-size: 0.58rem;
     letter-spacing: 0.18em;
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 700;
     background: color-mix(in srgb, var(--primary) 14%, transparent);
     padding: 2px 6px;
@@ -327,7 +327,7 @@
 .omnibar-example {
     font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
     font-size: 0.72rem;
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 8%, transparent);
     padding: 3px 9px;
     border-radius: 999px;
@@ -396,7 +396,7 @@
     letter-spacing: 0;
 }
 .omnibar-fullpage {
-    color: var(--primary);
+    color: var(--primary-text);
     text-decoration: none;
     font-weight: 600;
     transition: opacity 0.15s;

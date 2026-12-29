@@ -358,3 +358,25 @@ def test_cli_group_option(staff, capsys):
         with pytest.raises(CommandError, match=why):
             call_command("create_api_token", "tg-staff", "--group", name)
     assert APIToken.objects.count() == 1
+
+
+def test_mcp_refusal_of_a_limited_token_is_what_the_docs_say(root):
+    """CHANGELOG accuracy (evaluation 56, G2): a CRUD MCP tool the token's groups
+    don't allow is hidden and refused before it runs, with -32600
+    ``Forbidden: permission_required``: not ``not_permitted`` naming the token."""
+    from pathlib import Path
+
+    reader, _ = _webhook_groups()
+    _, read = limited(root, reader)
+    assert "delete_webhook" not in tool_names(read)
+    reply = rpc(read, "tools/call", name="delete_webhook", arguments={"id": 1}).json()
+    assert reply["error"]["code"] == -32600
+    assert reply["error"]["message"] == "Forbidden: permission_required"
+    repo = Path(__file__).resolve().parents[3]
+    docs = ("apps/smallstack/docs/api-tokens.md", "docs/skills/access-control.md", "docs/skills/manage-api-tokens.md")
+    for doc in docs:
+        text = " ".join((repo / doc).read_text(encoding="utf-8").split())
+        assert "Forbidden: permission_required" in text, doc
+        assert "MCP tool calls answer `not_permitted`" not in text, doc
+        assert "MCP `not_permitted`)" not in text, doc
+        assert "an MCP tool answers `not_permitted`" not in text, doc

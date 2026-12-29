@@ -105,7 +105,9 @@ class MetricValueResult(MetricReading):
     name: str
     url: str
     comparison: Annotated[
-        dict[str, Any] | None, "Against the previous period: {dir: up|down|flat, text, previous, unit}, or null."
+        dict[str, Any] | None,
+        "Against the previous period: {dir: up|down|flat, text, by, previous, unit}, or null. by is points "
+        "for a percentage (2.8% to 3.4% is 0.6 pts), percent (relative) otherwise.",
     ]
     note: NotRequired[str]
 
@@ -243,7 +245,7 @@ class GoalRow(TypedDict):
     warn: Any
     target_text: Any
     gap_text: Any
-    change: Annotated[Any, "{dir, text} against the previous period, or null."]
+    change: Annotated[Any, "{dir, text, by} against the previous period, or null; by is points for a percentage."]
     error: Any
     restricted: bool
 
@@ -413,6 +415,17 @@ def _helper_refusal(out: dict[str, Any]) -> ToolError | None:
     return tool_error(code, text, fields=problems)
 
 
+def _not_found(model_name: str, kind: str, slug: Any, list_tool: str) -> ToolError:
+    """``not_found`` for a slug, naming the current slug when the caller may
+    open the row it once named (renames.renamed_note); otherwise the plain
+    "no such row" every missing key gets."""
+    from . import models
+    from .renames import renamed_note
+
+    note = renamed_note(getattr(models, model_name), slug, _user())
+    return tool_error("not_found", f"no {kind} {slug!r}{note or f' — use {list_tool}'}")
+
+
 def _user() -> Any:
     from apps.mcp.server import current_context
 
@@ -537,7 +550,7 @@ def _snapshot(args: dict[str, Any]) -> SnapshotResult | ToolError:
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
-        return tool_error("not_found", f"no dashboard {args.get('dashboard')!r} — use list_dashboards")
+        return _not_found("Dashboard", "dashboard", args.get("dashboard"), "list_dashboards")
     raw = args.get("period")
     problem = period_problem(raw)
     if problem:
@@ -561,7 +574,7 @@ def _add_card(args: dict[str, Any]) -> CardResult | ToolError:
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
-        return tool_error("not_found", f"no dashboard {args.get('dashboard')!r} — use list_dashboards")
+        return _not_found("Dashboard", "dashboard", args.get("dashboard"), "list_dashboards")
     if not dashboard.can_edit(user):
         return tool_error("not_permitted", "you may not edit this dashboard")
     out = add_card(dashboard, {k: v for k, v in args.items() if k != "dashboard"}, user)
@@ -574,7 +587,7 @@ def _remove_card(args: dict[str, Any]) -> RemoveCardResult | ToolError:
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
-        return tool_error("not_found", f"no dashboard {args.get('dashboard')!r} — use list_dashboards")
+        return _not_found("Dashboard", "dashboard", args.get("dashboard"), "list_dashboards")
     if not dashboard.can_edit(user):
         return tool_error("not_permitted", "you may not edit this dashboard")
     out = remove_card(dashboard, str(args.get("cell_id") or ""))
@@ -587,7 +600,7 @@ def _update_card(args: dict[str, Any]) -> CardResult | ToolError:
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
-        return tool_error("not_found", f"no dashboard {args.get('dashboard')!r} — use list_dashboards")
+        return _not_found("Dashboard", "dashboard", args.get("dashboard"), "list_dashboards")
     if not dashboard.can_edit(user):
         return tool_error("not_permitted", "you may not edit this dashboard")
     changes = {k: v for k, v in args.items() if k not in ("dashboard", "cell_id")}
@@ -601,7 +614,7 @@ def _share(args: dict[str, Any]) -> ShareResult | ToolError:
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
-        return tool_error("not_found", f"no dashboard {args.get('dashboard')!r} — use list_dashboards")
+        return _not_found("Dashboard", "dashboard", args.get("dashboard"), "list_dashboards")
     if not dashboard.can_edit(user):
         return tool_error("not_permitted", "you may not edit this dashboard")
     if dashboard.owner_id is None:
@@ -613,12 +626,10 @@ def _share(args: dict[str, Any]) -> ShareResult | ToolError:
         return cast(ShareResult, share_payload(dashboard))  # just asking
     if not isinstance(add, list) or not isinstance(remove, list):
         return tool_error("invalid_argument", "add and remove are lists of usernames")
-    from django.contrib.auth import get_user_model
-
-    User = get_user_model()
-    known = {u.get_username() for u in User.objects.filter(is_active=True, username__in=[*add, *remove])}
-    unknown = sorted(set(map(str, [*add, *remove])) - known)
     out = set_sharing(dashboard, actor=user, everyone=everyone, add=add, remove=remove)
+    # Names that aren't an active user, and people outside the dashboard's
+    # scope, alike: set_sharing words them the same (T2-10).
+    unknown = out.get("unknown") or []
     if unknown:
         # ok: true with nobody added read as done; say what happened.
         out["unknown"] = unknown
@@ -639,7 +650,7 @@ def _set_picture(args: dict[str, Any]) -> PictureResult | ToolError:
     user = _user()
     dashboard = _dashboard(user, args.get("dashboard"))
     if dashboard is None:
-        return tool_error("not_found", f"no dashboard {args.get('dashboard')!r} — use list_dashboards")
+        return _not_found("Dashboard", "dashboard", args.get("dashboard"), "list_dashboards")
     if not dashboard.can_edit(user):
         return tool_error("not_permitted", "you may not edit this dashboard")
     if args.get("remove"):
@@ -665,7 +676,7 @@ def _playlist_slides(args: dict[str, Any]) -> PlaylistResult | ToolError:
     user = _user()
     playlist = Playlist.objects.filter(slug=str(args.get("playlist") or "")).first()
     if playlist is None or not playlist.can_view(user):
-        return tool_error("not_found", f"no playlist {args.get('playlist')!r} — use list_playlists")
+        return _not_found("Playlist", "playlist", args.get("playlist"), "list_playlists")
     return cast(PlaylistResult, playlist_payload(playlist, user))
 
 
@@ -677,7 +688,7 @@ def _goal_list_values(args: dict[str, Any]) -> GoalValuesResult | ToolError:
     user = _user()
     goal_list = GoalList.objects.filter(slug=str(args.get("goal_list") or "")).first()
     if goal_list is None or not goal_list.can_view(user):
-        return tool_error("not_found", f"no goal list {args.get('goal_list')!r} — use list_goal_lists")
+        return _not_found("GoalList", "goal list", args.get("goal_list"), "list_goal_lists")
     period = args.get("period")
     if period not in (None, ""):
         from apps.datasets.dateranges import is_period
@@ -696,7 +707,7 @@ def _goal_list_weeks(args: dict[str, Any]) -> WeeksResult | ToolError:
     user = _user()
     goal_list = GoalList.objects.filter(slug=str(args.get("goal_list") or "")).first()
     if goal_list is None or not goal_list.can_view(user):
-        return tool_error("not_found", f"no goal list {args.get('goal_list')!r} — use list_goal_lists")
+        return _not_found("GoalList", "goal list", args.get("goal_list"), "list_goal_lists")
     last = parse_week(args.get("week")) or this_week()
     if args.get("week") and parse_week(args.get("week")) is None:
         return tool_error(
@@ -717,7 +728,7 @@ def _goal_list_save_week(args: dict[str, Any]) -> SaveWeekResult | ToolError:
     user = _user()
     goal_list = GoalList.objects.filter(slug=str(args.get("goal_list") or "")).first()
     if goal_list is None or not goal_list.can_view(user):
-        return tool_error("not_found", f"no goal list {args.get('goal_list')!r} — use list_goal_lists")
+        return _not_found("GoalList", "goal list", args.get("goal_list"), "list_goal_lists")
     if not goal_list.can_edit(user):
         return tool_error("not_permitted", "you can view this goal list but not edit it")
     fill, problem = _integer(args.get("fill"), "fill")
@@ -751,7 +762,7 @@ def _goal_list_for(args: dict[str, Any], *, edit: bool = False) -> tuple[Any, To
     user = _user()
     goal_list = GoalList.objects.filter(slug=str(args.get("goal_list") or "")).first()
     if goal_list is None or not goal_list.can_view(user):
-        return None, tool_error("not_found", f"no goal list {args.get('goal_list')!r} — use list_goal_lists")
+        return None, _not_found("GoalList", "goal list", args.get("goal_list"), "list_goal_lists")
     if edit and not goal_list.can_edit(user):
         return None, tool_error("not_permitted", "you can view this goal list but not edit it")
     return goal_list, None
@@ -875,7 +886,7 @@ def _delete_value(args: dict[str, Any]) -> DeleteValueResult | ToolError:
         day = date.fromisoformat(str(args.get("date") or ""))
     except ValueError:
         return tool_error("invalid_argument", "date must be YYYY-MM-DD")
-    return {"key": metric.key, "date": day.isoformat(), "deleted": delete_entry(metric, day)}
+    return {"key": metric.key, "date": day.isoformat(), "deleted": delete_entry(metric, day, by=user)}
 
 
 def _metric_rows(args: dict[str, Any]) -> MetricRowsResult | ToolError:
@@ -929,7 +940,7 @@ def _goal_list_add_goal(args: dict[str, Any]) -> AddGoalResult | ToolError:
     user = _user()
     goal_list = GoalList.objects.filter(slug=str(args.get("goal_list") or "")).first()
     if goal_list is None or not goal_list.can_view(user):
-        return tool_error("not_found", f"no goal list {args.get('goal_list')!r} — use list_goal_lists")
+        return _not_found("GoalList", "goal list", args.get("goal_list"), "list_goal_lists")
     if not goal_list.can_edit(user):
         return tool_error("not_permitted", "you can view this goal list but not edit it")
     keys = ("metric", "component", "label", "target", "warn", "targets", "period", "note")
@@ -958,7 +969,7 @@ def _report_values(args: dict[str, Any]) -> ReportValuesResult | ToolError:
     user = _user()
     report = Report.objects.filter(slug=str(args.get("report") or "")).first()
     if report is None or not report.can_view(user):
-        return tool_error("not_found", f"no report {args.get('report')!r} — use list_reports")
+        return _not_found("Report", "report", args.get("report"), "list_reports")
     out = report_values(report, request_for(user))
     out["url"] = report.get_absolute_url()
     # The same table as a file, for a person with access: the page's Download CSV.

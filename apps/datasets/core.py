@@ -846,7 +846,8 @@ class Dataset:
             columns.append(
                 {
                     "name": mname,
-                    "label": mname.replace("_", " ").capitalize(),
+                    # labels= names a declared measure too, as column_label() does.
+                    "label": (self.dfn.labels or {}).get(mname) or mname.replace("_", " ").capitalize(),
                     "type": spec["fmt"],
                     "role": "measure",
                     "computed": True,
@@ -1724,6 +1725,10 @@ class Dataset:
 
         if ordering:
             qs = apply_ordering(qs, ordering, set(self.column_names()))
+        # offset pages need an order without ties, or Postgres repeats and skips rows (P1-7).
+        from apps.smallstack.pagination import total_order
+
+        qs = total_order(qs)
 
         try:
             offset = max(0, int(offset or 0))

@@ -1,5 +1,7 @@
 """Forms for the heartbeat app."""
 
+from typing import Any, cast
+
 from django import forms
 
 from .models import MaintenanceWindow, MonitoredEndpoint, MonitoredSurface
@@ -105,16 +107,19 @@ class MonitoredSurfaceForm(forms.ModelForm):
         model = MonitoredSurface
         fields = ["name", "enabled", "public"]
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, user: Any = None, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         from .surfaces import KIND_LABELS, get_exposed_surfaces, get_surface
 
+        # Offer only the surfaces that exist for this person: a scoped dataset's
+        # MCP tool is absent for anyone outside its scope (G1-1).
+        self.user = user
         self.fields["name"].required = False  # defaults to the surface label
         self.fields["name"].help_text = "Optional — defaults to the surface name."
 
         # Build grouped choices from what's exposed right now.
         grouped: dict[str, list] = {}
-        for surface in get_exposed_surfaces():
+        for surface in get_exposed_surfaces(user):
             grouped.setdefault(surface.kind, []).append((surface.value, surface.label))
         choices: list = []
         for kind, label in KIND_LABELS.items():
@@ -123,12 +128,16 @@ class MonitoredSurfaceForm(forms.ModelForm):
 
         # Editing: pin the saved surface as the selected value. If it's been
         # deregistered (orphaned), still show it — marked — so the row stays editable.
+        # A saved surface this person can't see keeps its value (the row itself
+        # already names it), unmarked, since it isn't gone.
         if self.instance and self.instance.pk:
             value = f"{self.instance.kind}:{self.instance.target}"
             self.fields["surface"].initial = value
             if get_surface(self.instance.kind, self.instance.target) is None:
                 choices.insert(0, ("Orphaned", [(value, f"{self.instance.target} (no longer exposed)")]))
-        self.fields["surface"].choices = choices
+            elif get_surface(self.instance.kind, self.instance.target, user) is None:
+                choices.insert(0, ("Current", [(value, self.instance.target)]))
+        cast(forms.ChoiceField, self.fields["surface"]).choices = choices
 
     def clean(self):
         cleaned = super().clean()

@@ -75,7 +75,7 @@ function toggleFocusMode() {
             .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
             .then(function(res) {
                 setBusy(-1);
-                if (!res.ok) { alert('Upload failed: ' + (res.data.error || 'unknown error')); return; }
+                if (!res.ok) { alert('Upload failed: ' + ((res.data.error && res.data.error.message) || res.data.error || 'unknown error')); return; }
                 addTile(res.data);
             })
             .catch(function() {

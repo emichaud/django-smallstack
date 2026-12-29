@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import json
+from contextlib import nullcontext
 from typing import Any, Optional, cast
 
 from django import forms
@@ -21,6 +22,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.datasets.dateranges import RELATIVE_PERIODS, is_period
+from apps.smallstack.scopes import writing_as
 
 from .metrics import all_aggs_available
 from .models import (
@@ -47,6 +49,11 @@ def readable_datasets(user: Any) -> list[tuple[str, str]]:
     """``[(key, label)]`` of the datasets *user* may build metrics on."""
     from apps.datasets.registry import all_defs, user_may_read
 
+    if user is None or not getattr(user, "is_authenticated", False):
+        # Nobody reads any (user_may_read), so don't ask a resolver: a form built
+        # with no user is the MCP tool schema, built at startup before the
+        # database may be ready (T2-8).
+        return []
     # Hand-entered values are reached by a metric's source, not by building on them.
     usable = (d for d in all_defs() if user_may_read(d, user) and d.key != MANUAL_DATASET)
     return sorted(((d.key, d.label) for d in usable), key=lambda kv: kv[1].lower())
@@ -108,6 +115,16 @@ class _OwnedForm(forms.ModelForm):
             # The row as this writer read it: save writes only what differs (Z1-1, Q3-5).
             self._loaded = {f.name: copy.deepcopy(_column(f, instance)) for f in instance._meta.concrete_fields}
         self.opened_value = ""
+
+    def _post_clean(self) -> None:
+        # The model's validation (scopes: what the writer may confirm, which
+        # scope a row adopts) is this form's user's, whoever made the row.
+        with writing_as(self.user) if self.user is not None else nullcontext():
+            super()._post_clean()  # type: ignore[misc]
+
+    def save(self, commit: bool = True) -> Any:
+        with writing_as(self.user) if self.user is not None else nullcontext():
+            return self._save(commit)
 
     def clean_slug(self) -> str:
         """The address of a dashboard, report, playlist or goal list.
@@ -277,7 +294,7 @@ class _OwnedForm(forms.ModelForm):
         """Columns a subclass's save also writes when *changed* are written."""
         return []
 
-    def save(self, commit: bool = True) -> Any:
+    def _save(self, commit: bool = True) -> Any:
         """Write only the columns this form changed, measured against the row as
         the writer read it (Z1-1; for every kind since Q3-5): a write never puts
         back what it merely carried along from an earlier read, so two writes at
@@ -368,6 +385,7 @@ class MetricForm(_OwnedForm):
             "format",
             "unit",
             "thresholds",
+            "empty_as_no_data",
             "tags",
         ]
         widgets = {

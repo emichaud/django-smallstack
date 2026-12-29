@@ -10,6 +10,7 @@ from __future__ import annotations
 import json as jsonlib
 import sys
 from io import StringIO
+from typing import Any
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
@@ -225,8 +226,13 @@ class Command(BaseCommand):
         else:
             report.append({"name": "OAuth redirect schemes", "status": "PASS", "detail": detail})
 
-    def _check_registry(self, report):
-        names = sorted(TOOL_REGISTRY.keys())
+    def _check_registry(self, report: list[dict], user: Any = None) -> None:
+        # The CLI is the local operator and sees the whole registry; the Health
+        # page passes its viewer, whose count leaves out tools that don't exist
+        # for them (a scoped dataset's ``query_dataset_<key>``, G1-1).
+        from apps.mcp.server import tools_for
+
+        names = sorted(TOOL_REGISTRY.keys() if user is None else tools_for(user).keys())
         entry: dict = {
             "name": "Server registry",
             "status": "PASS",

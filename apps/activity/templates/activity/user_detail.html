@@ -11,16 +11,16 @@
         <h1 style="display: flex; align-items: center; gap: 12px;">
             <span style="width: 36px; height: 36px; border-radius: 50%; background: var(--primary); color: var(--button-fg); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.95rem; flex: 0 0 auto;">{{ target.username|slice:":1"|upper }}</span>
             {{ target.username }}
-            {% if target.is_superuser %}<span class="reason-chip" style="background: color-mix(in srgb, var(--primary) 14%, var(--card-bg)); color: var(--primary);">superuser</span>{% elif target.is_staff %}<span class="reason-chip" style="background: color-mix(in srgb, var(--primary) 14%, var(--card-bg)); color: var(--primary);">staff</span>{% endif %}
+            {% if target.is_superuser %}<span class="reason-chip" style="background: color-mix(in srgb, var(--primary) 14%, var(--card-bg)); color: var(--primary-text);">superuser</span>{% elif target.is_staff %}<span class="reason-chip" style="background: color-mix(in srgb, var(--primary) 14%, var(--card-bg)); color: var(--primary-text);">staff</span>{% endif %}
             {% if not target.is_active %}<span class="reason-chip reason-chip--danger">inactive</span>{% endif %}
         </h1>
         <p class="page-subtitle">{% if target.get_full_name %}{{ target.get_full_name }} &middot; {% endif %}{{ target.email|default:"no email" }} &middot; joined {{ target.date_joined|date:"M d, Y" }} &middot; last login {% if target.last_login %}{{ target.last_login|timesince }} ago{% else %}never{% endif %}</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'activity:dashboard' %}?window={{ window.key }}" style="color: var(--body-quiet-color); text-decoration: none;">Activity</a>
+            <a href="{% url 'activity:dashboard' %}?window={{ window.key }}" style="color: var(--body-quiet-color);">Activity</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'activity:users' %}?window={{ window.key }}" style="color: var(--body-quiet-color); text-decoration: none;">Users</a>
+            <a href="{% url 'activity:users' %}?window={{ window.key }}" style="color: var(--body-quiet-color);">Users</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{{ target.username }}</span>
         </nav>

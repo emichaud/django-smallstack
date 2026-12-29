@@ -95,7 +95,6 @@ class TestWebsiteViews:
         assert 'href="/smallstack/blog/posts/"' not in content
 
 
-
 @pytest.mark.starter_content
 @pytest.mark.django_db
 class TestHomePageAuthenticated:

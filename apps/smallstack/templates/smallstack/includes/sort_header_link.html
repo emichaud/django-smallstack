@@ -11,7 +11,7 @@ Expects `header` = a dict from apps.smallstack.sorting.build_sort_headers
 {% endcomment %}
 <th style="text-align: left;">
     <a href="{% querystring ordering=header.next_ordering %}"
-       style="color: inherit; text-decoration: none; cursor: pointer; user-select: none; display: inline-flex; align-items: center; gap: 0.3rem;">
+       style="color: inherit; cursor: pointer; user-select: none; display: inline-flex; align-items: center; gap: 0.3rem;">
         {{ header.label }}
         <span style="font-size: 0.65rem; display: inline-block; width: 0.65em;{% if not header.direction %} visibility: hidden;{% endif %}">{% if header.direction == "desc" %}&#9660;{% else %}&#9650;{% endif %}</span>
     </a>

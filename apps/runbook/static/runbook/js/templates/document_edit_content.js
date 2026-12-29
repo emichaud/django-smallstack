@@ -113,7 +113,7 @@ function rbUploadImage(file) {
             rbTextarea.value = rbTextarea.value.replace(token, res.data.markdown);
         } else {
             rbTextarea.value = rbTextarea.value.replace(token, '');
-            alert('Image upload failed: ' + (res.data.error || 'unknown error'));
+            alert('Image upload failed: ' + ((res.data.error && res.data.error.message) || res.data.error || 'unknown error'));
         }
     })
     .catch(function() {

@@ -8,6 +8,8 @@ row can't express:
     GET  dashboards/api/datasets/                   datasets you may build on
     GET  dashboards/api/datasets/<key>/schema/      a dataset's columns, filter ops, periods
     POST dashboards/api/preview/                    evaluate an UNSAVED metric (dry run)
+    GET/POST dashboards/api/metrics/<key>/entries/  a hand-entered metric's values: list, or set one
+    DELETE dashboards/api/metrics/<key>/entries/<date>/  remove the value for that date
     GET  dashboards/api/metrics/<key>/value/        evaluate a saved metric (?period=)
     GET  dashboards/api/metrics/<key>/trend/        the metric per bucket (?period=&grain=) — for charts
     GET  dashboards/api/metrics/<key>/rows/         the rows behind the number (?period=&order=&limit=&drill=)
@@ -97,6 +99,9 @@ class _ApiView(View):
     is a dry run (a preview evaluates, it never saves, and a cross-site page
     can't read the response) sets ``dry_run = True`` and skips that check.
     The picture upload also runs the check itself."""
+
+    #: An API route (authorization.API_ROUTE_ATTR): reads tokens itself, answers JSON.
+    smallstack_api_route = True
 
     dry_run = False
     #: What a group-limited token needs, per method; None refuses it.
@@ -243,6 +248,35 @@ class MetricEntriesApiView(_ApiView):
             return JsonResponse({"errors": errors}, status=400)
         entry = record_entry(metric, day, value, str(payload.get("note") or ""), by=request.user)
         return JsonResponse({"key": metric.key, "date": entry.date.isoformat(), "value": float(entry.value)})
+
+
+class MetricEntryApiView(_ApiView):
+    """One hand-entered value: ``DELETE …/metrics/<key>/entries/<YYYY-MM-DD>/``
+    removes it. The rules MCP ``metric_delete_value`` and the page's Remove
+    apply: you must be able to edit the metric, and it must be entered by hand.
+    ``deleted`` says whether there was a value for that date (OPS52)."""
+
+    limited_gate = {"DELETE": _dash("view_metric", "delete_metricentry")}
+
+    def delete(self, request: HttpRequest, key: str, day: str) -> JsonResponse:
+        from datetime import date
+
+        from .entries import delete_entry
+
+        refused = _write_refused(request)
+        if refused:
+            return refused
+        metric = _visible(Metric, request.user, key=key)
+        if not metric.can_edit(request.user):
+            return JsonResponse({"error": "You can't edit this metric."}, status=403)
+        if not metric.is_manual:
+            return JsonResponse({"error": "This metric isn't entered by hand."}, status=400)
+        try:
+            parsed = date.fromisoformat(day)
+        except ValueError:
+            return JsonResponse({"error": "The date must be YYYY-MM-DD."}, status=400)
+        deleted = delete_entry(metric, parsed, by=request.user)
+        return JsonResponse({"key": metric.key, "date": parsed.isoformat(), "deleted": deleted})
 
 
 class MetricTrendApiView(_ApiView):
@@ -714,6 +748,12 @@ def register_openapi_paths() -> None:
         ("POST", "goals/{slug}/tracking/", "Set the cadences a goal list tracks", [slug]),
         ("GET", "metrics/{key}/entries/", "A hand-entered metric's values", [key]),
         ("POST", "metrics/{key}/entries/", "Set a hand-entered metric's value for a date", [key]),
+        (
+            "DELETE",
+            "metrics/{key}/entries/{date}/",
+            "Remove a hand-entered metric's value for a date (YYYY-MM-DD); deleted says whether there was one",
+            [key, path_param("date")],
+        ),
         ("POST", "report-preview/", "Evaluate an unsaved report (dry run)", []),
         ("POST", "card-preview/", "Render an unsaved card (dry run)", []),
         ("GET", "metrics/{key}/value/", "A saved metric's value", [key, period]),

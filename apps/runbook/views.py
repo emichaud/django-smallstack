@@ -21,6 +21,7 @@ from django.views import View
 from django.views.generic import CreateView, DetailView, ListView, TemplateView, UpdateView
 from django.views.generic.edit import FormView
 
+from apps.smallstack.pagination import TotalOrderPaginator
 from apps.smallstack.row_versions import RowVersionMixin
 
 from . import permissions, service, subscriptions
@@ -482,6 +483,7 @@ class DocumentListView(LoginRequiredMixin, ListView):
     template_name = "runbook/document_list.html"
     context_object_name = "documents"
     paginate_by = 15
+    paginator_class = TotalOrderPaginator  # no repeated/skipped rows between pages on Postgres
 
     def _sort(self) -> str:
         """The active sort token (e.g. "title" / "-updated"), validated to a known field."""

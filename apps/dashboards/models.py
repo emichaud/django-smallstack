@@ -42,14 +42,22 @@ from typing import Any, Optional
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import ValidationError
+from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.core.files import File
 from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator
 from django.db import models
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.smallstack.scopes import current_scope, hidden_scopes, hiding, may_see_scope, only_scope, scope_q
+from apps.smallstack.scopes import (
+    current_scope,
+    current_writer,
+    hiding,
+    lookup_q,
+    may_see_scope,
+    only_scope,
+    scope_q,
+)
 from apps.smallstack.token_groups import limit_of, model_refusal
 
 from .metrics import (
@@ -158,8 +166,14 @@ class OwnedManager(models.Manager.from_queryset(OwnedQuerySet)):  # type: ignore
 
     def get_queryset(self) -> OwnedQuerySet:
         qs = super().get_queryset()
-        hidden = hidden_scopes()
-        return qs.exclude(scope__in=hidden) if hidden else qs
+        limit = lookup_q()
+        return qs.filter(limit) if limit is not None else qs
+
+
+def _row_error(message: str) -> ValidationError:
+    """A refusal of the whole row, shaped as ``full_clean``'s own are (keyed
+    ``__all__``), so every caller that reads ``exc.message_dict`` gets it."""
+    return ValidationError({NON_FIELD_ERRORS: [message]})
 
 
 class OwnedModel(models.Model):
@@ -313,27 +327,33 @@ class OwnedModel(models.Model):
     def full_clean(self, *args: Any, **kwargs: Any) -> None:
         # Every write path validates (forms, REST, MCP, save), so a row can't
         # draw on another scope's data whichever surface wrote it.
+        # The writer: whoever is making this change (the signed-in user of the
+        # request, or scopes.writing_as), else a personal row's owner (only they
+        # edit it), else its maker. Not the maker when someone else edits: what
+        # the editor may confirm, and which scope a row adopts, is the editor's.
+        owner = self.owner if self.owner_id else None
+        writer = current_writer(owner or (self.created_by if self.created_by_id else None))
         if self._state.adding and not self.scope:
-            self.scope = current_scope() or only_scope(self.owner) or only_scope(self.created_by)
+            self.scope = current_scope() or only_scope(owner) or only_scope(writer)
         used = self.referenced_scopes() - {""}
-        # The writer: a personal row's owner (only they edit it), else its maker.
-        writer = self.owner if self.owner_id else (self.created_by if self.created_by_id else None)
-        unseen = frozenset(s for s in used if writer is not None and not may_see_scope(writer, s))
+        # A personal row must stay within what its owner sees too (it is theirs).
+        readers = [w for w in {id(w): w for w in (writer, owner) if w is not None}.values()]
+        unseen = frozenset(s for s in used if any(not may_see_scope(w, s) for w in readers))
         if unseen:
             # What the writer can't see is refused as missing, by the checks
             # that report a missing key, so the answer doesn't say it exists.
             with hiding(unseen):
                 super().full_clean(*args, **kwargs)
-            raise ValidationError("This uses something that doesn't exist.")
+            raise _row_error("This uses something that doesn't exist.")
         if len(used) > 1:
-            raise ValidationError("This uses data from more than one scope; one row can use only one.")
+            raise _row_error("This uses data from more than one scope; one row can use only one.")
         if used and not self.scope and self.may_take_scope(next(iter(used))):
             self.scope = used.pop()
             self._scope_taken = not self._state.adding
         elif used - {self.scope}:
             if self.scope:
-                raise ValidationError("This belongs to one scope, so it can't use data from another.")
-            raise ValidationError(
+                raise _row_error("This belongs to one scope, so it can't use data from another.")
+            raise _row_error(
                 "Everyone can see this, so it can't use data that only some people may see. "
                 "Make a new one for that data instead."
             )
@@ -521,6 +541,16 @@ class Metric(OwnedModel):
         blank=True,
         help_text='Ordered state rules, first match wins: [{"op": ">=", "value": 10, "state": "danger"}].',
     )
+    empty_as_no_data = models.BooleanField(
+        "no rows means no data",
+        default=False,
+        db_default=False,  # the release still serving during a deploy creates metrics without it (P1-8)
+        help_text=(
+            "For a count or a total: when the dataset has no rows at all in the period, show no value "
+            "(and a goal reads No data) instead of 0. Failed jobs reads 0 when jobs ran and none failed, "
+            "and no data when no job ran."
+        ),
+    )
 
     class Meta:
         ordering = ["name"]
@@ -602,6 +632,63 @@ class Metric(OwnedModel):
                 "One of these depends on time and the other doesn't, so they can't be compared for a period."
             )
 
+    def _clean_as_part(self, errors: dict[str, list[str]]) -> None:
+        """Refuse a change that would leave a rate built on this metric showing an
+        error (OPS50): its key changed (a rate names its parts by key), one part
+        depending on time and the other not, a part that is itself a rate, or a
+        personal part under a shared rate. Only what this change breaks is refused,
+        so a rate that was already broken doesn't block an unrelated edit. The
+        refusal names the rates; one the writer can't see is counted, not named."""
+        if self._state.adding or not self.pk:
+            return
+        saved = Metric.objects.filter(pk=self.pk).first()
+        if saved is None:
+            return
+        rates = list(
+            Metric.objects.filter(source=SOURCE_RATE)
+            .filter(models.Q(numerator=saved.key) | models.Q(denominator=saved.key))
+            .exclude(pk=self.pk)
+            .order_by("name")
+        )
+        if not rates:
+            return
+        others = {
+            m.key: m
+            for m in Metric.objects.filter(
+                key__in=[k for r in rates for k in (r.numerator, r.denominator) if k != saved.key]
+            )
+        }
+
+        def breaks(part: Metric, rate: Metric) -> Optional[tuple[str, str]]:
+            other = others.get(rate.denominator if rate.numerator == saved.key else rate.numerator)
+            if part.key != saved.key:
+                return "key", "a rate names its parts by key, so it would lose this one"
+            if part.is_rate:
+                return "source", "a rate can't be made from another rate"
+            if not _visible_to_owner(part.owner_id, rate.owner_id):
+                return NON_FIELD_ERRORS, "a shared rate can't use a personal metric"
+            if other is not None and bool(other.period_field) != bool(part.period_field):
+                return "period_field", (
+                    "one side would depend on time and the other wouldn't, so they couldn't be compared for a period"
+                )
+            return None
+
+        writer = current_writer(self.owner if self.owner_id else None)
+        broken: dict[tuple[str, str], list[Metric]] = {}
+        for rate in rates:
+            problem = breaks(self, rate)
+            if problem is not None and breaks(saved, rate) != problem:
+                broken.setdefault(problem, []).append(rate)
+        for (field, why), hit in broken.items():
+            named = [f"“{r.name}”" for r in hit if writer is None or r.can_view(writer)]
+            hidden = len(hit) - len(named)
+            if hidden:
+                named.append(f"{hidden} rate{'s' if hidden > 1 else ''} you can't see")
+            errors.setdefault(field, []).append(
+                f"This would break the rate{'s' if len(hit) > 1 else ''} {', '.join(named)}, built on this "
+                f"metric: {why}. Change or delete the rate first."
+            )
+
     def referenced_scopes(self) -> set[str]:
         return _dataset_scopes([self.dataset]) | _scopes(Metric, "key", [self.numerator, self.denominator])
 
@@ -610,6 +697,7 @@ class Metric(OwnedModel):
 
         errors: dict[str, list[str]] = {}
         self.normalise_source()
+        self._clean_as_part(errors)
         if self.is_rate:
             self._clean_rate(errors)
         if self.is_manual or self.is_rate:
@@ -1867,3 +1955,23 @@ def _dataset_scopes(keys: Any) -> set[str]:
     from apps.datasets.registry import get_def
 
     return {dfn.scope for key in keys if key and (dfn := get_def(key)) is not None}
+
+
+class RenamedSlug(models.Model):
+    """An address (``slug``) a dashboard, report, goal list or playlist had
+    before it was renamed, so a link or a script holding the old one is sent on
+    to the new one instead of a bare 404 (REF26). ``model`` is the row's
+    ``app_label.ModelName``; the row may be renamed again, so the redirect goes
+    to its *current* slug, read when it is followed. A live row that takes the
+    old slug later wins (the redirect is only consulted on a 404)."""
+
+    model = models.CharField(max_length=100)
+    old_slug = models.SlugField(max_length=80)
+    object_id = models.PositiveBigIntegerField()
+    renamed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["model", "old_slug"], name="renamed_slug_unique")]
+
+    def __str__(self) -> str:
+        return f"{self.model}:{self.old_slug} → #{self.object_id}"

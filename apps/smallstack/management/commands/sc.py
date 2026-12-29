@@ -322,7 +322,9 @@ class Command(BaseCommand):
                 fk_names.append(f)
         if fk_names:
             qs = qs.select_related(*fk_names)
-        rows_objs = list(qs[:limit])
+        from apps.smallstack.pagination import total_order
+
+        rows_objs = list(total_order(qs)[:limit])
 
         if opts.json:
             self.stdout.write(json_dump([self._shown(view, actor, req, serialize(o, fields)) for o in rows_objs]))

@@ -12,14 +12,14 @@
             {% if object %}{{ object.title }} &middot; v{{ object.version }}{% elif from_scratch %}Create a new markdown document{% else %}Upload a file to {% if runbook %}{{ runbook.name }}{% else %}the library{% endif %}{% endif %}
         </p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color); text-decoration: none;">Runbook</a>
+            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color);">Runbook</a>
             {% if runbook %}
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{{ runbook.get_absolute_url }}" style="color: var(--body-quiet-color); text-decoration: none;">{{ runbook.name }}</a>
+            <a href="{{ runbook.get_absolute_url }}" style="color: var(--body-quiet-color);">{{ runbook.name }}</a>
             {% endif %}
             {% if object %}
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'runbook:document_detail' object.pk %}" style="color: var(--body-quiet-color); text-decoration: none;">{{ object.title }}</a>
+            <a href="{% url 'runbook:document_detail' object.pk %}" style="color: var(--body-quiet-color);">{{ object.title }}</a>
             {% endif %}
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{% if object %}Edit{% elif from_scratch %}New{% else %}Upload{% endif %}</span>

@@ -72,7 +72,7 @@
     padding-right: 24px;
 }
 .crud-table thead th.sortable:hover {
-    color: var(--primary) !important;
+    color: var(--primary-text) !important;
 }
 .crud-table thead th.sortable::after {
     content: "\25B4\25BE";
@@ -85,13 +85,13 @@
 .crud-table thead th.sort-asc::after {
     content: "\25B2";
     opacity: 0.9;
-    color: var(--primary);
+    color: var(--primary-text);
     letter-spacing: 0;
 }
 .crud-table thead th.sort-desc::after {
     content: "\25BC";
     opacity: 0.9;
-    color: var(--primary);
+    color: var(--primary-text);
     letter-spacing: 0;
 }
 
@@ -115,7 +115,7 @@
 }
 .example-tabs button:hover { color: var(--body-fg); }
 .example-tabs button.active {
-    color: var(--primary);
+    color: var(--primary-text);
     border-bottom-color: var(--primary);
 }
 .example-tab-panel { display: none; }

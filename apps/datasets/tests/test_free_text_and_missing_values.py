@@ -78,9 +78,9 @@ MISSING = [
 @pytest.mark.parametrize("leaf, says", MISSING)
 def test_a_missing_value_is_said_in_the_operators_words_over_rest(rest, leaf, says):
     resp = rest.get(reverse("datasets:scalar", args=[DS]), {"filter_tree": json.dumps(leaf)})
-    assert resp.status_code == 400 and says in resp.json()["error"], resp.content
+    assert resp.status_code == 400 and says in resp.json()["error"]["message"], resp.content
     if leaf["op"] != "=":
-        assert "a value is required" not in resp.json()["error"]
+        assert "a value is required" not in resp.json()["error"]["message"]
 
 
 @pytest.mark.parametrize("leaf, says", MISSING)

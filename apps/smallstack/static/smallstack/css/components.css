@@ -155,7 +155,7 @@
 .crud-table a,
 .table-plain a,
 .main-content table a {
-    color: var(--primary);
+    color: var(--primary-text);
     text-decoration: none;
 }
 
@@ -163,6 +163,18 @@
 .table-plain a:hover,
 .main-content table a:hover {
     text-decoration: underline;
+}
+
+/* A plain table link also steps its colour on hover, the cue that doesn't
+   depend on the underline alone (evaluation 56 G6-2). A link with a class of
+   its own (a button, a sort header, an icon button) keeps its class's hover,
+   unless it adds `.table-link` to opt in (D2-2).
+   On SmallStack's own pages theme.css repeats both at the specificity of its
+   `a:not(…) { text-decoration: none }`, which this rule loses to. */
+.crud-table a:is(:not([class]), .table-link):hover,
+.table-plain a:is(:not([class]), .table-link):hover,
+.main-content table a:is(:not([class]), .table-link):hover {
+    color: var(--table-link-hover, var(--primary-text-hover));
 }
 
 /* Table action cells */
@@ -207,7 +219,7 @@
     appearance: none;
     -webkit-appearance: none;
 }
-.th-sort:hover { color: var(--primary); }
+.th-sort:hover { color: var(--primary-text); }
 /* A header's label (.th-label) may shrink within its column: here it wraps onto
    another line as the column narrows, and the sort arrow keeps its place. A
    table that keeps headers on one line cuts it with an ellipsis instead (the
@@ -352,7 +364,7 @@
     background: color-mix(in srgb, var(--primary) 10%, var(--body-bg));
 }
 .crud-table-tool[aria-pressed="true"] {
-    color: var(--primary);
+    color: var(--primary-text);
     border-color: color-mix(in srgb, var(--primary) 30%, transparent);
     background: color-mix(in srgb, var(--primary) 12%, var(--body-bg));
 }
@@ -374,7 +386,7 @@
 }
 
 .crud-table thead th a:hover {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .crud-table thead th.asc a::after {
@@ -428,7 +440,7 @@ ul.pagination li span {
 .table-container .pagination li a:hover,
 .table-container ul.pagination li a:hover,
 ul.pagination li a:hover {
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 10%, var(--body-bg));
     text-decoration: none;
 }
@@ -570,7 +582,7 @@ ul.pagination li.active span {
 }
 
 :where(.content-wrapper) input[type="file"]::file-selector-button:hover {
-    background: var(--primary-hover);
+    background: var(--btn-primary-hover-bg);
 }
 
 :where(.content-wrapper) label {
@@ -653,7 +665,7 @@ ul.pagination li.active span {
 }
 .num-stepper-btn:last-child { border-radius: 0 var(--radius-sm, 6px) var(--radius-sm, 6px) 0; }
 .num-stepper-btn:hover:not(:disabled) {
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 14%, var(--body-bg));
 }
 .num-stepper-btn:disabled { opacity: 0.35; cursor: default; }
@@ -824,7 +836,7 @@ ul.pagination li.active span {
 }
 
 .crud-form input[type="file"]::file-selector-button:hover {
-    background: var(--primary-hover);
+    background: var(--btn-primary-hover-bg);
 }
 
 /* Image preview */
@@ -879,7 +891,7 @@ ul.pagination li.active span {
 }
 
 .crud-form .crud-actions .btn-save:hover {
-    background: var(--primary-hover);
+    background: var(--btn-primary-hover-bg);
 }
 
 .crud-form .crud-actions .btn-cancel {
@@ -1003,7 +1015,7 @@ ul.pagination li.active span {
 }
 
 .crud-date-btn:hover {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .crud-date-wrapper input::-webkit-calendar-picker-indicator {
@@ -1020,7 +1032,7 @@ ul.pagination li.active span {
 }
 
 .field-preview-trigger:hover {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .field-preview-more {
@@ -1034,7 +1046,7 @@ ul.pagination li.active span {
     vertical-align: middle;
     border-radius: 3px;
     background: color-mix(in srgb, var(--primary) 15%, var(--body-bg));
-    color: var(--primary);
+    color: var(--primary-text);
     transition: background 0.15s;
 }
 
@@ -1103,7 +1115,7 @@ ul.pagination li.active span {
 }
 
 .field-preview-tab.active {
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 15%, var(--body-bg));
 }
 
@@ -1131,7 +1143,7 @@ ul.pagination li.active span {
 }
 
 .field-preview-copy:hover {
-    color: var(--primary);
+    color: var(--primary-text);
     border-color: var(--primary);
     background: color-mix(in srgb, var(--primary) 8%, transparent);
 }
@@ -1180,7 +1192,7 @@ ul.pagination li.active span {
 }
 
 /* JSON syntax highlighting */
-.field-preview-content .json-key { color: var(--primary); }
+.field-preview-content .json-key { color: var(--primary-text); }
 .field-preview-content .json-str { color: #22863a; }
 .field-preview-content .json-num { color: #005cc5; }
 .field-preview-content .json-bool { color: #d73a49; }
@@ -1226,7 +1238,7 @@ ul.pagination li.active span {
 }
 
 .field-preview-content .md-preview li::marker {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .field-preview-content .md-preview blockquote {
@@ -1243,7 +1255,7 @@ ul.pagination li.active span {
 }
 
 .field-preview-content .md-preview a {
-    color: var(--primary);
+    color: var(--primary-text);
     text-decoration: none;
 }
 
@@ -1391,7 +1403,7 @@ ul.pagination li.active span {
 }
 
 .tab-btn.active {
-    color: var(--primary);
+    color: var(--primary-text);
     border-bottom-color: var(--primary);
 }
 
@@ -1400,7 +1412,7 @@ ul.pagination li.active span {
     padding: 1px 7px;
     border-radius: 10px;
     background: color-mix(in srgb, var(--primary) 15%, var(--card-bg, var(--body-bg)));
-    color: var(--primary);
+    color: var(--primary-text);
     font-size: 0.75rem;
     font-weight: 600;
     margin-left: 0.3rem;
@@ -1451,7 +1463,7 @@ ul.pagination li.active span {
 }
 
 .view-btn.active {
-    color: var(--primary);
+    color: var(--primary-text);
     border-bottom-color: var(--primary);
 }
 
@@ -1498,7 +1510,7 @@ ul.pagination li.active span {
 
 .badge-info {
     background: color-mix(in srgb, var(--primary) 15%, var(--card-bg));
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .badge-neutral {
@@ -1584,7 +1596,7 @@ ul.pagination li.active span {
     font-size: 1.85rem;
     font-weight: 700;
     line-height: 1.05;
-    color: var(--primary);
+    color: var(--primary-text);
     font-feature-settings: "tnum", "lnum";
     letter-spacing: -0.015em;
 }
@@ -1693,8 +1705,11 @@ a.btn-primary:visited {
     transition: background 0.15s;
 }
 
-.btn-primary:hover {
-    background: var(--primary-hover);
+/* a.btn-primary:hover too: a.btn-primary:link above outranks a bare
+   .btn-primary:hover, so a link styled as a button never changed on hover. */
+.btn-primary:hover,
+a.btn-primary:hover {
+    background: var(--btn-primary-hover-bg);
     color: var(--btn-primary-fg);
     text-decoration: none;
 }
@@ -1715,9 +1730,10 @@ a.btn-outline:visited {
     transition: border-color 0.15s, color 0.15s;
 }
 
-.btn-outline:hover {
+.btn-outline:hover,
+a.btn-outline:hover {
     border-color: var(--primary);
-    color: var(--primary);
+    color: var(--primary-text);
     text-decoration: none;
 }
 
@@ -1729,7 +1745,7 @@ a.btn-outline:visited {
 a.btn-tint:link,
 a.btn-tint:visited {
     background: color-mix(in srgb, var(--primary) 20%, var(--body-bg));
-    color: var(--primary);
+    color: var(--primary-text);
     padding: 0.5rem 1rem;
     border: none;
     border-radius: var(--radius-sm, 6px);
@@ -1743,10 +1759,14 @@ a.btn-tint:visited {
     transition: background 0.15s, color 0.15s;
 }
 
+/* The fill is the hover cue; the text keeps its resting --primary-text.
+   a.btn-tint:hover matches a.btn-tint:link (0,2,1), which .btn-tint:hover
+   (0,2,0) loses to, so a link styled as this button changes too (eval 56 G5-1). */
 .btn-tint:hover,
-.btn-tint:focus-visible {
+.btn-tint:focus-visible,
+a.btn-tint:hover,
+a.btn-tint:focus-visible {
     background: color-mix(in srgb, var(--primary) 35%, var(--body-bg));
-    color: var(--primary);
     text-decoration: none;
 }
 .btn-tint:focus:not(:focus-visible) {
@@ -1779,7 +1799,7 @@ a.btn-danger:visited {
 a.btn-secondary:link,
 a.btn-secondary:visited {
     background: color-mix(in srgb, var(--primary) 15%, var(--body-bg));
-    color: var(--primary);
+    color: var(--primary-text);
     padding: 0.5rem 1rem;
     border: none;
     border-radius: var(--radius-sm, 6px);
@@ -1791,9 +1811,9 @@ a.btn-secondary:visited {
     transition: background 0.15s;
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover,
+a.btn-secondary:hover {
     background: color-mix(in srgb, var(--primary) 25%, var(--body-bg));
-    color: var(--primary);
     text-decoration: none;
 }
 
@@ -1870,7 +1890,7 @@ button.btn-danger {
 .action-card-title {
     font-weight: 700;
     font-size: 0.95rem;
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .action-card-subtitle {
@@ -1939,7 +1959,7 @@ button.btn-danger {
     margin-bottom: 1rem;
     border-radius: 50%;
     background: color-mix(in srgb, var(--primary) 12%, var(--card-bg, var(--body-bg)));
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .empty-state-icon svg {
@@ -1989,7 +2009,7 @@ button.btn-danger {
     font-weight: 600;
     text-decoration: none;
     background: color-mix(in srgb, var(--primary) 16%, var(--card-bg, var(--body-bg)));
-    color: var(--primary);
+    color: var(--primary-text);
     border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
     transition: background 0.15s, border-color 0.15s;
 }
@@ -2013,7 +2033,7 @@ button.btn-danger {
 
 .empty-state-secondary:hover,
 .empty-state-secondary:focus-visible {
-    color: var(--primary);
+    color: var(--primary-text-hover);
     border-bottom-color: var(--primary);
 }
 .empty-state-secondary:focus:not(:focus-visible) {
@@ -2049,7 +2069,7 @@ button.btn-danger {
 
 .filter-toggle:hover {
     border-color: var(--primary);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .filter-toggle.active {
@@ -2144,7 +2164,7 @@ button.btn-danger {
 .card-grid-initials {
     font-size: 1.1rem;
     font-weight: 700;
-    color: var(--primary);
+    color: var(--primary-text);
     letter-spacing: 0.03em;
 }
 
@@ -2185,7 +2205,7 @@ button.btn-danger {
 .card-grid-pill-value {
     font-size: 0.85rem;
     font-weight: 700;
-    color: var(--primary);
+    color: var(--primary-text);
     line-height: 1;
 }
 
@@ -2328,7 +2348,7 @@ button.btn-danger {
 
 .calendar-today-btn:hover {
     border-color: var(--primary);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .calendar-count {
@@ -2344,7 +2364,7 @@ button.btn-danger {
 .calendar-count-value {
     font-size: 0.85rem;
     font-weight: 700;
-    color: var(--primary);
+    color: var(--primary-text);
     line-height: 1;
 }
 
@@ -2409,7 +2429,7 @@ button.btn-danger {
 }
 
 .calendar-cell--today .calendar-cell-day {
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 700;
 }
 
@@ -2451,7 +2471,7 @@ a.calendar-more:visited {
 
 .calendar-more:hover {
     background: color-mix(in srgb, var(--primary) 12%, var(--body-bg));
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .calendar-cell--selected {
@@ -2494,7 +2514,7 @@ a.calendar-more:visited {
     background: color-mix(in srgb, var(--primary) 18%, var(--body-bg));
     border-radius: 999px;
     font-size: 0.72rem;
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .calendar-day-panel-close,
@@ -2624,14 +2644,15 @@ a.calendar-day-panel-close:visited {
 .help-pop > summary::-webkit-details-marker { display: none; }
 .help-pop > summary:hover,
 .help-pop[open] > summary {
-    color: var(--primary);
+    color: var(--primary-text);
     border-color: var(--primary);
 }
 .help-pop > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .help-pop-panel {
     position: absolute; z-index: 30;
-    top: calc(100% + 6px); left: 0;
-    width: min(330px, 80vw);
+    /* --help-pop-shift: set by theme.js so an open panel stays on screen (D2-1). */
+    top: calc(100% + 6px); left: var(--help-pop-shift, 0);
+    width: min(330px, 80vw, calc(100vw - 16px));
     padding: 0.7rem 0.85rem;
     background: var(--card-bg);
     border: 1px solid var(--card-border);
@@ -2750,7 +2771,7 @@ a.calendar-day-panel-close:visited {
     left: 10px;
     top: 50%;
     transform: translateY(-50%);
-    color: var(--primary);
+    color: var(--primary-text);
     opacity: 0.7;
     pointer-events: none;
     z-index: 1;
@@ -2837,7 +2858,7 @@ a.calendar-day-panel-close:visited {
 }
 
 .list-toolbar-filter.is-filtered .list-toolbar-filter-label {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 /* Select inside wrapper — borderless, transparent */
@@ -2916,12 +2937,12 @@ a.calendar-day-panel-close:visited {
 
 .list-toolbar-overflow-toggle:hover {
     border-color: var(--primary);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .list-toolbar.show-overflow .list-toolbar-overflow-toggle {
     border-color: var(--primary);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 /* Overflow panel — hidden by default, 2-col grid */
@@ -2968,7 +2989,7 @@ a.calendar-day-panel-close:visited {
 .list-toolbar-count-value {
     font-size: 0.95rem;
     font-weight: 700;
-    color: var(--primary);
+    color: var(--primary-text);
     line-height: 1;
 }
 
@@ -3063,7 +3084,7 @@ a.calendar-day-panel-close:visited {
     font-size: 1.5rem;
     font-weight: 700;
     line-height: 1.2;
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .crud-stat-label {
@@ -3185,7 +3206,7 @@ a.calendar-day-panel-close:visited {
 }
 
 .bulk-nav-btn:hover {
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 10%, var(--body-bg));
 }
 
@@ -3259,7 +3280,7 @@ a.dashboard-widget:hover,
     height: 22px;
     border-radius: 0;
     background: transparent;
-    color: var(--primary);
+    color: var(--primary-text);
     flex-shrink: 0;
 }
 .dashboard-widget .widget-icon svg {
@@ -3375,7 +3396,7 @@ a.dashboard-widget.widget-status-error,
 }
 .icon-link:hover,
 .icon-link:focus-visible {
-    color: var(--primary);
+    color: var(--primary-text-hover);
 }
 /* Keep the global :focus-visible ring — an icon-only link must not rely on a
    colour change alone (WCAG 1.4.1). Only the mouse-focus outline is suppressed. */
@@ -3389,7 +3410,7 @@ a.dashboard-widget.widget-status-error,
 .link-underline-hover,
 .link-underline-hover:link,
 .link-underline-hover:visited {
-    color: var(--primary);
+    color: var(--primary-text);
     text-decoration: none;
     font-weight: 600;
 }
@@ -3533,7 +3554,7 @@ a.dashboard-widget.widget-status-error,
     white-space: nowrap;
 }
 .page-tabs a:hover { color: var(--body-fg); background: color-mix(in srgb, var(--body-fg) 6%, transparent); }
-.page-tabs a.active { color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.page-tabs a.active { color: var(--primary-text); background: color-mix(in srgb, var(--primary) 12%, transparent); }
 
 /* Resource detail: the URL pattern is the title, so it gets the full width and
    the stats + window picker sit on a row of their own beneath it. */
@@ -3548,7 +3569,7 @@ a.dashboard-widget.widget-status-error,
     overflow-wrap: anywhere; /* only when one segment alone is wider than the line */
 }
 .resource-route-param {
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 14%, transparent);
     border-radius: 4px;
     padding: 0 3px;
@@ -3596,7 +3617,7 @@ a.dashboard-widget.widget-status-error,
     text-decoration: none;
     color: var(--body-quiet-color);
 }
-a.resource-path-open:hover, a.resource-path-open:focus-visible { color: var(--primary); }
+a.resource-path-open:hover, a.resource-path-open:focus-visible { color: var(--primary-text-hover); }
 
 /* Header tools (the right side of page-header-bleed): ONE row — a compact
    inline stat strip and the window picker — so the header stays one line
@@ -3654,7 +3675,7 @@ a.resource-path-open:hover, a.resource-path-open:focus-visible { color: var(--pr
     font-size: 0.95rem;
     font-weight: 700;
     line-height: 1.2;
-    color: var(--primary);
+    color: var(--primary-text);
     font-variant-numeric: tabular-nums;
 }
 .header-stat-value.is-success { color: var(--success-fg); }
@@ -3797,7 +3818,7 @@ a.help-bubble:visited {
 .help-bubble svg { width: 1.3rem; height: 1.3rem; fill: currentColor; }
 a.help-bubble:hover,
 a.help-bubble:focus-visible {
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 12%, transparent);
 }
 a.help-bubble--labelled:link,
@@ -3820,7 +3841,7 @@ a.help-bubble--labelled:visited {
 .help-bubble-body p { margin: 0 0 0.75rem; }
 .help-bubble-body ul, .help-bubble-body ol { margin: 0 0 0.8rem; padding-left: 1.3rem; }
 .help-bubble-body li { margin-bottom: 0.3rem; font-size: inherit; line-height: inherit; }
-.help-bubble-body li::marker { color: var(--primary); }
+.help-bubble-body li::marker { color: var(--primary-text); }
 .help-bubble-body strong { color: var(--body-fg); font-weight: 650; }
 .help-bubble-body a { color: var(--link-color); }
 .help-bubble-body code {
@@ -3886,7 +3907,7 @@ a.help-bubble-chip:visited {
     text-decoration: none;
 }
 a.help-bubble-chip:hover,
-a.help-bubble-chip:focus-visible { border-color: var(--primary); color: var(--primary); }
+a.help-bubble-chip:focus-visible { border-color: var(--primary); color: var(--primary-text); }
 .help-bubble-more { display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; margin: 0; }
 .help-bubble-more a { color: var(--link-color); }
 
@@ -3916,7 +3937,7 @@ a.stat-list-row:hover { background: color-mix(in srgb, var(--primary) 8%, var(--
     font-size: 0.72rem;
     font-weight: 700;
     letter-spacing: 0.02em;
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 14%, var(--card-bg));
     border: 1px solid color-mix(in srgb, var(--primary) 28%, transparent);
 }
@@ -3930,7 +3951,7 @@ a.stat-list-row:hover { background: color-mix(in srgb, var(--primary) 8%, var(--
     overflow: hidden;
     text-overflow: ellipsis;
 }
-a.stat-list-row:hover .stat-list-name { color: var(--primary); }
+a.stat-list-row:hover .stat-list-name { color: var(--primary-text); }
 .stat-list-meta {
     flex: 0 0 auto;
     max-width: 55%;
@@ -3956,7 +3977,7 @@ a.stat-list-row:hover .stat-list-name { color: var(--primary); }
     color: var(--body-quiet-color);
     transition: transform var(--transition-fast), color var(--transition-fast);
 }
-a.stat-list-row:hover .stat-list-chevron { color: var(--primary); transform: translateX(3px); }
+a.stat-list-row:hover .stat-list-chevron { color: var(--primary-text); transform: translateX(3px); }
 .stat-list-empty { padding: 36px 20px; text-align: center; color: var(--body-quiet-color); margin: 0; }
 
 /* A form's own errors (smallstack/includes/form_errors.html), on any page:

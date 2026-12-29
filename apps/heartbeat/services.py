@@ -7,9 +7,12 @@ back-compat shim for just the built-in "site" monitor.
 """
 
 import logging
+import queue
 import random
+import threading
 import time
-from concurrent.futures import Future, ThreadPoolExecutor, wait
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future, wait
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -101,6 +104,39 @@ def _run_deadline() -> float:
     return max(1.0, float(getattr(settings, "HEARTBEAT_RUN_DEADLINE_SECONDS", 50)))
 
 
+def _submit_on_daemon_threads(
+    fn: Callable[[Monitor], tuple[str, int, str]], monitors: Sequence[Monitor], workers: int
+) -> dict[Future[tuple[str, int, str]], Monitor]:
+    """Run ``fn(monitor)`` for each of *monitors* on *workers* daemon threads;
+    a :class:`~concurrent.futures.Future` per monitor, cancellable until its
+    thread picks it up.
+
+    Not a ``ThreadPoolExecutor``: the interpreter joins its threads at exit, so
+    a probe the run deadline abandoned still held ``manage.py heartbeat`` open
+    until it returned (a cron job overlapping the next minute's). Daemon threads
+    are left behind when the command ends (evaluation 56, REF24).
+    """
+    jobs: queue.SimpleQueue[tuple[Future[tuple[str, int, str]], Monitor]] = queue.SimpleQueue()
+    futures: dict[Future[tuple[str, int, str]], Monitor] = {}
+    for monitor in monitors:
+        future: Future[tuple[str, int, str]] = Future()
+        futures[future] = monitor
+        jobs.put((future, monitor))
+
+    def work() -> None:
+        while True:
+            try:
+                future, monitor = jobs.get_nowait()
+            except queue.Empty:
+                return
+            if future.set_running_or_notify_cancel():  # False: cancelled at the deadline
+                future.set_result(fn(monitor))  # _probe never raises
+
+    for n in range(workers):
+        threading.Thread(target=work, name=f"heartbeat-check-{n}", daemon=True).start()
+    return futures
+
+
 def run_all_monitors() -> dict[str, dict[str, Any]]:
     """Run every registered monitor, recording one Heartbeat each.
 
@@ -129,14 +165,14 @@ def run_all_monitors() -> dict[str, dict[str, Any]]:
     pooled = [m for m in active if getattr(m, "concurrent_check", False)]
 
     probes: dict[int, tuple[str, int, str]] = {}
-    pool: ThreadPoolExecutor | None = None
     futures: dict[Future[tuple[str, int, str]], Monitor] = {}
     # Zero or one pooled monitor isn't worth a pool; it runs inline below.
     if len(pooled) > 1 and _pool_size() > 1:
-        pool = ThreadPoolExecutor(max_workers=min(_pool_size(), len(pooled)), thread_name_prefix="heartbeat-check")
         # Submitted in a different order each run, so the ones a deadline leaves
         # unreached aren't the same every minute.
-        futures = {pool.submit(_probe, m): m for m in random.sample(pooled, len(pooled))}
+        futures = _submit_on_daemon_threads(
+            _probe, random.sample(pooled, len(pooled)), min(_pool_size(), len(pooled))
+        )
     pooled_ids = {id(m) for m in futures.values()}  # empty unless the pool started
     not_reached: set[int] = set()
 
@@ -163,8 +199,9 @@ def run_all_monitors() -> dict[str, dict[str, Any]]:
                         f"check still running after the {_run_deadline():g}s run deadline",
                     )
     finally:
-        if pool is not None:
-            pool.shutdown(wait=False, cancel_futures=True)
+        # Whatever no thread has started yet is dropped; a straggler is abandoned.
+        for future in futures:
+            future.cancel()
 
     results: dict[str, dict[str, Any]] = {}
     for monitor in active:

@@ -42,6 +42,12 @@ class RequestLog(models.Model):
     response_time_ms = models.PositiveIntegerField()
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.TextField(blank=True, default="")
+    # The request read the request log's own numbers (the ``smallstack_requests``
+    # dataset: a metric, card or goal over it, its REST or MCP query). Kept here
+    # for the record, and left out of that dataset, so reading a request count
+    # never moves it (OPS26). See ``apps.activity.reads``.
+    # db_default: the release still serving during a deploy inserts rows without this column (P1-8).
+    reads_log = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         ordering = ["-timestamp"]

@@ -22,6 +22,7 @@ queries) so it's safe on page render and in the per-minute loop.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 # Human labels for the two surface kinds (used in the picker's optgroups).
 KIND_LABELS: dict[str, str] = {"api": "API endpoints", "mcp": "MCP tools"}
@@ -67,26 +68,34 @@ def _api_surfaces() -> list[Surface]:
     return surfaces
 
 
-def _mcp_surfaces() -> list[Surface]:
-    """MCP tools registered with the server."""
+def _mcp_surfaces(user: Any = None) -> list[Surface]:
+    """MCP tools registered with the server; with *user*, only the ones that
+    exist for them (``tools_for``: a scoped dataset's tool is absent outside
+    its scope, G1-1)."""
     try:
-        from apps.mcp.server import TOOL_REGISTRY
+        from apps.mcp.server import TOOL_REGISTRY, tools_for
     except Exception:  # noqa: BLE001 — mcp app absent/unconfigured → no tools
         return []
+    tools = TOOL_REGISTRY if user is None else tools_for(user)
     return [
         Surface(kind="mcp", target=name, label=name, meta=(td.description or "")[:90])
-        for name, td in sorted(TOOL_REGISTRY.items())
+        for name, td in sorted(tools.items())
     ]
 
 
-def get_exposed_surfaces() -> list[Surface]:
-    """All currently-exposed surfaces (API resources + MCP tools), API first."""
-    return _api_surfaces() + _mcp_surfaces()
+def get_exposed_surfaces(user: Any = None) -> list[Surface]:
+    """All currently-exposed surfaces (API resources + MCP tools), API first.
+
+    Pass *user* for anything shown to a person (the picker): MCP tools that
+    don't exist for them are left out. Without it (the orphan check, the
+    presence probe), everything registered."""
+    return _api_surfaces() + _mcp_surfaces(user)
 
 
-def get_surface(kind: str, target: str) -> Surface | None:
-    """Look up one exposed surface by ``(kind, target)``, or None if not exposed."""
-    for surface in get_exposed_surfaces():
+def get_surface(kind: str, target: str, user: Any = None) -> Surface | None:
+    """Look up one exposed surface by ``(kind, target)``, or None if not exposed
+    (to *user*, when given)."""
+    for surface in get_exposed_surfaces(user):
         if surface.kind == kind and surface.target == target:
             return surface
     return None

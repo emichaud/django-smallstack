@@ -5,17 +5,17 @@ phone instead of widening the page. Owning view sets `page` to
 "health" / "tools" / "activity".
 {% endcomment %}
 <nav class="tab-bar" aria-label="MCP sections" style="margin-bottom: 20px;">
-  <a href="{% url 'mcp_admin:health' %}" class="tab-btn{% if page == 'health' %} active{% endif %}" style="text-decoration: none;">
+  <a href="{% url 'mcp_admin:health' %}" class="tab-btn{% if page == 'health' %} active{% endif %}">
     Health
     {% if page == 'health' and warn_count|add:fail_count %}
       <span class="tab-count" style="background: color-mix(in srgb, var(--message-warning-bg, orange) 18%, var(--card-bg)); color: var(--message-warning-bg, orange);">{{ warn_count|add:fail_count }}</span>
     {% endif %}
   </a>
-  <a href="{% url 'mcp_admin:tools' %}" class="tab-btn{% if page == 'tools' %} active{% endif %}" style="text-decoration: none;">
+  <a href="{% url 'mcp_admin:tools' %}" class="tab-btn{% if page == 'tools' %} active{% endif %}">
     Tools
     {% if tools_count %}<span class="tab-count">{{ tools_count }}</span>{% endif %}
   </a>
-  <a href="{% url 'mcp_admin:activity' %}" class="tab-btn{% if page == 'activity' %} active{% endif %}" style="text-decoration: none;">
+  <a href="{% url 'mcp_admin:activity' %}" class="tab-btn{% if page == 'activity' %} active{% endif %}">
     Activity
   </a>
 </nav>

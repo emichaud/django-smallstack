@@ -3,7 +3,7 @@
 .notif-count-pill {
     font-size: 0.7rem; font-weight: 700; vertical-align: middle;
     padding: 2px 9px; border-radius: 999px;
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 15%, var(--card-bg));
 }
 .notif-list { list-style: none; margin: 0; padding: 0; }

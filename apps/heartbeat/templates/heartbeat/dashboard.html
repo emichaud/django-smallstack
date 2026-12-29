@@ -16,9 +16,9 @@
         <h1>Site Timeline</h1>
         <p class="page-subtitle">Database connectivity &middot; {{ total_heartbeats }} record{{ total_heartbeats|pluralize }} &middot; {{ retention_days }}-day retention &middot; {{ expected_interval }}s interval</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'heartbeat:status_overview' %}" style="color: var(--body-quiet-color); text-decoration: none;">Status</a>
+            <a href="{% url 'heartbeat:status_overview' %}" style="color: var(--body-quiet-color);">Status</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">Site timeline</span>
         </nav>
@@ -100,7 +100,7 @@
                 <div style="font-size: 0.8rem; color: var(--body-quiet-color);">
                     <code>GET {% url 'heartbeat:status_json' %}</code>
                 </div>
-                <button data-ss-action="copyJson" style="background: color-mix(in srgb, var(--primary) 20%, var(--body-bg)); color: var(--primary); padding: 0.4rem 0.8rem; border: none; border-radius: var(--radius-sm, 4px); cursor: pointer; font-size: 0.8rem;" id="copy-json-btn">Copy</button>
+                <button data-ss-action="copyJson" style="background: color-mix(in srgb, var(--primary) 20%, var(--body-bg)); color: var(--primary-text); padding: 0.4rem 0.8rem; border: none; border-radius: var(--radius-sm, 4px); cursor: pointer; font-size: 0.8rem;" id="copy-json-btn">Copy</button>
             </div>
             <div class="json-display" id="json-content">{{ status_json }}</div>
         </div>

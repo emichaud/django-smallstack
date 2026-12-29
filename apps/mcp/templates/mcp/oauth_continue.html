@@ -1,0 +1,23 @@
+{% extends base_template %}
+
+{% block title %}Returning to the app{% endblock %}
+
+{% block content %}
+{# The answer to the consent POST for a redirect_uri whose host is an IPv6 literal ([::1]):    #}
+{# CSP form-action can't name one, so a 302 after the form would be blocked. The Refresh      #}
+{# header sends the browser on (a navigation form-action doesn't govern); the link is for     #}
+{# anyone whose browser doesn't follow it.                                                     #}
+<div class="mcp-continue" style="
+  max-width: 520px;
+  margin: 4rem auto;
+  padding: 2rem;
+  background: var(--card-bg);
+  color: var(--body-fg);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+">
+  <h1 style="font-size: 1.4rem; margin: 0 0 0.75rem 0;">Returning you to the app</h1>
+  <p style="margin: 0 0 1rem 0;">If nothing happens, continue to <strong>{{ redirect_host }}</strong>:</p>
+  <p style="margin: 0;"><a href="{{ redirect_url }}">Continue</a></p>
+</div>
+{% endblock %}

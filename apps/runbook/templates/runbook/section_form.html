@@ -10,9 +10,9 @@
         <h1>{% if object %}Edit Section{% else %}New Section{% endif %}</h1>
         <p class="page-subtitle">{% if object %}{{ object.name }} &middot; {{ runbook.name }}{% else %}Add a section to {{ runbook.name }}{% endif %}</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color); text-decoration: none;">Runbook</a>
+            <a href="{% url 'runbook:dashboard' %}" style="color: var(--body-quiet-color);">Runbook</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{{ runbook.get_absolute_url }}" style="color: var(--body-quiet-color); text-decoration: none;">{{ runbook.name }}</a>
+            <a href="{{ runbook.get_absolute_url }}" style="color: var(--body-quiet-color);">{{ runbook.name }}</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{% if object %}Edit Section{% else %}New Section{% endif %}</span>
         </nav>

@@ -45,7 +45,7 @@ def test_python_refuses_it(seeded, buckets, why):  # noqa: F811
 def test_rest_answers_400(client, seeded, buckets, why):  # noqa: F811
     client.force_login(User.objects.create_user("bk-staff", password="x", is_staff=True))
     resp = client.get(reverse("datasets:series", args=[KEY]), {"dimension": "method", "buckets": json.dumps(buckets)})
-    assert resp.status_code == 400 and why in resp.json()["error"]
+    assert resp.status_code == 400 and why in resp.json()["error"]["message"]
 
 
 @pytest.mark.parametrize("buckets, why", BAD)

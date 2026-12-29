@@ -638,3 +638,27 @@ def test_request_in_extra_is_reduced_to_method_and_path():
     assert "SUPERSECRETTOKEN123" not in line
     assert "/feed/private.rss" in line
     assert "SUPERSECRETTOKEN123" not in str(extract_extra(record))
+
+
+def test_text_formatter_keeps_one_message_on_one_line(clean_context):
+    """Evaluation 56, G6-4: a value from a request can't start a forged line."""
+    formatter = TextFormatter(fmt="{levelname} {message}", style="{")
+    record = make_record(
+        "OAUTH TOKEN reject client_id=%s", ("x\n2026-12-28 INFO forged\r\x00\x1b[2J é",)
+    )
+    RequestContextFilter().filter(record)
+    line = formatter.format(record)
+    assert line == "INFO OAUTH TOKEN reject client_id=x\\n2026-12-28 INFO forged\\r\\x00\\x1b[2J\\u2028é"
+
+
+def test_text_formatter_still_prints_a_traceback_on_its_own_lines(clean_context):
+    formatter = TextFormatter(fmt="{message}", style="{")
+    try:
+        raise ValueError("boom")
+    except ValueError:
+        import sys
+
+        record = make_record("failed", exc_info=sys.exc_info())
+    out = formatter.format(record)
+    assert out.startswith("failed\nTraceback")
+    assert "ValueError: boom" in out

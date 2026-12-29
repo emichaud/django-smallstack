@@ -151,14 +151,16 @@ def _explain_biggest(views, query: str) -> dict[str, Any] | None:
 
     table = view.model._meta.db_table
     pk_col = view.model._meta.pk.column
+    from .backends.postgres_fts import _tsquery_params, _tsquery_sql
+
     sql = (
         f"EXPLAIN (ANALYZE, FORMAT JSON) "
-        f'SELECT "{pk_col}" FROM "{table}", {fn}(\'english\', %s) q '
+        f'SELECT "{pk_col}" FROM "{table}", {_tsquery_sql(fn)} '
         f"WHERE search_vector @@ q LIMIT 10"
     )
     try:
         with connection.cursor() as cur:
-            cur.execute(sql, [translated])
+            cur.execute(sql, [*_tsquery_params(translated)])
             raw = cur.fetchone()[0]
     except Exception:
         return {

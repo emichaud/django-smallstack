@@ -13,7 +13,9 @@ from .models import RequestLog
     "smallstack_requests",
     label="Requests",
     description=(
-        "One row per logged HTTP request: path, matched route, method, status, latency, who made it and from where."
+        "One row per logged HTTP request: path, matched route, method, status, latency, who made it and from where. "
+        "A request that read this dataset (a poll of a metric over it) isn't a row of it, so reading a count "
+        "never moves it; the Activity pages still list every request."
     ),
     columns=[
         "timestamp",
@@ -41,4 +43,7 @@ from .models import RequestLog
     ],
 )
 def requests() -> QuerySet[RequestLog]:
-    return RequestLog.objects.select_related("user", "api_token")
+    from .reads import mark_reads_log
+
+    mark_reads_log()
+    return RequestLog.objects.filter(reads_log=False).select_related("user", "api_token")

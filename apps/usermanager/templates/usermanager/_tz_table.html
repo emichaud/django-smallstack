@@ -21,7 +21,7 @@
                                          width: 26px; height: 26px; border-radius: 50%;
                                          font-size: 0.7rem; font-weight: 700;
                                          background: color-mix(in srgb, var(--primary) 20%, var(--body-bg));
-                                         color: var(--primary); flex-shrink: 0;">
+                                         color: var(--primary-text); flex-shrink: 0;">
                                 {{ u.username|slice:":1"|upper }}
                             </span>
                         {% endif %}
@@ -29,7 +29,7 @@
                         {% if reads_accounts and u.is_staff %}
                             <span style="font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 3px;
                                          background: color-mix(in srgb, var(--primary) 15%, var(--body-bg));
-                                         color: var(--primary);">staff</span>
+                                         color: var(--primary-text);">staff</span>
                         {% endif %}
                     </div>
                 </td>

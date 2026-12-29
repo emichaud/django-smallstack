@@ -149,7 +149,7 @@ body.runbook-focus-mode .runbook-layout {
  * Full-contrast prose + tinted code chips so the instructions and class
  * names stay readable in dark mode. */
 .rb-format-help summary {
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 600;
 }
 
@@ -220,7 +220,7 @@ body.runbook-focus-mode .runbook-layout {
     line-height: 1.7;
 }
 .runbook-content li::marker {
-    color: var(--primary);
+    color: var(--primary-text);
     font-size: 1.1em;
 }
 .runbook-content li > ul,
@@ -308,8 +308,8 @@ body.runbook-focus-mode .runbook-layout {
     margin: 32px 0;
 }
 
-.runbook-content a { color: var(--primary); }
-.runbook-content a:hover { color: var(--primary-hover); }
+.runbook-content a { color: var(--primary-text); }
+.runbook-content a:hover { color: var(--primary-text-hover); text-decoration: underline; }
 
 .runbook-content img {
     max-width: 100%;
@@ -446,7 +446,7 @@ body.runbook-focus-mode .runbook-layout {
 }
 
 .runbook-content .toc a:hover {
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 
@@ -533,7 +533,7 @@ body.runbook-focus-mode .runbook-layout {
     line-height: 1;
     background-color: var(--sidebar-hover-bg);
     border-radius: var(--radius-md);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .rb-card-content { flex: 1; min-width: 0; }
@@ -574,7 +574,7 @@ body.runbook-focus-mode .runbook-layout {
     background: color-mix(in srgb, var(--body-fg) 10%, transparent);
 }
 .rb-vis-public {
-    color: var(--primary);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--primary) 16%, transparent);
 }
 
@@ -586,7 +586,7 @@ body.runbook-focus-mode .runbook-layout {
 
 .rb-card:hover .rb-card-arrow {
     transform: translateX(4px);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 .rb-empty {
@@ -624,7 +624,7 @@ body.runbook-focus-mode .runbook-layout {
 
 .rb-list-link { text-decoration: none !important; min-width: 0; }
 
-.rb-list-name { font-weight: 600; font-size: 0.9rem; color: var(--primary); }
+.rb-list-name { font-weight: 600; font-size: 0.9rem; color: var(--primary-text); }
 
 .rb-list-meta {
     display: block;
@@ -688,7 +688,7 @@ body.runbook-focus-mode .runbook-layout {
 }
 .rb-font-btn:hover {
     border-color: var(--primary);
-    color: var(--primary);
+    color: var(--primary-text);
 }
 .rb-font-btn-dec { font-size: 0.72rem; }
 .rb-font-btn-reset { font-size: 0.85rem; }
@@ -744,7 +744,7 @@ body.runbook-focus-mode .runbook-layout {
 }
 .rb-doclist-title {
     font-weight: 500;
-    color: var(--primary);
+    color: var(--primary-text);
     text-decoration: none;
 }
 .rb-doclist-title:hover { text-decoration: underline; }
@@ -765,7 +765,7 @@ body.runbook-focus-mode .runbook-layout {
 }
 .rb-sort-link:hover { color: var(--body-fg); }
 .rb-sort-link.rb-sort-asc,
-.rb-sort-link.rb-sort-desc { color: var(--primary); }
+.rb-sort-link.rb-sort-desc { color: var(--primary-text); }
 .rb-sort-ind { font-size: 0.6rem; }
 
 .rb-doclist-pager {
@@ -790,7 +790,7 @@ body.runbook-focus-mode .runbook-layout {
 }
 .rb-sort-arrow {
     font-size: 0.72em;
-    color: var(--primary);
+    color: var(--primary-text);
 }
 
 
@@ -807,7 +807,7 @@ html[data-theme="dark"] .runbook-content .toc a {
 }
 
 html[data-theme="dark"] .runbook-content .toc a:hover {
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 600;
 }
 
@@ -874,7 +874,7 @@ html[data-theme="dark"] .runbook-content ol {
 }
 
 html[data-theme="dark"] .runbook-content li::marker {
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 600;
 }
 
@@ -891,7 +891,7 @@ html[data-theme="dark"] .runbook-content table td {
 
 /* TOC list page: improve card contrast */
 html[data-theme="dark"] .rb-list-name {
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 700;
     font-size: 0.95rem;
 }

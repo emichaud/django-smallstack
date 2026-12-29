@@ -12,6 +12,8 @@ from __future__ import annotations
 from django.urls import path
 
 from . import api, views
+from .models import Dashboard, GoalList, Playlist, Report
+from .renames import follow_renames
 
 urlpatterns = [
     path("dashboards/", views.DashboardIndexView.as_view(), name="dashboards_index"),
@@ -141,6 +143,11 @@ urlpatterns = [
         name="dashboards_api_metric_entries",
     ),
     path(
+        "dashboards/api/metrics/<slug:key>/entries/<str:day>/",
+        api.MetricEntryApiView.as_view(),
+        name="dashboards_api_metric_entry",
+    ),
+    path(
         "dashboards/api/metrics/<slug:key>/trend/",
         api.MetricTrendApiView.as_view(),
         name="dashboards_api_metric_trend",
@@ -212,3 +219,19 @@ urlpatterns = [
     *views.ComponentCRUDView.get_urls(),
     *views.GoalListCRUDView.get_urls(),
 ]
+
+# A renamed slug still answers: its old address redirects to the current one
+# (REF26; apps/dashboards/renames.py).
+follow_renames(
+    urlpatterns,
+    {
+        "dashboards/d/": Dashboard,
+        "dashboards/r/": Report,
+        "dashboards/g/": GoalList,
+        "dashboards/p/": Playlist,
+        "dashboards/api/boards/": Dashboard,
+        "dashboards/api/reports/": Report,
+        "dashboards/api/goals/": GoalList,
+        "dashboards/api/playlists/": Playlist,
+    },
+)

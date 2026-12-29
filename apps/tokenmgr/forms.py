@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.db.models import QuerySet
 
-from apps.smallstack.token_groups import groups_refusal
+from apps.smallstack.token_groups import NO_MIXIN, TokenLimitedUserMixin, groups_refusal
 
 #: Minting a token for an account other than your own (superusers excepted).
 MINT_FOR_OTHERS = "smallstack.add_apitoken"
@@ -111,6 +111,8 @@ def offered_groups(minter: Any) -> QuerySet[Group]:
     ``clean()`` then holds the choice to the token's owner."""
     if minter is None or not minter.is_authenticated:
         return Group.objects.none()
+    if not isinstance(minter, TokenLimitedUserMixin):
+        return Group.objects.none()  # the User model can't carry a limit
     if minter.is_superuser and minter.is_active:
         return Group.objects.order_by("name")
     return Group.objects.filter(user__in=mintable_users(minter).values("pk")).distinct().order_by("name")
@@ -187,6 +189,11 @@ class TokenCreateForm(forms.Form):
         super().__init__(*args, **kwargs)
         _apply_text_class(self)
         self.request_user = request_user
+        # Why no group can be offered when the User model can't carry a limit:
+        # the page says so, rather than "You aren't in any groups" (G2-4).
+        self.cant_limit_reason = (
+            NO_MIXIN if request_user is not None and not isinstance(request_user, TokenLimitedUserMixin) else ""
+        )
 
         if request_user is None or not request_user.is_authenticated:
             return

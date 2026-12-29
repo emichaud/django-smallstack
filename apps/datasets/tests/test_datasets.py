@@ -500,7 +500,7 @@ def test_rest_rows_csv_export_is_capped_loudly(client, _api_token, settings):
         HTTP_AUTHORIZATION=f"Bearer {_api_token}",
     )
     assert resp.status_code == 400
-    assert "SMALLSTACK_DATASET_CSV_MAX_ROWS" in resp.json()["error"]
+    assert "SMALLSTACK_DATASET_CSV_MAX_ROWS" in resp.json()["error"]["message"]
 
 
 def test_rest_scalar_route(client, _api_token):

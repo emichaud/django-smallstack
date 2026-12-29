@@ -36,40 +36,36 @@ The `postgres` extra must be installed at build time — production won't have i
 otherwise (it's not a base dependency):
 
 ```dockerfile
-# Dockerfile — install with the postgres extra
-RUN uv sync --frozen --extra postgres
+# Dockerfile — the shipped build exports uv.lock to a requirements file; add the extra there
+RUN uv export --frozen --no-dev --no-emit-project --extra postgres -o /tmp/requirements.txt \
+    && uv pip install -r /tmp/requirements.txt \
+    && uv pip install -e . --no-deps
 ```
 
-For Kamal/Docker Compose builds that run `uv sync --all-extras`, it's already
-included.
+(Or make it a base dependency: `uv add 'psycopg[binary]'`, quoted, since zsh
+reads unquoted brackets as a glob.)
 
 ## 2. Configure `DATABASES`
 
-**`DATABASE_URL` (recommended)** — one env var, clean switching. `base.py`
-parses it and falls back to SQLite when unset:
+**`DATABASE_URL` (recommended)** — one env var, clean switching. The block is
+in `config/settings/production.py`, commented out; uncomment it (it must be in
+`production.py`, which sets `DATABASES` after `base.py`, not in `base.py`):
 
 ```python
-# config/settings/base.py
-import os
-from urllib.parse import urlparse
+# config/settings/production.py, below the SQLite DATABASES
+if config("DATABASE_URL", default=""):
+    from ._database import database_from_url
 
-DATABASE_URL = os.environ.get("DATABASE_URL")
-if DATABASE_URL:
-    url = urlparse(DATABASE_URL)
-    DATABASES = {"default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": url.path[1:], "USER": url.username, "PASSWORD": url.password,
-        "HOST": url.hostname, "PORT": url.port or 5432,
-        "CONN_MAX_AGE": 60,            # reuse connections for 60s (see §4)
-        "CONN_HEALTH_CHECKS": True,    # Django 4.1+: validate reused conns
-    }}
-else:
-    DATABASES = {"default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": config("DATABASE_PATH", default="/app/data/db.sqlite3"),
-        "OPTIONS": SQLITE_OPTIONS,
-    }}
+    DATABASES = {
+        "default": database_from_url(
+            config("DATABASE_URL"),
+            CONN_MAX_AGE=60,  # reuse connections for 60s (see §4)
+            CONN_HEALTH_CHECKS=True,  # validate reused connections
+        )
+    }
 ```
+
+Unset, production stays on SQLite.
 
 ```bash
 # .kamal/secrets or the host env

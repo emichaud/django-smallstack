@@ -12,11 +12,11 @@
     <h1 style="font-family: var(--font-monospace, ui-monospace, Menlo, monospace);">{{ tool.name }}</h1>
     <p class="page-subtitle">{% if tool.description %}{{ tool.description|truncatechars:120 }}{% else %}One registered MCP tool.{% endif %}</p>
     <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-      <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+      <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
       <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-      <a href="{% url 'mcp_admin:health' %}" style="color: var(--body-quiet-color); text-decoration: none;">MCP</a>
+      <a href="{% url 'mcp_admin:health' %}" style="color: var(--body-quiet-color);">MCP</a>
       <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-      <a href="{% url 'mcp_admin:tools' %}" style="color: var(--body-quiet-color); text-decoration: none;">Tools</a>
+      <a href="{% url 'mcp_admin:tools' %}" style="color: var(--body-quiet-color);">Tools</a>
       <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
       <span style="color: var(--body-fg);">{{ tool.name }}</span>
     </nav>
@@ -49,7 +49,7 @@
       display: inline-block; padding: 4px 10px; border-radius: 4px;
       font-size: 0.75rem; font-weight: 700; letter-spacing: 0.03em;
       background: color-mix(in srgb, var(--primary) 12%, var(--card-bg));
-      color: var(--primary);
+      color: var(--primary-text);
     ">requires {{ tool.requires_access }}</span>
   {% else %}
     <span style="

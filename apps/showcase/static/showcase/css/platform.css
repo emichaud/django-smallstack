@@ -101,7 +101,7 @@
 }
 .pf-btn--solid, a.pf-btn--solid:link, a.pf-btn--solid:visited { background: var(--pf-accent); color: var(--btn-primary-fg, var(--button-fg)); }
 .pf-btn:hover { background: color-mix(in srgb, var(--pf-accent) 12%, transparent); }
-.pf-btn--solid:hover { background: var(--primary-hover, var(--pf-accent)); }
+.pf-btn--solid:hover { background: var(--btn-primary-hover-bg, var(--pf-accent)); }
 
 /* Prompts page */
 .pf-prompt { margin: 1.5rem 0 0; border: 1px solid var(--card-border); border-radius: 10px; background: var(--card-bg); overflow: hidden; }

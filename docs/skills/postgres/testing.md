@@ -1,6 +1,6 @@
 # Skill: Test on PostgreSQL
 
-The suite runs on in-memory SQLite by default (fast — ~18s). To catch
+The suite runs on in-memory SQLite by default (fast — about 2 minutes with `-n auto`). To catch
 Postgres-only regressions (varchar enforcement, FTS tokenization, query
 ordering — see [sqlite-vs-postgres.md](sqlite-vs-postgres.md)) you run the same
 suite against a real Postgres. This skill is how.
@@ -61,12 +61,14 @@ TEST_DB=postgres TEST_DB_PORT=5433 uv run pytest -q --no-cov # faster, no covera
   backend's `ensure_index` during test-database creation, so the
   `search_vector` columns + GIN indexes are provisioned automatically — no
   fixture or manual step. (Same self-provisioning as dev/prod.)
-- **Counts differ by design.** A clean run is roughly: SQLite **884 passed / 7
-  skipped**, Postgres **875 passed / 16 skipped**. The extra skips are
+- **Counts differ by design.** A clean run of v0.42 (`-n auto`, December 2026) is
+  SQLite **8296 passed / 29 skipped**, Postgres **8290 passed / 35 skipped**. The
+  exact numbers grow with every release; the skip *difference* is the stable part. The extra skips are
   SQLite-only tests (e.g. `apps/search/tests/test_sqlite_backend.py`) that gate
   on the active backend. **Zero failures on either** is the bar.
-- **Postgres is slower** (~110s vs ~18s) — real DB create/migrate/teardown vs
-  in-memory. Use `--no-cov` and target specific apps while iterating.
+- **Postgres is slower** (about 4–5 minutes vs about 2 with `-n auto` on a laptop;
+  far longer serially) — real DB create/migrate/teardown vs in-memory; each xdist
+  worker gets its own `test_<NAME>_gwN` database. Use `--no-cov` and target specific apps while iterating.
 
 ## Verifying a change on both backends
 
@@ -86,13 +88,15 @@ special-case the backend in product code unless the behavior itself is wrong).
 
 ## CI matrix
 
-CI runs both engines so Postgres-only regressions can't ship — shipped at
-**`.github/workflows/test.yml`**. The `test` job uses a matrix over
-`TEST_DB` (`""` = SQLite, `postgres`) with Postgres provided by a service
-container; a separate `lint` job runs ruff. The shape:
+SmallStack itself ships **no CI** (deliberate; see the note in
+`config/settings/test.py`), so run both engines yourself before a release.
+A project built on it that adds CI should run both, so Postgres-only
+regressions can't ship. At minimum run a from-scratch `migrate` against an
+empty Postgres (about a minute), which catches most of the class SQLite hides.
+A GitHub Actions job to start from:
 
 ```yaml
-# .github/workflows/test.yml (excerpt — see the file for the full version)
+# .github/workflows/test.yml in your project
 jobs:
   test:
     strategy:
@@ -117,7 +121,7 @@ jobs:
       - uses: astral-sh/setup-uv@v4
         with: { python-version: "3.13" }
       - run: uv sync --all-extras
-      - run: uv run pytest -q --no-cov
+      - run: uv run pytest -q --no-cov -n auto
 ```
 
 ## Teardown

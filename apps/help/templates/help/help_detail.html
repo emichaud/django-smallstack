@@ -21,14 +21,14 @@
         <p style="margin: 0.35rem 0 0; font-size: 0.88rem; color: color-mix(in srgb, var(--body-fg) 70%, transparent);">{{ page.description }}</p>
         {% endif %}
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url 'help:index' %}" style="color: var(--body-quiet-color); text-decoration: none;">Help</a>
+            <a href="{% url 'help:index' %}" style="color: var(--body-quiet-color);">Help</a>
             {% if current_section %}
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             {% for section in sections %}
             {% if section.slug == current_section %}
-            <a href="{% url 'help:section_index' current_section %}" style="color: var(--body-quiet-color); text-decoration: none;">{{ section.title }}</a>
+            <a href="{% url 'help:section_index' current_section %}" style="color: var(--body-quiet-color);">{{ section.title }}</a>
             {% endif %}
             {% endfor %}
             {% endif %}
@@ -37,7 +37,7 @@
         </nav>
     </div>
     <div style="display: flex; align-items: center;">
-        <button type="button" id="focus-toggle" data-ss-action="toggleFocusMode" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent); border-radius: var(--radius-sm, 4px); background: color-mix(in srgb, var(--primary) 10%, var(--body-bg)); color: var(--primary); font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: background 0.15s, border-color 0.15s;">
+        <button type="button" id="focus-toggle" data-ss-action="toggleFocusMode" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent); border-radius: var(--radius-sm, 4px); background: color-mix(in srgb, var(--primary) 10%, var(--body-bg)); color: var(--primary-text); font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: background 0.15s, border-color 0.15s;">
             <svg id="focus-icon" viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
                 <path d="M3 5v4h2V5h4V3H5c-1.1 0-2 .9-2 2zm2 10H3v4c0 1.1.9 2 2 2h4v-2H5v-4zm14 4h-4v2h4c1.1 0 2-.9 2-2v-4h-2v4zm0-16h-4v2h4v4h2V5c0-1.1-.9-2-2-2z"/>
             </svg>

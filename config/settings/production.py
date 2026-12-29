@@ -31,32 +31,20 @@ DATABASES = {
 }
 
 # PostgreSQL configuration (when you outgrow SQLite)
-# Set DATABASE_URL environment variable to enable PostgreSQL
-# Example: DATABASE_URL=postgres://user:pass@host:5432/dbname
-# See /smallstack/help/smallstack/database-postgresql/ for migration guide
+# See docs/skills/postgres/production.md for the migration guide.
 #
 # To use PostgreSQL:
-# 1. Install driver: uv add psycopg[binary]
-# 2. Set DATABASE_URL in your environment or .kamal/secrets
-# 3. Uncomment below and comment out SQLite config above
+# 1. Get the driver into the image: the "postgres" extra (`uv export --extra postgres` in the Dockerfile)
+#    or `uv add 'psycopg[binary]'` (quoted: zsh reads unquoted [] as a glob)
+# 2. Set DATABASE_URL in your environment or .kamal/secrets,
+#    e.g. DATABASE_URL=postgres://user:pass@host:5432/dbname
+# 3. Uncomment below:
 #
-# import os
-# from urllib.parse import urlparse
+# if config("DATABASE_URL", default=""):
+#     from ._database import database_from_url
 #
-# DATABASE_URL = os.environ.get("DATABASE_URL")
-# if DATABASE_URL:
-#     url = urlparse(DATABASE_URL)
 #     DATABASES = {
-#         "default": {
-#             "ENGINE": "django.db.backends.postgresql",
-#             "NAME": url.path[1:],
-#             "USER": url.username,
-#             "PASSWORD": url.password,
-#             "HOST": url.hostname,
-#             "PORT": url.port or 5432,
-#             "CONN_MAX_AGE": 60,
-#             "CONN_HEALTH_CHECKS": True,
-#         }
+#         "default": database_from_url(config("DATABASE_URL"), CONN_MAX_AGE=60, CONN_HEALTH_CHECKS=True)
 #     }
 
 # Security settings

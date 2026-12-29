@@ -431,7 +431,7 @@ def my_view(request):
         </table>
         {% else %}
         <p style="color: var(--body-quiet-color); padding: 2rem 0; text-align: center;">
-            No items yet. <a href="{% url 'item_create' %}" style="color: var(--primary);">Create one</a>.
+            No items yet. <a href="{% url 'item_create' %}" style="color: var(--primary-text);">Create one</a>.
         </p>
         {% endif %}
     </div>

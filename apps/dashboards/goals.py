@@ -510,7 +510,7 @@ def evaluate_goal(
         where = f", {row['period_label'].lower()}" if result.period else ""
         row["drill"] = {"url": with_drill(url, drill_cell) if drill_cell else url, "title": f"{row['label']}{where}"}
         if compare:
-            row["comparison"] = compare_with_previous(metric, request, result.period, result)
+            row["comparison"] = compare_with_previous(metric, request, result.period, result, fmt)
         if trend:
             row["trend"] = goal_trend(metric, goal, request, period=chosen, fmt=fmt, unit=unit)
     row.update(_status_fields(row["status"]))
@@ -779,7 +779,11 @@ def _json_row(row: dict[str, Any]) -> dict[str, Any]:
         "period": row["period"],
         "period_label": row["period_label"],
         "note": row["note"],
-        "change": {"dir": row["comparison"]["dir"], "text": row["comparison"]["text"]} if row["comparison"] else None,
+        "change": (
+            {k: row["comparison"][k] for k in ("dir", "text", "by") if k in row["comparison"]}
+            if row["comparison"]
+            else None
+        ),
         "error": row["error"] or None,
         "restricted": row["restricted"],
         "trend": (

@@ -249,3 +249,26 @@ def check_sitemaps_app_installed(app_configs: Any, **kwargs: Any) -> list[CheckW
             id="smallstack.W004",
         )
     ]
+
+
+@register()
+def check_user_model_can_limit_tokens(app_configs: Any, **kwargs: Any) -> list[CheckWarning]:
+    """``smallstack.W005``: the User model lacks ``TokenLimitedUserMixin``, so
+    every group-limited token is refused (and none can be minted). Said here,
+    not first as a 401 on a token that looks active (evaluation 56, T4-3)."""
+    from django.contrib.auth import get_user_model
+
+    from .token_groups import TokenLimitedUserMixin
+
+    model = get_user_model()
+    if issubclass(model, TokenLimitedUserMixin):
+        return []
+    return [
+        CheckWarning(
+            f"{model._meta.label} doesn't include TokenLimitedUserMixin, so API tokens can't be limited to groups: "
+            "minting one is refused, and one minted earlier is refused on every request.",
+            hint="Add apps.smallstack.token_groups.TokenLimitedUserMixin as the User model's first base.",
+            obj=model,
+            id="smallstack.W005",
+        )
+    ]

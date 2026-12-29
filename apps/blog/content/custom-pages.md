@@ -120,7 +120,7 @@ The fields you will reach for:
 
 | Field | Notes |
 |---|---|
-| `title`, `slug`, `excerpt` | `excerpt` is plain text, derived from the body when the author leaves it blank |
+| `title`, `slug`, `excerpt` | `excerpt` is plain text: escape it (or set it as `textContent`) where you put it in HTML. Its `<`, `>` and `&` arrive as `\u003c`-style escapes, which any JSON parser decodes. When the author leaves it blank it is derived from the body's first paragraph as rendered: `**bold**` reads *bold*, a link keeps its text, an inline image is dropped |
 | `body_html` | Rendered and sanitised when the post was saved. `\|safe` is correct here — raw HTML in the markdown is escaped at render time, not trusted |
 | `body_toc` | A `<ul>` of in-page anchors, or empty. The built-in reader shows it only when it has three or more entries |
 | `body_markdown` | The source, if you want to render it differently (`apps.smallstack.transforms.render_markdown` is the hardened renderer the blog uses) |
@@ -150,7 +150,7 @@ Anonymous, no token, published content only, mounted next to the reader:
 | Endpoint | Returns |
 |---|---|
 | `GET /blog/api/blogs/` | `{"blogs": [{slug, name, tagline, description, url, feeds: {rss, atom, json}}]}` |
-| `GET /blog/api/blogs/<blog>/posts/?page=2&tag=ops` | `{"blog": {slug, name}, "count", "page", "pages", "posts": [post…]}` |
+| `GET /blog/api/blogs/<blog>/posts/?page=2&tag=ops&author=everett` | `{"blog": {slug, name}, "count", "page", "pages", "posts": [post…]}` |
 | `GET /blog/api/blogs/<blog>/posts/<post>/` | `{"post": post}` with `body_html` and `body_markdown` added |
 | `GET /blog/api/blogs/<blog>/tags/` | `{"tags": [{slug, name, count}]}` |
 
@@ -168,11 +168,25 @@ A `post` object in a list:
   "updated_at": "2026-10-11T09:12:41+00:00",
   "tags": [{"slug": "ops", "name": "ops"}, {"slug": "postgres", "name": "postgres"}],
   "author": "everett",
+  "author_detail": {
+    "username": "everett",
+    "display_name": "Everett",
+    "avatar_url": "/media/profiles/photos/….jpg",
+    "profile_url": "/profile/everett/"
+  },
   "cover": {"url": "/media/blog/covers/2026/10/….jpg", "alt": "A dashboard"}
 }
 ```
 
-`url` and `cover.url` are site-relative. Prefix them with the site origin when
+`author` is the author's username (or `null`), kept for older clients;
+`author_detail` says who they are as a public reader may see it: `display_name`
+is the profile's display name, else the account's full name, else the username;
+`avatar_url` (the profile photo, `null` when there is none) and `profile_url`
+are both `null` when `SMALLSTACK_PUBLIC_PROFILES` is off. There is never an
+email. `?author=<username>` lists one author's posts (an unknown username is an
+empty list, not a `404`); it combines with `tag` and `page`.
+
+`url`, `cover.url`, `author_detail.avatar_url` and `author_detail.profile_url` are site-relative. Prefix them with the site origin when
 the front end lives on another host. `cover` is `null` when there is no image.
 Page size follows `SMALLSTACK_BLOG_PAGE_SIZE` (default 10); walk `page` until
 it equals `pages`.
@@ -221,7 +235,7 @@ What to expect from the API:
 - **Drafts and scheduled posts never appear**, for anyone, including the
   author. This API is the anonymous read surface; authors see drafts in the
   studio and the console.
-- **Responses carry `Cache-Control: public, max-age=60`.** A CDN or browser may
+- **Responses carry `Cache-Control: public, max-age=60`** to an anonymous caller, and `private, max-age=60` to a signed-in one (whose answer can hold a members blog). A CDN or browser may
   serve a post for up to a minute after an edit.
 - **Cross-origin browsers need CORS.** Set `CORS_ALLOWED_ORIGINS` in `.env`
   (comma-separated) to the front end's origins; server-to-server callers need

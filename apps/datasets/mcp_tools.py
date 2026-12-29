@@ -455,7 +455,24 @@ def _build_query_tool(tool: Any, dfn: DatasetDef) -> None:
         requires_access=dfn.mcp_access,
         limited_gate=_limited_gate(dfn.key),
         unknown_argument_hint=unknown_hint,
+        exists_for=_exists_for(dfn.key),
     )(handler)
+
+
+def _exists_for(key: str) -> Callable[[Any], bool]:
+    """A scoped dataset's tool exists only for people who may see its scope:
+    its name, label and columns would otherwise tell anyone what another scope
+    has (T2-1). Asked live, so a scope (or the policy) changing applies at once."""
+
+    def exists(user: Any) -> bool:
+        from apps.smallstack.scopes import may_see_scope
+
+        from .registry import get_def
+
+        dfn = get_def(key)
+        return dfn is None or may_see_scope(user, dfn.scope)
+
+    return exists
 
 
 def _limited_gate(key: str) -> Callable[[Any], bool]:

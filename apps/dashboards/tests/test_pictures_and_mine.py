@@ -224,7 +224,7 @@ def test_the_picture_route_checks_csrf_for_a_session(member):
     refused = browser.post(PICTURE, {"image": _png()})
     body = refused.json()
     # Refused by the API's session check (eval 45 A-csrf) before the route's own.
-    assert refused.status_code == 403 and "CSRF" in (body.get("error") or body["errors"]["__all__"][0])
+    assert refused.status_code == 403 and "CSRF" in body["error"]["message"]
     assert not Dashboard.objects.get(slug="ops").cover_image
 
     browser.get("/smallstack/dashboards/mine/")  # sets the csrftoken cookie

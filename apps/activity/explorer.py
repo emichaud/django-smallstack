@@ -60,7 +60,7 @@ setattr(
                 {
                     "label": "Last 24h",
                     "value": lambda qs: qs.filter(timestamp__gte=timezone.now() - timedelta(hours=24)).count(),
-                    "color": "var(--primary)",
+                    "color": "var(--primary-text)",
                 },
                 {
                     "label": "Errors",

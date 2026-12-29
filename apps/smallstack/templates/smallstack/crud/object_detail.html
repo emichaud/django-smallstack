@@ -19,11 +19,11 @@
         <h1 class="crud-title">{{ object }}</h1>
         <p class="page-subtitle">{{ object_verbose_name }} detail</p>
         <nav style="margin-top: 0.5rem; font-size: 0.8rem;">
-            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color); text-decoration: none;">Home</a>
+            <a href="{% url 'website:home' %}" style="color: var(--body-quiet-color);">Home</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url breadcrumb_parent_url_name %}" style="color: var(--body-quiet-color); text-decoration: none;">{{ breadcrumb_parent_label }}</a>
+            <a href="{% url breadcrumb_parent_url_name %}" style="color: var(--body-quiet-color);">{{ breadcrumb_parent_label }}</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
-            <a href="{% url list_view_url_name %}" style="color: var(--body-quiet-color); text-decoration: none;">{{ object_verbose_name_plural }}</a>
+            <a href="{% url list_view_url_name %}" style="color: var(--body-quiet-color);">{{ object_verbose_name_plural }}</a>
             <span style="color: var(--body-quiet-color); margin: 0 0.3rem;">/</span>
             <span style="color: var(--body-fg);">{{ object }}</span>
         </nav>

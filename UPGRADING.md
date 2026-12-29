@@ -8,6 +8,241 @@ listed, no downstream migration is required.
 
 ---
 
+## Unreleased — scoped writes judged as the writer; MCP OAuth checks a code's client and a redirect_uri as redirected
+
+The CHANGELOG's *Upgrading from 0.42.0* says the same in brief. Four migrations: two add a column
+with a database default, so the release still serving keeps writing (`activity 0008`, `smallstack_dashboards 0019`), one adds a table
+(`smallstack_dashboards 0020`, `RenamedSlug`) and one only moves a default (`smallstack_blog 0003`):
+run `make migrate`. No `INSTALLED_APPS` changes; three new middleware lines (see *Every JSON error carries
+`{"error": …}`*, *A NUL character anywhere in a request is a 400* and *Saving a framework model checks what the
+database can store* below, if your settings list `MIDDLEWARE` themselves). Claude.ai, Claude Desktop, Claude Code and the MCP SDKs already behave
+the OAuth way; only a hand-written OAuth client or test is affected there.
+
+**A NUL character anywhere in a request is a 400**
+- *Who is affected:* clients that sent a `\x00` in a path, query parameter, form field or JSON string (SQLite stored or searched it; Postgres answered 500), and forks that keep their own `MIDDLEWARE` list.
+- `NulRefusalMiddleware` refuses it before the view: `400` with `{"error": {"code": "invalid_argument", …}}` on an API route (or for a token / `Accept: application/json` client), the 400 page otherwise. JSON sent as a string (a JSON field's text) is looked into. A cookie holding one is dropped. MCP refuses a NUL in a tool argument as a tool error `invalid_argument` and in another method's params as `-32602`. File uploads aren't checked. A view that refuses NUL itself in another protocol's shape (the MCP endpoint, the OAuth endpoints) is marked with `apps.smallstack.nul_guard.checks_own_nul`.
+- *Migration:* none for clients that send text. A fork with its own `MIDDLEWARE` adds `"apps.smallstack.nul_guard.NulRefusalMiddleware"` right after `RequestIDMiddleware`.
+
+**Saving a framework model checks what the database can store**
+- *Who is affected:* code and tests that save a framework model (blog, dashboards, runbook, webhooks, access groups, …) with a value longer than its `CharField` or holding a NUL, and code that stores control or bidi characters in a framework display name.
+- A `pre_save` check (`apps.smallstack.storable`) raises `ValidationError({field: [...]})` for an over-long `CharField` or a NUL in a text or JSON field, on every engine; SQLite used to store them. A `name`, `title`, `display_name` or `label` `CharField` holding a control or invisible format character is stored cleaned (`clean_display_text`; the zero-width joiners are kept). A `ValidationError` or `DataError` that reaches the top of a request answers 400 (`UnstorableValueMiddleware`), never the database's message. Your own models aren't checked unless you call `check_storable(self)` in `save()` or connect `check_storable_on_save` to their `pre_save`.
+- *Migration:* trim or validate the value before saving (the field's `max_length` is the limit). A fork with its own `MIDDLEWARE` adds `"apps.smallstack.storable.UnstorableValueMiddleware"` after `NulRefusalMiddleware`.
+
+**An MCP tool's unexpected exception no longer carries the exception's text**
+- *Who is affected:* clients or tests that read the `-32603` message (`Tool <name> raised: <Class>: <text>`).
+- It is now `Tool <name> failed with an internal error (<Class>); request id <id>`; the server log has the traceback under that id. A `DataError` or a `ValueError` from a tool is a refusal, `invalid_argument`, not `-32603`; a model `ValidationError`'s message names its fields.
+- *Migration:* match the class name, or look the request id up in the log.
+
+**A scoped write is judged as the person making it, not the row's maker**
+- *Who is affected:* projects that use dataset scopes (`set_scope_policy`) and save owned rows
+  (metrics, dashboards, goal lists, reports, playlists) on someone else's behalf inside a request.
+- During a request the signed-in user (the token's owner on REST and MCP, the form's `user`) is
+  the "writer" whose scopes `full_clean` checks. A shell, a seed command or a job with no request
+  still uses the row's owner, else its `created_by`.
+- *Migration:* code that relied on the maker's scopes wraps the save in
+  `with scopes.writing_as(None):` (or `writing_as(user)` to name someone).
+
+**Scope refusals are keyed `__all__`**
+- *Who is affected:* code or tests that catch a scope refusal from `OwnedModel.full_clean`.
+- It is now `ValidationError({"__all__": […]})` rather than a plain `ValidationError("…")`, so
+  `exc.message_dict` works. `exc.messages` is unchanged.
+- *Migration:* a test that matched `str(exc)` matches `exc.messages` instead.
+
+**MCP OAuth `/token` needs the `client_id` the code was issued to**
+- *Who is affected:* scripts and tests that exchange an authorization code by posting only `code`,
+  `code_verifier` and `redirect_uri`.
+- A code exchange without `client_id` is now `400 invalid_request`, and one with another client's
+  `client_id` is `400 invalid_grant` (RFC 6749 §4.1.3).
+- *Migration:* post `client_id` (the one returned by dynamic client registration) with the code.
+
+**MCP OAuth refuses a `redirect_uri` with `user@`, a `#fragment`, a backslash, or a space or control character**
+- *Who is affected:* clients sending such a `redirect_uri`, whatever the scheme. No known client does.
+- `/authorize` and the consent POST answer `400 invalid_request` (and registration
+  `400 invalid_redirect_uri`, below). The URI is checked exactly as it is redirected to, and the
+  consent page's CSP and shown destination come from its validated host.
+- *Migration:* use a plain `scheme://host[:port]/path` (or `claude://…`) redirect URI.
+
+**MCP OAuth registration checks each `redirect_uri` as `/authorize` does**
+- *Who is affected:* scripts and tests that register through `/mcp/oauth/register` with a
+  placeholder or non-loopback `http` redirect URI, or post a body that isn't a JSON object.
+- Registration stores nothing, but now refuses any `redirect_uri` that `/authorize` would refuse
+  with `400 invalid_redirect_uri` (RFC 7591 §3.2.2), and `redirect_uris` that isn't a list of
+  strings the same way. A body that isn't a JSON object, or a `client_name` that isn't a string,
+  is `400 invalid_client_metadata`. Leaving out `redirect_uris` is still accepted.
+- *Migration:* register the redirect URI the client will send to `/authorize`.
+
+**MCP OAuth refuses a `code_challenge` that isn't an S256 challenge**
+- *Who is affected:* scripts and tests that drive `/mcp/oauth/authorize` with a placeholder
+  challenge (`abc`, `x`) because they never redeem the code.
+- `/authorize` and the consent POST answer `400 invalid_request` unless `code_challenge` is exactly
+  43 base64url characters (RFC 7636 §4.2) and the method is `S256`. No verifier can match anything
+  else, so such a code was never redeemable.
+- *Migration:* send `base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=")`.
+
+**Accent text takes `--primary-text`, not `--primary`**
+- *Who is affected:* projects with their own CSS or templates that draw text in the accent
+  (`color: var(--primary)`, the pattern the theme skill showed until now), and custom palettes.
+- `--primary` stays the accent **fill** (buttons, bars, borders, focus rings). The new
+  `--primary-text` is the accent as **text**: it follows `--primary`, and orange and gold light and
+  blue and purple dark set a tone that reaches 4.5:1 there (`color: var(--primary)` is 3.8:1 on
+  orange light). Two hover tokens come with it: `--primary-text-hover` (a link's `:hover` colour)
+  and `--btn-primary-hover-bg` (a solid primary button's hover fill, behind `--btn-primary-fg`).
+  Both follow `--primary-hover`, so a palette that doesn't set them looks as before.
+- `apps/smallstack/tests/test_accent_text_contrast.py` fails on `color: var(--primary)` only in
+  SmallStack's own files (the apps in `template_hygiene.FRAMEWORK_APPS`, `templates/email`,
+  `templates/legal`, `static/smallstack`). Your own apps, `apps/website`, `templates/website` and
+  `static/website` aren't scanned, so nothing goes red on merge; a new app of yours is yours too
+  unless you add it to `FRAMEWORK_APPS`. Its token tests do read `palettes.css`, so a palette you
+  added there must pass them.
+- *Migration:* optional but recommended:
+  `grep -rniE "(^|[^-a-z])color['\"]?\s*[:=]\s*['\"]?\s*var\(\s*--primary\s*[,)]" apps templates static`
+  (it catches `color:var(--primary)`, `style.color = 'var(--primary)'` and a Python
+  `"color": "var(--primary)"` too) and change each hit to `var(--primary-text)`. A `:hover` on text
+  that rests at `--primary-text` or `--link-color` takes `var(--primary-text-hover)`, never
+  `--primary-hover` or `--primary-text`; remember that an `<a>` rests at `--link-color` whatever its
+  one-class rule says, because the global `a:link` outranks it. A custom palette whose accent is
+  under 4.5:1 as text sets `--primary-text`, and if its `--primary-hover` is one of its resting
+  tones, `--primary-text-hover` and `--link-hover` a clear step further; see
+  `docs/skills/modify-palettes.md`.
+
+**Derived blog excerpts are plain text; `blog_rerender` re-derives the stored ones.**
+- *Who is affected:* blogs with posts whose excerpt was left blank, so SmallStack derived and
+  stored it from the body; and code that relied on that excerpt keeping its markdown.
+- A new or edited post's derived excerpt is the first paragraph as it renders, not its source.
+  Stored excerpts are not touched by `migrate`; the blog's `RENDERER_VERSION` is now 2 (migration
+  `smallstack_blog.0003` only moves the column's default), so they show as stale.
+- *Migration:* run `uv run python manage.py blog_rerender` (`--dry-run` first says how many). It
+  re-renders each older post through the service, so the search index and webhooks see the new
+  excerpt; an excerpt that is exactly what the old rule derived is replaced, and one an author
+  wrote is kept as written.
+
+**`.env` sets the REST API and login-token settings**
+- *Who is affected:* projects whose `.env` sets `SMALLSTACK_API_PREFIX`,
+  `SMALLSTACK_API_REGISTER_ENABLED`, `SMALLSTACK_LOGIN_TOKEN_EXPIRY_HOURS`,
+  `SMALLSTACK_LOGIN_TOKEN_MAX_HOURS` or `SMALLSTACK_LOGIN_TOKENS_PER_USER`.
+- `config/settings/smallstack.py` now reads them from the environment (defaults `api/`, off, 24,
+  168, 10). Before, no settings file read them, so a value in `.env` was ignored and the default
+  applied; now it applies.
+- *Migration:* check those lines in `.env` say what you want (`.env.example` lists them). A project
+  that sets them in its own settings file after `smallstack.py` is unaffected.
+
+**A derived blog excerpt follows the body when it is edited**
+- *Who is affected:* blogs whose posts had a derived (left blank) excerpt.
+- An edit re-derives an excerpt that is exactly what the body before the edit derived, on every
+  edit path (Studio, console, REST, MCP, runbook sync). One an author wrote is kept, unless it is
+  word for word the old body's first paragraph.
+- *Migration:* none. Code that calls `render_body(post)` after saving the new body passes
+  `previous_body=` (the CRUD `on_form_valid` does), else the stored row is read as the old body.
+
+**The title band's content stops where the page body does**
+- *Who is affected:* projects that widened the page body with their own
+  `.content-wrapper { max-width: … }` (or `none`) and use `.page-header-bleed`.
+- The band's background still runs the full width, but its padding now ends its title and
+  actions at `--content-max-width` (1200px, set on `.main-content`), the body's width. With only
+  the wrapper widened, the band's buttons would sit left of the body's edge.
+- *Migration:* set the variable instead: `.main-content { --content-max-width: 1440px; }`
+  (or `100%` for no cap). `.content-wrapper` and the band both read it.
+
+**Two new columns: `RequestLog.reads_log` and `Metric.empty_as_no_data`**
+- *Who is affected:* every project (two migrations).
+- `activity 0008` adds `RequestLog.reads_log` (default false); `smallstack_dashboards 0019` adds
+  `Metric.empty_as_no_data` (default false, so every metric reads as before).
+- *Migration:* `make migrate`. A fork with its own migration after `smallstack_dashboards 0018`
+  or `activity 0007` merges them (`makemigrations --merge`).
+
+**A percentage's change reads in points, and every comparison carries `by`**
+- *Who is affected:* clients that parse a comparison's `text` (`comparison` on `metric_value`,
+  `GET dashboards/api/metrics/<key>/value/`, a goal row's `change`) or tests that compare the whole
+  dict.
+- A metric (or card) shown as Percent now changes in points: 2.8% → 3.4% is `"0.6 pts vs last
+  week"`, not `"21% vs last week"`. Every comparison dict gains `"by": "points" | "percent"`.
+- *Migration:* read `by` rather than parsing `text`; a test that matched `{"dir", "text"}` exactly
+  adds `"by"`.
+
+**The requests dataset leaves out the requests that read it**
+- *Who is affected:* metrics, cards, goals and reports over `smallstack_requests`, and code or tests
+  that expected a request reading that dataset to be counted in it.
+- A request that reads `smallstack_requests` (a page, REST or MCP call evaluating a metric over it)
+  is logged with `RequestLog.reads_log=True` and left out of the dataset. The Activity pages and the
+  admin still list it. Counts over the dataset fall by those reads.
+- *Migration:* none. A test that relied on its own page load appearing in a requests card creates a
+  `RequestLog` row instead.
+
+**A metric change that would break a rate on it is refused**
+- *Who is affected:* code that edits a metric another metric divides by or into (a rate's part).
+- `Metric.clean()` refuses clearing or setting `period_field` against the rate's other part,
+  changing the part's `key`, making it a `rate`, or making it personal under a shared rate, naming
+  the rate. A rate already broken doesn't block other edits.
+- *Migration:* change or delete the rate first. A test that broke a rate on purpose to check its
+  error updates the part with `Metric.objects.filter(...).update(...)`.
+
+**The OpenAPI schema describes reads and writes separately**
+- *Who is affected:* clients generated from `/api/schema/openapi.json` (openapi-generator, orval, openapi-typescript…).
+- `components.schemas.<Model>` is now the response shape: an FK in the view's `api_expand_fields` (the dashboards' `owner` and `created_by`) is an object `{"id", "name"}`, as responses always carried it; a NULL column or an empty file is `nullable`; a property such as a dashboard's `sharing` is any JSON rather than "string"; and nothing is `required`. Request bodies reference the new `<Model>Input` (the form's fields, FKs as ids, its `required` list).
+- *Migration:* regenerate the client. Code that read `owner` as a number reads `owner.id`; code that built a request from the `<Model>` type uses `<Model>Input`.
+
+**REST lists refuse what they used to ignore**
+- *Who is affected:* REST clients that sent a list parameter the API doesn't spell that way and got the default answer.
+- `?sort=`, `?sort_by=`, `?order=`, `?order_by=`, `?orderby=` (use `ordering`), `?per_page=`, `?perpage=`, `?pagesize=`, `?pageSize=` (use `page_size`), `?page_number=` (use `page`) and `?query=` (use `q`) are a `400` naming the right one, unless the list has a filter field of that name. A search (`?q=` or `?search=`) on a list with no `search_fields` is a `400` too. `?search=` is now the same as `?q=`, and `?limit=` the same as `?page_size=` (as the MCP `list_*` tools spell it; `page_size` wins if both are sent), on the CRUD lists and `/api/auth/users/`. A client that sent `?limit=` and got the default page now gets the page it asked for.
+- *Migration:* send the parameter the error names. A client that passed `?q=` to every list whatever it supports sends it only where the OpenAPI schema lists `q`.
+
+**Every JSON error carries `{"error": {"code", "message"}}`**
+- *Who is affected:* clients of the routes that answered `{"error": "<sentence>"}`: the dashboards JSON routes (`/smallstack/dashboards/api/…`), the datasets, calendar and runbook JSON routes, the webhooks secret routes and the CRUD bulk-action endpoints; and projects whose own views return JSON errors.
+- Every JSON response with status 400 or more now has `error: {"code", "message", …}` (`ErrorEnvelopeMiddleware`, added to `MIDDLEWARE` in `config/settings/base.py`). `code` is one of `invalid_argument`, `validation_error`, `not_authenticated`, `not_permitted`, `not_found`, `method_not_allowed`, `conflict`, `rate_limited`, `unsupported`, `internal_error`; a bad form adds `fields`, and `problems` / `retry_after(_seconds)` are copied in. The older keys stay this release: `errors` (`{"__all__": [...]}` or per field) is kept where it was and added where it wasn't, and a top-level `code` is kept. An API client (token or `Accept: application/json`) on an unknown `…/api/…` path, on an API route's unknown key (the datasets routes, `/smallstack/datasets/<key>/…`, too), or with a method the route doesn't take, gets the envelope instead of HTML or an empty 405. MCP tool refusals were already `{"error": {"code", "message"}}`; a tool's bare-string refusal is now wrapped the same way, and JSON-RPC errors add `error.data = {"code", "message"}`.
+- *Migration:* where you read `body.error` as a string, read `body.error.message` (a shim that works on both sides of the upgrade: `typeof e === "string" ? e : e && e.message`). A fork that keeps its own `MIDDLEWARE` list adds `"apps.smallstack.error_envelope.ErrorEnvelopeMiddleware"` below the compression middleware. A view of yours whose JSON error body follows another standard (like OAuth's `error_description`, which is left alone) and must not gain these keys answers under `/mcp` or `/.well-known/`, or with a body holding `jsonrpc` or `error_description`.
+
+**The public blog JSON and a blog's feeds are `Cache-Control: private` to a signed-in reader**
+- *Who is affected:* projects with a CDN or shared cache in front of `/blog/` that relied on caching signed-in readers' JSON or feed answers.
+- `/blog/api/…` and `/blog/<slug>/feed.(rss|atom|json)` answered `public` to everyone, members and private blogs included (safe only where the cache honours `Vary: Cookie`). A signed-in reader now gets `private, max-age=60` (`300` for feeds); an anonymous one still gets `public`.
+- *Migration:* none. A cache that only stores `public` answers now stores anonymous traffic only, which is all it could share safely.
+
+**A hand-written image-only link in prose takes `class="media-link"`**
+- *Who is affected:* templates that write an `<a><img></a>` by hand inside `.markdown-body` or `.runbook-content`.
+- The hover-underline exemption was `a:has(> img:only-child)`, which also caught links with text; it is now the `.media-link` class. The markdown renderers add it to image-only links, raw-HTML ones in help pages included, so markdown needs nothing.
+- *Migration:* add `class="media-link"` to such a link in your own template, or it underlines on hover.
+
+**While viewing as someone, a session write to an API route is a JSON 403**
+- *Who is affected:* front-end code that posts to an API route with the session (no token) and handled view-as's refusal by following the redirect.
+- A write view-as refuses on a route marked `authorization.api_route` (`/smallstack/api/…`, the dashboards, datasets and calendar JSON routes, `/mcp`), whatever its path and `Accept`, is now `403` with `{"error": {"code": "not_permitted", "message": "You're viewing as …"}}`, not a 302 to the `Referer`. HTML form posts are unchanged.
+- *Migration:* none; treat a 403 as the refusal it is.
+
+**MCP OAuth and the login `client` refuse invisible format characters; registration refuses control characters in `client_name`**
+- *Who is affected:* scripts or tests that send a zero-width or other format character (Unicode category Cf: U+200B-U+200D, U+2060, U+FEFF, U+00AD, the tag characters) in an OAuth parameter or a login `client`, or a control character in a registered `client_name`. No known client does.
+- `/authorize`, the consent POST and `/token` answer `400 invalid_request` "<name> must not contain control characters", `POST /api/auth/token/` `400` "client must not contain control characters", and `/mcp/oauth/register` `400 invalid_client_metadata`.
+- *Migration:* send plain values.
+
+**A directory display name is cleaned before it is stored**
+- *Who is affected:* projects signing in through a proxy or Easy Auth whose names carry control or format characters, or non-ASCII names sent as UTF-8 in a plain header.
+- `resolve_identity` drops control and format characters (keeping the zero-width joiner and non-joiner), makes runs of space one and caps the name at 150 characters; the plain-headers reader reads the name header as UTF-8 when its bytes are UTF-8, else as latin-1. Names already stored are left as they are until the next sign-in refreshes `DirectoryIdentity.display_name` (a profile display name is only filled when empty).
+- *Migration:* none.
+
+**A list with ties pages in primary-key order among them**
+- *Who is affected:* clients and tests that read rows which tie on the sort (`?ordering=status`, a `Meta.ordering = ["name"]` with repeated names) and assumed one order among them.
+- Every paged or sorted list now orders by its sort and then by the primary key (`-pk` when the first term is descending), through `apps.smallstack.pagination.total_order`. Before, Postgres was free to return tied rows in a different order for each page's query, so paging repeated some rows and skipped others; SQLite hid it. Your own `ListView` gets the same with `paginator_class = TotalOrderPaginator`.
+- *Migration:* none; a test that pinned the order of tied rows sorts by the key it means.
+
+**`migration_doctor` counts only `db_default` as a lasting default**
+- *Who is affected:* deploy gates that run `migration_doctor --strict` over migrations adding a NOT NULL column with `default=` but no `db_default`.
+- Such an `AddField` used to pass; it is now the warning "Adds <model>.<field> as NOT NULL with no lasting default", because Django sets the default only to fill the existing rows and drops it from the column, so the release still serving during the deploy inserts NULL and fails.
+- *Migration:* add `db_default=` beside `default=` (`models.BooleanField(default=False, db_default=False)`) in the model and the unreleased migration, or add the column nullable first.
+
+**Postgres search ignores accents; `migrate` creates the `unaccent` extension**
+- *Who is affected:* projects on Postgres with search-enabled models.
+- At the first `migrate` after the upgrade the search backend creates the `unaccent` extension (trusted since Postgres 13: the role that owns the database may) and the `smallstack_unaccent` configuration, then re-indexes every search column once (one `UPDATE` per table). Queries match vectors built either way, so nothing stops matching in between. A role that can't create the extension (a managed Postgres without the contrib module, no `CREATE` on the database) logs "search stays accent-sensitive" and keeps `english`.
+- *Migration:* none. To get accent folding where the warning appears, run `CREATE EXTENSION unaccent;` as a superuser and `migrate` again.
+
+**MCP OAuth `/authorize` refuses a `response_type` other than `code`**
+- *Who is affected:* a hand-written OAuth client or test that sends `response_type` other than `code`. No known MCP client does.
+- `GET /mcp/oauth/authorize` answers `400 {"error": "unsupported_response_type"}` for any `response_type` other than exactly `code`. Without the parameter it is served as before.
+- *Migration:* send `response_type=code`.
+
+**`DATABASE_URL` switches the development database**
+- *Who is affected:* projects whose development environment or `.env` already sets `DATABASE_URL` for something else (it now selects the dev database), and anyone who edited `development.py` to use Postgres.
+- `development.py` uses `DATABASE_URL` when it is set and not empty; `postgres://`, `postgresql://` and `sqlite:///` are read, anything else stops startup with a message. Production settings are unchanged.
+- *Migration:* none for most. If `DATABASE_URL` in your dev environment names another database, unset it there; a hand-edited Postgres block in `development.py` can go in favour of the variable.
+
+---
+
 ## v0.42.0 — API tokens limited to groups, a declared measure's decimal places
 
 The CHANGELOG's *Upgrading from 0.41.0* says the same in brief. No settings or `INSTALLED_APPS`
@@ -62,6 +297,21 @@ groups allow" is limited. Measures and metrics read as before unless a project o
   measure (`("batting_avg", "hits", "at_bats", "ratio", 3)`) and give a metric over it the
   `decimal3` format. A test that compares a whole `schema()` column dict for a declared measure
   gains its `decimals` key.
+
+---
+
+## v0.41.0 — scopes, datasets found at lookup time, column labels
+
+The CHANGELOG's *Upgrading from 0.40.1* says the same in brief. No settings or `INSTALLED_APPS`
+changes. Without a scope policy (`set_scope_policy`) nothing reads differently.
+
+**`make migrate` adds a `scope` column to the six dashboard kinds**
+- *Who is affected:* every project (the migration adds columns; no data changes).
+- `smallstack_dashboards 0017` adds `scope` (blank = everyone's, indexed, not editable in forms) to
+  metrics, saved cards, dashboards, goal lists, reports and playlists. Every existing row gets the
+  blank scope, so it reads exactly as before.
+- *Migration:* run `make migrate`. A test that compares a whole row's fields, or a fixture that
+  lists them, gains `scope`.
 
 ---
 

@@ -152,6 +152,9 @@ def _with_write_only_secret(base_form_class: type[forms.ModelForm]) -> type[form
     class SecretForm(base_form_class):  # type: ignore[misc,valid-type]
         secret = forms.CharField(
             required=False,
+            # The column's width (varchar(100)): a longer secret was a 500 on
+            # Postgres and stored as sent on SQLite (evaluation 56, P1-5).
+            max_length=100,
             widget=forms.PasswordInput(
                 render_value=False,
                 attrs={"class": "vTextField", "autocomplete": "new-password"},

@@ -98,3 +98,80 @@ def test_labels_name_a_column_everywhere(finder: Finder) -> None:
         assert labels["username"] == "Sign-in Name"
         assert labels["is_active"] == "Is active"  # no label given: made from the name, as before
     assert "Sign-in Name" in ds.describe({"field": "username", "op": "=", "value": "ada"})
+
+
+# Evaluation 56: T2-8 (startup asked a resolver), T2-9 (labels= on a declared
+# measure), T2-11 (a broken resolver took pages down).
+
+
+def test_building_the_mcp_tool_schemas_never_asks_a_resolver(finder: Finder) -> None:
+    """The create/update metric and card tools' schemas are built at startup,
+    before the first migrate: no resolver may be asked then (T2-8)."""
+    from apps.dashboards.views import ComponentCRUDView, MetricCRUDView
+    from apps.mcp.factory import _build_form_input_schema
+
+    for view in (MetricCRUDView, ComponentCRUDView):
+        _build_form_input_schema(view)
+        _build_form_input_schema(view, include_pk=True)
+    assert finder.asked == 0
+
+
+class Broken:
+    def __init__(self, mode: str) -> None:
+        self.mode = mode
+
+    def get(self, key: str) -> Any:
+        if self.mode == "raise":
+            raise RuntimeError("the resolver's table is gone")
+        return "junk"
+
+    def all(self) -> Any:
+        if self.mode == "raise":
+            raise RuntimeError("the resolver's table is gone")
+        return ["junk", None, 42]
+
+
+@pytest.mark.parametrize("mode", ["raise", "junk"])
+def test_a_broken_resolver_is_skipped_not_fatal(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    monkeypatch.setattr(registry, "_resolvers", [])
+    add_resolver(Broken(mode))
+    found = Finder(people())
+    add_resolver(found)
+    assert get_def("t_resolved") is not None  # the next resolver still answers
+    assert get_def("t_nobody") is None
+    assert "t_resolved" in {d.key for d in all_defs()}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("mode", ["raise", "junk"])
+def test_a_broken_resolver_doesnt_take_pages_down(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    from django.test import Client
+
+    monkeypatch.setattr(registry, "_resolvers", [])
+    add_resolver(Broken(mode))
+    web = Client(SERVER_NAME="localhost", raise_request_exception=False)
+    web.force_login(get_user_model().objects.create_user("t_staff", password="x", is_staff=True))
+    for url in (
+        "/smallstack/dashboards/",
+        "/smallstack/goals/",
+        "/smallstack/datasets/",
+        "/smallstack/dashboards/api/datasets/",
+    ):
+        assert web.get(url).status_code == 200, url
+    assert web.get("/smallstack/datasets/browse/t_nope_x/").status_code == 404
+
+
+def test_labels_name_a_declared_measure_in_the_schema(monkeypatch: pytest.MonkeyPatch) -> None:
+    dfn = DatasetDef(
+        key="t_lbl",
+        fn=lambda: get_user_model().objects.all(),
+        columns=[("id", "integer"), ("is_active", "boolean")],
+        measures=[("active_share", "is_active", "id", "ratio", 3)],
+        labels={"active_share": "Share active"},
+    )
+    monkeypatch.setitem(registry._dataset_registry, dfn.key, dfn)
+    ds = get_dataset("t_lbl")
+    assert ds is not None
+    assert ds.column_label("active_share") == "Share active"
+    column = next(c for c in ds.schema()["columns"] if c["name"] == "active_share")
+    assert column["label"] == "Share active"
