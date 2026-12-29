@@ -140,8 +140,9 @@ class PostForm(_UserScopedForm):
         self.fields["blog"].queryset = permissions.editable_blogs(user)  # type: ignore[attr-defined]
 
     def clean_tag_names(self) -> list[str]:
-        raw = self.cleaned_data.get("tag_names") or ""
-        return [part.strip() for part in raw.split(",") if part.strip()]
+        from .service import split_tag_names
+
+        return split_tag_names(self.cleaned_data.get("tag_names") or "")
 
 
 class BlogForm(_UserScopedForm):

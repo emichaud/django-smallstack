@@ -64,7 +64,8 @@ def test_without_a_client_it_is_the_one_default_token_as_before(alice):
     [
         (7, "client must be a string"),
         ("a\nb", "client must not contain control characters"),
-        ("a\x00", "client must not contain control characters"),
+        # A NUL is refused at the boundary, before the view (evaluation 56, P1-3)
+        ("a\x00", "JSON value 'client' contains a NUL character"),
         ("a\u2028b", "client must not contain control characters"),  # H1-7: the shared set
         ("a\u202eb", "client must not contain control characters"),
         # H3-3: invisible format characters (Cf) too

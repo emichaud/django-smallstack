@@ -29,6 +29,7 @@ from urllib.parse import urlencode, urlparse
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import render
 from django.utils import timezone
@@ -40,6 +41,7 @@ from django.views.decorators.http import require_http_methods
 from apps.accounts.models import User
 from apps.smallstack.logging import has_control_chars, has_control_or_format_chars
 from apps.smallstack.models import APIToken
+from apps.smallstack.nul_guard import checks_own_nul
 
 from .forms import ConsentForm
 from .models import OAuthAuthorizationCode, expire_unredeemed_codes
@@ -95,6 +97,7 @@ def _metadata_error(description: str) -> JsonResponse:
     return JsonResponse({"error": "invalid_client_metadata", "error_description": description}, status=400)
 
 
+@checks_own_nul  # RFC 6749 errors (refuses NUL and controls itself, H1-7)
 @csrf_exempt
 @require_http_methods(["POST"])
 def register(request: HttpRequest) -> JsonResponse:
@@ -376,6 +379,24 @@ def _invalid_redirect_response(redirect_uri: str, client_id: str) -> JsonRespons
 # make two clients look the same.
 
 
+def _length_refusal(**params: str) -> JsonResponse | None:
+    """A 400 naming the first parameter longer than the authorization code's
+    column for it (``client_id`` 64, ``scope`` 200, ``redirect_uri`` 200), or
+    ``None``. Checked at the GET, so no consent page is shown for a request
+    the POST can't store, and again at the POST, before anything is minted:
+    Postgres refused the over-long value after the token had been created,
+    leaving it orphaned (evaluation 56, P1-6)."""
+    for name, value in params.items():
+        limit = getattr(OAuthAuthorizationCode._meta.get_field(name), "max_length", None)
+        if limit is not None and len(value) > limit:
+            logger.warning("OAUTH reject reason=too_long param=%s length=%d", name, len(value))
+            return JsonResponse(
+                {"error": "invalid_request", "error_description": f"{name} must be at most {limit} characters"},
+                status=400,
+            )
+    return None
+
+
 def _control_char_refusal(**params: str) -> JsonResponse | None:
     """A 400 naming the first parameter that holds a control or format character, or ``None``."""
     for name, value in params.items():
@@ -475,6 +496,7 @@ def _add_csp_for_redirect(resp: HttpResponse, target: _RedirectTarget) -> HttpRe
 # so it is exactly what CSRF protection is for. The template renders
 # {% csrf_token %}. Only /register, /token and /revoke — which are not
 # cookie-authenticated — are exempt.
+@checks_own_nul  # RFC 6749 errors (refuses NUL and controls itself, H1-7)
 class AuthorizeView(View):
     """OAuth authorize endpoint. login_required via decorator on get/post."""
 
@@ -509,7 +531,9 @@ class AuthorizeView(View):
                 {"error": "invalid_request", "error_description": "missing required params"},
                 status=400,
             )
-        refusal = _control_char_refusal(client_id=client_id, state=state, scope=scope)
+        refusal = _control_char_refusal(client_id=client_id, state=state, scope=scope) or _length_refusal(
+            client_id=client_id, scope=scope, redirect_uri=redirect_uri
+        )
         if refusal is not None:
             return refusal
         target = _parse_redirect_uri(redirect_uri)
@@ -573,7 +597,9 @@ class AuthorizeView(View):
         decision = post.get("decision", "deny")
 
         # Checked first, so nothing below logs, mints or redirects with them.
-        refusal = _control_char_refusal(client_id=client_id, state=state, scope=scope)
+        refusal = _control_char_refusal(client_id=client_id, state=state, scope=scope) or _length_refusal(
+            client_id=client_id, scope=scope, redirect_uri=redirect_uri
+        )
         if refusal is not None:
             return refusal
         # Never 302 to an unvalidated redirect_uri — not even the deny path.
@@ -616,28 +642,31 @@ class AuthorizeView(View):
         groups = form.chosen_groups()
 
         prefix = getattr(settings, "MCP_TOKEN_NAME_PREFIX", "MCP")
-        token, raw_key = APIToken.create_token(
-            user=request.user,
-            name=f"{prefix} — {client_id}",
-            description=f"Auto-minted via OAuth (scope={scope})",
-            token_type="oauth",  # distinguish from human-minted; round-2 §4.7
-            access_level=access_level,
-            groups=groups,
-        )
-
+        name_limit = APIToken._meta.get_field("name").max_length or 100
         expire_unredeemed_codes()
         code = secrets.token_urlsafe(32)
-        OAuthAuthorizationCode.objects.create(
-            code=code,
-            user=cast("User", request.user),  # @login_required guarantees an authenticated User
-            api_token=token,
-            raw_key=raw_key,
-            redirect_uri=target.uri,
-            code_challenge=code_challenge,
-            code_challenge_method="S256",
-            scope=scope,
-            client_id=client_id,
-        )
+        # The token and its code together or neither: a token minted without a
+        # code that redeems it is a live credential nobody holds (P1-6).
+        with transaction.atomic():
+            token, raw_key = APIToken.create_token(
+                user=request.user,
+                name=f"{prefix} — {client_id}"[:name_limit],
+                description=f"Auto-minted via OAuth (scope={scope})",
+                token_type="oauth",  # distinguish from human-minted; round-2 §4.7
+                access_level=access_level,
+                groups=groups,
+            )
+            OAuthAuthorizationCode.objects.create(
+                code=code,
+                user=cast("User", request.user),  # @login_required guarantees an authenticated User
+                api_token=token,
+                raw_key=raw_key,
+                redirect_uri=target.uri,
+                code_challenge=code_challenge,
+                code_challenge_method="S256",
+                scope=scope,
+                client_id=client_id,
+            )
 
         logger.info(
             "OAUTH AUTHORIZE allowed user_pk=%s client_id=%s token_pk=%s redirect_uri=%s groups=%s",
@@ -668,6 +697,7 @@ def _scope_to_prose(scope: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+@checks_own_nul  # RFC 6749 errors (refuses NUL and controls itself, H1-7)
 @csrf_exempt
 @require_http_methods(["POST"])
 def token(request: HttpRequest) -> JsonResponse:
@@ -775,11 +805,12 @@ def token(request: HttpRequest) -> JsonResponse:
 # ---------------------------------------------------------------------------
 
 
+@checks_own_nul  # RFC 7009: a token that can't be one is answered 200 like any unknown token
 @csrf_exempt
 @require_http_methods(["POST"])
 def revoke(request: HttpRequest) -> HttpResponse:
     raw_key = request.POST.get("token", "")
-    if raw_key:
+    if raw_key and "\x00" not in raw_key:
         user, tok = APIToken.authenticate(raw_key)
         if tok is not None:
             tok.revoke()
