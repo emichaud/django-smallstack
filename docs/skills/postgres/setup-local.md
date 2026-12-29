@@ -12,8 +12,8 @@ write data migrations — there are real behavioral differences.
 docker run -d --name ss-pg -e POSTGRES_PASSWORD=postgres \
   -e POSTGRES_USER=postgres -e POSTGRES_DB=smallstack \
   -p 5432:5432 postgres:16
-uv sync --extra postgres           # installs psycopg
-# point DATABASES at Postgres (below), then:
+uv sync --all-extras               # installs psycopg (the postgres extra)
+echo 'DATABASE_URL=postgres://postgres:postgres@localhost:5432/smallstack' >> .env
 make setup                         # migrate + dev superuser; FTS auto-provisions
 uv run python manage.py search_doctor   # expect backend = postgresql-fts
 ```
@@ -34,8 +34,9 @@ docker run -d --name ss-pg \
 until docker exec ss-pg pg_isready -U postgres; do sleep 1; done
 ```
 
-Use a different host port (e.g. `-p 5433:5432`) if 5432 is taken — then set
-`PORT` to match in the settings below. (`brew install postgresql@16` /
+Use a different host port (e.g. `-p 5433:5432`) if 5432 is taken — then put
+that port in `DATABASE_URL` (step 3: `…@localhost:5433/smallstack`). That's the
+database's port, not `make run`'s `PORT=` (the dev server's, 8005). (`brew install postgresql@16` /
 `apt install postgresql` work too; Docker is just the fastest clean slate.)
 
 ## 2. Install the driver
@@ -56,26 +57,24 @@ postgres = ["psycopg[binary]>=3.1"]
 > Plain `--extra dev` will **uninstall** psycopg. Use `uv sync --all-extras`
 > (or `--extra postgres`) whenever you run on Postgres locally.
 
-## 3. Point `DATABASES` at Postgres
+## 3. Point Django at Postgres: `DATABASE_URL`
 
-There's a ready-to-uncomment recipe in `config/settings/development.py`:
+`config/settings/development.py` reads `DATABASE_URL` from the environment or
+`.env` (gitignored). Set it and every `manage.py` / `make` command uses Postgres;
+unset it and you're back on SQLite. No code edit:
 
-```python
-# config/settings/development.py — uncomment, comment out the SQLite block above
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": "smallstack",
-        "USER": "postgres",
-        "PASSWORD": "postgres",
-        "HOST": "localhost",
-        "PORT": "5432",     # match the host port you published
-    }
-}
+```bash
+echo 'DATABASE_URL=postgres://postgres:postgres@localhost:5432/smallstack' >> .env
+#                    user     password   host      port  database
 ```
 
-**Don't want to edit a tracked file?** Create an untracked override and select
-it with `DJANGO_SETTINGS_MODULE`:
+The port is the **host** port you published in step 1 (`-p 5433:5432` →
+`…@localhost:5433/smallstack`). Query options pass through
+(`…/smallstack?sslmode=require`). For a one-off, prefix a command instead:
+`DATABASE_URL=postgres://… uv run python manage.py migrate`.
+
+**Prefer a settings file?** An untracked override, selected with
+`DJANGO_SETTINGS_MODULE`, works too:
 
 ```python
 # config/settings/_pglocal.py   (gitignore or just never commit it)
@@ -122,14 +121,17 @@ how the `ensure_index` provisioning works.
 
 ```bash
 uv run python manage.py shell -c "
+from django.db import connection
 from django.contrib.auth import get_user_model
 from apps.search.registry import search_all
+print(connection.vendor)                            # postgresql
 u = get_user_model().objects.get(username='admin')
 print(len(search_all('admin', user=u)), 'hits')"   # > 0
 ```
 
-Zero `FieldDoesNotExist`/`FieldError` in stderr means the column is present and
-indexed correctly.
+`postgresql`, a hit count above zero and nothing in stderr (no traceback) mean
+the database is Postgres and the search column is present and indexed. A
+`FieldDoesNotExist`/`FieldError` there means it isn't: rerun step 5.
 
 ## Teardown
 

@@ -11,7 +11,7 @@ listed, no downstream migration is required.
 ## Unreleased — scoped writes judged as the writer; MCP OAuth checks a code's client and a redirect_uri as redirected
 
 The CHANGELOG's *Upgrading from 0.42.0* says the same in brief. Four migrations: two add a column
-with a default (`activity 0008`, `smallstack_dashboards 0019`), one adds a table
+with a database default, so the release still serving keeps writing (`activity 0008`, `smallstack_dashboards 0019`), one adds a table
 (`smallstack_dashboards 0020`, `RenamedSlug`) and one only moves a default (`smallstack_blog 0003`):
 run `make migrate`. No `INSTALLED_APPS` changes; one new middleware line (see *Every JSON error carries
 `{"error": …}`* below, if your settings list `MIDDLEWARE` themselves). Claude.ai, Claude Desktop, Claude Code and the MCP SDKs already behave
@@ -199,6 +199,31 @@ the OAuth way; only a hand-written OAuth client or test is affected there.
 - *Who is affected:* projects signing in through a proxy or Easy Auth whose names carry control or format characters, or non-ASCII names sent as UTF-8 in a plain header.
 - `resolve_identity` drops control and format characters (keeping the zero-width joiner and non-joiner), makes runs of space one and caps the name at 150 characters; the plain-headers reader reads the name header as UTF-8 when its bytes are UTF-8, else as latin-1. Names already stored are left as they are until the next sign-in refreshes `DirectoryIdentity.display_name` (a profile display name is only filled when empty).
 - *Migration:* none.
+
+**A list with ties pages in primary-key order among them**
+- *Who is affected:* clients and tests that read rows which tie on the sort (`?ordering=status`, a `Meta.ordering = ["name"]` with repeated names) and assumed one order among them.
+- Every paged or sorted list now orders by its sort and then by the primary key (`-pk` when the first term is descending), through `apps.smallstack.pagination.total_order`. Before, Postgres was free to return tied rows in a different order for each page's query, so paging repeated some rows and skipped others; SQLite hid it. Your own `ListView` gets the same with `paginator_class = TotalOrderPaginator`.
+- *Migration:* none; a test that pinned the order of tied rows sorts by the key it means.
+
+**`migration_doctor` counts only `db_default` as a lasting default**
+- *Who is affected:* deploy gates that run `migration_doctor --strict` over migrations adding a NOT NULL column with `default=` but no `db_default`.
+- Such an `AddField` used to pass; it is now the warning "Adds <model>.<field> as NOT NULL with no lasting default", because Django sets the default only to fill the existing rows and drops it from the column, so the release still serving during the deploy inserts NULL and fails.
+- *Migration:* add `db_default=` beside `default=` (`models.BooleanField(default=False, db_default=False)`) in the model and the unreleased migration, or add the column nullable first.
+
+**Postgres search ignores accents; `migrate` creates the `unaccent` extension**
+- *Who is affected:* projects on Postgres with search-enabled models.
+- At the first `migrate` after the upgrade the search backend creates the `unaccent` extension (trusted since Postgres 13: the role that owns the database may) and the `smallstack_unaccent` configuration, then re-indexes every search column once (one `UPDATE` per table). Queries match vectors built either way, so nothing stops matching in between. A role that can't create the extension (a managed Postgres without the contrib module, no `CREATE` on the database) logs "search stays accent-sensitive" and keeps `english`.
+- *Migration:* none. To get accent folding where the warning appears, run `CREATE EXTENSION unaccent;` as a superuser and `migrate` again.
+
+**MCP OAuth `/authorize` refuses a `response_type` other than `code`**
+- *Who is affected:* a hand-written OAuth client or test that sends `response_type` other than `code`. No known MCP client does.
+- `GET /mcp/oauth/authorize` answers `400 {"error": "unsupported_response_type"}` for any `response_type` other than exactly `code`. Without the parameter it is served as before.
+- *Migration:* send `response_type=code`.
+
+**`DATABASE_URL` switches the development database**
+- *Who is affected:* projects whose development environment or `.env` already sets `DATABASE_URL` for something else (it now selects the dev database), and anyone who edited `development.py` to use Postgres.
+- `development.py` uses `DATABASE_URL` when it is set and not empty; `postgres://`, `postgresql://` and `sqlite:///` are read, anything else stops startup with a message. Production settings are unchanged.
+- *Migration:* none for most. If `DATABASE_URL` in your dev environment names another database, unset it there; a hand-edited Postgres block in `development.py` can go in favour of the variable.
 
 ---
 
